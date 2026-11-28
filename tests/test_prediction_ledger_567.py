@@ -155,18 +155,19 @@ def test_log_lift_pin_and_floor_clamp():
 # -------------------------------------------------------- 3. settlement
 
 def test_settle_confirmed_appends_transition_row(tmp_path):
+    """#1105 FROZEN: the transition face is cut — the settle writes ONLY
+    its own ledger history row (the SMDP row/lift pricing rode the
+    frozen close)."""
     ws = _ws(tmp_path)
     row = pl.register(ws, "C-1", "blob decrypts under scheme X",
                       "decrypted header starts with the magic bytes", actor="worker-C-1")
     t_row = pl.settle(ws, row["id"], "confirmed")
     assert t_row is not None
-    # the transition-ledger shape, via the existing face
-    assert t_row["action_type"] == "prediction-settle"
-    assert t_row["dispatch_id"] == "C-1"
-    assert t_row["r_settle"] == 1.0
-    assert t_row["o"]["status"] == "confirmed"
-    # the log-lift rides the row as lift weight
-    assert t_row["lift"] == pytest.approx(math.log(100.0), abs=1e-5)
+    assert t_row["schema"] == pl.SCHEMA
+    assert t_row["claim_id"] == "C-1"
+    assert t_row["status"] == "confirmed"
+    assert t_row["settled_ts"].endswith("Z")
+    assert _transitions(ws) == [], "the frozen ledger banks nothing"
     # the ledger history: pending row + settle row (append-only)
     rows = _ledger_rows(ws)
     assert len(rows) == 2
@@ -177,13 +178,14 @@ def test_settle_confirmed_appends_transition_row(tmp_path):
 
 
 def test_settle_refuted_banks_zero_credit(tmp_path):
+    """#1105 FROZEN: the refuted settle writes the history row only."""
     ws = _ws(tmp_path)
     row = pl.register(ws, "C-1", "blob decrypts under scheme X",
                       "decrypted header starts with the magic bytes", actor="worker-C-1")
     t_row = pl.settle(ws, row["id"], "refuted")
     assert t_row is not None
-    assert t_row["r_settle"] == 0.0
-    assert t_row["o"]["status"] == "refuted"
+    assert t_row["status"] == "refuted"
+    assert _transitions(ws) == []
     assert _ledger_rows(ws)[-1]["status"] == "refuted"
 
 
@@ -195,7 +197,7 @@ def test_settle_rejects_invalid_outcome_and_unknown_id(tmp_path):
         pl.settle(ws, row["id"], "vibes")
     assert pl.settle(ws, "P-999", "confirmed") is None
     assert _transitions(ws) == []
-    assert len(_ledger_rows(ws)) == 1
+    assert len(_ledger_rows(ws)) == 1  # history-only settle (#1105)
 
 
 def test_double_settle_is_refused(tmp_path):
@@ -206,7 +208,7 @@ def test_double_settle_is_refused(tmp_path):
     n = len(_ledger_rows(ws))
     assert pl.settle(ws, row["id"], "refuted") is None
     assert len(_ledger_rows(ws)) == n  # no new history
-    assert len(_transitions(ws)) == 1
+    assert _transitions(ws) == []  # #1105: the frozen ledger never banks
 
 
 # ---------------------------------------------------------- 4. ttl / age

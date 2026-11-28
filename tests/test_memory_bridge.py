@@ -73,11 +73,36 @@ def _mk_ws(tmp_path: Path, *, family: str = "tf-snake") -> Path:
     return ws
 
 
-def _settled_episode(tmp_path: Path, **kw) -> tuple[Path, dict]:
-    ws = _mk_ws(tmp_path, **kw)
-    es.settle_mission(ws)
+def _land_episode(ws) -> dict:
+    """Land the mission episode through the NON-frozen faces (#1105:
+    settle_mission refuses — MissionSettleFrozen; the booking helper +
+    the pool's WRITE gate are the same landing the frozen body did)."""
+    from rlvr import reward_signal  # noqa: PLC0415
+    reg_doc = yaml.safe_load((ws / "claim-register.yaml")
+                             .read_text(encoding="utf-8"))
+    claims = [c for c in (reg_doc.get("claims") or [])
+              if isinstance(c, dict)]
+    anchor = next((str(c.get("id")) for c in claims
+                   if str(c.get("status") or "").strip().casefold()
+                   not in ("proven", "verified")), None) \
+        or str(claims[0]["id"])
+    # the frozen body stamped the register-projection trust mirrors
+    # BEFORE the pool write (the trust gate resolves the outcome
+    # evidence against them) — the landing keeps that order
+    es._stamp_trust_mirrors(ws, claims)
+    doc = es._build_episode(ws, anchor, claims)
+    block = reward_signal.episode_reward(ws, doc)
+    doc["reward"] = float(block["r"])
+    doc["reward_block"] = block
+    es.episode_pool.write_episode(ws, doc, body="")
     ep = next(iter(es.episode_pool.list_episodes(ws)))
     doc, _body = es.episode_schema.read_episode_file(ep)
+    return doc
+
+
+def _settled_episode(tmp_path: Path, **kw) -> tuple[Path, dict]:
+    ws = _mk_ws(tmp_path, **kw)
+    doc = _land_episode(ws)
     return ws, doc
 
 
@@ -137,7 +162,7 @@ class TestStampWritesThrough:
         reg["claims"][2]["status"] = "NEGATIVE"
         (ws / "claim-register.yaml").write_text(
             yaml.safe_dump(reg), encoding="utf-8")
-        es.settle_mission(ws)
+        doc = _land_episode(ws)  # #1105: the frozen orchestrator refuses
         ep = next(iter(es.episode_pool.list_episodes(ws)))
         doc, _b = es.episode_schema.read_episode_file(ep)
         out = mb.stamp_family_memory(ws, doc)

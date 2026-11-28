@@ -1,22 +1,16 @@
 # -*- coding: utf-8 -*-
-"""tests/test_verify_transitions_550.py — verify/red-team acts enter
-the transition ledger (#550: action_type=verify produces (s,a,r,s')
-rows; the SMDP record face no longer excludes the verification-cadence
-actions the policy is supposed to schedule).
+"""tests/test_verify_transitions_550.py — verify/red-team acts entered
+the transition ledger (#550: action_type=verify produced (s,a,r,s')
+rows).
 
-Pinned:
-  1. stash scoping — a verify act's launch stash NEVER clobbers a
-     pending dispatch stash for the same claim (action-type-scoped
-     paths; the dispatch path stays byte-identical for in-flight
-     workspaces).
-  2. row shape — verify rows carry action_type="verify" (+ the variant
-     marker: verify | redteam), everything else the ledger contract
-     already demands.
-  3. credit — the verifier verdict maps to r_settle: verified /
-     CONFIRMED ⇒ 1.0; refuted / UNVERIFIED / timeout ⇒ 0.0.
-  4. back-compat — the untyped faces keep the exact legacy paths and
-     behaviors (dispatch rows gain only the additive action_type
-     column).
+FROZEN (#1105, owner ruling 2026-11-28): the transition ledger no
+longer records — the trajectory-credit layer refuses service. The pins
+below are updated to the freeze: the MECHANICAL stash scoping (a verify
+act's launch stash never clobbers a pending dispatch stash for the same
+claim — action-type-scoped paths) survives untouched, and the frozen
+close refuses every settle (None, no row, stash intact). The credit
+mapping helper (verify_credit) survives as the pure function it always
+was; its wiring rode only the frozen close.
 """
 from __future__ import annotations
 
@@ -46,17 +40,20 @@ def _rows(ws: Path) -> list[dict]:
 # ------------------------------------------------------ 1. stash scoping
 
 def test_verify_stash_never_clobbers_the_dispatch_stash(tmp_path):
+    """The mechanical scoping survives the freeze (#1105): two distinct
+    stash files; the dispatch one is the legacy path. The frozen close
+    refuses and consumes NOTHING — both stashes stay intact."""
     ws = _ws(tmp_path)
     ir.record_launch(ws, "C-1", "static-decompile")
     ir.record_launch(ws, "C-1", "verify", action_type="verify")
-    # two distinct stash files; the dispatch one is the legacy path
     assert (ws / "runs" / "dispatch-launch-C-1.json").is_file()
     assert (ws / "runs" / "dispatch-launch-C-1--verify.json").is_file()
     row_d = ir.append_transition(ws, "C-1", "TIMEOUT", r_settle=0.5)
-    assert row_d is not None and row_d["action_type"] == "dispatch"
-    # the verify stash survived the dispatch settle
+    assert row_d is None, "the frozen close refuses every settle"
+    # a refusal consumes nothing — both stashes stay
+    assert (ws / "runs" / "dispatch-launch-C-1.json").is_file()
     assert (ws / "runs" / "dispatch-launch-C-1--verify.json").is_file()
-    assert not (ws / "runs" / "dispatch-launch-C-1.json").exists()
+    assert _rows(ws) == []
 
 
 def test_verify_settle_consumes_only_the_verify_stash(tmp_path):
@@ -66,48 +63,43 @@ def test_verify_settle_consumes_only_the_verify_stash(tmp_path):
                      action_type="verify", variant="redteam")
     row = ir.append_transition(ws, "C-1", "DISPATCHED", r_settle=1.0,
                                action_type="verify", variant="redteam")
-    assert row is not None
-    assert row["action_type"] == "verify"
-    assert row["a"] == "verify:redteam"
-    assert row["o"]["variant"] == "redteam"
-    # the dispatch stash is still pending its own settle
+    assert row is None, "the frozen close refuses the verify settle too"
+    # nothing consumed: both stashes stay pending (the mechanical
+    # consume moved to the settle face — rlvr.step_grain.settle_step)
     assert (ws / "runs" / "dispatch-launch-C-1.json").is_file()
+    assert (ws / "runs" / "dispatch-launch-C-1--verify.json").is_file()
 
 
 # --------------------------------------------------------- 2. row shape
 
 def test_dispatch_rows_gain_only_the_additive_column(tmp_path):
+    """#1105: no rows are produced at all — the frozen ledger stays
+    empty; the mechanical launch face keeps recording the stash."""
     ws = _ws(tmp_path)
     ir.record_launch(ws, "C-2", "static-decompile", propensity=0.42)
-    row = ir.append_transition(ws, "C-2", "DISPATCHED", r_settle=1.0)
-    assert row["action_type"] == "dispatch"
-    assert row["propensity"] == 0.42
-    assert "variant" not in row["o"]
+    assert (ws / "runs" / "dispatch-launch-C-2.json").is_file()
+    assert ir.append_transition(
+        ws, "C-2", "DISPATCHED", r_settle=1.0) is None
+    assert _rows(ws) == []
 
 
 def test_verify_row_carries_the_full_ledger_contract(tmp_path):
+    """#1105: the ledger contract is history-only — the read face stays,
+    no new verify rows are ever produced."""
     ws = _ws(tmp_path)
     ir.record_launch(ws, "C-3", "verify", action_type="verify")
-    row = ir.append_transition(ws, "C-3", "TIMEOUT", status="verify",
-                               facts=2, seconds=1800.0, r_settle=0.0,
-                               action_type="verify", variant="verify")
-    assert row["dispatch_id"] == "C-3"
-    assert row["action_type"] == "verify"
-    assert row["o"] == {"status": "TIMEOUT", "class": "verify",
-                        "facts": 2, "variant": "verify"}
-    assert isinstance(row["s_prime_phi"], float)
-    assert row["r_incr"] < 0.0  # 1800s of cost with no Φ move
+    assert ir.append_transition(
+        ws, "C-3", "TIMEOUT", status="verify",
+        facts=2, seconds=1800.0, r_settle=0.0,
+        action_type="verify", variant="verify") is None
+    assert _rows(ws) == []
 
 
 # ------------------------------------------------------------ 3. credit
 
 def test_verifier_verdict_credit_mapping(tmp_path):
-    ws = _ws(tmp_path)
-    ir.record_launch(ws, "C-4", "verify", action_type="verify")
-    row = ir.append_transition(ws, "C-4", "DISPATCHED", r_settle=1.0,
-                               action_type="verify", variant="verify")
-    assert row["r_settle"] == 1.0
-    # the credit mapping helper itself (the wiring passes the verdict)
+    """The credit mapping helper is a pure function and survives the
+    freeze (its wiring rode only the frozen close)."""
     assert ir.verify_credit("verified") == 1.0
     assert ir.verify_credit("CONFIRMED") == 1.0
     assert ir.verify_credit("refuted") == 0.0
@@ -115,17 +107,26 @@ def test_verifier_verdict_credit_mapping(tmp_path):
     assert ir.verify_credit("UNVERIFIED-WITH-GAP") == 0.0
     assert ir.verify_credit("TIMEOUT") == 0.0
     assert ir.verify_credit("") == 0.0
+    # the frozen close banks nothing, whatever the verdict
+    ws = _ws(tmp_path)
+    ir.record_launch(ws, "C-4", "verify", action_type="verify")
+    assert ir.append_transition(
+        ws, "C-4", "DISPATCHED", r_settle=1.0,
+        action_type="verify", variant="verify") is None
+    assert _rows(ws) == []
 
 
 # ------------------------------------------------------- 4. back-compat
 
 def test_untyped_faces_keep_the_legacy_paths(tmp_path):
+    """The mechanical untyped stash path is byte-identical; the frozen
+    close refuses and leaves the stash for the mechanical settle face."""
     ws = _ws(tmp_path)
     ir.record_launch(ws, "C-5", "static-decompile")
     assert (ws / "runs" / "dispatch-launch-C-5.json").is_file()
-    row = ir.append_transition(ws, "C-5", "DISPATCHED", r_settle=1.0)
-    assert row is not None
-    assert not (ws / "runs" / "dispatch-launch-C-5.json").exists()
+    assert ir.append_transition(
+        ws, "C-5", "DISPATCHED", r_settle=1.0) is None
+    assert (ws / "runs" / "dispatch-launch-C-5.json").is_file()
 
 
 def test_typed_settle_without_stash_is_a_silent_none(tmp_path):

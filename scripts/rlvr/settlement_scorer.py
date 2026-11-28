@@ -57,7 +57,8 @@ import posixpath
 from pathlib import Path
 
 from _common import sha256_file
-from rlvr import incremental_reward as ir
+# (the rlvr.incremental_reward import is CUT with the settler-cost
+# booking — #1105: the trajectory ledger is frozen)
 from rlvr import scalar
 
 #: the input-doc schema stamp — settle_blind refuses any other shape
@@ -290,11 +291,14 @@ def record_settler_cost(ws, claim, *, tokens=0.0, seconds=0.0,
     this row's r_incr, so the grader is priced like any producer act.
     Scoped action_type keeps the settle stash apart from dispatch/verify
     stashes; no stash -> no row (fail-loud), first close consumes the
-    stash — a re-run cannot double-bill. None when nothing was booked."""
-    return ir.append_transition(
-        str(ws), str(claim), str(outcome), tokens=float(tokens),
-        seconds=float(seconds), action_type=SETTLE_ACTION_TYPE,
-        attempt_id=str(attempt_id or ""))
+    stash — a re-run cannot double-bill. None when nothing was booked.
+
+    CUT (#1105, owner ruling 2026-11-28): the transition-ledger booking
+    is part of the trajectory-credit layer and is FROZEN — the
+    ir.append_transition call is removed, nothing is booked. The face
+    stays a no-op so settle_blind's receipt shape is unchanged
+    (``settler_cost: None``)."""
+    return None
 
 
 def settle_blind(ws, rollout_id, verdict_doc, *, input_doc,

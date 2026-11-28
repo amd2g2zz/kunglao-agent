@@ -395,8 +395,9 @@ def test_settle_step_blind_mode_skips_unblinded_judgment(tmp_path):
     out = sg.settle_step(ws, "sess-w", outcome="completed", now=T0,
                          blind=True)
     assert out is not None
-    # the mechanical bookkeeping (hash-only act closure) still ran
-    assert out["transition"] is not None
+    # the mechanical bookkeeping (hash-only act closure) still ran;
+    # #1105 FROZEN: the transition leg refuses too (None — no row)
+    assert out["transition"] is None
     # the UNBLINDED judgment legs did not: no producer-surface credit,
     # no crystallization, no belief row off facts/
     assert out.get("step_credit") is None

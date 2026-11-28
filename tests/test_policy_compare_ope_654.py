@@ -21,9 +21,7 @@ SCRIPTS = ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-import kunglao_log  # noqa: E402
 from rlvr import policy_compare as pc  # noqa: E402
-from rlvr import incremental_reward as ir  # noqa: E402
 
 
 def _ws(tmp_path: Path) -> Path:
@@ -42,12 +40,27 @@ def _warn_recorder(monkeypatch) -> list[tuple[str, str]]:
 
 def _transition(ws: Path, claim: str, family: str,
                 propensity: float | None = None) -> None:
-    """One settled transition row (+ its launch stash so the row carries
-    the propensity exactly as production stamps it)."""
-    doc = ir.record_launch(ws, claim, family, phi=0.0,
-                           propensity=propensity)
-    ir.append_transition(ws, claim, "SUCCESS", r_settle=1.0,
-                         attempt_id=str((doc or {}).get("attempt_id")))
+    """One settled transition row, seeded through the ALIVE ledger face.
+    #1105: the transition WRITE is frozen — the OPE face reads the
+    ledger history, so the fixture seeds the row directly (same shape
+    the frozen body stamped: a/dispatch_id/propensity/r_settle).
+    #799: the row rides the LIVE seal face — on an armed host the read
+    face refuses unsealed rows as forged (unarmed hosts: unchanged)."""
+    from rlvr import consolidated_ledger as _cl  # noqa: PLC0415
+    from rlvr import incremental_reward as _ir  # noqa: PLC0415
+    from rlvr import learning_seal as _seal  # noqa: PLC0415
+    row = _seal.sign_row({
+        "schema": _ir.TRANSITION_SCHEMA, "ts": "2026-01-01T00:00:00Z",
+        "dispatch_id": claim, "action_type": "dispatch",
+        "a": family,
+        "o": {"status": "DISPATCHED", "class": "", "facts": 0},
+        "s_prime_phi": 0.0, "phi_before": 0.0,
+        "phi_regime": "phi-tree/1", "phi_delta": 0.0,
+        "claim_ref": claim, "action_key": family,
+        "propensity": propensity,
+        "r_incr": 0.0, "r_settle": 1.0, "done": True,
+    })
+    assert _cl.append(ws, "experience", row)
 
 
 def _envelope(ws: Path, claim: str, family: str, *,

@@ -109,6 +109,7 @@ __all__ = [
     "direction",
     "disposition",
     "disposition_measure",
+    "disposition_producer",
     "disposition_reward",
     "distill_dgate",
     "distill_rollout",

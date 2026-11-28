@@ -907,14 +907,15 @@ def _bank_l1_rollout_return(ws, row: dict, bank: dict | None) -> None:
     action was chosen in); no signature is the honest gap (no row, ONE
     warn inside the callee). Fail-open: the L1 leg is telemetry — a
     broken value store never breaks settlement, and the row's ladder
-    credit is unchanged by anything this face does."""
-    try:
-        from rlvr import l1_value as _l1  # noqa: PLC0415
-        _l1.record_terminal_return(
-            ws, str(row["dispatch_id"]), row["r"],
-            signature=(bank or {}).get("signature_hash"))
-    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
-        warn("l1_rollout_return", f"{type(exc).__name__}: {exc}")
+    credit is unchanged by anything this face does.
+
+    CUT (#1105, owner ruling 2026-11-28): the rollout-return recording
+    is part of the trajectory-credit layer and is FROZEN — the
+    rlvr.l1_value.record_terminal_return call is removed (no rollout
+    return is banked from settlement ever again). The face stays a
+    no-op so the first-settlement tick shape (and the repair
+    no-refire pin, tests/test_credit_amendment_731) is unchanged."""
+    return
 
 
 def _bank_strategy_store_row(ws, row: dict, bank: dict) -> None:

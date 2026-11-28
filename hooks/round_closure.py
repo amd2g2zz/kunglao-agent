@@ -22,11 +22,12 @@ trigger state the orchestrator's tick consumes.
 Issue #690 makes the closure the SETTLEMENT POINT (step := one subagent
 completion): the first kernel face settles the pending step — the
 session's tool-call rows aggregate into one step-record/2 row, the
-transition closes via incremental_reward.append_transition (the
-production caller that did not exist before), and a branch_budget.wall_s
-overrun lands in attributed-waste — BEFORE compose decides, so the
-strategy object always sees post-settlement state (settle -> update ->
-decide). No pending step (a non-worker subagent stop) writes nothing.
+transition closes at the settle (CUT since #1105: the transition ledger
+is FROZEN — the mechanical face consumes the launch stash so the barrier
+still lifts), and a branch_budget.wall_s overrun lands in
+attributed-waste — BEFORE compose decides, so the strategy object always
+sees post-settlement state (settle -> update -> decide). No pending step
+(a non-worker subagent stop) writes nothing.
 
 The closure ALSO carries the RL digest face (round-closure visibility):
 one ``{"systemMessage": "RL: lead=..."}`` line on stdout — the Claude
@@ -259,9 +260,11 @@ def _kernel_faces(ws: Path, session_id: str = "",
       - #690 step settlement (FIRST face — settle -> update -> decide):
         the pending step settles here — session tool-call rows aggregate
         into one step-record/2 row (claim_ref via the dispatch-launch
-        mapping), the transition closes via
-        incremental_reward.append_transition (the production caller),
-        and a branch_budget.wall_s overrun lands in attributed-waste.
+        mapping), the transition used to close via
+        incremental_reward.append_transition (CUT since #1105: the
+        transition ledger is FROZEN — the mechanical face consumes the
+        stash so the barrier still lifts), and a branch_budget.wall_s
+        overrun lands in attributed-waste.
         Compose below therefore always reads post-settlement state, and
         the dispatch-gate barrier (worker_budget_gates.check_step_settled)
         lifts exactly when this face consumed the stash. No pending step

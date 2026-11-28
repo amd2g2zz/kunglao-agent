@@ -13,13 +13,15 @@ workers:
     steps (real step/1 records, validated) -> rolling step settlement
     (real step_reward) -> planted-failure deviation window (real
     segment_view) -> timeout triage (real classify_timeout) ->
-    terminal settle (real settle_mission) -> family-memory stamp ->
+    terminal settle (the #1105-frozen orchestrator refuses; the sim lands via
+    the chain's non-frozen faces) -> family-memory stamp ->
     retire / inflow -> next lap.
 
 THIN BY CONTRACT: every learning decision rides a REAL face —
 step_record (validate_step / segment_view / backward_plan / tree_view),
 reward_signal.step_reward / episode_reward, timeout_triage
-.classify_timeout, episode_settle (settle_mission / derived_views),
+.classify_timeout, episode_settle (the landing faces below the #1105-frozen
+    settle_mission / derived_views),
 pool_indexer.value_table, pool_scheduler (task_value / pick_next /
 reprice_scope / retire_reasons / inflow_from_failure /
 order_task_dirs), ledger.record, review_windows (the attribution
@@ -354,9 +356,38 @@ def _ledger_row(ws, mission):
         fh.write(json.dumps({"amount": mission["tokens"] / 10_000.0}) + "\n")
 
 
+def _land_mission_episode(ws):
+    """#1105: the mission A1 settlement ORCHESTRATOR (settle_mission)
+    is FROZEN (owner ruling 2026-11-28 — the trajectory-credit layer
+    refuses service). The sim's terminal-settle step lands the episode
+    through the SAME chain's NON-frozen faces, step-for-step as the
+    frozen body (_frozen_settle_mission, kept verbatim in
+    rlvr/episode_settle.py): rollout/disposition settle, the
+    register-projection trust mirrors, build, reward, write, views.
+    The subjects under test (the pool/memory/scheduler faces fed by
+    the landing) are not frozen; only the orchestrator is."""
+    from rlvr import episode_settle as es
+    from rlvr import reward_signal
+    settled = es._settle_pending_rollouts(ws)
+    es._produce_dispositions(ws)
+    es._settle_disposition_signals(ws)
+    claims = es._read_register(ws)
+    anchor = es._anchor(claims)
+    if es.episode_pool.episode_path(ws, anchor).is_file():
+        return {"episodes_written": 0, "settled": settled["settled"]}
+    es._stamp_trust_mirrors(ws, claims)
+    doc = es._build_episode(ws, anchor, claims)
+    block = reward_signal.episode_reward(ws, doc)
+    doc["reward"] = float(block["r"])
+    doc["reward_block"] = block
+    es.episode_pool.write_episode(ws, doc, body="")
+    es.derived_views(ws)
+    return {"episodes_written": 1, "settled": settled["settled"]}
+
+
 def _settle_and_stamp(ws, mission, memory, *, scramble=False):
     from rlvr import episode_settle
-    out = episode_settle.settle_mission(ws)
+    out = _land_mission_episode(ws)
     if out["episodes_written"]:
         memory = _stamp_family_memory(ws, mission["claim"],
                                       mission["family"], memory,
@@ -523,6 +554,12 @@ def run_learning_loop(ws, *, delta=DELTA, ablate_pool_memory=False,
                        "value_table": table,
                        "pool": [str(t["task_id"]) for t in pool]}
     from rlvr import episode_settle
-    report["settle_idempotent_second_pass"] = (
-        episode_settle.settle_mission(ws)["episodes_written"] == 0)
+    # #1105: the frozen orchestrator refuses the second pass outright
+    # (MissionSettleFrozen) — the refusal IS the idempotency now: a
+    # second settle can never write, because it can never run.
+    try:
+        episode_settle.settle_mission(ws)
+        report["settle_idempotent_second_pass"] = False
+    except episode_settle.MissionSettleFrozen:
+        report["settle_idempotent_second_pass"] = True
     return report

@@ -1,0 +1,25 @@
+
+    def test_deprecated_markers_registered() -> None:
+        """The four frozen-layer modules carry DEPRECATED = True — the
+        mechanical registry input the retirement gate reads
+        (scripts/retirement_gate.py via devkit/governance_binding.py)."""
+        for rel in ("scripts/rlvr/incremental_reward.py",
+                    "scripts/rlvr/l1_value.py",
+                    "scripts/rlvr/step_grain.py",
+                    "scripts/rlvr/episode_settle.py"):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+>           assert "DEPRECATED = True" in text, rel
+E           AssertionError: scripts/rlvr/incremental_reward.py
+E           assert 'DEPRECATED = True' in '#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\n"""rlvr/incremental_reward.py — potential-based per-act reward + the...\n        _cl.read(ws, "experience", schema_prefix="transition"),\n        op="incremental_reward.read_transitions")\n'
+
+tests/test_trajectory_freeze_1105.py:219: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_trajectory_freeze_1105.py::test_append_transition_refuses_service
+FAILED tests/test_trajectory_freeze_1105.py::test_frozen_transition_refusal_does_not_bank_later
+FAILED tests/test_trajectory_freeze_1105.py::test_record_terminal_return_refuses_service
+FAILED tests/test_trajectory_freeze_1105.py::test_settle_step_legs_refuse_mechanics_survive
+FAILED tests/test_trajectory_freeze_1105.py::test_settle_step_still_prices_attributed_waste
+FAILED tests/test_trajectory_freeze_1105.py::test_settle_mission_refuses_service
+FAILED tests/test_trajectory_freeze_1105.py::test_settle_mission_refusal_is_total
+FAILED tests/test_trajectory_freeze_1105.py::test_deprecated_markers_registered
+8 failed, 1 passed in 115.03s (0:01:55)

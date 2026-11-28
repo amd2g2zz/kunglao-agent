@@ -71,6 +71,17 @@ _TERMINAL_FAIL = frozenset({"negative", "refuted"})
 #: a mission is terminal when no claim is OPEN (or status-less)
 _OPEN_STATUSES = frozenset({"open", ""})
 
+# #1105 (owner ruling 2026-11-28): the trajectory-credit layer is FROZEN
+# — this module is retired in the retirement-gate registry
+# (scripts/retirement_gate.py via devkit/governance_binding.py). The
+# frozen face is settle_mission (the mission A1 episode settlement): it
+# refuses service by raising MissionSettleFrozen (the module's own loud
+# posture — Standard 11: zero telemetry points, refusals raise). The
+# frozen body is preserved verbatim in _frozen_settle_mission. There
+# was no production caller at freeze time; the derived_views read face
+# stays. Live callers of the frozen face are a Gate 8 violation.
+DEPRECATED = True
+
 #: the workspace's cost-event faces (cost_gate writes the root file,
 #: the loop runner writes runs/ — each owns its file)
 _COST_FACES = ("cost_events.jsonl", "runs/cost_events.jsonl")
@@ -85,9 +96,34 @@ class MissionNotTerminal(Exception):
     not reached terminal state writes no episode."""
 
 
+class MissionSettleFrozen(Exception):
+    """The mission A1 settlement line is FROZEN (#1105, owner ruling
+    2026-11-28): the trajectory-credit layer no longer settles episodes.
+    Raised unconditionally by settle_mission — the refusal precedes any
+    workspace read."""
+
+
 def settle_mission(ws) -> dict:
     """THE mission-terminal settlement line. See the module docstring
-    for the chain and the contract. Idempotent; loud on non-terminal."""
+    for the chain and the contract. Idempotent; loud on non-terminal.
+
+    FROZEN (#1105, owner ruling 2026-11-28 — the training-free RL route
+    restores the 2026-09-27 triples pin): the mission A1 reward
+    settlement is part of the trajectory-credit layer and REFUSES
+    SERVICE — MissionSettleFrozen, raised before any register read (the
+    module's own loud posture: zero telemetry points, refusals raise to
+    the caller). The frozen body is kept verbatim below the refusal in
+    _frozen_settle_mission (cut power, not delete code)."""
+    raise MissionSettleFrozen(
+        "settle_mission is FROZEN (issue #1105, owner ruling "
+        "2026-11-28 — the training-free RL route): the mission A1 "
+        "episode settlement no longer runs — no episode is written")
+
+
+def _frozen_settle_mission(ws) -> dict:
+    """FROZEN settlement body, kept verbatim (#1105 — cut power, not
+    delete code). Never called: the frozen face above refuses service,
+    so the settlement semantics stay reviewable verbatim."""
     ws = Path(ws)
     claims = _read_register(ws)
     _require_terminal(claims)

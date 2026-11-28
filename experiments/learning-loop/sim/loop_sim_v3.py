@@ -245,8 +245,21 @@ def _terminal_rows(ws, ctx: dict, rid: str, *, terminal: str,
         R_t=float(shaped[-1]), A_t=float(advantage[-1]), verdict=terminal,
         summary="terminal return (credit.returns shaped)",
         ts=ctx["clock"].tick())
+    # DET contract (V3-DET): "no wall clock in any decision; ts stamps
+    # excluded" — the LEDGER row keeps its #799 seal, but this report
+    # receipt strips the two mint-time seal fields (minted_ts and the
+    # hmac minted over them), so same-seed runs compare equal no matter
+    # when each run executes on the host clock. The receipt row is
+    # append_result's {"appended", "row"} envelope — strip inside it.
+    def _det_view(node):
+        if isinstance(node, dict):
+            return {k: _det_view(v) for k, v in node.items()
+                    if k not in ("minted_ts", "hmac")}
+        if isinstance(node, list):
+            return [_det_view(v) for v in node]
+        return node
     return {"terminal_r_t": float(shaped[-1]),
-            "terminal_a_t": float(advantage[-1]), "row": row}
+            "terminal_a_t": float(advantage[-1]), "row": _det_view(row)}
 
 
 # ---------------------------------------------------------- one dispatch

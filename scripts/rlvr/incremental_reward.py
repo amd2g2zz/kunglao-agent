@@ -58,6 +58,20 @@ from rlvr import learning_seal as _seal  # #799: the learning-channel seal
 from rlvr import consolidated_ledger as _cl  # #721: the consolidated files
 from rlvr import phi_tree as _phi  # #796: the Φ-tree economy face
 
+# #1105 (owner ruling 2026-11-28): the trajectory-credit layer is FROZEN
+# — this module is retired in the retirement-gate registry
+# (scripts/retirement_gate.py via devkit/governance_binding.py). The
+# frozen face is append_transition (the transition close): it refuses
+# service (None + ONE warn, the module's fail-open telemetry posture).
+# The mechanical faces stay live: record_launch (the dispatch-launch
+# stash write — the sync barrier's subject and the settle face's claim
+# mapping), the launch-stash token walls, sweep_orphan_launches, and the
+# read faces (potential / incremental_reward / verify_credit /
+# read_transitions — history and OPE read the frozen ledger read-only).
+# No new transition rows are ever produced; live callers of the frozen
+# face are a Gate 8 violation.
+DEPRECATED = True
+
 # #721: the row stamp inside runs/experience.jsonl (the legacy
 # runs/transitions.jsonl rel lives in the consolidated_ledger LEGACY
 # registry — the single source). Transition rows carried no stamp
@@ -274,7 +288,40 @@ def append_transition(ws, claim: str, outcome: str, *,
     Issue-678 T4: every row carries the explicit ``phi_delta``
     (= s_prime_phi − phi_before) plus ``claim_ref``/``action_key``
     copied from the launch stash — additive columns, self-attributing
-    provenance for the tiebreaker feed."""
+    provenance for the tiebreaker feed.
+
+    FROZEN (#1105, owner ruling 2026-11-28 — the training-free RL route
+    restores the 2026-09-27 triples pin): the transition close is part
+    of the trajectory-credit layer and REFUSES SERVICE — None + ONE
+    warn (the module's fail-open telemetry posture, the 1-F1/1-F2/1-F3
+    precedent), no row banked, the stash untouched. Callers own the
+    mechanical stash lifecycle from here on (rlvr.step_grain.settle_step
+    consumes the dispatch stash at the mechanical settle)."""
+    from kunglao_log import warn  # noqa: PLC0415
+    warn("incremental_reward.append_transition",
+         f"refused settle for {claim!r}: the transition ledger is "
+         f"FROZEN (issue #1105, owner ruling 2026-11-28 — the "
+         f"training-free RL route; the trajectory-credit layer no "
+         f"longer records) — no transition row banked, the launch "
+         f"stash left intact")
+    return None
+
+
+def _frozen_append_transition(ws, claim: str, outcome: str, *,
+                             status: str = "", facts: int = 0,
+                             tokens: float = 0.0, seconds: float = 0.0,
+                             r_settle: float | None = None,
+                             done: bool = False,
+                             action_type: str = "dispatch",
+                             variant: str = "",
+                             lift: float | None = None,
+                             absorbed_from_disk: bool = False,
+                             attempt_id: str = "") -> dict | None:
+    """FROZEN transition body, kept verbatim (#1105 — cut power,
+    not delete code). Never called: the frozen face above refuses
+    service, so the close semantics stay reviewable byte-for-byte
+    (the #861 retirement shape — the code stays, the reachability
+    is gone)."""
     try:
         ws = Path(ws)
         launch_p = _launch_path(ws, claim, action_type)
@@ -386,6 +433,7 @@ def append_transition(ws, claim: str, outcome: str, *,
         warn("incremental_reward.append_transition",
              f"{type(exc).__name__}: {exc}")
         return None  # telemetry, never the producer
+
 
 
 def _propensity_receipted(ws, claim: str, propensity: float) -> bool:

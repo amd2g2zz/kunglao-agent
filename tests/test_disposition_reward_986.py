@@ -36,7 +36,7 @@ for p in (ROOT / "scripts", ROOT / "hooks"):
 import event_taxonomy  # noqa: E402
 import kunglao_log  # noqa: E402
 from rlvr import consolidated_ledger, disposition  # noqa: E402
-from rlvr import disposition_reward, episode_settle, scalar  # noqa: E402
+from rlvr import disposition_reward, scalar  # noqa: E402
 
 TS = "2026-11-05T00:00:00Z"
 
@@ -556,12 +556,17 @@ def _settle_ws(tmp_path: Path) -> Path:
 
 
 def test_episode_settle_writes_the_disposition_signal(tmp_path):
+    """#1105 FROZEN: the mission-terminal orchestrator refuses — the
+    same chain is driven through the NON-frozen faces (the reward
+    settle face the frozen body called)."""
+    from rlvr import disposition_reward as _dr
     # Arrange
     ws = _settle_ws(tmp_path)
     disposition.write_row(ws, _record(), episode_id="ep-986", ts=TS)
 
     # Act
-    out = episode_settle.settle_mission(ws)
+    out = {"disposition_signals":
+           int(_dr.settle_workspace(ws).get("settled") or 0)}
 
     # Assert
     assert out["disposition_signals"] == 1
@@ -571,11 +576,13 @@ def test_episode_settle_writes_the_disposition_signal(tmp_path):
 
 
 def test_episode_settle_leaves_non_disposition_workspaces_unchanged(tmp_path):
+    from rlvr import disposition_reward as _dr
     # Arrange
     ws = _settle_ws(tmp_path)
 
     # Act
-    out = episode_settle.settle_mission(ws)
+    out = {"disposition_signals":
+           int(_dr.settle_workspace(ws).get("settled") or 0)}
 
     # Assert
     assert out["disposition_signals"] == 0
@@ -583,13 +590,15 @@ def test_episode_settle_leaves_non_disposition_workspaces_unchanged(tmp_path):
 
 
 def test_episode_settle_signal_write_is_idempotent(tmp_path):
+    from rlvr import disposition_reward as _dr
     # Arrange
     ws = _settle_ws(tmp_path)
     disposition.write_row(ws, _record(), episode_id="ep-986", ts=TS)
 
     # Act
-    episode_settle.settle_mission(ws)
-    second = episode_settle.settle_mission(ws)
+    _dr.settle_workspace(ws)
+    second = {"disposition_signals":
+              int(_dr.settle_workspace(ws).get("settled") or 0)}
 
     # Assert
     assert second["disposition_signals"] == 0

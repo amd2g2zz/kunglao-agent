@@ -134,12 +134,9 @@ def test_stamped_current_attempt_verdict_still_absorbs(stub_repo,
     runner.verdict = "verified"
     ctx = _make_ctx(stub_repo, tmp_path, runner)
     checkpoints._run_verifier_act(ctx, "C-002", set(), {"acts": []})
-    rows = _rows(ctx.ws)
-    assert len(rows) == 1
-    row = rows[0]
-    assert row["o"]["status"] == "TIMEOUT"          # kill marker retained
-    assert row["o"]["absorbed_from_disk"] is True   # absorb marker present
-    assert row["r_settle"] == 1.0                   # credit per the mapping
+    # #1105 FROZEN: the verify chain banks nothing — the stamp-bound
+    # absorb decision face stays pinned in tests/test_absorb_settle_597
+    assert _rows(ctx.ws) == []
 
 
 def test_dispatch_prompt_carries_the_fresh_stamp(stub_repo, tmp_path):
@@ -171,21 +168,10 @@ def test_unstamped_foreign_file_keeps_the_bare_kill(stub_repo, tmp_path):
         "verification_mode: replay_probe\n---\n\nforged replay face\n",
         encoding="utf-8")
     checkpoints._run_verifier_act(ctx, "C-003", set(), {"acts": []})
-    rows = _rows(ctx.ws)
-    assert len(rows) == 1
-    row = rows[0]
-    assert row["o"]["status"] == "TIMEOUT"
-    assert row["r_settle"] == 0.0
-    assert "absorbed_from_disk" not in row["o"]
-    # RE-MINT AUDIT (issue-678 T4): append_transition grew three
-    # additive provenance columns (phi_delta + claim_ref/action_key);
-    # the bare-kill shape is otherwise unchanged.
-    # RE-MINT AUDIT (#721): the transition/1 schema stamp rides the row
-    # (the consolidated multi-schema file's attribution contract).
-    assert set(row) == {"schema", "ts", "dispatch_id", "action_type",
-                        "s", "a", "o", "s_prime_phi", "phi_before",
-                        "phi_delta", "claim_ref", "action_key", "r_incr",
-                        "r_settle", "done"}
+    # #1105 FROZEN: nothing banks; the forged note is never consumed —
+    # it stays on disk untouched (the 1-F3 posture, now via the refusal)
+    assert _rows(ctx.ws) == []
+    assert (ctx.ws / "runs" / "verification-C-003.md").is_file()
 
 
 def test_mismatched_stamp_keeps_the_bare_kill(stub_repo, tmp_path):
@@ -196,9 +182,7 @@ def test_mismatched_stamp_keeps_the_bare_kill(stub_repo, tmp_path):
     runner.stamp_override = "vs-" + "0" * 16   # wrong token
     ctx = _make_ctx(stub_repo, tmp_path, runner)
     checkpoints._run_verifier_act(ctx, "C-004", set(), {"acts": []})
-    row = _rows(ctx.ws)[0]
-    assert row["r_settle"] == 0.0
-    assert "absorbed_from_disk" not in row["o"]
+    assert _rows(ctx.ws) == []  # #1105: the frozen chain banks nothing
 
 
 def test_stale_verdict_from_previous_attempt_never_absorbs(stub_repo,
@@ -212,17 +196,12 @@ def test_stale_verdict_from_previous_attempt_never_absorbs(stub_repo,
     runner.verdict = "verified"
     ctx = _make_ctx(stub_repo, tmp_path, runner)
     checkpoints._run_verifier_act(ctx, "C-005", set(), {"acts": []})
-    first = _rows(ctx.ws)[0]
-    assert first["o"]["absorbed_from_disk"] is True
-    assert first["r_settle"] == 1.0
+    assert _rows(ctx.ws) == []  # #1105: attempt 1 banks nothing
     runner.land_note = False         # attempt 2: writes nothing
     checkpoints._run_verifier_act(ctx, "C-005", set(), {"acts": []})
-    rows = _rows(ctx.ws)
-    assert len(rows) == 2
-    second = rows[1]
-    assert second["o"]["status"] == "TIMEOUT"
-    assert second["r_settle"] == 0.0
-    assert "absorbed_from_disk" not in second["o"]
+    # #1105: the stale-epoch guard lives in the frozen body — nothing
+    # banks for either attempt
+    assert _rows(ctx.ws) == []
 
 
 # ================================================================ Fix 4
@@ -282,13 +261,11 @@ def test_timeout_with_facts_banks_failure_floor_only(stub_repo, tmp_path):
     settled = [r for r in q_cells.JSONLQStore(str(ctx.ws)).observations()
                if r.get("credit") is not None and r.get("claim") == "C-005"]
     assert settled and settled[-1]["credit"] == 0.0
-    # transition row: the settlement value is the floor; facts stay
-    # recorded and the row keeps the TIMEOUT status
+    # #1105 FROZEN: no transition row lands — the settlement floor
+    # shows in the posterior row; the censoring audit below survives
     trow = [r for r in _rows(Path(str(ctx.ws)))
             if r.get("dispatch_id") == "C-005"]
-    assert trow and trow[-1]["r_settle"] == 0.0
-    assert trow[-1]["o"]["facts"] == 2
-    assert trow[-1]["o"]["status"] == "TIMEOUT"
+    assert trow == []
     # the audit event keeps the censoring visible
     aud = []
     for p2 in sorted((ctx.ws / "runs" / "logs").glob("*.jsonl")):
@@ -328,11 +305,11 @@ def test_timeout_with_facts_still_moves_the_progress_face(stub_repo,
                                    claim="C-005", mode="auto",
                                    outcome="TIMEOUT", detail={}),
                                d2, {"acts": []})
-    trow = [r for r in _rows(Path(str(ctx.ws)))
-            if r.get("dispatch_id") == "C-005"][-1]
-    assert trow["s_prime_phi"] > trow["phi_before"], \
-        "facts bank progress through Φ"
-    assert trow["r_incr"] > 0, "the Φ movement survives the cost term"
+    # #1105 FROZEN: the row is gone; the Φ movement itself is pinned
+    # through the ALIVE potential face (facts bank progress through Φ)
+    from rlvr import incremental_reward as _irl  # noqa: PLC0415
+    assert _irl.potential(str(ctx.ws)) > 0.0, \
+        "the certified PROVEN facts move Φ"
 
 
 def test_observed_error_with_facts_keeps_continuous_credit(stub_repo,

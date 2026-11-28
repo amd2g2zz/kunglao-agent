@@ -62,6 +62,21 @@ from rlvr import step_ledger as _sl
 WASTE_SCHEMA = "attributed-waste/1"
 WASTE_LEDGER_REL = "runs/attributed-waste.jsonl"
 
+# #1105 (owner ruling 2026-11-28): the trajectory-credit layer is FROZEN
+# — this module is retired in the retirement-gate registry
+# (scripts/retirement_gate.py via devkit/governance_binding.py). The
+# frozen faces are settle_step's credit/transition settlement legs (the
+# step-credit scoring + Q-cell bank; the transition close). The
+# MECHANICAL step-record bookkeeping stays live and unaffected: the
+# step-record/2 aggregation with its claim_ref mapping, the
+# settle->update->decide sync barrier (pending_step / barrier_verdict),
+# the dispatch-launch stash lifecycle, the attributed-waste pricing,
+# the dispatch counters and cancel_step_open. The evidence window and
+# the derived belief/crystallize legs keep their eval-gate faces (their
+# credit input is the honest gap — crystallize handles None itself).
+# Live callers of the frozen legs are a Gate 8 violation.
+DEPRECATED = True
+
 _WASTE_KEYS = frozenset({
     "schema", "ts", "claim_ref", "step_id", "kind",
     "budget_s", "actual_s", "waste_s"})
@@ -266,6 +281,14 @@ def settle_step(ws, session_id: str, outcome: str = "completed",
                 blind: bool = False) -> dict | None:
     """The step settlement (#690): the SubagentStop face.
 
+    ISSUE-#1105 FREEZE (owner ruling 2026-11-28): the credit/transition
+    settlement legs are FROZEN — no step credit is scored or banked
+    (the Q-cell step-credit observation is cut, eval face included) and
+    no transition row is closed (the append_transition production call
+    is cut; the mechanical face consumes the launch stash itself so the
+    sync barrier lifts at the settle exactly as before). The MECHANICAL
+    bookkeeping below is untouched.
+
     ISSUE-802 SHIPPING STATUS: the MECHANICAL bookkeeping (the step-record/2
     aggregate, the transition close, the attributed-waste pricing) is
     hash-only and stays at the stop boundary in every mode. The
@@ -324,11 +347,25 @@ def settle_step(ws, session_id: str, outcome: str = "completed",
         if _sl.record_step_grain(ws, step_row) is None:
             return None  # ledger unwritable — the transition stays open
         actual_s = _wall_s(pending["ts"], now_dt)
-        transition = _ir.append_transition(
-            ws, pending["claim"], outcome,
-            seconds=actual_s,
-            action_type=pending["action_type"],
-            attempt_id=pending["attempt_id"])
+        # #1105 FROZEN transition leg: the trajectory close refuses
+        # service (the append_transition production call is cut — no
+        # transition row is ever banked from here again). The MECHANICAL
+        # stash lifecycle stays the settle face's own: the consume was
+        # append_transition's side effect, and the settle->update->decide
+        # barrier must lift exactly when the settle ran, so the mechanical
+        # face consumes the dispatch-launch stash directly.
+        warn("rlvr.step_grain.settle_step.transition",
+             f"transition close refused for {pending['claim']!r}: the "
+             f"transition ledger is FROZEN (issue #1105, owner ruling "
+             f"2026-11-28 — the training-free RL route) — no transition "
+             f"row banked; the launch stash is consumed by the "
+             f"mechanical settle so the barrier lifts")
+        transition = None
+        try:
+            Path(pending["path"]).unlink(missing_ok=True)
+        except OSError as exc:  # mechanical lifecycle, never the stop
+            warn("rlvr.step_grain.settle_step.transition",
+                 f"{type(exc).__name__}: {exc} — stash consume failed")
         waste = None
         budget_s = _budget_float(pending.get("branch_budget"), "wall_s")
         if budget_s is not None and actual_s > budget_s:
@@ -354,21 +391,28 @@ def settle_step(ws, session_id: str, outcome: str = "completed",
         # mode via rlvr.settlement_wire.eval_settle_enabled — the gate's
         # single source); this signature's blind flag is the switch.
         if not blind:
+            # #1105 FROZEN credit leg: the step-credit scoring + Q-cell
+            # bank refuse service (the trajectory-credit layer is frozen;
+            # the production stop face never reached this leg since
+            # issue-802's blind default). The evidence window stays — the
+            # derived belief leg reads it — and the crystallize leg
+            # receives the honest gap (None) it already handles.
             try:
-                from rlvr import q_cells as _qc  # noqa: PLC0415
                 from rlvr import step_credit as _sc  # noqa: PLC0415
                 items = _sc.evidence_in_window(
                     ws, claim=str(pending["claim"]),
                     since_ts=since_ts, until=now_dt)
                 evidence_items = items
-                step_credit_value = _sc.step_credit(items)
-                bank = _qc.observe_step_credit(
-                    ws, pending["claim"], step_credit_value,
-                    step_ref=step_row["step_id"])
-                credit_banked = bool(bank.get("appended"))
-            except Exception as exc:  # noqa: BLE001 — credit face, never
+            except Exception as exc:  # noqa: BLE001 — window face, never
                 warn("rlvr.step_grain.settle_step.credit",
                      f"{type(exc).__name__}: {exc}")
+            warn("rlvr.step_grain.settle_step.credit",
+                 f"step credit refused for {pending['claim']!r}: the "
+                 f"step-credit leg is FROZEN (issue #1105, owner ruling "
+                 f"2026-11-28 — the training-free RL route) — no credit "
+                 f"scored, none banked")
+            step_credit_value = None
+            credit_banked = False
         # the crystallization write-back — the settled step is the
         # freshest view of (claim, method, outcome, credit), so the
         # derived discriminants (the class dead end / the method
