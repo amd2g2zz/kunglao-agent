@@ -87,6 +87,25 @@ def _live_ws(tmp_path: Path) -> Path:
                     "ts": "2026-10-24T00:00:00Z", "claim": "C-001",
                     "identity": "kunglao-settler", "settled": True})
         + "\n", encoding="utf-8")
+    # the trigger-bus faces (the terminal-trigger slice): the store-minted
+    # settlement event, the pending-set sweep, the stop-face orphan scan,
+    # and the q-cell settlement bank each carry their fired evidence
+    with (logs / "kunglao-2026-10-18.jsonl").open("a",
+                                                  encoding="utf-8") as fh:
+        fh.write(
+            json.dumps({"action": "claim_settled", "claim": "C-001",
+                        "actor": "claims_store:settle_refuted"}) + "\n" +
+            json.dumps({"action": "rollup_sweep", "claim": "C-001",
+                        "actor": "rollup"}) + "\n" +
+            json.dumps({"action": "warn", "actor": "telemetry",
+                        "detail": "hooks: incremental_reward."
+                                  "sweep_orphan_launches: 1 orphan launch "
+                                  "stash(es) with no transitions row"})
+            + "\n")
+    (ws / "runs" / "experience.jsonl").write_text(
+        json.dumps({"schema": "q-cell-obs/1", "source": "settlement",
+                    "dispatch_id": "d-001", "credit": 1.0})
+        + "\n", encoding="utf-8")
     cases = ws / "oracle" / "cases"
     cases.mkdir(parents=True)
     (cases / "case-001.yaml").write_text(

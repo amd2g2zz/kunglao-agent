@@ -226,6 +226,44 @@ def _append_provenance(ws, row: dict) -> None:
 
 # ------------------------------------------------------------- the mutator
 
+def _emit_terminal_settlement_event(ws, doc, claim: str, event: str,
+                                    from_status, edge) -> None:
+    """Trigger-bus fix (the terminal-trigger slice): the transition layer
+    emits the settlement EVENT itself on every TERMINAL edge.
+    register_proven_gate.emit_settlements only ran on the write_guard
+    Edit/Write ALLOW path — a terminal transition minted here (the blind
+    settler's settle_proven/settle_refuted, any future store caller)
+    never woke the settlement bus, and claims born terminal or settled
+    out-of-band starved it (80 terminal claims, 1 workspace ever
+    emitted a task row). The store's own side effects stay the
+    provenance row in apply(); this face is the EVENT (plus
+    emit_settlements' fail-open companions, the same suite the
+    write_guard path fires for the same state). Fail-open:
+    observability never moves the applied transition (the store's
+    contract above). Own function so apply() stays under the
+    complexity budget — the cage is called after the applied
+    transition, never around it."""
+    try:
+        from status_defs import TERMINAL as _TERMINAL
+        if edge in _TERMINAL:
+            import copy as _copy
+            import ws_yaml as _wsy
+            from register_proven_gate import emit_settlements
+            old_doc = _copy.deepcopy(doc)
+            for c in (old_doc.get("claims") or []):
+                if str(c.get("id") or "") == str(claim):
+                    c["status"] = from_status
+                    break
+            emit_settlements(ws, _wsy.canonical_dump(doc),
+                             _wsy.canonical_dump(old_doc),
+                             actor=f"claims_store:{event}")
+    except Exception as exc:  # noqa: BLE001 — the event never moves the
+        # transition; the face is observability, never state
+        print(f"[kunglao-agent] claims_store WARN (fail-open): "
+              f"settlement event emit failed "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
+
+
 def apply(ws, claim: str, event: str, actor: str, *, evidence: str = "",
           wake_condition: str | None = None,
           verification: str = "",
@@ -323,6 +361,12 @@ def apply(ws, claim: str, event: str, actor: str, *, evidence: str = "",
                             "from": from_status, "to": edge,
                             "actor": actor, "evidence": evidence,
                             "outcome": "applied", "reason": ""})
+    # Trigger-bus fix: the settlement EVENT rides the transition layer
+    # (see _emit_terminal_settlement_event — the face, its companions
+    # and its fail-open cage live there, called after the applied
+    # transition, never around it)
+    _emit_terminal_settlement_event(ws, doc, claim, event, from_status,
+                                    edge)
     return TransitionResult(True, claim, event, from_status, edge)
 
 

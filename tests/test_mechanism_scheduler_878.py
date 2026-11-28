@@ -528,7 +528,15 @@ class TestTickIntegration:
     def test_event_rows_wake_event_gated_mechanisms_and_faces(self, tmp_path):
         """H1: 一条 settlement 行 → 下一 pass 唤醒 events_seen 门机制，
         且 heartbeat_tick 的 forensics 面（entropy/rank/verify_backlog）
-        随事件运行（事件驱动，非 tick 节拍）。"""
+        随事件运行（事件驱动，非 tick 节拍）。
+
+        the 1104 amendment (recorded in the pipeline Decisions): notes_rollup's
+        gate is now the sweep's OWN pending set (terminal claims lacking
+        their rollup row), not the event bus. The settlement lands BETWEEN
+        passes exactly as the store face mints it: the claim flips terminal
+        after pass 1, so pass 2 sees a pending terminal claim AND the
+        settlement event — the two faces agree. workspace_monitor stays
+        events_seen-gated."""
         import kunglao_log
         ws = _ws(tmp_path)
         (ws / "task_spec.yaml").write_text("mission: mech-test\n",
@@ -537,7 +545,10 @@ class TestTickIntegration:
         # first tick: consumes nothing (bus starts at the 64KB tail of an
         # empty ledger), primes the offset
         ht.main([str(ws)])
-        # semantic event lands AFTER the first pass
+        # semantic event lands AFTER the first pass — with the claim it
+        # describes (terminal, pending its sweep until the sweep runs)
+        (ws / "claim-register.yaml").write_text(
+            "claims:\n- id: C-1\n  status: DEFERRED\n", encoding="utf-8")
         kunglao_log.emit(ws, "test", "claim_settled", detail="h1-wake")
         ht.main([str(ws)])
         report = json.loads((ws / "runs" / ".heartbeat-tick.json")

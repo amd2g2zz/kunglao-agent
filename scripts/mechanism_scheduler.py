@@ -369,6 +369,21 @@ def _gate_events_seen(ws: Path, events: set) -> bool:
     return bool(events)
 
 
+def _gate_terminal_pending(ws: Path, events: set) -> bool:
+    """The sweep's OWN pending set (the terminal-trigger slice) — true
+    iff terminal claims still lack their ledger rollup row
+    (rollup.pending_terminal_claims). Replaces the event-bus gate on
+    notes_rollup: a claim born terminal or settled out-of-band never
+    produces a claim_settled row, so the event gate starved the sweep
+    (24 workspaces, 1 ever swept). An EMPTY event batch runs too;
+    nothing pending costs one register read, no subprocess — the H1
+    wall tax stays dead (the sweep itself is idempotent by
+    construction). Gate errors propagate: run_due fails open to
+    candidacy."""
+    import rollup  # noqa: PLC0415 — lazy sibling (heavy import tail)
+    return bool(rollup.pending_terminal_claims(ws))
+
+
 def _gate_loop_unregistered(ws: Path, events: set) -> bool:
     """True while the /loop cron is not proven registered (#461 marker)."""
     try:
@@ -479,6 +494,7 @@ def _gate_long_round(ws: Path, events: set) -> bool:
 GATES = {
     "always": _gate_always,
     "events_seen": _gate_events_seen,
+    "terminal_pending": _gate_terminal_pending,
     "long_round": _gate_long_round,
     "loop_unregistered": _gate_loop_unregistered,
     "session_dead": _gate_session_dead,

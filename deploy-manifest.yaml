@@ -59,7 +59,7 @@ files:
   - src: hooks/round_closure.py
     dest: .claude/hooks/round_closure.py
     kind: hook
-    sha256: a7d290d2a4919e754a2d0cedcd9dfef1054e9e1a1b37465e9b2bdd65553b8f27
+    sha256: 11d282fcb564db8c289676251c76ab801993fb9943a1d7d3667e1d141f71ac4a
   - src: hooks/rt_read_barrier.py
     dest: .claude/hooks/rt_read_barrier.py
     kind: hook
@@ -311,7 +311,7 @@ files:
   - src: scripts/claims_store.py
     dest: .claude/scripts/claims_store.py
     kind: scaffold
-    sha256: 1d99434b1cebc44fa0c1c6ef3a8fa7ce10a89e62d425e084729ee47552e27654
+    sha256: 678194e4b8a524f80489973bc263cd738336c1d94cbf028ce0bb9e6f4453f5cd
   - src: scripts/claims_view.py
     dest: .claude/scripts/claims_view.py
     kind: scaffold
@@ -871,7 +871,7 @@ files:
   - src: scripts/mechanism_scheduler.py
     dest: .claude/scripts/mechanism_scheduler.py
     kind: scaffold
-    sha256: 21b19473e4ea136f5690bf3e9cd5f6d2fb810f3a42a336bd93264b390216d711
+    sha256: 8140e8117c9757c476c1042ba484f0c673b4f71fb3e74101980bd02e49d85e56
   - src: scripts/method_families.py
     dest: .claude/scripts/method_families.py
     kind: scaffold
@@ -1051,7 +1051,7 @@ files:
   - src: scripts/register_proven_gate.py
     dest: .claude/scripts/register_proven_gate.py
     kind: scaffold
-    sha256: ad48eab8f79bd2dba0d67aca9e08fd7808243d1430c3a0e7f1f6a84a8d021852
+    sha256: 7a2a4a0c8601c1f8b9e52fc577f7a424cd9a2f1f9b7964e5ab4bac393e12c048
   - src: scripts/release_check_selfcheck.py
     dest: .claude/scripts/release_check_selfcheck.py
     kind: scaffold
@@ -1727,7 +1727,7 @@ files:
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
-    sha256: 2e0d535bdf9262127a43ccf5a816cbd04c59f2603cf5e6275e4c8aec6595a7df
+    sha256: 300a470107aff40d68d8e221440c5f779074068038cb4ba3d3359f84919d5317
   - src: scripts/method_families.yaml
     dest: .claude/scripts/method_families.yaml
     kind: scaffold
