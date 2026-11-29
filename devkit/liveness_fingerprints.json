@@ -524,6 +524,57 @@
     "contains": "distill_attempt",
     "min": 1
    }
+  },
+  {
+   "id": "store-settlement-event",
+   "face": "the claims_store transition layer emits the settlement EVENT on every TERMINAL edge (#1104 fix 1 — wiring: claims_store.apply -> register_proven_gate.emit_settlements with actor claims_store:<event>; the write_guard Edit/Write face stays the second producer). Rows with action=claim_settled and actor claims_store:* prove a store-minted transition woke the bus",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "claim_settled"
+    },
+    "contains": "claims_store:",
+    "min": 1
+   }
+  },
+  {
+   "id": "terminal-sweep-pending",
+   "face": "the notes_rollup sweep runs on its OWN pending set (terminal claims lacking their rollup row), empty event batch included (#1104 fix 2 — wiring: mechanisms.yaml notes_rollup gate terminal_pending -> rollup.pending_terminal_claims). A rollup_sweep row proves the sweep FIRED (a pending claim was rolled up)",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "rollup_sweep"
+    },
+    "min": 1
+   }
+  },
+  {
+   "id": "orphan-sweep-loud",
+   "face": "the SubagentStop self-check scans the launch-stash namespace (#1104 fix 3 — wiring: hooks/round_closure._kernel_faces -> incremental_reward.sweep_orphan_launches; was CONVERGED-only). LOUD face: fires exactly when an orphan stash exists (a settle refusal or leftover) — one action=warn row naming the scan; silence on a clean namespace is the designed state, not a dead face",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "warn"
+    },
+    "contains": "sweep_orphan_launches",
+    "min": 1
+   }
+  },
+  {
+   "id": "qcell-settlement-banked",
+   "face": "the scalar settlement pass banks the #433 ladder credit into the matching Q cell at the deterministic stop face (#1104 orchestrator supplement — wiring: hooks/round_closure._kernel_faces -> settle_round_credit.run -> scalar._bank_q_cell_credit -> q_cells.observe_settlement, source=settlement; the tick-host credit_settle mechanism row stays). The Q-cell settlement row is the learning clock's tick — the row class measured at ZERO across the production fleet",
+   "ledger": "runs/experience.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "source": "settlement"
+    },
+    "contains": "q-cell-obs",
+    "min": 1
+   }
   }
  ]
 }

@@ -358,9 +358,8 @@ mechanisms:
     entry: scripts/rollup.py
     channel: tick
     trigger:
-      type: event
-      gate: events_seen
-      events: [settlement, stall, plan_review]
+      type: tick
+      gate: terminal_pending
     cost_class: cheap
     depth: mission
     argv: ["--sweep-terminal"]
@@ -369,9 +368,15 @@ mechanisms:
     description: >
       Mechanical notes-closure sweep (#762 K1a): every terminal claim gets
       its outcomes -> lessons -> notes-due -> checkpoint write loop.
-      H1 (autoresearch thin-base): default trigger flipped from tick to the
-      ledger event bus (settlement/stall/plan_review) — a sweep at tick
-      cadence re-swept terminal claims with no new settlements (wall tax).
+      H1 (autoresearch thin-base) originally flipped the trigger from tick
+      to the ledger event bus (a sweep at tick cadence re-swept terminal
+      claims with no new settlements — wall tax). #1104 measured the flip
+      starving the sweep: claims born terminal or settled out-of-band never
+      produce a claim_settled row, so the event gate never opened (24
+      workspaces, 1 ever swept). The gate is now the sweep's OWN pending
+      set (terminal claims lacking their rollup row): an empty event batch
+      runs too, and a fully-swept register costs one register read with no
+      subprocess — the wall tax stays dead, the starvation is gone.
 
   - name: think_seat
     entry: scripts/think_seat.py

@@ -53,6 +53,7 @@ except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -85,6 +86,12 @@ def _worker_outcome(ws, pending) -> str:
     mapped onto the settle vocabulary: done -> completed; the dispatch
     failure words ride as-is. Retried workers reopen suffixed logs
     (``worker-status-<claim>-<suffix>.md``) — the newest hit wins.
+    The dispatch face names the file by WORKER id
+    (``worker-status-w1.md`` for claim C-004), so the claim-named lookup
+    never matched and every outcome fail-opened to completed. Every status
+    file that BINDS the claim — the structured ``- claim: <claim>`` line
+    the status-sync contract makes the worker write — joins the
+    candidates; the newest file still wins across naming shapes.
     Fail-open: no pending step, an unreadable log, or an unknown token
     settles as completed."""
     if not pending:
@@ -97,6 +104,21 @@ def _worker_outcome(ws, pending) -> str:
         runs = ws / "runs"
         candidates = [runs / f"worker-status-{claim}.md"]
         candidates.extend(runs.glob(f"worker-status-{claim}-*.md"))
+        seen = {str(p) for p in candidates}
+        if claim:
+            binding = re.compile(
+                rf"^\s*(?:[-*]\s*)?claim:\s*{re.escape(claim)}\s*$",
+                re.MULTILINE)
+            for p in runs.glob("worker-status-*.md"):
+                if str(p) in seen:
+                    continue
+                try:
+                    if binding.search(
+                            p.read_text(encoding="utf-8",
+                                        errors="replace")):
+                        candidates.append(p)
+                except OSError:
+                    continue
         candidates = sorted(
             (p for p in candidates if p.is_file()),
             key=lambda p: p.stat().st_mtime, reverse=True)
@@ -306,6 +328,50 @@ def emit_settle_event(ws: Path, receipt) -> bool:
         return False
 
 
+def _terminal_bus_faces(ws: Path) -> None:
+    """The terminal-trigger-bus stop faces (the trigger-bus slice),
+    appended after the settle/wake faces in _kernel_faces — the stop is
+    the DETERMINISTIC beat that actually fires (subagent:stop rows),
+    where the sweep previously rode only convergence_check's CONVERGED
+    branch and the scalar settlement had only the LLM-discretionary
+    tick as host. Each face keeps its own fail-open cage: a bus
+    failure is one loud warn and never disturbs the subagent's own
+    stop path. Own function so _kernel_faces stays under the
+    complexity budget."""
+    # Trigger-bus fix: the orphan launch-stash sweep rides the
+    # DETERMINISTIC trigger — every SubagentStop self-check scans the
+    # namespace. It ran only in convergence_check's CONVERGED branch
+    # before, so a session that died mid-run (the measured shape:
+    # the worker torn down with the session, no SubagentStop, the stash
+    # pending forever) never swept. The settle face above already consumed
+    # the pending step, so what the sweep names is exactly what the settle
+    # could NOT consume (a refused legacy stash, a typed sibling, a
+    # foreign leftover) — read-only, ONE loud warn per orphan batch, the
+    # stash left intact (the seal's fail-closed ruling is untouched).
+    try:
+        with scripts_on_path():
+            from rlvr import incremental_reward as _ir1104
+            _ir1104.sweep_orphan_launches(ws)
+    except Exception as exc:  # noqa: BLE001 — the sweep never blocks
+        warn("round_closure_orphan_sweep", f"{type(exc).__name__}: {exc}")
+    # orchestrator supplement (R1 same-family gap): the scalar settlement
+    # pass rides the DETERMINISTIC stop face — settle_round_credit.run
+    # assembles the dispatch set from the terminal claims and settles the
+    # credit ladder + banks the q-cell settlement credit (source=settlement;
+    # the tick-host mechanism row credit_settle stays, gate always — the
+    # two hosts are idempotent behind scalar's settlement-presence guard).
+    # The measured production shape banked ZERO settlement-source rows
+    # because the only host was the LLM-discretionary tick; the stop is
+    # the beat that actually fires (subagent:stop rows). Fail-open cage.
+    try:
+        with scripts_on_path():
+            import settle_round_credit as _src1104
+            _src1104.run(ws)
+    except Exception as exc:  # noqa: BLE001 — settlement bookkeeping
+        # never disturbs the subagent's own stop path
+        warn("round_closure_credit_settle", f"{type(exc).__name__}: {exc}")
+
+
 def _kernel_faces(ws: Path, session_id: str = "",
                   agent_id: str = "") -> dict | None:
     """The production round-closure kernel faces (step settlement +
@@ -426,6 +492,12 @@ def _kernel_faces(ws: Path, session_id: str = "",
     # stream degrades to False + one canonical warn); a receipt-less
     # round is quiet — no synthetic row.
     emit_settle_event(ws, receipt)
+    # the terminal-trigger-bus stop faces (orphan sweep + scalar
+    # settlement credit) — hosted in _terminal_bus_faces (the
+    # fail-open cages and their full rationale live there), run right
+    # after the settle/wake faces so every reader below sees the
+    # post-sweep, post-bank state
+    _terminal_bus_faces(ws)
     # #769: the policy-state projection — ONE runs/policy-state.json per
     # round close, projected from the same plan receipts the dispatch
     # gate lands (candidates / admitted / chosen / posterior summary /
