@@ -3219,24 +3219,58 @@ def initialize(ws: Path, hooks_json: Path | None,
         print("kunglao-init: task-oracle.yaml registered "
               "(task_text pre-filled from the intake goal)")
 
+    # growth loop: produce + validate the oracle client BEFORE the case
+    # arming — the arming gate. A workspace without a registered client
+    # starves the cadence at client_not_registered (every armed case
+    # pends forever, the reward channel never produces a verdict), so
+    # init emits the scaffold instrument and the runner's own faces
+    # (load_client + probe_quality_gate) validate it before a single
+    # case is armed. Fail-open WARN: a refused client is loud and the
+    # arming stays shut (cases a dead instrument cannot run are never
+    # armed).
+    _client_validated = True
+    try:
+        from oracle_client_producer import produce_and_arm as _produce_arm
+        _pc = _produce_arm(ws)
+        _client_validated = bool(_pc["client"].get("validated"))
+        if _client_validated:
+            _arm_note = (_pc.get("arm") or {}).get("message") or ""
+            if _arm_note:
+                print(f"kunglao-init: oracle client produced + "
+                      f"{_arm_note} (growth loop)")
+            else:
+                print("kunglao-init: oracle client produced+validated "
+                      "(growth loop)")
+        else:
+            print(f"kunglao-init: WARN oracle client refused: "
+                  f"{_pc['client'].get('refusal')} — case arming stayed "
+                  f"shut (fail-closed)", file=sys.stderr, flush=True)
+    except Exception as _pc_exc:  # noqa: BLE001 — fail-open WARN
+        _client_validated = False
+        print(f"kunglao-init: WARN oracle client production failed "
+              f"({_pc_exc!r}) — case arming stayed shut (fail-closed)",
+              file=sys.stderr, flush=True)
+
     # #773 W1: the reward source — compile the intake anchors into armed
     # oracle cases (one per primary question). Without armed cases the
     # case posteriors never move (the live-workspace forensics: "no
     # armed oracle cases — case posteriors never move") and the RL loop
-    # is decorative. Fail-open WARN: an unexpected compile failure is
+    # is decorative. GATED on the produced client: a refused instrument
+    # arms nothing. Fail-open WARN: an unexpected compile failure is
     # loud here and the liveness gate (devkit) catches the gap at the
     # release tier; the anchors-blank refusal already happened above.
-    try:
-        from arm_oracle_cases import arm as _arm_cases
-        _arm_rc, _arm_msg = _arm_cases(ws)
-        if _arm_rc == 0:
-            print(f"kunglao-init: {_arm_msg} (#773 W1)")
-        else:
-            print(f"kunglao-init: WARN oracle-case arming declined: "
-                  f"{_arm_msg}", file=sys.stderr, flush=True)
-    except Exception as _arm_exc:  # noqa: BLE001 — fail-open WARN
-        print(f"kunglao-init: WARN oracle-case arming failed "
-              f"({_arm_exc!r})", file=sys.stderr, flush=True)
+    if _client_validated:
+        try:
+            from arm_oracle_cases import arm as _arm_cases
+            _arm_rc, _arm_msg = _arm_cases(ws)
+            if _arm_rc == 0:
+                print(f"kunglao-init: {_arm_msg} (#773 W1)")
+            else:
+                print(f"kunglao-init: WARN oracle-case arming declined: "
+                      f"{_arm_msg}", file=sys.stderr, flush=True)
+        except Exception as _arm_exc:  # noqa: BLE001 — fail-open WARN
+            print(f"kunglao-init: WARN oracle-case arming failed "
+                  f"({_arm_exc!r})", file=sys.stderr, flush=True)
 
     # #412: the exit message lists what init did (scaffold + env + type) and
     # does NOT summarize sample content (no sample= in the output).

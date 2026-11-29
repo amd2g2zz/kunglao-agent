@@ -232,6 +232,27 @@ _register(
           "independent verification at the loop level (outcome rows land as "
           "OUTCOME records)",
           "orchestrator"),
+    # the growth loop (RC4): the verify instrument grows mid-run. A claim
+    # that became a judgeable sub-goal (stage milestone / promotion gate
+    # passed) with no armed case targeting its question is an unmeasured
+    # verdict. mint_oracle is MODEL-AUTHORED (the anti-counterfeit
+    # stance: the case YAML carries the quantified verification
+    # contract); the machine only validates (admission + the runner's
+    # structural law) and arms — never auto-minting.
+    _spec("mint_oracle", ORCHESTRATION, 5,
+          "a judgeable sub-goal with no instrument (a claim whose "
+          "promotion gate passed / stage milestone reached, whose "
+          "answers_question no armed case targets — the pending surface "
+          "non-empty)",
+          "instrument construction — an armed case makes the verdict "
+          "mechanical (the #301 quantified verification contract); the "
+          "authored doc itself proves nothing",
+          "orchestrator",
+          references=("scripts/mint_oracle_case.mint (validate + arm — "
+                      "the #301 admission and the runner structural law "
+                      "are the gate)",
+                      "scripts/mint_oracle_case.pending (the trigger "
+                      "surface — judgeable sub-goals without cases)")),
     _spec("deepen", ORCHESTRATION, 6,
           "an identified obstacle: mint the +3 obstacle claim with a walked "
           "target/attack-surface ladder",
@@ -375,6 +396,26 @@ _register(
           "trigger, never a substitute for taking it",
           "orchestrator (policy tier)",
           settleable=True),
+    # the growth loop (RC4): the register grows mid-run. mint_claim mints
+    # a situational unknown the plan did not anticipate (the trigger
+    # surface computes the un-minted set: a BLOCKED decision, a promoted
+    # obstacle, a newly recorded unknown — the machine validates and
+    # books entropy, the model authors the question).
+    _spec("mint_claim", POLICY, 3,
+          "an un-minted situational unknown (the pending surface "
+          "non-empty: convergence BLOCKED on an unknown, an obstacle "
+          "promoted, or a newly recorded unknown) — mint the OPEN "
+          "epistemic claim with its promotion gate",
+          "none (construction) — an epistemic claim is a priced "
+          "candidate (entropy fields at mint), never evidence; idempotent "
+          "by pq_id so re-proposal mints nothing",
+          "orchestrator (policy tier)",
+          references=("scripts/plan_epistemics.mint (the machine face: "
+                      "register append + PQ seeding + entropy "
+                      "bookkeeping — reused)",
+                      "scripts/plan_epistemics.pending_mint (the "
+                      "trigger surface — the un-minted unknown set)"),
+          settleable=True),
     # ---- strategic level: the route choice (the 2026-09-20 ruling) ----
     _spec("fight", STRATEGIC, 12,
           "obstacle identified + the capability-disproof ladder walkable "
@@ -404,7 +445,7 @@ _register(
           references=("rule 14 tool creation", "tools/_INDEX.yaml registration")),
 )
 
-assert len(ACTIONS) == 29, "the vocabulary is exactly 9 + 11 + 6 + 3"
+assert len(ACTIONS) == 31, "the vocabulary is exactly 9 + 12 + 7 + 3"
 
 
 def actions_of(level: str) -> list[ActionSpec]:

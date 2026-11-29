@@ -572,6 +572,69 @@ def _next_free_id_fn(existing: list[dict]):
     return next_id
 
 
+def pending_mint(ws: Path) -> list[dict]:
+    """The growth trigger surface: derived situational unknowns no
+    existing claim's answers_question covers yet. EMPTY means nothing
+    owed — the idempotent-RED state (zero unknowns -> zero minting).
+    Fail-open: an unreadable register derives from zero claims (every
+    derived unknown pends); a derivation fault degrades to []."""
+    ws = Path(ws)
+    try:
+        target_class = detect_target_class(ws)
+        unknowns = derive_must_master(target_class, {})
+        if not unknowns:
+            return []
+        existing: list[dict] = []
+        reg_path = ws / "claim-register.yaml"
+        if reg_path.is_file():
+            existing = claims_of(load_register_doc(ws)[0])
+        covered = {str(c.get("answers_question") or "").strip()
+                   for c in existing}
+        return [u for u in unknowns
+                if str(u.get("pq_id") or "").strip() not in covered]
+    except Exception as exc:  # noqa: BLE001 — a trigger surface never
+        # blocks the loop (the convergence/canonical warn contract)
+        warn("pending_mint", f"{type(exc).__name__}: {exc}")
+        return []
+
+
+def mint(ws: Path, unknowns: list[dict] | None = None) -> dict:
+    """THE growth-loop mint face (the action machine side): mint the
+    given situational unknowns — model-proposed or, by default, the
+    derived MUST-MASTER set — as epistemic claims with their promotion
+    gates, entropy fields at mint time (pq_id idempotent, the seeded
+    ledger reusing seed_situational_pqs). A proposed unknown without a
+    real competitor set (fewer than TWO candidates) is refused loudly:
+    a one-candidate question is not a question. Returns
+    {target_class, minted, refused, report}."""
+    ws = Path(ws)
+    target_class = detect_target_class(ws)
+    if unknowns is None:
+        unknowns = derive_must_master(target_class, {})
+    proposed: list[dict] = []
+    refused: list[dict] = []
+    for u in unknowns or []:
+        pq_id = str((u or {}).get("pq_id") or "").strip()
+        cands = {str(k): float(v)
+                 for k, v in ((u or {}).get("candidates") or {}).items()}
+        if not pq_id:
+            refused.append({"pq_id": "", "reason": "pq_id-empty"})
+            continue
+        if len(cands) < 2:
+            refused.append({
+                "pq_id": pq_id,
+                "reason": (f"competitor-set-too-small: {len(cands)} "
+                           f"candidate(s) — a situational unknown names a "
+                           f"real question only with >=2 candidates")})
+            continue
+        proposed.append(u)
+    if not proposed:
+        return {"target_class": target_class, "minted": [],
+                "refused": refused, "report": []}
+    summary = _mint_unknowns(ws, target_class, proposed)
+    return dict(summary, refused=refused)
+
+
 def mint_workspace(ws: Path) -> dict:
     """Detect target class -> derive MUST-MASTER unknowns -> mint epistemic
     claims into claim-register.yaml -> seed situational PQs into
@@ -582,6 +645,15 @@ def mint_workspace(ws: Path) -> dict:
     unknowns = derive_must_master(target_class, {})
     if not unknowns:
         return {"target_class": target_class, "minted": [], "report": []}
+    return _mint_unknowns(ws, target_class, unknowns)
+
+
+def _mint_unknowns(ws: Path, target_class: str | None,
+                   unknowns: list[dict]) -> dict:
+    """The shared mint core (the CLI face and the growth-loop action
+    face land here): register append + family binding + PQ seeding +
+    the tagged batch event. Idempotent by pq_id end to end."""
+    ws = Path(ws)
     reg_path = ws / "claim-register.yaml"
     existing: list[dict] = []
     if reg_path.is_file():
@@ -641,15 +713,50 @@ def mint_workspace(ws: Path) -> dict:
     return {"target_class": target_class, "minted": minted, "report": report}
 
 
+def _main_mint_file(a) -> int:
+    """The --mint-file channel: read the model-proposed unknowns (a JSON
+    list) and mint them into the named workspace."""
+    ws_s, _, file_s = a.mint_file.partition(",")
+    try:
+        unknowns = json.loads(Path(file_s).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"plan_epistemics: refused --mint-file: {exc}",
+              file=sys.stderr)
+        return 2
+    if not isinstance(unknowns, list):
+        print("plan_epistemics: refused --mint-file: the file must "
+              "hold a JSON list of unknowns", file=sys.stderr)
+        return 2
+    summary = mint(Path(ws_s), unknowns)
+    if a.json:
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+    else:
+        for c in summary["minted"]:
+            print(f"MINTED: {c['id']} epistemic "
+                  f"answers_question={c['answers_question']}")
+        for r in summary.get("refused") or []:
+            print(f"REFUSED: {r.get('pq_id')}: {r.get('reason')}")
+        if not summary["minted"]:
+            print("OK: nothing minted (idempotent, refused, or empty)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description="plan_epistemics — mint situational unknowns as "
                     "epistemic claims and seed their PQs (issue 250)")
     ap.add_argument("--mint", metavar="WORKSPACE",
                     help="derive + mint + seed for this workspace")
+    ap.add_argument("--mint-file", metavar="WORKSPACE,JSON_FILE",
+                    help="mint the model-proposed unknowns in JSON_FILE "
+                         "(a list of {pq_id, question, candidates, "
+                         "promotion_gate}) into WORKSPACE — the "
+                         "growth-loop action's invocation channel")
     ap.add_argument("--json", action="store_true",
                     help="machine-readable output")
     a = ap.parse_args(argv)
+    if a.mint_file:
+        return _main_mint_file(a)
     if a.mint:
         summary = mint_workspace(a.mint)
         if a.json:

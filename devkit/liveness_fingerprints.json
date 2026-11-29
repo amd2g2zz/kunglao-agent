@@ -575,6 +575,42 @@
     "contains": "q-cell-obs",
     "min": 1
    }
+  },
+  {
+   "id": "client-produced-armed",
+   "face": "init produced + validated the oracle client BEFORE arming (the growth loop's client producer — scripts/oracle_client_producer.produce_and_arm via kunglao-init; the arming gate: a refused instrument arms nothing). The row proves the cadence's prerequisite exists: a registered, loadable implementation-under-test",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "oracle_client_produced"
+    },
+    "min": 1
+   }
+  },
+  {
+   "id": "mint-claim-fired",
+   "face": "the growth loop minted a situational unknown as an epistemic claim (plan_epistemics.mint — the mint-claim action's machine face; pq_id idempotent, entropy fields at mint). The row proves the claim register GREW mid-run (the CLI-only mint_workspace precedent never fired in the loop)",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "epistemic_claims_minted"
+    },
+    "min": 1
+   }
+  },
+  {
+   "id": "mint-oracle-armed",
+   "face": "a model-authored oracle case was admitted and armed by the machine (mint_oracle_case.mint — the mint-oracle action's machine face; the #301 admission plus the runner structural law validate, the machine never authors). The row proves the case bank GREW mid-run",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "oracle_case_minted"
+    },
+    "min": 1
+   }
   }
  ]
 }

@@ -2603,6 +2603,19 @@ def decide(workspace: Path, *, emit_snapshot: bool = True) -> dict:
             decision["oracle_case_errors"] = _case_errors
     except Exception as exc:  # noqa: BLE001 — advisory read face, never the verdict
         warn("oracle_case_errors", f"{type(exc).__name__}: {exc}")
+    # the growth trigger surface (conditional key — the byte-frozen
+    # anchors rule): a BLOCKED decision with un-minted situational
+    # unknowns carries the mint-claim trigger rows; any other decision
+    # (or a clean pending set) leaves the key ABSENT. Visibility only —
+    # the mint action is the orchestrator's authored choice, the
+    # machine never mints on its own. A pure read; a failure inside it
+    # leaves one rate-limited warning.
+    try:
+        _mint_rows = mint_pending_surface(workspace)
+        if _mint_rows and decision["decision"] == "BLOCKED":
+            decision["mint_pending"] = _mint_rows
+    except Exception as exc:  # noqa: BLE001 — advisory read face, never the verdict
+        warn("mint_pending", f"{type(exc).__name__}: {exc}")
     # emit_snapshot=False (resume's #466 read-only contract) must quiesce
     # the #51 always-on recording too: signals are computed and attached
     # identically, but the value/rho persistence stays off (#51 regression:
@@ -2614,6 +2627,20 @@ def decide(workspace: Path, *, emit_snapshot: bool = True) -> dict:
         _emit_oracle_case_error_events(workspace,
                                        result.get("oracle_case_errors"))
     return result
+
+
+def mint_pending_surface(workspace: Path) -> list[dict]:
+    """The growth-loop trigger surface: the workspace's un-minted
+    situational unknowns (plan_epistemics.pending_mint — derived
+    MUST-MASTER unknowns no claim's answers_question covers). [] is the
+    clean no-growth verdict. A pure read; faults degrade to [] (the
+    surface never blocks the decision)."""
+    try:
+        import plan_epistemics
+        return plan_epistemics.pending_mint(Path(workspace))
+    except Exception as exc:  # noqa: BLE001 — advisory read face
+        warn("mint_pending_surface", f"{type(exc).__name__}: {exc}")
+        return []
 
 
 def _oracle_case_errors(workspace: Path) -> list[dict]:

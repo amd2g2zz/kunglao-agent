@@ -62,8 +62,16 @@ def test_frontmatter_has_all_four_precision_subfields(tmp_path):
     file's frontmatter mirrors all four sub-fields verbatim."""
     ws = tmp_path / "ws"
     ws.mkdir()
-    _write_register(ws, [_claim("C-1")])
+    _write_register(ws, [_claim("C-1"),
+                         {**_claim("C-1b"),
+                          "statement": _claim("C-1")["statement"]}])
     _record(ws, "C-1", tp={
+        "tool": "ghidra.decompile",
+        "error_signature": "Cannot LE",
+        "family": "ghidra.script",
+        "unit": "function",
+    })
+    _record(ws, "C-1b", tp={
         "tool": "ghidra.decompile",
         "error_signature": "Cannot LE",
         "family": "ghidra.script",
@@ -86,8 +94,13 @@ def test_frontmatter_default_stage_is_draft(tmp_path):
     """Every freshly-written lesson starts at stage=draft (nursery model)."""
     ws = tmp_path / "ws"
     ws.mkdir()
-    _write_register(ws, [_claim("C-2")])
+    _write_register(ws, [_claim("C-2"),
+                         {**_claim("C-2b"),
+          "statement": _claim("C-2")["statement"]}])
     _record(ws, "C-2", tp={
+        "tool": "x", "error_signature": "y", "family": "z", "unit": "attempt",
+    })
+    _record(ws, "C-2b", tp={
         "tool": "x", "error_signature": "y", "family": "z", "unit": "attempt",
     })
     lib = tmp_path / "lib"
@@ -149,8 +162,14 @@ def test_promoted_lesson_keeps_precision(tmp_path):
     import failure_analysis_gate as fag  # noqa: E402
     ws = tmp_path / "ws"
     ws.mkdir()
-    _write_register(ws, [_claim("C-6")])
+    _write_register(ws, [_claim("C-6"),
+                         {**_claim("C-6b"),
+          "statement": _claim("C-6")["statement"]}])
     _record(ws, "C-6", tp={
+        "tool": "frida.attach", "error_signature": "ENOENT",
+        "family": "process.attach", "unit": "attempt",
+    })
+    _record(ws, "C-6b", tp={
         "tool": "frida.attach", "error_signature": "ENOENT",
         "family": "process.attach", "unit": "attempt",
     })

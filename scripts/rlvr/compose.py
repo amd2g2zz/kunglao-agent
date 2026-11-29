@@ -84,6 +84,12 @@ SEGMENT_STRATEGY = "strategy"
 # evidence threshold: below this many settled rows in the cell, inject
 # NOTHING (cold start is silence, not noise)
 DEFAULT_N_MIN = 2
+# the experience-curation floor (the RC4 minimal rule): a candidate card
+# promotes into the injection bank only with >= CARD_MIN_BACKING_ROWS
+# independent settled observations behind it — the SAME fixed constant
+# the multi-signal doctrine and DEFAULT_N_MIN already use (no tunable
+# parameter enters; the graded funnel is a later wave).
+CARD_MIN_BACKING_ROWS = 2
 # injection budget: at most this many cards ride one strategy object
 DEFAULT_TOP_K = 4
 # settlements a card stays fresh without re-derivation
@@ -425,8 +431,12 @@ def refresh_cards(ws, *, tick: int) -> dict:
     success_recipe groups. Each group mints ONE template card backed by
     all its rows; a previously hand-minted card for the same group but
     with different content is superseded (v2 replaces v1, history kept);
-    identical content refreshes in place (re-derive face). Returns
-    {"minted", "refreshed", "superseded", "rejected"}."""
+    identical content refreshes in place (re-derive face). The
+    curation floor: a group holding fewer than CARD_MIN_BACKING_ROWS
+    independent settled observations is a CANDIDATE, never a promoted
+    card — it is held back (named in the summary), minting nothing.
+    Returns {"minted", "refreshed", "superseded", "rejected",
+    "held_back"}."""
     ws = Path(ws)
     rows = rl.settled(ws, kind="task")
     total = len(rl.settled(ws))
@@ -450,29 +460,52 @@ def refresh_cards(ws, *, tick: int) -> dict:
             entry["rules"].append(str(rules))
         entry["rows"].append(row)
 
-    out = {"minted": 0, "refreshed": 0, "superseded": 0, "rejected": []}
+    out = {"minted": 0, "refreshed": 0, "superseded": 0, "rejected": [],
+           "held_back": []}
     by_group: dict[tuple[str, str, str], str] = {}
     for (kind, family), entry in sorted(groups.items()):
-        text = _card_text(kind, family, entry["bands"], entry["rules"])
-        try:
-            card = mint_card(kind=kind, scope_fingerprint=fp,
-                             method_family=family, text=text,
-                             backing_refs=entry["refs"], minted_tick=tick,
-                             minted_settlements=total,
-                             backing_rows=entry["rows"])
-        except MintGateError as exc:
-            out["rejected"].append(f"{kind}/{family}: {exc}")
-            warn("refresh_cards", str(exc))
+        if len(entry["refs"]) < CARD_MIN_BACKING_ROWS:
+            out["held_back"].append(
+                f"{kind}/{family}: {len(entry['refs'])} observation(s) "
+                f"below the curation floor "
+                f"({CARD_MIN_BACKING_ROWS}) — candidate held back")
             continue
-        result = save_card(ws, card)
-        by_group[(kind, fp, family)] = card["id"]
-        if result["written"]:
-            out["minted"] += 1
-        elif result["refreshed"]:
-            out["refreshed"] += 1
+        _mint_group_card(ws, out, by_group, tick, total, fp,
+                         kind, family, entry)
 
     # supersession: any live card matching a derived group but carrying a
     # different (hand-written) text is replaced by the derived card
+    out["superseded"] = _supersede_hand_minted(ws, by_group)
+    return out
+
+
+def _mint_group_card(ws, out: dict, by_group: dict, tick: int, total: int,
+                     fp: str, kind: str, family: str, entry: dict) -> None:
+    """Mint ONE derived group card (the curation floor already passed):
+    gate -> save -> count. A mint-gate rejection is loud and counted."""
+    text = _card_text(kind, family, entry["bands"], entry["rules"])
+    try:
+        card = mint_card(kind=kind, scope_fingerprint=fp,
+                         method_family=family, text=text,
+                         backing_refs=entry["refs"], minted_tick=tick,
+                         minted_settlements=total,
+                         backing_rows=entry["rows"])
+    except MintGateError as exc:
+        out["rejected"].append(f"{kind}/{family}: {exc}")
+        warn("refresh_cards", str(exc))
+        return
+    result = save_card(ws, card)
+    by_group[(kind, fp, family)] = card["id"]
+    if result["written"]:
+        out["minted"] += 1
+    elif result["refreshed"]:
+        out["refreshed"] += 1
+
+
+def _supersede_hand_minted(ws, by_group: dict) -> int:
+    """Any live card matching a derived group but carrying a different
+    (hand-written) text is replaced by the derived card; history kept."""
+    superseded = 0
     for card in load_cards(ws):
         key = (str(card.get("kind")), str(card.get("scope_fingerprint")),
                str(card.get("method_family")))
@@ -480,8 +513,8 @@ def refresh_cards(ws, *, tick: int) -> dict:
         if derived_id and card["id"] != derived_id \
                 and not card.get("superseded_by"):
             if supersede_card(ws, card["id"], derived_id):
-                out["superseded"] += 1
-    return out
+                superseded += 1
+    return superseded
 
 
 # ------------------------------------------------------------- scheduling
@@ -994,7 +1027,62 @@ def _seam_sections(ws: Path, obj: dict) -> list[dict]:
                      f"signatures - verify earlier, honest verification "
                      f"restores baseline cadence"),
         })
+    sections.extend(_growth_sections(ws))
     return sections
+
+
+def _growth_sections(ws: Path) -> list[dict]:
+    """The growth loop's action-template nodes (conditional seam
+    sections, the open-predictions precedent): when the mint trigger
+    surfaces hold, ONE node per action carries its own authoring
+    template (what to propose, which machine face validates). A quiet
+    surface renders NOTHING — no placeholder, no header. Fail-open per
+    the seam contract: a leaf-face failure drops its node (loud warn),
+    never the strategy."""
+    out: list[dict] = []
+    try:
+        import plan_epistemics as _pe
+        rows = _pe.pending_mint(ws)
+        if rows:
+            qs = ", ".join(str(r.get("pq_id")) for r in rows[:4])
+            out.append({
+                "title": "mint-claim",
+                "body": (
+                    f"growth trigger: {len(rows)} situational unknown(s) "
+                    f"un-minted ({qs}). Take policy.mint_claim: propose "
+                    f"each unknown as {{pq_id, question, candidates (>=2 "
+                    f"real competitors), promotion_gate}} and run "
+                    f"plan_epistemics --mint-file <ws>,<json> — the "
+                    f"machine mints the OPEN epistemic claim, books the "
+                    f"entropy and refuses one-candidate questions "
+                    f"(idempotent by pq_id; re-proposal mints nothing)."),
+            })
+    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+        warn("compose.growth_mint_claim", f"{type(exc).__name__}: {exc}")
+    try:
+        import mint_oracle_case as _moc
+        rows = _moc.pending(ws)
+        if rows:
+            pqs = ", ".join(str(r.get("pq")) for r in rows[:4])
+            out.append({
+                "title": "mint-oracle",
+                "body": (
+                    f"growth trigger: {len(rows)} judgeable sub-goal(s) "
+                    f"with no instrument ({pqs}). Take "
+                    f"orchestration.mint_oracle: AUTHOR the case YAML "
+                    f"yourself (channel, target_pq, live hypothesis_ref "
+                    f"with update_map, expected+mutations, and the "
+                    f"verification 4-tuple: artifact/artifact_kind/"
+                    f"criterion/threshold/feeds_decision) and run "
+                    f"mint_oracle_case.py --ws <ws> --case-file <yaml> — "
+                    f"the machine validates (#301 admission + the "
+                    f"runner's structural law) and arms; it never "
+                    f"authors. Recomputing the trigger surface mints "
+                    f"nothing."),
+            })
+    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+        warn("compose.growth_mint_oracle", f"{type(exc).__name__}: {exc}")
+    return out
 
 
 def write_seam(ws, obj: dict) -> dict:
