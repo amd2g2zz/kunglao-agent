@@ -17,7 +17,7 @@ from rlvr import episode_pool, episode_settle, production_terminal as terminal
 
 def test_terminal_spans_have_correlated_start_end_and_real_reader(tmp_path):
     """FROZEN (trajectory freeze): the settlement span pair closes on the
-    refusal — start/failed under one trace, mission_terminal start/retry,
+    refusal -- start/failed under one trace, mission_terminal start/retry,
     and the operator reader reports the retried checkpoint with no
     episode."""
     ws = terminal_workspace(tmp_path)
@@ -83,7 +83,7 @@ def test_span_alone_cannot_close_the_link(tmp_path, monkeypatch):
 
 def test_span_write_failure_preserves_real_settlement(tmp_path):
     """FROZEN (trajectory freeze): with the span sink unwritable the
-    settlement refusal still fires, cleanly, every time — no episode is
+    settlement refusal still fires, cleanly, every time -- no episode is
     ever written behind the frozen face."""
     ws = terminal_workspace(tmp_path)
     (ws / "runs" / "face-spans.jsonl").mkdir()

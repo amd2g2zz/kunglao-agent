@@ -34,7 +34,7 @@ def test_notes_internal_read_failure_blocks_and_recovers(tmp_path, content):
     assert ledger.read(ws) == before
     queue.rmdir() if content is None else queue.unlink()
     # FROZEN (trajectory freeze): with the notes gate repaired the Stop
-    # proceeds to the settlement face, which refuses service — the
+    # proceeds to the settlement face, which refuses service -- the
     # durable part that remains is the stable retried record.
     assert invoke_stop(ws, profile=tmp_path / "profile").returncode == 2
     checkpoint = terminal.inspect(ws)["checkpoint"]
@@ -86,7 +86,7 @@ def test_existing_credit_seal_failure_blocks_without_replacing_evidence(
 
 def test_real_stop_rejects_swallowed_q_cell_repair_failure_then_recovers(tmp_path, monkeypatch):
     """FROZEN (trajectory freeze): the settlement face refuses before the
-    credit pass, so the injected bank failure is unreachable — the Stop
+    credit pass, so the injected bank failure is unreachable -- the Stop
     still refuses, the stripped evidence stays stripped, and the refusal
     is stable across Stops."""
     ws = _armed_workspace(tmp_path, monkeypatch)

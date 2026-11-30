@@ -487,7 +487,7 @@ def test_claim_keyed_transition_is_counted_unbound_not_propensity_less(tmp_path,
 
     assert report['decisions'] == 0
     # FROZEN (trajectory freeze): the transition face refuses service,
-    # so no transition rows exist and nothing reaches any OPE gate —
+    # so no transition rows exist and nothing reaches any OPE gate --
     # the unbound-method-probability ledger stays at zero.
     assert report['skipped_unbound_method_probability'] == 0
     assert report['skipped_no_propensity'] == 0
