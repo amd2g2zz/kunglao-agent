@@ -211,6 +211,13 @@ CREDIT_KIND_STEP_CALIBRATION = "step_calibration"
 #: the step-residual semantics — the two kinds share one definition so the fold,
 #: the EMA exclusion, the append boundary and the mass read cannot drift.
 CREDIT_KIND_CREDIT_AMENDMENT = "credit_amendment"
+#: the judge capped-bonus face (script-primary reward + judge extra
+#: bonus): a dense positive observation folded exactly like step
+#: credit — (c, 1−c) per grading — that JOINS the residual operand so
+#: the claim-terminal calibration still lands the cumulative mass on
+#: the oracle-anchored ladder value. It owns no settlement mass of its
+#: own: the terminal round-credit bank must never be pre-empted by it.
+CREDIT_KIND_JUDGE_BONUS = "judge_bonus"
 SIGNED_CREDIT_KINDS = (CREDIT_KIND_STEP_CALIBRATION,
                        CREDIT_KIND_CREDIT_AMENDMENT)
 
@@ -1986,8 +1993,10 @@ def banked_mass(ws, dispatch_id: str) -> tuple[float, float, int] | None:
             c = _credit_of(row)
             if c is None:
                 continue
-            if str(row.get("credit_kind") or "") == CREDIT_KIND_STEP:
-                continue          # step mass: step_credit_totals owns it
+            if str(row.get("credit_kind") or "") in (
+                    CREDIT_KIND_STEP, CREDIT_KIND_JUDGE_BONUS):
+                continue          # step/bonus mass: step_credit_totals
+                                  # owns that leg
             if not _admits_to_posterior(row):
                 continue          # verification: never banked, never read
             if not attribution_consistent(row):
@@ -2195,6 +2204,43 @@ def observe_step_calibration(ws, dispatch_id: str, credit, *,
                 "credit_kind": kind, "beta_updated": False}
 
 
+def observe_judge_bonus(ws, dispatch_id: str, credit, *,
+                        reason: str | None = None) -> dict:
+    """The judge capped-bonus bank: ONE dense observation keyed on the
+    dispatch the bonus rides (the arm_key join — the credit lands in
+    the arm cell the dispatch opened).
+
+    Matches the claim's pending dispatch row through the shared face
+    (the honest gap when none exists — a bonus without a matchable
+    dispatch never fabricates a cell) and appends a settlement-source
+    row marked ``credit_kind: "judge_bonus"``. The fold admits it as a
+    dense observation exactly like step credit; the claim-terminal
+    residual sums it (``step_credit_totals`` includes the kind) so the
+    calibration lands the cumulative mass on the ladder value — bonus
+    inside the cap cannot push the terminal past the oracle lock.
+    Fail-open: telemetry never breaks the settle that called it."""
+    did = str(dispatch_id or "")
+    kind = CREDIT_KIND_JUDGE_BONUS
+    try:
+        match = _match_pending_dispatch(ws, did)
+        if match is None:
+            warn("q_cells.observe_judge_bonus",
+                 f"no pending dispatch row for {did!r} — bonus not banked "
+                 f"(the honest gap)")
+            return {"appended": False, "matched": False,
+                    "reason": "unmatched", "dispatch_id": did,
+                    "credit_kind": kind, "beta_updated": False}
+        out = _bank_matched(ws, did, match, credit, kind=kind, reason=reason)
+        return out
+    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+        warn("q_cells.observe_judge_bonus",
+             f"{type(exc).__name__}: {exc}")
+        return {"appended": False, "matched": False,
+                "reason": f"error:{type(exc).__name__}",
+                "dispatch_id": did,
+                "credit_kind": kind, "beta_updated": False}
+
+
 def step_credit_totals(ws, dispatch_id: str) -> tuple[float, int]:
     """#712: (Σ credit, n rows) over the step rows whose credit actually
     became FOLD MASS for this identity — the claim-terminal
@@ -2208,7 +2254,10 @@ def step_credit_totals(ws, dispatch_id: str) -> tuple[float, int]:
     band-interaction finding); above the band a full observation. A row
     whose sampler attribution is incoherent is refused by the fold, so
     it is refused here too (the attribution admission mirrors the
-    fold).
+    fold). The judge capped-bonus kind joins the operand: bonus rows
+    fold as dense observations exactly like step rows, so the operand
+    and the fold must agree or the terminal would land past the ladder
+    value (the oracle lock).
     Fail-open: an unreadable log reports (0.0, 0) so the settlement
     takes the legacy face rather than a fabricated correction."""
     did = str(dispatch_id or "")
@@ -2217,7 +2266,8 @@ def step_credit_totals(ws, dispatch_id: str) -> tuple[float, int]:
         for row in _seal.trusted_rows(JSONLQStore(ws).observations(),
                                       op="q_cells.step_totals"):
             if not isinstance(row, dict) \
-                    or str(row.get("credit_kind") or "") != CREDIT_KIND_STEP:
+                    or str(row.get("credit_kind") or "") not in (
+                        CREDIT_KIND_STEP, CREDIT_KIND_JUDGE_BONUS):
                 continue
             if not (did and (str(row.get("claim") or "") == did
                              or str(row.get("dispatch_id") or "") == did)):

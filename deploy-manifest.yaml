@@ -1383,7 +1383,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: 14db195a11efd79f61abf611b387215129a722be197b2c206859f96369b773e9
+    sha256: 4f69ad85796b4cdfe6cd6e3c8d121856f5ab5ff4a24432aa701ecc570457cd31
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold
@@ -1415,7 +1415,7 @@ files:
   - src: scripts/rlvr/consolidated_ledger.py
     dest: .claude/scripts/rlvr/consolidated_ledger.py
     kind: scaffold
-    sha256: 3ac98e3f7d1ef7a539278df84912cc206e6e901db78be5c80d74cba53d7caf7a
+    sha256: 3c8b013a528648fdb5521d025cd7bde7b3c19d53994c6294c633ced90c67ceea
   - src: scripts/rlvr/constants_ref.py
     dest: .claude/scripts/rlvr/constants_ref.py
     kind: scaffold
@@ -1504,6 +1504,10 @@ files:
     dest: .claude/scripts/rlvr/invariants.py
     kind: scaffold
     sha256: dfc7ca96290d80980fbfc6e1ed4acb60800c128fbcb193246f0824bdf45446dd
+  - src: scripts/rlvr/judge_bonus.py
+    dest: .claude/scripts/rlvr/judge_bonus.py
+    kind: scaffold
+    sha256: 709daba21264cd444cc31ebbcf492030aadd9b73ae222803c7f49870211a3f85
   - src: scripts/rlvr/key_freeze.py
     dest: .claude/scripts/rlvr/key_freeze.py
     kind: scaffold
@@ -1611,7 +1615,7 @@ files:
   - src: scripts/rlvr/q_cells.py
     dest: .claude/scripts/rlvr/q_cells.py
     kind: scaffold
-    sha256: 23517553ef39dd9db91bba0b29b23333f5a4e568446dad47b94fb25d81b4a321
+    sha256: eb450083a80347086c828a14b804a1f96e461e58c34e7db6c37d1a04639f8b8f
   - src: scripts/rlvr/recipe_arms.py
     dest: .claude/scripts/rlvr/recipe_arms.py
     kind: scaffold
