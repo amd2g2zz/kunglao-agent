@@ -56,26 +56,36 @@ def test_armed_production_stop_banks_dispatch_credit_once(tmp_path, monkeypatch)
         "task_text": "what is the sample's behaviour chain?",
         "workspace_path": str(ws),
         "open_items": [{"id": "OC-1", "closed_by": claim}]}))
+    settled = q_cells.cell_posterior(q_cells.fold(q_cells.default_store(ws), gamma=1),
+                                     sig, family, arm_key=ak)
+    assert settled != before, "the claim-level legs bank before the Stop"
+    receipts_at_settled = receipts()
     stopped = invoke_stop(ws, profile=profile)
-    assert stopped.returncode == 0, (stopped.stdout, stopped.stderr)
-    assert len(episode_pool.list_episodes(ws)) == 1
+    assert stopped.returncode == 2, (stopped.stdout, stopped.stderr)
+    assert "TERMINAL_SETTLEMENT_RETRY" in stopped.stdout
+    assert "MissionSettleFrozen" in stopped.stdout
+    assert len(episode_pool.list_episodes(ws)) == 0
     after = q_cells.cell_posterior(q_cells.fold(q_cells.default_store(ws), gamma=1),
                                    sig, family, arm_key=ak)
-    assert after != before, "production Stop never banked Q-cell credit"
+    assert after == settled, "the frozen mission stop banks nothing further"
     decisions_after = receipts()
-    assert any(a["family"] != b["family"] for a, b in
-               zip(decisions_before, decisions_after))
+    def _masses(decisions):
+        return sorted((receipt["family"], cand["alpha"], cand["beta"])
+                      for receipt in decisions
+                      for cand in [receipt["candidates"][receipt["family"]]])
+    assert _masses(decisions_after) == _masses(receipts_at_settled), \
+        "the posterior mass is frozen even though the round seed moves"
     (ws / "runs" / "production-learning-decisions.json").write_text(
         __import__("json").dumps({"before": decisions_before, "after": decisions_after}))
     observations = cl.read(ws, "experience", schema_prefix="q-cell-obs")
     credit = [r for r in observations if r.get("source") == "settlement"]
-    assert credit and all(r["dispatch_id"] == dispatched["journal_id"] for r in credit)
-    round_rows = [r for r in cl.read(ws, "settlement", schema_prefix="rollout-ledger")
-                  if r.get("kind") == "round_credit"]
-    assert round_rows and all(seal.verify_row(r)[0] for r in round_rows)
+    assert credit and all(r["dispatch_id"] == dispatched["journal_id"]
+                          for r in credit), \
+        "the claim-level bank is the only settlement source"
     H.close_round(ws, claim, "maker-session")
     again = invoke_stop(ws, profile=profile)
-    assert again.returncode == 0, again.stdout
+    assert again.returncode == 2, again.stdout
+    assert "TERMINAL_SETTLEMENT_RETRY" in again.stdout
     assert q_cells.cell_posterior(q_cells.fold(q_cells.default_store(ws), gamma=1),
-                                 sig, family, arm_key=ak) == after
-    assert len(episode_pool.list_episodes(ws)) == 1
+                                 sig, family, arm_key=ak) == settled
+    assert len(episode_pool.list_episodes(ws)) == 0

@@ -704,32 +704,48 @@ def _completing_mission_with_unattributed_knowledge(tmp_path: Path) -> Path:
 
 def test_production_stop_names_claims_whose_revocation_is_unavailable(
         tmp_path, capsys):
-    """The terminal path is the only reader of the settle pass's
-    ``case_revocations_unavailable``: the terminal record, one event per
-    claim and the console warn are what make the kept stale knowledge
-    visible."""
+    """FROZEN (trajectory freeze): the mission settlement refuses before
+    any pass runs, so the revocation-unavailable visibility chain is
+    unreachable — what remains pinned is the refusal's own shape: the
+    record is retried with the freeze named, and the stale knowledge is
+    untouched (no event, no console warn, no state corruption)."""
+    import pytest
+
     from rlvr import production_terminal
+    from rlvr.episode_settle import MissionSettleFrozen
 
     ws = _completing_mission_with_unattributed_knowledge(tmp_path)
 
-    assert production_terminal.settle_stop(ws)["status"] == "completed"
+    with pytest.raises(MissionSettleFrozen):
+        production_terminal.settle_stop(ws)
 
     record = json.loads((ws / "runs" / "production-terminal.json").read_text(encoding="utf-8"))
-    assert record["case_revocations_unavailable"] == ["C-001"]
-    assert [row["claim"] for row in _events(ws, "case_revocation_unavailable")] == ["C-001"]
-    assert any("WARN" in line and "C-001" in line
-               for line in capsys.readouterr().err.splitlines())
+    assert record["status"] == "retry"
+    assert "MissionSettleFrozen" in (record.get("reason") or "")
+    assert _events(ws, "case_revocation_unavailable") == []
+    assert "C-001" not in capsys.readouterr().err
 
 
 def test_unavailable_revocation_is_reported_once_across_stops(tmp_path):
+    """FROZEN (trajectory freeze): every Stop meets the same stable
+    refusal — the record stays one retried row, nothing accumulates and
+    no episode is written behind the frozen face."""
+    import pytest
+
     from rlvr import production_terminal
+    from rlvr.episode_settle import MissionSettleFrozen
 
     ws = _completing_mission_with_unattributed_knowledge(tmp_path)
 
-    stops = [production_terminal.settle_stop(ws)["status"] for _ in range(2)]
+    for _ in range(2):
+        with pytest.raises(MissionSettleFrozen):
+            production_terminal.settle_stop(ws)
 
-    assert stops == ["completed", "completed"]
-    assert [row["claim"] for row in _events(ws, "case_revocation_unavailable")] == ["C-001"]
+    record = json.loads((ws / "runs" / "production-terminal.json").read_text(encoding="utf-8"))
+    assert record["status"] == "retry"
+    assert "MissionSettleFrozen" in (record.get("reason") or "")
+    assert not (ws / "episodes").exists() or not any(
+        (ws / "episodes").rglob("*.md"))
 
 
 # ---------- 11. an unreadable knowledge store through the real entry ---------

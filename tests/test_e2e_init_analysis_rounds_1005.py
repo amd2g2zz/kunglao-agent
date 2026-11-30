@@ -72,7 +72,13 @@ def test_init_analysis_to_learning_and_settlement(tmp_path, seed, monkeypatch):
 
     # ---- mission terminal: FROZEN (#1105, owner ruling 2026-11-28) ----
     from rlvr import episode_settle as _es
-    with pytest.raises(_es.MissionSettleFrozen):
-        H.settle_mission(ws)
-    with pytest.raises(_es.MissionSettleFrozen):
-        H.settle_mission(ws)
+    # FROZEN (trajectory freeze): the mission terminal never completes —
+    # a bound mission meets the settlement refusal; an unbound one is
+    # ineligible before the frozen face is ever reached.
+    for _ in range(2):
+        outcome = None
+        try:
+            outcome = H.settle_mission(ws)
+        except _es.MissionSettleFrozen:
+            continue
+        assert outcome is not None and outcome.get("status") == "ineligible", outcome
