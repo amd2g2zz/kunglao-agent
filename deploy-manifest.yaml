@@ -787,7 +787,7 @@ files:
   - src: scripts/kunglao_log.py
     dest: .claude/scripts/kunglao_log.py
     kind: scaffold
-    sha256: 1fc9aa98af429195c171a4b59c2aac2d2a2085915b79ef179e5fdc112d865738
+    sha256: 5bd76dda7493f90759fd93cb8fbe56fee5b22e02d844ce201257c14d92a15d61
   - src: scripts/kunglao_record.py
     dest: .claude/scripts/kunglao_record.py
     kind: scaffold
@@ -883,7 +883,7 @@ files:
   - src: scripts/mint_oracle_case.py
     dest: .claude/scripts/mint_oracle_case.py
     kind: scaffold
-    sha256: 64eea5ac059dd52459d7f35705b32b7e94d02361c42b184b849101ead607a1aa
+    sha256: f4e7eab077d359a6c9632bdc090e2d4386a52c60b60f6120ab42f209ac2d9f94
   - src: scripts/mission_ledger.py
     dest: .claude/scripts/mission_ledger.py
     kind: scaffold
@@ -931,7 +931,7 @@ files:
   - src: scripts/oracle_client_producer.py
     dest: .claude/scripts/oracle_client_producer.py
     kind: scaffold
-    sha256: 3cf97c42acc8f4717434f3cb87137c9ed71b09c056577f9ac9afa692bd3cdb4f
+    sha256: 9babfa74c172383e1bfe86a992022173523a8a6aec8a5234dc398422a66ce9d0
   - src: scripts/oracle_runner.py
     dest: .claude/scripts/oracle_runner.py
     kind: scaffold
