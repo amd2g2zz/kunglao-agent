@@ -77,6 +77,10 @@ LEGACY_SOURCES: dict[str, dict[str, tuple[str, ...]]] = {
         # file — the writer moved to the family file
         "runs/posterior-store.jsonl": ("posterior-store/1",),
     },
+    # born in a consolidated file — no pre-consolidation rels to
+    # migrate; the family key exists so the migration registry stays
+    # family-complete (the schema-cutover pin)
+    "chains": {},
 }
 
 
