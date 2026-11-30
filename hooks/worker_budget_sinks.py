@@ -884,10 +884,35 @@ def _qcell_record_dispatch(paths: dict, prompt: str, cid: str | None,
             claim=cid, agent=agent_name, dispatch_id=dispatch_id,
             tier=tier, tools=tools, sampler_view=sampler_view,
             **({"signature": signature} if signature else {}))
+        if result.get("appended"):
+            # the chain registry's mint at the dispatch ALLOW tail — its
+            # own fail-open cage, NEVER the observation cage below: a
+            # chain failure must not flip this function's result (the
+            # executed-method confirmation reads it to decide whether to
+            # consume the dispatch decision file)
+            _chain_open_face(paths.get('workspace'), cid, result, meta,
+                             dispatch_id, agent_name)
         return bool(result["appended"])
     except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
         warn('qcell_record', f'{type(exc).__name__}: {exc}')
         return False
+
+
+def _chain_open_face(ws, cid, result, meta, dispatch_id, agent_name) -> None:
+    """Mint the rollout chain for one ALLOWED dispatch (one subagent
+    session = one chain). Rides its own fail-open cage: a chain failure
+    is one canonical warn and never touches the observation result."""
+    try:
+        from rlvr import rollout_chain
+        meta_map = meta if isinstance(meta, dict) else {}
+        rollout_chain.open(ws=ws, claim=cid,
+                           method_family=result.get("family"),
+                           action=str(meta_map.get("action_type")
+                                     or "dispatch"),
+                           params=dict(meta_map),
+                           dispatch_id=dispatch_id, agent=agent_name)
+    except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
+        warn('qcell_chain_open', f'{type(exc).__name__}: {exc}')
 
 
 def _dispatch_lifecycle(paths: dict, tier: int, tools: list[str],

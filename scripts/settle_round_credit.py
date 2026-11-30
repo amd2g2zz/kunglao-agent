@@ -1002,6 +1002,16 @@ def run(ws: Path, *, dry_run: bool = False) -> dict:
                           "nothing to settle"
                           if not_dispatched or uncredited else
                           "no terminal claims - nothing to settle")}
+    # the rollout-chain terminal back-fill rides the SAME settle pass
+    # (fail-open inside rollout_chain.close_face; a pending rule-out
+    # route leaves the chains open). dry_run writes nothing.
+    if not dry_run:
+        from rlvr import rollout_chain as _rc_chain
+        for d in dispatches:
+            cid = str(d.get("dispatch_id") or "")
+            route_kind = (routes.get(cid) or (None,))[0]
+            _rc_chain.close_face(ws, cid, str(d.get("status") or ""),
+                                 route_kind)
     from rlvr import scalar as _sc
     out["censored"] = sorted(cid for cid, route in routes.items()
                              if route[0] == _sc.ROUTE_CENSORED)
