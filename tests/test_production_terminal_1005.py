@@ -62,26 +62,30 @@ def invoke_stop(ws: Path, *, profile: Path, **payload) -> subprocess.CompletedPr
 
 
 def test_eligible_stop_settles_once_and_is_readable(tmp_path):
+    """FROZEN (trajectory freeze): an eligible Stop meets the stable
+    refusal — the terminal record retries with the freeze named, no
+    episode lands, the pending settlement stays pending, and a second
+    Stop is the same refusal with the ledger untouched."""
     ws = terminal_workspace(tmp_path)
     profile = tmp_path / "isolated-profile"
     assert episode_pool.list_episodes(ws) == []
     assert len(ledger.pending_settlement(ws)) == 1
 
     stopped = invoke_stop(ws, profile=profile)
-    assert stopped.returncode == 0, (stopped.stdout, stopped.stderr)
-    episodes = episode_pool.list_episodes(ws)
-    assert len(episodes) == 1, "eligible production Stop did not settle mission"
-    episode, _ = episode_pool.es.read_episode_file(episodes[0])
-    assert episode["claim"] == "C-001"
-    assert episode["outcome"]["status"] == "completed"
-    assert episode["cost"]["spend_usd"] == pytest.approx(0.25)
-    assert not ledger.pending_settlement(ws)
-    assert pool_indexer.value_table(ws), "settled episode is absent from the value view"
+    assert stopped.returncode == 2, (stopped.stdout, stopped.stderr)
+    assert "TERMINAL_SETTLEMENT_RETRY" in stopped.stdout
+    assert "MissionSettleFrozen" in stopped.stdout
+    assert episode_pool.list_episodes(ws) == []
+    assert len(ledger.pending_settlement(ws)) == 1
+    checkpoint = json.loads(
+        (ws / "runs" / "production-terminal.json").read_text())
+    assert checkpoint["status"] == "retry"
+    assert "MissionSettleFrozen" in (checkpoint.get("reason") or "")
 
     first_rows = ledger.read(ws)
     stopped_again = invoke_stop(ws, profile=profile)
-    assert stopped_again.returncode == 0, (stopped_again.stdout, stopped_again.stderr)
-    assert episode_pool.list_episodes(ws) == episodes
+    assert stopped_again.returncode == 2, stopped_again.stdout
+    assert episode_pool.list_episodes(ws) == []
     assert ledger.read(ws) == first_rows
 
 
@@ -204,6 +208,9 @@ def test_missing_independent_checker_cannot_be_replaced_by_a_mirror(tmp_path):
 
 
 def test_verified_negative_terminal_is_recorded_as_failure(tmp_path):
+    """FROZEN (trajectory freeze): a verified NEGATIVE terminal meets the
+    same refusal — no failure episode is written while the settlement
+    face is frozen."""
     ws = terminal_workspace(tmp_path)
     register = yaml.safe_load((ws / "claim-register.yaml").read_text())
     register["claims"][0]["status"] = "NEGATIVE"
@@ -213,37 +220,36 @@ def test_verified_negative_terminal_is_recorded_as_failure(tmp_path):
                        "verdict: refuted\nclaim: C-001\n", encoding="utf-8")
     verifier_identity.anchor(ws, "C-001", checker.name, "independent-checker-1")
     stopped = invoke_stop(ws, profile=tmp_path / "profile")
-    assert stopped.returncode == 0, (stopped.stdout, stopped.stderr)
-    episodes = episode_pool.list_episodes(ws)
-    assert len(episodes) == 1, "verified failure was not settled"
-    episode, _ = episode_pool.es.read_episode_file(episodes[0])
-    assert episode["outcome"]["status"] == "failed"
-    assert episode["outcome"]["verified"] is True
-    assert episode["attribution"]
+    assert stopped.returncode == 2, (stopped.stdout, stopped.stderr)
+    assert "TERMINAL_SETTLEMENT_RETRY" in stopped.stdout
+    assert "MissionSettleFrozen" in stopped.stdout
+    assert episode_pool.list_episodes(ws) == []
 
 
 def test_durable_retry_recovers_after_derived_view_failure(tmp_path, monkeypatch):
+    """FROZEN (trajectory freeze): the refusal precedes every derived
+    face — even a poisoned derived_views never changes the refusal's
+    shape, and restoring the face does not unlock the settlement."""
     from rlvr import episode_settle, production_terminal
 
     ws = terminal_workspace(tmp_path)
     original = episode_settle.derived_views
     monkeypatch.setattr(episode_settle, "derived_views",
                         lambda _: (_ for _ in ()).throw(OSError("injected")))
-    with pytest.raises(OSError):
+    with pytest.raises(episode_settle.MissionSettleFrozen):
         production_terminal.settle_stop(ws)
     checkpoint = ws / "runs" / "production-terminal.json"
     assert json.loads(checkpoint.read_text())["status"] == "retry"
-    assert len(episode_pool.list_episodes(ws)) == 1
+    assert len(episode_pool.list_episodes(ws)) == 0
     before = ledger.read(ws)
     monkeypatch.setattr(episode_settle, "derived_views", original)
     stopped = invoke_stop(ws, profile=tmp_path / "profile")
-    assert stopped.returncode == 0, (stopped.stdout, stopped.stderr)
-    assert json.loads(checkpoint.read_text())["status"] == "completed"
-    assert len(episode_pool.list_episodes(ws)) == 1
-    assert ledger.read(ws)[:len(before)] == before
-    recovered = ledger.read(ws)
-    assert invoke_stop(ws, profile=tmp_path / "profile").returncode == 0
-    assert ledger.read(ws) == recovered
+    assert stopped.returncode == 2, stopped.stdout
+    assert json.loads(checkpoint.read_text())["status"] == "retry"
+    assert len(episode_pool.list_episodes(ws)) == 0
+    assert ledger.read(ws) == before
+    assert invoke_stop(ws, profile=tmp_path / "profile").returncode == 2
+    assert ledger.read(ws) == before
 
 
 def test_durable_intent_precedes_any_settlement_write(tmp_path, monkeypatch):
@@ -260,21 +266,24 @@ def test_durable_intent_precedes_any_settlement_write(tmp_path, monkeypatch):
 
 
 def test_concurrent_production_stops_do_not_duplicate(tmp_path):
+    """FROZEN (trajectory freeze): two concurrent Stops each meet the
+    same refusal under the exclusive lock — one retried record, no
+    duplicated spans of state, ledger untouched."""
     from concurrent.futures import ThreadPoolExecutor
 
     ws = terminal_workspace(tmp_path)
+    before = ledger.read(ws)
     with ThreadPoolExecutor(max_workers=2) as workers:
         results = list(workers.map(
             lambda _: invoke_stop(ws, profile=tmp_path / "profile"), range(2)))
-    assert all(r.returncode == 0 for r in results), [r.stderr for r in results]
-    assert len(episode_pool.list_episodes(ws)) == 1
-    amendments = [r for r in ledger.read(ws) if r.get("settlement")]
-    # One initial rule settlement plus the existing scalar tier amendment.
-    assert len(amendments) == 2
-    assert "tier" not in amendments[0]["settlement"]
-    assert "tier" in amendments[1]["settlement"]
-    assert len({r["rollout_id"] for r in ledger.read(ws)}) == 1
-    assert not ledger.pending_settlement(ws)
+    assert all(r.returncode == 2 for r in results), [r.stderr for r in results]
+    assert all("TERMINAL_SETTLEMENT_RETRY" in r.stdout for r in results)
+    assert len(episode_pool.list_episodes(ws)) == 0
+    assert ledger.read(ws) == before
+    record = json.loads(
+        (ws / "runs" / "production-terminal.json").read_text())
+    assert record["status"] == "retry"
+    assert len(ledger.pending_settlement(ws)) == 1
 
 
 @pytest.mark.parametrize("fault", ["same_identity", "tampered_checker", "no_maker"])

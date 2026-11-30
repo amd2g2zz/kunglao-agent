@@ -31,6 +31,7 @@ import settle_round_credit as src
 import test_decide_regression_anchor as anchor
 from _dispatch_fixture import mint_dispatches
 from rlvr import production_terminal, q_cells
+from rlvr.episode_settle import MissionSettleFrozen
 from test_oracle_runner_108 import CASE_BLIND, CASE_GOOD, _mk_ws
 from test_production_terminal_1005 import terminal_workspace
 
@@ -351,37 +352,50 @@ def test_mixed_dirty_and_real_rows_across_sources(tmp_path):
 # --------------------------------------------------------- settle_stop face
 
 def test_settle_stop_still_completes_and_records_uncredited(tmp_path):
+    """FROZEN (trajectory freeze): the settlement chain refuses before
+    the round-credit pass, so no uncredited accounting can exist — the
+    pinned shape is the refusal: record retried, spans marked
+    failed/retry, no credit event emitted."""
+    import pytest
+
     ws = terminal_workspace(tmp_path)
     doc = yaml.safe_load((ws / "claim-register.yaml").read_text(encoding="utf-8"))
     doc["claims"][0]["dispatch_count"] = 1
     (ws / "claim-register.yaml").write_text(yaml.safe_dump(doc), encoding="utf-8")
 
-    result = production_terminal.settle_stop(ws)
-    assert result["status"] == "completed"
+    with pytest.raises(MissionSettleFrozen):
+        production_terminal.settle_stop(ws)
     record = json.loads(
         (ws / "runs" / "production-terminal.json").read_text(encoding="utf-8"))
-    assert record["status"] == "completed"
-    assert record["uncredited"] == ["C-001"]
+    assert record["status"] == "retry"
+    assert "MissionSettleFrozen" in (record.get("reason") or "")
     spans = production_terminal.inspect(ws)["spans"]
-    done = next(r for r in spans if r["gen_ai.operation.name"] == "settlement"
-                and r["event"] == "completed")
-    assert done["uncredited"] == ["C-001"]
-    assert len(_events(ws, "credit_unattributable")) == 1
+    failed = next(r for r in spans if r["gen_ai.operation.name"] == "settlement"
+                  and r["event"] == "failed")
+    assert failed is not None
+    assert len(_events(ws, "credit_unattributable")) == 0
 
-    assert production_terminal.settle_stop(ws)["status"] == "completed"
-    assert len(_events(ws, "credit_unattributable")) == 1
+    with pytest.raises(MissionSettleFrozen):
+        production_terminal.settle_stop(ws)
+    assert len(_events(ws, "credit_unattributable")) == 0
 
 
 def test_settle_stop_records_an_empty_uncredited_list_when_none(tmp_path):
+    """FROZEN (trajectory freeze): the same refusal on an empty-register
+    workspace — stable, no episode written."""
+    import pytest
+
     ws = terminal_workspace(tmp_path)
-    assert production_terminal.settle_stop(ws)["status"] == "completed"
+    with pytest.raises(MissionSettleFrozen):
+        production_terminal.settle_stop(ws)
     record = json.loads(
         (ws / "runs" / "production-terminal.json").read_text(encoding="utf-8"))
-    assert record["uncredited"] == []
-    done = next(r for r in production_terminal.inspect(ws)["spans"]
-                if r["gen_ai.operation.name"] == "settlement"
-                and r["event"] == "completed")
-    assert "uncredited" not in done
+    assert record["status"] == "retry"
+    assert "MissionSettleFrozen" in (record.get("reason") or "")
+    done = [r for r in production_terminal.inspect(ws)["spans"]
+            if r["gen_ai.operation.name"] == "settlement"
+            and r["event"] == "completed"]
+    assert done == []
 
 
 # ------------------------------------------------------- emit_once (log face)
