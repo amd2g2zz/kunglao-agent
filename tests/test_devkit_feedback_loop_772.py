@@ -105,6 +105,17 @@ def _live_ws(tmp_path: Path) -> Path:
     (ws / "runs" / "experience.jsonl").write_text(
         json.dumps({"schema": "q-cell-obs/1", "source": "settlement",
                     "dispatch_id": "d-001", "credit": 1.0})
+        + "\n"
+        # the reject seam's fired evidence: one dispatch-reject/1 row
+        # with the worker_budget reason token (the chokepoint's
+        # feedback write)
+        + json.dumps({"schema": "dispatch-reject/1",
+                      "ts": "2026-10-18T00:00:00Z",
+                      "claim_ref": "C-001", "dispatch_id": "C-001",
+                      "action_type": "dispatch",
+                      "o": {"status": "rejected",
+                            "class": "worker_budget.snapshot"},
+                      "detail": None, "trace_id": None})
         + "\n", encoding="utf-8")
     # the growth-loop faces (WP-R4): the produced client, the minted
     # epistemic claim and the minted oracle case each carry their fired
