@@ -11,7 +11,7 @@ playbook_distill budget, NOT a second call — the distillation
 FREQUENCY restraint is HARD) -> the output array may carry optional
 "target" fields ("playbook" default, or "subskill"); the shares are
 gated separately (each share addresses ITS OWN store's sections) and
-the sub-skill share additionally passes the #1105 minimal admission
+the sub-skill share additionally passes the minimal admission
 funnel (>= MIN_INDEPENDENT_OBSERVATIONS independent settled
 observations of the family; a new file only when no file covers the
 family — the family grain IS the dedup).
@@ -29,7 +29,7 @@ family — the family grain IS the dedup).
       HELD (below-admission-floor), store untouched; at the floor ->
       the file is created; an EXISTING file takes modify/retire/add
       adjustments without re-passing the floor; culling applies; the
-      floor constant is the SAME fixed constant the #1105 minimal
+      floor constant is the SAME fixed constant the minimal
       funnel uses elsewhere (compose.CARD_MIN_BACKING_ROWS)
   D   the dual-target distill: ONE call total (calls == 1) even with
       both shares in the output; the shares gate against their OWN

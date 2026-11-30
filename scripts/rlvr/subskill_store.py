@@ -3,7 +3,7 @@
 """rlvr/subskill_store.py — the learnable rollout sub-skill store
 (rollout-chain Card C).
 
-Card C generalizes the #960 family-playbook machinery ONE level up:
+Card C generalizes the family-playbook machinery ONE level up:
 beside the family playbook (stable strategy facts) each FAMILY now has
 at most one SUB-SKILL file — the admitted, distilled "how to roll this
 family out" entries — injected WHOLE at init beside the playbook block.
@@ -13,7 +13,7 @@ factory may later refine it — the file face does not preclude that
 move). One file per family IS the novelty/dedup rule: a NEW sub-skill
 file is only ever created when no file covers the family yet.
 
-THE ADMISSION FUNNEL (the #1105 minimal rule, no tunable parameter):
+THE ADMISSION FUNNEL (the minimal funnel rule, no tunable parameter):
 a sub-skill file is CREATED only for a family holding at least
 ``MIN_INDEPENDENT_OBSERVATIONS`` independent settled terminal
 observations (one terminal of one mission workspace = one observation;
@@ -88,7 +88,7 @@ SUBSKILL_LINE_BUDGET = 60
 #: every init prompt whole)
 INJECTION_LINE_CAP = 120
 
-#: the #1105 minimal admission floor: the SAME fixed constant the
+#: the minimal admission floor: the SAME fixed constant the
 #: experience-curation floor uses (compose.CARD_MIN_BACKING_ROWS); no
 #: tunable parameter enters (pinned in tests)
 MIN_INDEPENDENT_OBSERVATIONS = 2
