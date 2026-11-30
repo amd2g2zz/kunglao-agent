@@ -44,8 +44,11 @@ def _live_ws(tmp_path: Path) -> Path:
     ws = tmp_path / "ws"
     logs = ws / "runs" / "logs"
     logs.mkdir(parents=True)
-    (ws / "runs" / "strategy-log.jsonl").write_text(
-        json.dumps({"event": "dispatch", "strategy": "sampled",
+    # issue-1004 R2b: the strategy-log rows live in the telemetry family
+    # file, stamped (the fingerprint's ledger retargeted with the move)
+    (ws / "runs" / "telemetry.jsonl").write_text(
+        json.dumps({"schema": "strategy-log/1", "event": "dispatch",
+                    "strategy": "sampled",
                     "claim": "C-001"}) + "\n", encoding="utf-8")
     (logs / "kunglao-2026-10-18.jsonl").write_text(
         json.dumps({"action": "dispatch", "admitted": ["dispatch/C-001"],
@@ -57,9 +60,12 @@ def _live_ws(tmp_path: Path) -> Path:
         json.dumps({"action": "t2_queue_built", "queued": 1}) + "\n" +
         json.dumps({"action": "distill_attempt", "phase": "triggered"})
         + "\n", encoding="utf-8")
-    (ws / "runs" / "posterior-store.jsonl").write_text(
-        json.dumps({"schema": "posterior-store/1", "arm": "method:static"})
-        + "\n", encoding="utf-8")
+    # issue-1004 R2c: the posterior-movement evidence rides the
+    # knowledge family file under the guarded root — seeded through the
+    # REAL bank face (the moved IO), never a hand-written file
+    import rlvr.strategy_store as _ss772
+    _ss772.append_store_row(ws, method_family="static",
+                            status="DISPATCHED", credit=1.0)
     (ws / "runs" / "plan-receipts.jsonl").write_text(
         json.dumps({"schema": "plan-receipt/1", "claim": "C-001",
                     "admitted": ["dispatch/C-001"],
@@ -81,8 +87,82 @@ def _live_ws(tmp_path: Path) -> Path:
                     "ts": "2026-10-24T00:00:00Z", "claim": "C-001",
                     "identity": "kunglao-settler", "settled": True})
         + "\n", encoding="utf-8")
+    # the trigger-bus faces (the terminal-trigger slice): the store-minted
+    # settlement event, the pending-set sweep, the stop-face orphan scan,
+    # and the q-cell settlement bank each carry their fired evidence
+    with (logs / "kunglao-2026-10-18.jsonl").open("a",
+                                                  encoding="utf-8") as fh:
+        fh.write(
+            json.dumps({"action": "claim_settled", "claim": "C-001",
+                        "actor": "claims_store:settle_refuted"}) + "\n" +
+            json.dumps({"action": "rollup_sweep", "claim": "C-001",
+                        "actor": "rollup"}) + "\n" +
+            json.dumps({"action": "warn", "actor": "telemetry",
+                        "detail": "hooks: incremental_reward."
+                                  "sweep_orphan_launches: 1 orphan launch "
+                                  "stash(es) with no transitions row"})
+            + "\n")
+    (ws / "runs" / "experience.jsonl").write_text(
+        json.dumps({"schema": "q-cell-obs/1", "source": "settlement",
+                    "dispatch_id": "d-001", "credit": 1.0})
+        + "\n", encoding="utf-8")
+    # the growth-loop faces (WP-R4): the produced client, the minted
+    # epistemic claim and the minted oracle case each carry their fired
+    # evidence through their REAL faces (never a hand-written row)
+    import oracle_client_producer as _ocp772
+    _ocp772.produce(ws)
+    import plan_epistemics as _pe772
+    _pe772.mint(ws, unknowns=[{
+        "pq_id": "q_dispatch_mode",
+        "question": "Is dispatch static or dynamic?",
+        "candidates": {"static": 1.0, "dynamic": 1.0},
+        "promotion_gate": "PROVEN fact cites the dispatch mechanism",
+    }])
+    from hypothesis_store import Hypothesis as _Hyp772
+    from hypothesis_store import HypothesisStore as _HS772
+    _hs = _HS772(ws / "hypotheses")
+    for _hid in ("H-771", "H-772"):
+        _hs.create(_Hyp772(id=_hid, claim_id="C-001",
+                           competitor_group="hyp-H-771",
+                           candidates=["a", "b"]))
+    (ws / "evidence").mkdir(exist_ok=True)
+    (ws / "evidence" / "blob.bin").write_bytes(b"LIVE-FIXTURE-PROBE")
+    import mint_oracle_case as _moc772
+    _moc772.mint(ws, {
+        "id": "case-mint-live",
+        "channel": "probe",
+        "target_pq": "q_dispatch_mode",
+        "hypothesis_ref": "H-771",
+        "update_map": {"green_up": ["H-771"], "red_up": ["H-772"]},
+        "params": {"artifact": "evidence/blob.bin"},
+        "expected": [{"field": "artifact_present", "value": True,
+                      "evidence_refs": ["blob.bin"]}],
+        "mutations": [{"field": "artifact_present", "kind": "omit"}],
+        "verification": {
+            "artifact": "artifact file at evidence/blob.bin",
+            "artifact_kind": "address",
+            "criterion": "byte-match",
+            "threshold": {"min_hits": 1},
+            "feeds_decision": "dispatch-mode promotion",
+        },
+    })
+    # the growth faces emitted through kunglao_log, which owns its own
+    # timestamped files; the fixture collapses every log stream back
+    # into the seeded file so the runs/logs/latest reads see ALL rows
+    merged: list[str] = []
+    for log_f in sorted(logs.glob("kunglao-*.jsonl")):
+        merged.extend(ln for ln in
+                      log_f.read_text(encoding="utf-8").splitlines()
+                      if ln.strip())
+    for log_f in logs.glob("kunglao-*.jsonl"):
+        log_f.unlink()
+    seeded = logs / "kunglao-2026-10-18.jsonl"
+    existing = seeded.read_text(encoding="utf-8").splitlines() \
+        if seeded.exists() else []
+    seeded.write_text("\n".join(existing + merged) + "\n",
+                      encoding="utf-8")
     cases = ws / "oracle" / "cases"
-    cases.mkdir(parents=True)
+    cases.mkdir(parents=True, exist_ok=True)
     (cases / "case-001.yaml").write_text(
         "channel: repl\nhypothesis_ref: H-001\nupdate_map: {}\n",
         encoding="utf-8")
@@ -135,8 +215,9 @@ def test_liveness_ledger_red_on_decorative_workspace(lg, tmp_path):
     ws = tmp_path / "ws"
     logs = ws / "runs" / "logs"
     logs.mkdir(parents=True)
-    (ws / "runs" / "strategy-log.jsonl").write_text(
-        json.dumps({"event": "dispatch", "strategy": "default",
+    (ws / "runs" / "telemetry.jsonl").write_text(
+        json.dumps({"schema": "strategy-log/1", "event": "dispatch",
+                    "strategy": "default",
                     "claim": "C-001"}) + "\n", encoding="utf-8")
     (logs / "kunglao-2026-10-18.jsonl").write_text(
         json.dumps({"action": "tick"}) + "\n", encoding="utf-8")
@@ -144,7 +225,7 @@ def test_liveness_ledger_red_on_decorative_workspace(lg, tmp_path):
     assert rc == 1
 
 
-def test_posterior_sentinel_is_family_level(lg, tmp_path):
+def test_posterior_sentinel_is_family_level(lg, tmp_path, monkeypatch):
     """INV-003 is a FAMILY-level signal (the liveness upgrade card).
 
     The production-broadcast shape (both 2026-10 runs: settlement rows
@@ -152,36 +233,39 @@ def test_posterior_sentinel_is_family_level(lg, tmp_path):
     satisfy rl-posterior-moved — key-less posterior movement is exactly
     the decorative case the sentinel exists to catch. The same store
     with ONE arm-keyed row passes: family attribution is the signal.
+    Both shapes seed through the REAL faces into the workspace's own
+    knowledge family file (workspace-local since issue-1005 — each case
+    gets its own workspace, so the evaluations stay independent).
     """
+    import rlvr.strategy_store as ss772
     spec = next(f for f in lg.load_fingerprints()["fingerprints"]
                 if f["id"] == "rl-posterior-moved")
 
-    def _ws(name: str, rows: list[dict]) -> Path:
+    def _seed_and_check(name: str, seed, expect_ok: bool) -> None:
+        monkeypatch.delenv("KUNGLAO_POSTERIOR_STORE", raising=False)
         ws = tmp_path / name
-        (ws / "runs").mkdir(parents=True)
-        (ws / "runs" / "posterior-store.jsonl").write_text(
-            "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-        return ws
+        ws.mkdir()
+        seed(ws)
+        ok, detail = lg.evaluate_fingerprint(ws, spec)
+        assert ok is expect_ok, f"{name}: {detail}"
 
-    # case-level movement: rows exist but carry NO arm attribution
-    bare = _ws("bare", [
-        {"schema": "posterior-store/1", "arm_key": "", "method_family": "",
-         "credit": 1.0, "claim": "C-001"},
-        {"schema": "posterior-store/1", "arm": None, "state": "sig",
-         "gamma": 0.8, "outcome": 1, "alpha_add": 1, "beta_add": 0},
-    ])
-    ok, detail = lg.evaluate_fingerprint(bare, spec)
-    assert not ok, f"key-less rows satisfied the sentinel: {detail}"
+    # case-level movement: the row carries NO arm attribution
+    def _bare(ws):
+        ss772.append_row(ws, {
+            "schema": "posterior-store/1", "ts": "2026-11-09T00:00:00Z",
+            "workspace_id": "ws", "arm_key": "", "method_family": "",
+            "feature_key": "none", "fingerprint": None, "status": "ok",
+            "credit": 1.0, "censored": False, "facts_citing": 0,
+            "propensity": None, "phi_delta": None,
+            "provenance": {"dispatch_id": ""}, "claim": "C-001"})
 
-    # the identical store, one row arm-keyed: family-level movement
-    keyed = _ws("keyed", [
-        {"schema": "posterior-store/1", "arm_key": "", "method_family": "",
-         "credit": 1.0, "claim": "C-001"},
-        {"schema": "posterior-store/1", "arm_key": "static",
-         "method_family": "static", "credit": 1.0, "claim": "C-002"},
-    ])
-    ok, detail = lg.evaluate_fingerprint(keyed, spec)
-    assert ok, f"arm-keyed movement did not pass: {detail}"
+    # the one arm-keyed row: family-level movement
+    def _keyed(ws):
+        ss772.append_store_row(ws, method_family="static", status="ok",
+                               credit=1.0, claim="C-002")
+
+    _seed_and_check("bare", _bare, False)
+    _seed_and_check("keyed", _keyed, True)
 
 
 def test_liveness_missing_ledger_is_fail_not_skip(lg, tmp_path):

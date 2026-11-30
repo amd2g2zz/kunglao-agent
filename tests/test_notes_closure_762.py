@@ -172,9 +172,12 @@ class TestTickWiring:
 
         monkeypatch.setattr(ht, "run", spy)
         monkeypatch.setattr(ht, "_oracle_registered", lambda w: True)
-        ws = _make_ws(tmp_path, [])
-        # H1a: notes_rollup is event-gated (events_seen gate) — one
-        # settlement row opens the gate for the pass under test.
+        ws = _make_ws(tmp_path, [{"id": "C-1", "status": "DEFERRED"}])
+        # H1a originally event-gated notes_rollup; the 1104 slice amended the gate
+        # to the sweep's OWN pending set (a settled claim pends its rollup
+        # until swept — the settlement row describes exactly this state).
+        # The register carries the pending terminal claim the event
+        # describes; an empty event batch runs the same face.
         import kunglao_log
         kunglao_log.emit(ws, "test", "claim_settled", detail="h1-rollup-wake")
         rc = ht.main([str(ws)])
@@ -195,9 +198,10 @@ class TestTickWiring:
 
         monkeypatch.setattr(ht, "run", broken_sweep)
         monkeypatch.setattr(ht, "_oracle_registered", lambda w: True)
-        ws = _make_ws(tmp_path, [])
-        # H1a: the sweep mechanism is event-gated — one settlement row opens
-        # the gate for the pass under test.
+        ws = _make_ws(tmp_path, [{"id": "C-1", "status": "DEFERRED"}])
+        # H1a originally event-gated the sweep; the 1104 slice amended the gate to
+        # the pending set (the settlement row describes a claim that pends
+        # its rollup until this very sweep consumes it).
         import kunglao_log
         kunglao_log.emit(ws, "test", "claim_settled", detail="h1-rollup-wake")
         rc = ht.main([str(ws)])

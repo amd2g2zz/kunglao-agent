@@ -1,0 +1,47 @@
+{
+  "schema": "production-shape/1",
+  "id": "terminal-settlement-1104",
+  "synthetic": true,
+  "source": "SYNTHETIC replay of the #1104 production failure class: terminal claims that NEVER emit a claim_settled row (born terminal / settled out-of-band through the store, no Edit/Write tool call) — the event bus stays empty and the notes_rollup sweep, event-gated, never ran (measured: 24 workspaces, 1 ever swept). The shape carries an EMPTY event bus (no runs/logs at all), a register with one pending terminal claim (REFUTED) and one already-swept claim, and an oracle-status fail verdict so the pending claim's task row must settle with polarity (task/oracle-red -> SETTLED_RED). Replayed by the terminal-settlement-1104 assertion (tests/test_terminal_trigger_1104.py): the pending-set gate must open on the empty batch, the sweep must fire the pending claim only, and the rollout ledger must carry the polarity band.",
+  "shape": {
+    "terminal_claims": 2,
+    "rolled_up_before": 1,
+    "pending_claims": 1,
+    "event_bus_rows": 0,
+    "oracle_verdict": "fail",
+    "expected_band": "SETTLED_RED",
+    "expected_rule_id": "task/oracle-red"
+  },
+  "anchors": {},
+  "events": [
+    {
+      "action": "claim_settled",
+      "claim": "C-001",
+      "actor": "claims_store:settle_refuted",
+      "detail": "{\"from\": \"IN_PROGRESS\", \"to\": \"REFUTED\", \"tools\": [], \"outcome\": \"REFUTED\"}",
+      "note": "the store-minted settlement event face (#1104 fix 1); in the replayed scratch workspace the bus itself stays EMPTY (no runs/logs) — the sweep must run on the pending set alone (#1104 fix 2)"
+    }
+  ],
+  "artifacts": {
+    "runs/oracle-status.json": [
+      {
+        "schema": "oracle-status/1",
+        "cases": {
+          "case-shape-01": {
+            "status": "fail",
+            "pending_entries": 0,
+            "instrumented": true
+          }
+        },
+        "low_discriminativity": [],
+        "counts": {"red": 1, "green": 0, "pending": 0}
+      }
+    ]
+  },
+  "expectations": {
+    "rl-posterior-moved": "FAIL",
+    "terminal_pending_gate_empty_batch": "PASS",
+    "sweep_fires_pending_only": "PASS",
+    "task_row_polarity": "SETTLED_RED"
+  }
+}

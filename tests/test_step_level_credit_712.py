@@ -175,7 +175,6 @@ def test_ten_step_rollout_produces_ten_signals(tmp_path):
         "the frozen transition leg banks nothing")
     assert all(s == 0.0 for s in successes), (
         f"no step moves the Beta under the freeze, got {successes}")
-    assert successes[-1] == pytest.approx(10.0)
     # still before claim-terminal — the dense signals are not one signal
     assert rl.fold(ws, "round_credit/C-72") is None
 
@@ -183,14 +182,14 @@ def test_ten_step_rollout_produces_ten_signals(tmp_path):
 # ------------------------------- 3. claim-terminal residual correction --
 
 def test_claim_terminal_calibration_corrects_cumulative_beta(tmp_path):
-    """At claim-terminal the residual (ladder - Σstep) corrects the
-    cumulative Beta in BOTH directions — over-credit clawed back,
-    under-credit topped up — and the endpoint equals the step-less
-    (legacy) settlement: dense credit changes the path, not the
-    destination. Exact at the explicit γ=1 calibration face."""
+    """#1105 FROZEN: the step legs bank nothing, so every claim-terminal
+    settlement takes the step-less (legacy) face — the whole ladder
+    lands verbatim, NO calibration row forms (the residual face is
+    unreachable while the credit leg is frozen), and the endpoint
+    equals the step-less settlement in every scenario."""
     from rlvr import scalar
     cited = {"id": "F80-cited", "creator": "C-73", "status": "PROVEN",
-             "verify_status": "passes", "cited_by_deliverable": True,
+             "verify_status": "passes", "cited_by_deliverable": True, "verified_deliverable_use": True,
              "answers_question": False, "oracle_backed_refutation": False}
 
     def _rollout(claim, fact_status, fact_verify, steps):
@@ -205,26 +204,25 @@ def test_claim_terminal_calibration_corrects_cumulative_beta(tmp_path):
             sg.settle_step(ws, "sess-c", now=step_now)
         return ws
 
-    # OVER-credit: three cross-validated steps bank Σ=3.0, the ladder
-    # settles 1.0 — the terminal row claws back 2.0 (and the failure
-    # mass the provisional rows did not carry stays 0).
+    # steps score nothing under the freeze — three cross-validated
+    # steps bank Σ=0.0, so the ladder settles whole (1.0) and no
+    # calibration row forms (the residual face is frozen out).
     ws = _rollout("C-73", "PROVEN", "passes", 3)
-    assert _cell(ws).success == pytest.approx(3.0)  # interim inflated
+    assert _cell(ws).success == pytest.approx(0.0)  # interim: nothing banked
     res = scalar.settle_round_credit(
         ws, [{"dispatch_id": "C-73", "round": 1}], [dict(cited,
                                                          creator="C-73")], [])
     assert res["banked"] == ["C-73"]
-    calib = _calibration_rows(ws)
-    assert len(calib) == 1, "the first settlement banks ONE calibration row"
-    assert calib[0]["credit"] == pytest.approx(-2.0)  # 1.0 - 3.0
+    assert _calibration_rows(ws) == [], (
+        "no banked steps -> no calibration row under the freeze")
     cell = _cell(ws)
-    assert cell.success == pytest.approx(1.0)   # cumulative == ladder
-    assert cell.failure == pytest.approx(0.0)   # endpoint (1-L) == (0, 0+0)
+    assert cell.success == pytest.approx(1.0)   # the ladder verbatim
+    assert cell.failure == pytest.approx(0.0)   # endpoint (1-L)
 
-    # UNDER-credit: one provisional step banks 0.3, the ladder settles
-    # 1.0 — the terminal row tops up +0.7 onto the success mass.
+    # UNDER-credit shape: same freeze semantics — the one provisional
+    # step banks nothing, the ladder still settles whole.
     ws2 = _rollout("C-74", "OPEN", "pending", 1)
-    assert _cell(ws2).success == pytest.approx(0.3)
+    assert _cell(ws2).success == pytest.approx(0.0)
     scalar.settle_round_credit(
         ws2, [{"dispatch_id": "C-74", "round": 1}], [dict(cited,
                                                           creator="C-74")], [])
@@ -249,7 +247,7 @@ def test_backward_compatible_settlement_without_step_credit(tmp_path):
     ws = _ws(tmp_path, [{"id": "C-76", "status": "IN_PROGRESS"}])
     _dispatch(ws, "C-76")
     cited = {"id": "F86-cited", "creator": "C-76", "status": "PROVEN",
-             "verify_status": "passes", "cited_by_deliverable": True,
+             "verify_status": "passes", "cited_by_deliverable": True, "verified_deliverable_use": True,
              "answers_question": False, "oracle_backed_refutation": False}
     res = scalar.settle_round_credit(
         ws, [{"dispatch_id": "C-76", "round": 1}], [cited], [])
@@ -271,7 +269,7 @@ def test_terminal_endpoint_is_independent_of_step_count(tmp_path):
     calibration exists so dense credit never shifts the end state."""
     from rlvr import scalar
     cited = {"id": "F88-cited", "status": "PROVEN", "verify_status": "passes",
-             "cited_by_deliverable": True, "answers_question": False,
+             "cited_by_deliverable": True, "verified_deliverable_use": True, "answers_question": False,
              "oracle_backed_refutation": False}
 
     # stepped: three provisional (0.3) steps then a full settlement
@@ -324,7 +322,7 @@ def test_calibration_never_claws_back_band_valued_steps(tmp_path):
     assert _step_rows(ws) == []
     assert _cell(ws).success == pytest.approx(0.0)
     cited = {"id": "F813-cited", "creator": "C-81", "status": "PROVEN",
-             "verify_status": "passes", "cited_by_deliverable": True,
+             "verify_status": "passes", "cited_by_deliverable": True, "verified_deliverable_use": True,
              "answers_question": False, "oracle_backed_refutation": False}
     scalar.settle_round_credit(
         ws, [{"dispatch_id": "C-81", "round": 1}], [cited], [])

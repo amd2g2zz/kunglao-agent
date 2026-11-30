@@ -4,11 +4,12 @@
  "fingerprints": [
   {
    "id": "rl-sampler-exit",
-   "face": "the sampled family reaches the dispatch decision (#691, wiring: #773 W2 — the family-gate reject carries the draw; the retry's usage row records sampled_family+propensity in runs/method-family-log.jsonl)",
-   "ledger": "runs/strategy-log.jsonl",
+   "face": "the sampled family reaches the dispatch decision (#691, wiring: #773 W2 — the family-gate reject carries the draw; the retry's usage row records sampled_family+propensity in runs/method-family-log.jsonl). Issue-1004 R2b: the dispatch rows live in the telemetry family file (the legacy runs/strategy-log.jsonl rel stops growing)",
+   "ledger": "runs/telemetry.jsonl",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
+     "schema": "strategy-log/1",
      "event": "dispatch",
      "strategy": "sampled"
     },
@@ -39,8 +40,8 @@
   },
   {
    "id": "rl-posterior-moved",
-   "face": "posterior store rows update after settle — keyed by ARM (#807: case-level movement — key-less rows, dispatch-pending structural mass, or credits with no arm attribution — no longer satisfies the sentinel; INV-003 is a FAMILY-level live signal)",
-   "ledger": "runs/posterior-store.jsonl",
+   "face": "posterior store rows update after settle — keyed by ARM (#807: case-level movement — key-less rows, dispatch-pending structural mass, or credits with no arm attribution — no longer satisfies the sentinel; INV-003 is a FAMILY-level live signal). Issue-1004 R2c: the rows live in the knowledge family file under the guarded cross-task root (the ws-local legacy rel stops growing). GLOBAL-BY-DESIGN (review fix, honest caveat): since the move the family file is cross-task, so min 1 is satisfied by ANY live workspace's bank row — one live workspace greens this fingerprint on every workspace sharing the root; per-workspace movement is carried by that workspace's own breaker series (rlvr.signal_guard.recent_credits, workspace-scoped) instead. The check grammar cannot template a per-workspace contains-face into this static registry.",
+   "ledger": "@knowledge/knowledge-store.jsonl",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
@@ -521,6 +522,93 @@
    "check": {
     "kind": "jsonl_count",
     "contains": "distill_attempt",
+    "min": 1
+   }
+  },
+  {
+   "id": "store-settlement-event",
+   "face": "the claims_store transition layer emits the settlement EVENT on every TERMINAL edge (#1104 fix 1 — wiring: claims_store.apply -> register_proven_gate.emit_settlements with actor claims_store:<event>; the write_guard Edit/Write face stays the second producer). Rows with action=claim_settled and actor claims_store:* prove a store-minted transition woke the bus",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "claim_settled"
+    },
+    "contains": "claims_store:",
+    "min": 1
+   }
+  },
+  {
+   "id": "terminal-sweep-pending",
+   "face": "the notes_rollup sweep runs on its OWN pending set (terminal claims lacking their rollup row), empty event batch included (#1104 fix 2 — wiring: mechanisms.yaml notes_rollup gate terminal_pending -> rollup.pending_terminal_claims). A rollup_sweep row proves the sweep FIRED (a pending claim was rolled up)",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "rollup_sweep"
+    },
+    "min": 1
+   }
+  },
+  {
+   "id": "orphan-sweep-loud",
+   "face": "the SubagentStop self-check scans the launch-stash namespace (#1104 fix 3 — wiring: hooks/round_closure._kernel_faces -> incremental_reward.sweep_orphan_launches; was CONVERGED-only). LOUD face: fires exactly when an orphan stash exists (a settle refusal or leftover) — one action=warn row naming the scan; silence on a clean namespace is the designed state, not a dead face",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "warn"
+    },
+    "contains": "sweep_orphan_launches",
+    "min": 1
+   }
+  },
+  {
+   "id": "qcell-settlement-banked",
+   "face": "the scalar settlement pass banks the #433 ladder credit into the matching Q cell at the deterministic stop face (#1104 orchestrator supplement — wiring: hooks/round_closure._kernel_faces -> settle_round_credit.run -> scalar._bank_q_cell_credit -> q_cells.observe_settlement, source=settlement; the tick-host credit_settle mechanism row stays). The Q-cell settlement row is the learning clock's tick — the row class measured at ZERO across the production fleet",
+   "ledger": "runs/experience.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "source": "settlement"
+    },
+    "contains": "q-cell-obs",
+    "min": 1
+   }
+  },
+  {
+   "id": "client-produced-armed",
+   "face": "init produced + validated the oracle client BEFORE arming (the growth loop's client producer — scripts/oracle_client_producer.produce_and_arm via kunglao-init; the arming gate: a refused instrument arms nothing). The row proves the cadence's prerequisite exists: a registered, loadable implementation-under-test",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "oracle_client_produced"
+    },
+    "min": 1
+   }
+  },
+  {
+   "id": "mint-claim-fired",
+   "face": "the growth loop minted a situational unknown as an epistemic claim (plan_epistemics.mint — the mint-claim action's machine face; pq_id idempotent, entropy fields at mint). The row proves the claim register GREW mid-run (the CLI-only mint_workspace precedent never fired in the loop)",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "epistemic_claims_minted"
+    },
+    "min": 1
+   }
+  },
+  {
+   "id": "mint-oracle-armed",
+   "face": "a model-authored oracle case was admitted and armed by the machine (mint_oracle_case.mint — the mint-oracle action's machine face; the #301 admission plus the runner structural law validate, the machine never authors). The row proves the case bank GREW mid-run",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "oracle_case_minted"
+    },
     "min": 1
    }
   }

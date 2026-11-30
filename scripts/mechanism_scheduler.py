@@ -29,6 +29,10 @@ Design (issue #878):
      last_rc for the cockpit health probe.
   5. cockpit health section   — per mechanism {last_run, next_eligible,
      drops} rides the #883 statusline snapshot.
+  6. zero-LLM host face       — run_due(zero_llm=True) is the wake-gate
+     wrapper's pass (#1086 S20): cheap-only dispatch + parked-gate
+     exemption, so the tick-channel clocks keep running through a quiet
+     day; medium/expensive stay WAKE-turn (ceiling skips, not drops).
 
 CONSTITUTIONAL ISOLATION (non-negotiable): the scheduler is a pacemaker, not
 a power center. It dispatches PROPOSAL-class mechanisms declared
@@ -365,6 +369,21 @@ def _gate_events_seen(ws: Path, events: set) -> bool:
     return bool(events)
 
 
+def _gate_terminal_pending(ws: Path, events: set) -> bool:
+    """The sweep's OWN pending set (the terminal-trigger slice) — true
+    iff terminal claims still lack their ledger rollup row
+    (rollup.pending_terminal_claims). Replaces the event-bus gate on
+    notes_rollup: a claim born terminal or settled out-of-band never
+    produces a claim_settled row, so the event gate starved the sweep
+    (24 workspaces, 1 ever swept). An EMPTY event batch runs too;
+    nothing pending costs one register read, no subprocess — the H1
+    wall tax stays dead (the sweep itself is idempotent by
+    construction). Gate errors propagate: run_due fails open to
+    candidacy."""
+    import rollup  # noqa: PLC0415 — lazy sibling (heavy import tail)
+    return bool(rollup.pending_terminal_claims(ws))
+
+
 def _gate_loop_unregistered(ws: Path, events: set) -> bool:
     """True while the /loop cron is not proven registered (#461 marker)."""
     try:
@@ -475,6 +494,7 @@ def _gate_long_round(ws: Path, events: set) -> bool:
 GATES = {
     "always": _gate_always,
     "events_seen": _gate_events_seen,
+    "terminal_pending": _gate_terminal_pending,
     "long_round": _gate_long_round,
     "loop_unregistered": _gate_loop_unregistered,
     "session_dead": _gate_session_dead,
@@ -547,10 +567,19 @@ def mechanisms_health(ws: Path) -> list[str]:
 
 
 def run_due(ws: Path, *, budget_s: float | None = None, runner=None,
-            now: datetime | None = None) -> dict:
+            now: datetime | None = None, zero_llm: bool = False) -> dict:
     """One scheduling pass: registry traversal, cheap gates, cost-queued
     runs inside the time cap. Purely advisory — never raises, never gates a
-    decision (constitutional isolation)."""
+    decision (constitutional isolation).
+
+    zero_llm=True is the #1086 S20 zero-LLM host face (the wake-gate
+    wrapper's own invocation, no model turn in the loop): dispatch is
+    capped at cost_class 'cheap', and the 'parked' gate is exempt — the
+    pass IS the parked mechanisms' time host, so the cheap clocks (env
+    freshness, premise expiry, rotation induction) keep running through a
+    quiet day. Medium/expensive entries are ceiling SKIPS (WAKE-turn
+    only), never budget drops; the time cap and the cheap-first queue are
+    unchanged."""
     ws = Path(ws)
     now = now or datetime.now(timezone.utc)
     budget = DEFAULT_BUDGET_S if budget_s is None else float(budget_s)
@@ -592,6 +621,7 @@ def run_due(ws: Path, *, budget_s: float | None = None, runner=None,
     skipped: list[str] = []
     state_updates: dict[str, dict] = {}
     candidates: list[tuple[int, int, dict]] = []
+    prev_state = _read_state(ws).get("mechanisms") or {}
 
     for order, e in enumerate(entries):
         name = e["name"]
@@ -606,11 +636,32 @@ def run_due(ws: Path, *, budget_s: float | None = None, runner=None,
                              "stderr": "", "skipped": True}
             state_updates[name] = row
             continue
+        if zero_llm and e.get("cost_class") != "cheap":
+            # #1086 S20: the zero-LLM pass dispatches cheap mechanisms only;
+            # medium/expensive keep their WAKE-turn host. A skip, not a
+            # budget drop — and the persisted row is preserved (the pass
+            # fires all quiet day; erasing last_run/last_rc would hide a
+            # failed mechanism from the cockpit health face).
+            skipped.append(name)
+            results[name] = {"rc": 0,
+                             "stdout": "skipped: cost_class "
+                                       f"{e.get('cost_class')!r} above the "
+                                       "zero-LLM ceiling (cheap) — "
+                                       "WAKE-turn only (#1086 S20)",
+                             "stderr": "", "skipped": True}
+            state_updates[name] = {**(prev_state.get(name) or {}), **row}
+            continue
         gate_id = (e.get("trigger") or {}).get("gate") or "always"
-        try:
-            due = GATES[gate_id](ws, event_classes)
-        except Exception:  # noqa: BLE001 — a broken gate fails open to candidacy
+        if zero_llm and gate_id == "parked":
+            # #1086 S20: the zero-LLM pass is the parked mechanisms' time
+            # host — the parked posture suppresses the expensive tail (the
+            # ceiling above already cut it), not the cheap clocks.
             due = True
+        else:
+            try:
+                due = GATES[gate_id](ws, event_classes)
+            except Exception:  # noqa: BLE001 — a broken gate fails open to candidacy
+                due = True
         if not due:
             skipped.append(name)
             results[name] = {"rc": 0,
@@ -628,7 +679,6 @@ def run_due(ws: Path, *, budget_s: float | None = None, runner=None,
     candidates.sort(key=lambda t: (t[0], t[1]))
 
     dropped: list[dict] = []
-    prev_state = _read_state(ws).get("mechanisms") or {}
     for _rank, _order, e in candidates:
         name = e["name"]
         row = {"next_eligible": next_eligible_for(e)}

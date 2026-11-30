@@ -593,17 +593,22 @@ def _claim_hypothesis_ref(ws: Path, claim_id: str) -> tuple[str | None,
     return max(hyps, key=_seq).id, None
 
 
-def emit_settlements(ws, new_text: str, old_text: str | None = None) -> int:
+def emit_settlements(ws, new_text: str, old_text: str | None = None,
+                     actor: str = "hook:write_guard") -> int:
     """#880: settlement rows for claim status transitions (the issue's
     "claim 状态转换（register_proven_gate 钩子）发结算行").
 
     Called from write_guard's register-carrier ALLOW path — the write has
-    passed every gate and WILL land, so the settlement is real. Only
-    `to ∈ status_defs.TERMINAL` transitions settle (OPEN→IN_PROGRESS is
-    churn, not a settlement). Row shape (all existing kunglao_log fields,
-    zero schema change):
+    passed every gate and WILL land, so the settlement is real. The
+    claims_store transition layer calls this too since the trigger-bus
+    fix (its ``actor`` names the store event), so a terminal transition that
+    never rode an Edit/Write tool call still wakes the settlement bus.
+    Only `to ∈ status_defs.TERMINAL` transitions settle (OPEN→IN_PROGRESS
+    is churn, not a settlement). Row shape (all existing kunglao_log
+    fields, zero schema change):
 
-      action="claim_settled"  actor="hook:write_guard"  claim=C-NN
+      action="claim_settled"  actor=<actor: hook:write_guard |
+      claims_store:<event>>  claim=C-NN
       trace_id=<mission-stable id (allocate_trace_id reuse face)>
       duration_ms=<now − the claim's latest dispatch event ts, ledger-measured>
       detail=JSON {"from", "to", "tools", "outcome"}
@@ -645,7 +650,7 @@ def emit_settlements(ws, new_text: str, old_text: str | None = None) -> int:
         try:
             from kunglao_log import emit
             ref, h_reason = _claim_hypothesis_ref(ws, cid)
-            emit(ws, "hook:write_guard", "claim_settled", claim=cid,
+            emit(ws, actor, "claim_settled", claim=cid,
                  trace_id=trace_id, duration_ms=duration_ms,
                  hypothesis_ref=ref,
                  null_reasons=({"hypothesis_ref": h_reason}
