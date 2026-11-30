@@ -294,6 +294,9 @@ EMIT_ACTIONS = [
     "operator_sanction_deferral",  # the completion-gate operator CLI's human-only deferral seal face (loud, mint-sanction)
     "oracle_cadence_warn",  # #132 settlement-cadence loud faces: broken client (all-red) / missing registered client / case-set refusal / runner failure — never a silent skip
     "oracle_case_error",  # one oracle case file the runner refuses: file, case id, offending field and fix hint in the detail (one row per distinct error fingerprint)
+    "oracle_case_minted",  # the growth loop's mint-oracle face: a model-authored case passed admission and armed (the machine validated, never authored)
+    "oracle_client_produced",  # the growth loop's client producer: the scaffold client passed load_client + the quality gate and landed (the arming gate's green face)
+    "oracle_client_refused",  # the growth loop's client producer: a dead instrument refused before it landed (fail-closed arming, loud)
     "oracle_probe_t1",    # issue 429 §1 T1 ladder rung: mid-round oracle probe batch fired on a long round (verification_ladder)
     "orchestrator_mcp_reject",  # #601 main-agent direct MCP host-channel REJECT face (orchestrator_tool_guard)
     "orchestrator_tool_violation",  # #608 orchestrator Bash-face analysis-binary WARN (emitted since #608; registered late — its literal hides behind a parenthesized emit arg)

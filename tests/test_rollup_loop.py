@@ -55,6 +55,24 @@ def _write_register(ws: Path, claims: list[dict]) -> None:
     )
 
 
+def _second_observation(ws: Path, cid: str, cid2: str, statement: str,
+                        **fields) -> None:
+    """The curation floor: a lesson promotes with two independent
+    observations — register a sibling claim sharing the signature and
+    record the second analysis."""
+    reg = yaml.safe_load((ws / "claim-register.yaml")
+                         .read_text(encoding="utf-8"))
+    claims = reg.get("claims") or []
+    first = next((c for c in claims if str(c.get("id")) == cid), {})
+    claims.append({"id": cid2,
+                   "status": first.get("status", "OPEN"),
+                   "statement": statement})
+    (ws / "claim-register.yaml").write_text(
+        yaml.safe_dump({"claims": claims}, allow_unicode=True,
+                       sort_keys=False), encoding="utf-8")
+    _write_analysis(ws, cid2, **fields)
+
+
 def _write_analysis(ws: Path, cid: str, **fields) -> None:
     base = {"claim": cid, "method_assumption": "m", "assumption_validity": "not-justified",
             "next_method": "n", "analyzed_at": "2026-08-22T00:00:00Z",
@@ -101,6 +119,8 @@ def test_terminal_transition_fires_rollup(tmp_path):
         "statement": "rollup integration test",
     }])
     _write_analysis(ws, cid, outcome="PROVEN", what_happened="closed-loop confirmed")
+    _second_observation(ws, cid, "C-1b", "rollup integration test",
+                        outcome="PROVEN", what_happened="closed-loop confirmed")
     lib = tmp_path / "lib"
     lib.mkdir()
 
@@ -160,12 +180,15 @@ def test_capture_runs_before_aggregate(tmp_path):
     _write_register(ws, [{"id": cid, "status": "OPEN", "statement": "order test"}])
     _write_analysis(ws, cid, outcome="NEGATIVE",
                     what_happened="no signal found")
+    _second_observation(ws, cid, "C-3b", "order test",
+                        outcome="NEGATIVE", what_happened="no signal found")
     runs = ws / "runs"
     runs.mkdir(exist_ok=True)
     (runs / f"{cid}-verify-redteam.md").write_text(
         f"target: {cid}\n\nRED-TEAM VERDICT: CONFIRMED\n",
         encoding="utf-8",
     )
+    _write_ledger_outcome(ws, "C-3b", result="CONFIRMED", checker="red-team")
     lib = tmp_path / "lib"
     lib.mkdir()
 
@@ -188,6 +211,8 @@ def test_idempotent_rerun_is_noop(tmp_path):
     cid = "C-4"
     _write_register(ws, [{"id": cid, "status": "OPEN", "statement": "idempotency"}])
     _write_analysis(ws, cid, outcome="PROVEN", what_happened="ok")
+    _second_observation(ws, cid, "C-4b", "idempotency",
+                        outcome="PROVEN", what_happened="ok")
     lib = tmp_path / "lib"
     lib.mkdir()
 
@@ -352,6 +377,8 @@ def test_skeleton_never_overwrites_authored_analysis(tmp_path):
     cid = "C-13"
     _write_register(ws, [{"id": cid, "status": "PROVEN", "statement": "keep"}])
     _write_analysis(ws, cid, outcome="PROVEN", what_happened="closed-loop")
+    _second_observation(ws, cid, "C-13b", "keep",
+                        outcome="PROVEN", what_happened="closed-loop")
     before = _skeleton_path(ws, cid).read_bytes()
     lib = tmp_path / "lib"
     lib.mkdir()

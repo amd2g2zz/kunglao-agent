@@ -86,6 +86,46 @@ def _broadcast_duplicate(ws, claim: str, family: str) -> bool:
     return False
 
 
+#: the step_ref token of the CLAIM-TERMINAL negative: the claim itself
+#: (not any single dispatch step) is the dead end when its decisive
+#: settlement is a register failure.
+CLAIM_TERMINAL_STEP_REF = "claim-terminal"
+
+
+def crystallize_claim_terminal(ws, claim: str, status: str) -> dict:
+    """The claim-terminal negative-knowledge face: a claim resolving to
+    a decisive register failure (REFUTED / NEGATIVE) records ONE
+    class-level dead end attributed to the claim (the pools the sampler
+    reads — a later round of the same structural shape inherits the
+    dead end). Replay-safe: deduped per (class, family, claim,
+    claim-terminal). An honest gap writes nothing (a claim that never
+    dispatched has no method family to condemn — no fabricated dead
+    end). Fail-open telemetry: a store fault never reaches the
+    settlement."""
+    out = {"negative": False, "reason": None}
+    try:
+        from rlvr import marl as _marl
+        if str(status or "").strip().upper() not in REGISTER_FAIL:
+            return dict(out, reason="not-a-negative-settlement")
+        method = resolve_method(ws, claim)
+        if method is None:
+            return dict(out, reason="no-method")
+        family = method["family"]
+        if _negative_duplicate(ws, str(claim), CLAIM_TERMINAL_STEP_REF,
+                               family):
+            return dict(out, reason="duplicate")
+        rec = _marl.record_negative(
+            ws, method_family=family,
+            tool_chain=method.get("tools") or None,
+            claim_ref=str(claim), step_ref=CLAIM_TERMINAL_STEP_REF)
+        return dict(out, negative=bool(rec.get("appended")),
+                    reason=None if rec.get("appended") else "write-failed")
+    except Exception as exc:  # noqa: BLE001 — never the settlement
+        warn("crystallize.claim_terminal",
+             f"{type(exc).__name__}: {exc}")
+        return dict(out, reason="face-fault")
+
+
 def crystallize_settlement(ws, *, claim: str, step_id: str,
                            outcome: str,
                            step_credit: float | None = None) -> dict:

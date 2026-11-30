@@ -106,8 +106,63 @@ def _live_ws(tmp_path: Path) -> Path:
         json.dumps({"schema": "q-cell-obs/1", "source": "settlement",
                     "dispatch_id": "d-001", "credit": 1.0})
         + "\n", encoding="utf-8")
+    # the growth-loop faces (WP-R4): the produced client, the minted
+    # epistemic claim and the minted oracle case each carry their fired
+    # evidence through their REAL faces (never a hand-written row)
+    import oracle_client_producer as _ocp772
+    _ocp772.produce(ws)
+    import plan_epistemics as _pe772
+    _pe772.mint(ws, unknowns=[{
+        "pq_id": "q_dispatch_mode",
+        "question": "Is dispatch static or dynamic?",
+        "candidates": {"static": 1.0, "dynamic": 1.0},
+        "promotion_gate": "PROVEN fact cites the dispatch mechanism",
+    }])
+    from hypothesis_store import Hypothesis as _Hyp772
+    from hypothesis_store import HypothesisStore as _HS772
+    _hs = _HS772(ws / "hypotheses")
+    for _hid in ("H-771", "H-772"):
+        _hs.create(_Hyp772(id=_hid, claim_id="C-001",
+                           competitor_group="hyp-H-771",
+                           candidates=["a", "b"]))
+    (ws / "evidence").mkdir(exist_ok=True)
+    (ws / "evidence" / "blob.bin").write_bytes(b"LIVE-FIXTURE-PROBE")
+    import mint_oracle_case as _moc772
+    _moc772.mint(ws, {
+        "id": "case-mint-live",
+        "channel": "probe",
+        "target_pq": "q_dispatch_mode",
+        "hypothesis_ref": "H-771",
+        "update_map": {"green_up": ["H-771"], "red_up": ["H-772"]},
+        "params": {"artifact": "evidence/blob.bin"},
+        "expected": [{"field": "artifact_present", "value": True,
+                      "evidence_refs": ["blob.bin"]}],
+        "mutations": [{"field": "artifact_present", "kind": "omit"}],
+        "verification": {
+            "artifact": "artifact file at evidence/blob.bin",
+            "artifact_kind": "address",
+            "criterion": "byte-match",
+            "threshold": {"min_hits": 1},
+            "feeds_decision": "dispatch-mode promotion",
+        },
+    })
+    # the growth faces emitted through kunglao_log, which owns its own
+    # timestamped files; the fixture collapses every log stream back
+    # into the seeded file so the runs/logs/latest reads see ALL rows
+    merged: list[str] = []
+    for log_f in sorted(logs.glob("kunglao-*.jsonl")):
+        merged.extend(ln for ln in
+                      log_f.read_text(encoding="utf-8").splitlines()
+                      if ln.strip())
+    for log_f in logs.glob("kunglao-*.jsonl"):
+        log_f.unlink()
+    seeded = logs / "kunglao-2026-10-18.jsonl"
+    existing = seeded.read_text(encoding="utf-8").splitlines() \
+        if seeded.exists() else []
+    seeded.write_text("\n".join(existing + merged) + "\n",
+                      encoding="utf-8")
     cases = ws / "oracle" / "cases"
-    cases.mkdir(parents=True)
+    cases.mkdir(parents=True, exist_ok=True)
     (cases / "case-001.yaml").write_text(
         "channel: repl\nhypothesis_ref: H-001\nupdate_map: {}\n",
         encoding="utf-8")

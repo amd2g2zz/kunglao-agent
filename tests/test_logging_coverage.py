@@ -72,6 +72,7 @@ ALLOWED_ACTIONS = frozenset({
     "claim_migrate",
     "converge", "death_verdict_rejected", "dispatch",
     "failure_blocked", "ladder_required", "must_ask", "must_stop",
+    "oracle_client_produced", "oracle_client_refused",
     "plan_stall", "priority_deviation", "stale_plan_on_new_evidence",
     "top1_reject", "verify", "write_blocked",
 })

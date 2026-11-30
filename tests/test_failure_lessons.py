@@ -207,8 +207,13 @@ def test_lessons_proven_writes_lesson_file(tmp_path):
     # Arrange
     ws = tmp_path / "ws"
     ws.mkdir()
-    _write_register(ws, [_claim("C-1", statement="detect C2 protocol")])
+    # the curation floor: two independent observations per lesson
+    _write_register(ws, [_claim("C-1", statement="detect C2 protocol"),
+                         _claim("C-1b", statement="detect C2 protocol")])
     _record(ws, "C-1", assumption="static grep finds IOC", validity="not-justified",
+            next_method="runtime frida hook", outcome="PROVEN",
+            what_happened="frida caught the runtime-built IOC")
+    _record(ws, "C-1b", assumption="static grep finds IOC", validity="not-justified",
             next_method="runtime frida hook", outcome="PROVEN",
             what_happened="frida caught the runtime-built IOC")
     lib = tmp_path / "lib"
@@ -235,11 +240,16 @@ def test_lessons_negative_needs_redteam_confirm(tmp_path):
     # Arrange — survived red-team
     ws1 = tmp_path / "ws1"
     ws1.mkdir()
-    _write_register(ws1, [_claim("C-2", statement="no network protocol")])
+    _write_register(ws1, [_claim("C-2", statement="no network protocol"),
+                          _claim("C-2b", statement="no network protocol")])
     _record(ws1, "C-2", assumption="static import table shows nothing",
             validity="justified-adequate", next_method="method was adequate",
             outcome="NEGATIVE", what_happened="no network syscalls across 3 methods")
+    _record(ws1, "C-2b", assumption="static import table shows nothing",
+            validity="justified-adequate", next_method="method was adequate",
+            outcome="NEGATIVE", what_happened="no network syscalls across 3 methods")
     _write_ledger_redteam(ws1, "C-2", "CONFIRMED")
+    _write_ledger_redteam(ws1, "C-2b", "CONFIRMED")
 
     # Act
     res = fag.aggregate_lessons(ws1, library=tmp_path / "lib1", reflect_queue=tmp_path / "q1.json")

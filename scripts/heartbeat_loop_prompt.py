@@ -85,6 +85,11 @@ Decision semantics (run `python {cc} {ws} --json`, read `decision`, then act —
                  worker death: any runs/.worker-death-*.json surfaced by the decision/stuck report ->
                  dispatch a RESUME claim per record: read its artifacts list FIRST, verify + absorb
                  the existing products, continue from where the worker died — do NOT redo from zero
+                 growth: a decision carrying mint_pending names the un-minted situational unknowns —
+                 propose each as pq_id + question + candidates (2+ real competitors) + promotion_gate
+                 and mint through plan_epistemics --mint-file (the machine validates and books entropy;
+                 a judgeable sub-goal with no instrument takes orchestration.mint_oracle: AUTHOR the
+                 case YAML yourself, mint_oracle_case.py --case-file validates and arms it)
                  verification-undeclared BLOCKED (zero open claims, action names empty
                  goal-operationalization.yaml fields) -> complete the PRE-DISPATCH CONTRACT; there
                  is no claim to self-recover while the delivery contract is unaudited

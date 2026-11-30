@@ -367,7 +367,33 @@ def apply(ws, claim: str, event: str, actor: str, *, evidence: str = "",
     # transition, never around it)
     _emit_terminal_settlement_event(ws, doc, claim, event, from_status,
                                     edge)
+    # Negative-knowledge emit: a decisive failure settlement feeds the
+    # class-level dead-end pools (see _record_negative_knowledge — the
+    # same cage discipline, called after the applied transition; the
+    # event filter lives inside the cage)
+    _record_negative_knowledge(ws, claim, event, edge)
     return TransitionResult(True, claim, event, from_status, edge)
+
+
+def _record_negative_knowledge(ws, claim: str, event: str, edge) -> None:
+    """The negative-knowledge emit (the growth loop's T4): a claim
+    settling NEGATIVE/REFUTED records ONE class-level dead end attributed
+    to the claim, into the pools the method-family sampler reads
+    (rlvr.crystallize.crystallize_claim_terminal — resolve_method +
+    the replay dedupe are the leaf's own). The store is the same
+    substrate the step-level dead ends land in, so a later round of the
+    same structural shape inherits the dead end. Fail-open: the dead end
+    is derived knowledge, never part of the applied transition."""
+    if event not in ("settle_negative", "settle_refuted"):
+        return
+    try:
+        from rlvr.crystallize import crystallize_claim_terminal
+        crystallize_claim_terminal(ws, str(claim), str(edge))
+    except Exception as exc:  # noqa: BLE001 — the emit never moves the
+        # transition; the face is derived knowledge
+        print(f"[kunglao-agent] claims_store WARN (fail-open): "
+              f"negative-knowledge emit failed "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
 
 
 # ------------------------------------------------- the dispatch transaction

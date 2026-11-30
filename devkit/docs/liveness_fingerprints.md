@@ -118,3 +118,22 @@ task row settles WITH polarity (task/oracle-red -> SETTLED_RED).
   `source: settlement` in runs/experience.jsonl — the row class measured
   at ZERO across the production fleet (issue #1104's same-family gap: the
   only host was the LLM-discretionary tick).
+
+## The growth loop (WP-R4)
+
+- **client-produced-armed** — init produced + validated the oracle client
+  BEFORE arming (scripts/oracle_client_producer.produce_and_arm via
+  kunglao-init; the arming gate: a refused instrument arms nothing, so the
+  cadence's prerequisite — a registered, loadable implementation-under-test
+  — always exists behind an armed case set). Evidence: an
+  `action=oracle_client_produced` row.
+- **mint-claim-fired** — the growth loop minted a situational unknown as an
+  epistemic claim (plan_epistemics.mint, the mint-claim action's machine
+  face; pq_id idempotent, entropy fields at mint time). The row proves the
+  claim register GREW mid-run — the CLI-only predecessor never fired inside
+  the loop. Evidence: an `action=epistemic_claims_minted` row.
+- **mint-oracle-armed** — a model-authored oracle case was admitted and
+  armed by the machine (mint_oracle_case.mint: the admission standard's
+  legality lint plus the runner's structural law validate; the machine
+  never authors). The row proves the case bank GREW mid-run. Evidence: an
+  `action=oracle_case_minted` row.

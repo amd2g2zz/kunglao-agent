@@ -150,6 +150,15 @@ LESSONS_WS_REL = "analyses/lessons"
 REFLECT_QUEUE_WS_REL = "runs/learnings-queue.json"
 REFLECT_ITEM_TYPE = "failure-lesson-candidate"
 
+# the experience-curation floor (the RC4 minimal rule): a lesson
+# promotes into the library only with >= LESSON_MIN_OBSERVATIONS
+# independent analyses behind the same signature — one observation is a
+# CANDIDATE, queued for the /reflect loop, never a library entry. The
+# SAME fixed constant the multi-signal doctrine uses elsewhere (two
+# consecutive ticks, the card curation floor); no tunable parameter
+# enters (the graded funnel is a later wave).
+LESSON_MIN_OBSERVATIONS = 2
+
 
 def lessons_dir(workspace) -> Path:
     """The workspace's lessons library (the default for every library
@@ -926,6 +935,27 @@ def aggregate_lessons(workspace: Path, library: Path | None = None,
     for sig, entries in sorted(groups.items()):
         if (lib / _lesson_filename(sig)).exists():
             skipped += 1
+            continue
+        if len(entries) < LESSON_MIN_OBSERVATIONS:
+            # the curation floor: one observation is a CANDIDATE — it
+            # queues for the /reflect loop (reason=single-observation)
+            # instead of promoting into the library, so the library
+            # never carries a one-run anecdote dressed as a lesson.
+            for cid, entry in entries:
+                queued.append({
+                    "claim_id": cid,
+                    "reason": "single-observation",
+                    "outcome": entry.get("outcome", ""),
+                    "next_method": entry.get("next_method", ""),
+                    "method_assumption": entry.get("method_assumption", ""),
+                    "message": (
+                        f"closed-loop analysis for {cid} is the only "
+                        f"observation of its signature — the curation "
+                        f"floor needs {LESSON_MIN_OBSERVATIONS} "
+                        f"independent observations before the lesson "
+                        f"promotes into the library; re-run the "
+                        f"aggregation when a second analysis lands."),
+                })
             continue
         _write_lesson(lib, sig, topics[sig], entries)
         written += 1

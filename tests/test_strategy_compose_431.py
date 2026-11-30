@@ -242,9 +242,12 @@ def test_gamma_decay_fade_ordering(tmp_path):
     ws = _ws(tmp_path)
     _ok_row(ws, "task/fresh-1", "method-fresh")
     _ok_row(ws, "task/fresh-2", "method-fresh")
+    # the curation floor: a dead-path card needs two observations
     _dead_row(ws, "task/old-1", "method-stale")
+    _dead_row(ws, "task/old-2", "method-stale")
     store = _Store(weights={"task/fresh-1": 1.0, "task/fresh-2": 1.0,
-                            "task/old-1": 0.25}, cell_count=3)
+                            "task/old-1": 0.25, "task/old-2": 0.25},
+                   cell_count=4)
     compose.refresh_cards(ws, tick=3)
     cards = compose.load_cards(ws)
     fresh = _scheduled_by_kind(cards, "success_recipe")
@@ -253,7 +256,7 @@ def test_gamma_decay_fade_ordering(tmp_path):
 
     rank_fresh = compose.card_rank(fresh[0], store)
     rank_stale = compose.card_rank(stale[0], store)
-    assert rank_fresh == 2.0 and rank_stale == 0.25
+    assert rank_fresh == 2.0 and rank_stale == 0.5  # two observations behind the dead-path card
 
     scheduled = compose.schedule_cards(cards, store, settled_total=3, top_k=1)
     assert [c["id"] for c in scheduled] == [fresh[0]["id"]]
@@ -384,8 +387,10 @@ def test_contradicting_settlement_changes_next_injection(tmp_path):
     first = compose.write_strategy(ws, obj1)
     assert first["changed"] is True
 
-    # the contradiction: the favored family just failed on a new unit
+    # the contradiction: the favored family just failed on new units
+    # (the curation floor needs two independent observations)
     _dead_row(ws, "task/dead-1", "method-a")
+    _dead_row(ws, "task/dead-2", "method-a")
     store.lead = "method-b"
 
     obj2 = compose.compose(ws, tick=2, store=store)
@@ -726,6 +731,7 @@ def test_injection_changes_with_evidence_across_two_runs(tmp_path):
     # run 2: the environment contradicted the favored family — method-a
     # just FAILED on a new unit (a settled red row citing the new unit)
     _dead_row(ws, "task/r2-dead", "static-decompile")
+    _dead_row(ws, "task/r2-dead-2", "static-decompile")
     obj2 = compose.compose(ws, tick=2)
     compose.write_strategy(ws, obj2)
     seam2 = (ws / "runs" / "round-strategy.json").read_text(encoding="utf-8")
