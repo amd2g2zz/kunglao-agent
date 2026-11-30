@@ -31,6 +31,8 @@ dependencies = [
     "pillow>=10",
     "claude-agent-sdk>=0.2.174",
     "pandas>=2.3.3",
+    "pydantic>=2.11",  # the credit-key contract models (rlvr.credit_keys;
+    # already in the lock via the agent SDK — now declared directly)
 ]
 
 # Console scripts (issue #416): the `kunglao` CLI family was previously only

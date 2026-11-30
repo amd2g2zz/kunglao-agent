@@ -2273,12 +2273,11 @@ def _recipe_view(ws, family: str, meta: dict, prompt: str | None,
         return dict(_RECIPE_GAP)
 
 
-def _task_open_signature(ws) -> str:
-    """issue-797 key freeze: the task-open FROZEN signature when the task's
-    learning-key doc exists (one signature per task — the cell a
-    dispatch opens accumulates for the whole task instead of churning a
-    fresh hash per state change; the production 3-fingerprints/35-min
-    pathology dies by construction). Absent doc / any freeze-face
+def task_open_signature(ws: str | Path) -> str:
+    """The task-open learning-key signature — the SINGLE cell-address
+    source every learning face shares (the write side keys its dispatch
+    rows here; the credit-key factory's learner read draws here).
+    Mint-on-read via the freeze face; absent doc / any freeze-face
     failure -> the fresh per-dispatch computation (the bit-identical
     legacy face; fail-open, telemetry never breaks the ALLOW tail)."""
     try:
@@ -2289,6 +2288,11 @@ def _task_open_signature(ws) -> str:
     if frozen:
         return str(frozen)
     return ssig.signature_hash(ssig.snapshot(ws))
+
+
+#: retained private alias — the historical call sites inside the module
+#: and the hooks lib keep working unchanged.
+_task_open_signature = task_open_signature
 
 
 DISPATCH_DECISION_REL = "runs/.dispatch-decisions"

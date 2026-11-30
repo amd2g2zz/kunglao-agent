@@ -94,7 +94,8 @@ def test_undeclared_adopts_the_sampled_family(
     import rlvr.strategy_store
     monkeypatch.setattr(
         rlvr.strategy_store.PosteriorStrategyStore, "method_sample",
-        lambda self, fingerprint: {"family": "static-decompile",
+        lambda self, fingerprint, arm_context=None: {
+            "family": "static-decompile",
                                    "prior_source": "store",
                                    "candidates": {"static-decompile": {"weight": 1}}})
     paths = {"workspace": str(ws)}
@@ -110,7 +111,7 @@ def test_declared_dispatch_records_the_sample_view(
     ws = _bare_ws(tmp_path)
     import rlvr.strategy_store
     monkeypatch.setattr(rlvr.strategy_store, "reconcile_declaration",
-                        lambda ws, declared: {
+                        lambda ws, declared, arm_context=None: {
                             "sampled_family": "static-decompile",
                             "propensity": 0.62, "prior_source": "store",
                             "deviates": False})

@@ -122,22 +122,30 @@ def _strategy_arm_by_claim(ws) -> dict:
 
 def _round_rows(ws) -> list[dict]:
     """One row per settled round_credit rollout (rounds WITH credit — the
-    per-dispatch settlement the issue-379 face already wrote)."""
+    per-dispatch settlement the issue-379 face already wrote). The
+    action columns read the settlement's own key signals first (the
+    credit-key factory join — arm_key + method_choices); the strategy
+    telemetry join stays the fallback face for rows the settlement
+    never keyed."""
     arms = _strategy_arm_by_claim(ws)
     rows = []
     for row in rl.settled(ws, kind="round_credit"):
         st = row.get("settlement") or {}
+        signals = row.get("signals") or []
         rid = str(row.get("rollout_id") or "")
         dispatch_id = rid.split("/", 1)[1] if "/" in rid else rid
         try:
             r = float(st.get("reward") or 0.0)
         except (TypeError, ValueError):
             r = 0.0
+        a_arm = _last_signal(signals, "arm_key") \
+            or arms.get(dispatch_id, "")
+        choices = _last_signal(signals, "method_choices") or []
         rows.append({
             "grain": "round",
             "rollout_id": rid,
-            "a_arm": arms.get(dispatch_id, ""),
-            "a_choices": "",
+            "a_arm": str(a_arm or ""),
+            "a_choices": ";".join(str(c) for c in (choices or [])),
             "r": r,
             "r_source": "round_credit",
             "ts": str(st.get("settled_ts") or row.get("ts") or ""),
@@ -160,7 +168,8 @@ def _episode_rows(ws) -> list[dict]:
             arm = a.get("arm")
             choices = a.get("choices")
         if not arm:
-            arm = _last_signal(signals, "strategy_arm")
+            arm = _last_signal(signals, "arm_key") \
+                or _last_signal(signals, "strategy_arm")
         if not choices:
             choices = _last_signal(signals, "method_choices") or []
         if isinstance(tup, dict) and tup.get("r") is not None:

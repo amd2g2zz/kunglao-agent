@@ -22,6 +22,7 @@ from . import compose
 from . import consolidated_ledger
 from . import belief
 from . import constants_ref
+from . import credit_keys
 from . import crystallize
 from . import dispatch_reject
 from . import disposition
@@ -108,6 +109,7 @@ __all__ = [
     "compose",
     "consolidated_ledger",
     "constants_ref",
+    "credit_keys",
     "crystallize",
     "deliverable_checker",
     "dispatch_reject",

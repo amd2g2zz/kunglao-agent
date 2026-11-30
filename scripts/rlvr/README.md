@@ -47,6 +47,11 @@ scripts/rlvr/
 │                        #   mirrored) + probe_delta (the #954 ΔV seam);
 │                        #   fail-closed, deterministic, oracle-locked
 ├── triples.py           # experience_triples — (s, a, r) CSV view + Q report
+├── credit_keys.py       # the single-point credit-key factory — the ONE
+│                        #   dispatch-row key join, the settlement
+│                        #   arm_key/method_choices signal builders, the
+│                        #   production learner draw at the task-open
+│                        #   frozen signature; strict contract models
 ├── winrate.py           # winrate_curve — read-side aggregation face
 ├── state.py             # state_signature — canonical state + V(s) anchor
 ├── posteriors.py        # DTS posterior store, Discounted Thompson

@@ -459,7 +459,7 @@ class TestReconciliationPrefersTheDeclarationRow:
         import rlvr.strategy_store as strategy_store
         monkeypatch.setattr(
             strategy_store, "reconcile_declaration",
-            lambda ws_, declared_: dict(cls.RECONCILED_VIEW))
+            lambda ws_, declared_, arm_context=None: dict(cls.RECONCILED_VIEW))
 
     def test_the_row_is_the_preferred_declared_face(
             self, tmp_path, monkeypatch) -> None:

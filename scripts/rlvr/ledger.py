@@ -217,6 +217,56 @@ def _lint_signals(row: dict, errors: list[str]) -> None:
                 errors.append(f"signals[{i}]: missing {field}")
 
 
+def _lint_key_consistency(row: dict, errors: list[str]) -> None:
+    """Credit-key carriage lint: a settlement whose dispatch carried a
+    learning key (the ``arm_key`` witness the settlement face writes)
+    must carry the matching ``arm_key`` signal — a row that silently
+    dropped the key its dispatch opened is the mis-attribution gap, and
+    the read face refuses it (the honest-gap rows carry the explicit
+    none witness and no key signal, so legacy rows stay clean). The
+    key/choices signal values are shape-checked too. The settlement
+    amendment row carries ``signals: []`` by contract (the fold keeps
+    the identity signals), so an empty signal face is the normal
+    mid-flight shape — the carriage check applies to the folded view,
+    never to a signal-less amendment."""
+    st = row["settlement"]
+    if not isinstance(st, dict) or not row["signals"]:
+        return
+    arm = [s for s in row["signals"]
+           if isinstance(s, dict) and str(s.get("type") or "") == "arm_key"]
+    choices = [s for s in row["signals"]
+               if isinstance(s, dict)
+               and str(s.get("type") or "") == "method_choices"]
+    witness = st.get("arm_key")
+    if witness is not None and (isinstance(witness, bool)
+                                or not isinstance(witness, str)
+                                or not witness.strip()):
+        errors.append("settlement.arm_key: null or non-empty string")
+    elif isinstance(witness, str) and witness.strip():
+        if not arm:
+            errors.append(
+                "settlement.arm_key witness present but the arm_key "
+                "signal is missing")
+        elif any(str(s.get("value") or "") != witness.strip()
+                 for s in arm):
+            mismatched = [str(s.get("value"))
+                          for s in arm
+                          if str(s.get("value") or "") != witness.strip()]
+            errors.append(
+                f"arm_key signal != settlement.arm_key witness "
+                f"({mismatched[0]!r} != {witness.strip()!r})")
+    for s in arm:
+        v = s.get("value")
+        if isinstance(v, bool) or not isinstance(v, str) or not v.strip():
+            errors.append("arm_key signal: null or non-empty string")
+    for s in choices:
+        v = s.get("value")
+        if not isinstance(v, list) or not all(
+                isinstance(x, str) and x.strip() for x in v):
+            errors.append(
+                "method_choices signal: list of non-empty strings")
+
+
 def _lint_reward_rail(row: dict, errors: list[str]) -> None:
     """Reward-unit lint: the settlement value must agree
     with the KIND's declared rail. Bounded kinds carry a numeric [0,1]
@@ -279,6 +329,7 @@ def row_schema_lint(row: dict) -> list[str]:
     _lint_settlement(row, errors)
     _lint_reward_rail(row, errors)
     _lint_signals(row, errors)
+    _lint_key_consistency(row, errors)
     return errors
 
 

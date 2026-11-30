@@ -933,20 +933,39 @@ def _strategic_declared_face(ws) -> dict | None:
         return None
 
 
-def _sample_reconciliation(ws, declared: str | None) -> dict:
+def _arm_context_of(meta) -> dict | None:
+    """The dispatch envelope's arm dims as the sampler's arm_context —
+    the SAME dims the ALLOW tail's write face keys the dispatch row
+    with, so the gate's own draw addresses the keyed cell the bank will
+    write (None when the envelope carries none of them: the pre-change
+    unkeyed read face)."""
+    if not isinstance(meta, dict):
+        return None
+    ctx = {}
+    for key in ("context_recipe", "verification_mode", "tier",
+                "agent_type"):
+        if key in meta:
+            ctx[key] = meta[key]
+    return ctx or None
+
+
+def _sample_reconciliation(ws, declared: str | None,
+                           arm_meta: dict | None = None) -> dict:
     """#691: what the RL sampler would choose for THIS dispatch — the
     gate's own draw (rlvr.strategy_store.reconcile_declaration: the same
     face ``method_lead`` renders, recomputed at dispatch time so nothing
     the envelope says can move it) plus the declared family's propensity
-    under it. issue-1005 S5: the strategic-action declaration row is the
-    PREFERRED declared face for the strategic route — when the workspace
-    holds a row, the view carries ``declared_route`` /
-    ``declared_propensity`` / ``declared_source`` beside the
-    method-family reconciliation; with no row the view stays
-    byte-identical to the pre-change shape (the envelope family face is
-    the fallback). Fail-open to the all-None gap view: a sampler failure
-    is ONE rate-limited warn (error class only) and the dispatch
-    proceeds — telemetry never turns an ALLOW into anything else."""
+    under it. The envelope meta keys the draw at the dispatch's own arm
+    address (the credit-key factory alignment — the propensity the view
+    records belongs to the cell the bank writes). issue-1005 S5: the
+    strategic-action declaration row is the PREFERRED declared face for
+    the strategic route — when the workspace holds a row, the view
+    carries ``declared_route`` / ``declared_propensity`` /
+    ``declared_source`` beside the method-family reconciliation; with no
+    row the view keeps its shape. Fail-open to the all-None gap view: a
+    sampler failure is ONE rate-limited warn (error class only) and the
+    dispatch proceeds — telemetry never turns an ALLOW into anything
+    else."""
     gap = {"sampled_family": None, "propensity": None,
            "prior_source": None, "deviates": False,
            "sampled_propensity": None, "round_lead": None}
@@ -955,7 +974,9 @@ def _sample_reconciliation(ws, declared: str | None) -> dict:
     face = _strategic_declared_face(ws)
     try:
         from rlvr import strategy_store as _ss691  # noqa: PLC0415 — lazy
-        view = _ss691.reconcile_declaration(ws, declared)
+        view = _ss691.reconcile_declaration(ws, declared,
+                                            arm_context=_arm_context_of(
+                                                arm_meta))
     except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
         warn('method_family.sample_view', f'{type(exc).__name__}: {exc}')
         view = {**gap, "sample_error": type(exc).__name__}
@@ -1045,7 +1066,8 @@ def _method_family_gate(paths: dict, prompt: str, cid: str | None,
     except Exception:  # noqa: BLE001 — envelope parse is best-effort
         mf_meta = None
     declared = _mf432.declared_value(mf_meta, prompt)
-    view = _sample_reconciliation(paths.get('workspace'), declared)
+    view = _sample_reconciliation(paths.get('workspace'), declared,
+                                  arm_meta=mf_meta)
     mf_value = view.get('actual_method_family') or declared
     if not mf_value:
         return (None, None, None)

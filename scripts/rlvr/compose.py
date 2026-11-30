@@ -822,6 +822,12 @@ def compose(ws, tick: int, *, store: StrategyStore | None = None,
     rows = rl.settled(ws)
     snap = state_signature.snapshot(ws)
     fp = state_signature.signature_hash(snap)
+    # the learner read draws at the task-open frozen anchor — the SAME
+    # freeze face the dispatch write side keys its rows with, so the
+    # lead's cell read addresses the cell the bank wrote (a live
+    # snapshot hash drifts past every banked cell as facts land).
+    from rlvr import q_cells as _qc_anchor  # noqa: PLC0415 — lazy, cycle-free
+    lead_fp = _qc_anchor.task_open_signature(ws)
     store = store if store is not None else load_store(ws)
 
     refresh_cards(ws, tick=tick)
@@ -848,7 +854,7 @@ def compose(ws, tick: int, *, store: StrategyStore | None = None,
         anti = [render_card_block(c) for c in scheduled
                 if c.get("kind") in ANTI_HINT_KINDS]
         sections = {
-            "dispatch": {"method_lead": store.method_lead(fp),
+            "dispatch": {"method_lead": store.method_lead(lead_fp),
                          "anti_hints": anti,
                          "budget_hint": _budget_hint(snap)},
             "loop": {"monitor_focus": sorted(
