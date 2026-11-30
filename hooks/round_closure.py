@@ -543,6 +543,17 @@ def _kernel_faces(ws: Path, session_id: str = "",
     except Exception as exc:  # noqa: BLE001 — kernel face, never blocks
         warn("round_closure_t2", f"{type(exc).__name__}: {exc}")
     _distill_trigger_face(ws)
+    # the per-tick audit join row (host=round_closure): the closure host's
+    # end-of-tick face, joining the round's durable rows — decision /
+    # targets / launched / landed / skipped / promotions. Runs LAST so it
+    # reads the post-settle, post-sweep state every face above wrote.
+    # Fail-open inside its own cage: the row never disturbs the stop path.
+    try:
+        with scripts_on_path():
+            from tick_summary import emit_tick_summary
+            emit_tick_summary(ws, host="round_closure")
+    except Exception as exc:  # noqa: BLE001 — audit row, never the stop
+        warn("round_closure_tick_summary", f"{type(exc).__name__}: {exc}")
 
     return receipt if isinstance(receipt, dict) else None
 
