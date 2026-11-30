@@ -5,7 +5,7 @@
 The loop's decision, targets, launched dispatches, landed completions,
 skipped dispatches, and promotions live in SEPARATE durable files. This
 module joins them into ONE row per tick so a diagnosis is one grep (the
-2026-10-04 three-way audit's declared highest-leverage single point:
+three-way audit's declared highest-leverage single point:
 "six symptoms become one grep diagnosable").
 
 Doctrine (charter): the summary row is a DERIVED JOIN of durable rows —
