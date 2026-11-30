@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """tests/test_rlvr_dashboard.py — the opt-in dashboard face (Card B3).
 
-RED-first pins for scripts/rlvr/dashboard.py:
+Contract pins for scripts/rlvr/dashboard.py (the failing-then-passing
+write order: the pins existed and failed before the face did):
 
   1. collect() on an empty workspace -> a valid dashboard-doc/1 with
      empty panels (a read face never crashes on absence);
