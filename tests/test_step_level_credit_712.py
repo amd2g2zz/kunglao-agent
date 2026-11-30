@@ -182,7 +182,7 @@ def test_ten_step_rollout_produces_ten_signals(tmp_path):
 # ------------------------------- 3. claim-terminal residual correction --
 
 def test_claim_terminal_calibration_corrects_cumulative_beta(tmp_path):
-    """#1105 FROZEN: the step legs bank nothing, so every claim-terminal
+    """FROZEN (trajectory freeze): the step legs bank nothing, so every claim-terminal
     settlement takes the step-less (legacy) face — the whole ladder
     lands verbatim, NO calibration row forms (the residual face is
     unreachable while the credit leg is frozen), and the endpoint
