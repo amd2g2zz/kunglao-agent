@@ -328,6 +328,9 @@ EMIT_ACTIONS = [
     "retro_report",       # #882 settlement retro report face (runs/<ts>-retro-<claim>.md)
     "rho_checkpoint",     # #823 P2 N-arm V/D/ETA shadow signal face
     "rho_pair",          # #823-P2 (rho,z) checkpoint pairing face
+    "rollout_budget_armed",  # the rollout timer committed a budget (start face; budget/base/coeff ride detail)
+    "rollout_budget_canceled",  # the rollout timer retired early (remaining budget rides detail)
+    "rollout_budget_expired",  # the deadline fired: the rollout is killed at budget (remaining 0.0 rides detail)
     "rollout_settled",    # unified-reward tick face: adapters + settlement summary per rollup run
     "rollup_sweep",       # #762 tick-side mechanical rollup of terminal claims
     "route_abstained",    # the tool-chain router's abstention face: no rule fired for the lane/state — the agent self-disposes (detail carries lane + reason; the abstention IS the learning corpus)
@@ -335,6 +338,7 @@ EMIT_ACTIONS = [
     "runtime_value_rotation",  # #341 same-slot value-join induction: >=2 distinct value_fingerprints under one (claim, subject_slot)
     "sample_deviation",   # #691 the declaration-vs-sampler deviation record: declared family != the gate's own draw (recorded decision, never a reject; reason rides detail)
     "script_harvested",   # #477 per-script classification (landed/archived)
+    "settlement_ruled",   # the blind settlement scorer: one row per ruling (verdict tier + the deterministic rails in detail; refusal_rail names the stopping rail)
     "siblings_minted",    # issue 293 target_ladder strategy-sibling fan-out mint face
     "signal_degenerate",  # #773 Gate C: the degeneracy breaker blocker
     "signal_gate_escalate",  # #868 dual-gate: Goodhart/replan-limit escalation
@@ -342,6 +346,7 @@ EMIT_ACTIONS = [
     "signal_gate_reject",    # #868 dual-gate rejection w/ disclosure mode
     "signal_routed",         # intent router decision face (user-signal surface)
     "skill_install_staleness",  # #755 A1 executing-install git-lag face
+    "slot_decision",      # the pool scheduler: slots granted/occupied/queued + per-task refusal reasons in detail (additive ws param face)
     "split_units_minted",  # issue 293 claim_granularity split fan-out mint face (parent SUPERSEDED rides detail)
     "stale_plan_on_new_evidence",
     "stalled_remedy_admitted",  # STALLED/SPINNING remedy-exemption admit telemetry row (convergence-ledger operator action; the remedy-depth counter source)
@@ -362,6 +367,7 @@ EMIT_ACTIONS = [
     "top1_gate_error",    # owner ruling 2026-09-28: _top1_enforcement gate ERROR -> durable fail-closed REJECT
     "top1_reject",
     "trace_allocated",    # #879 dispatch_gate mission-stable trace allocation face
+    "triples_regenerated",  # the triples read view: rows extracted + drop counts per reason in detail (a_arm join-miss class)
     "upgrade",            # #726 kunglao_upgrade summary (N->M migration)
     "upgrade_item",       # #726 per-item migration telemetry
     "upgrade_rollback",   # 0.1.6 sweep: failed-migration git rollback face

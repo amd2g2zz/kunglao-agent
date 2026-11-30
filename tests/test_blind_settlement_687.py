@@ -310,3 +310,98 @@ def test_settler_cost_cannot_double_bill(tmp_path):
     assert second["settled"] is False  # duplicate settlement
     assert second.get("settler_cost") is None  # nothing is ever billed
     assert trans.read_bytes() == bytes_after_first
+
+
+# ---------- the ruling is loud (dark-modules observability card) ----------
+
+def _capture_emits(monkeypatch) -> list[dict]:
+    """Seam-level capture of kunglao_log.emit (the adopted-face
+    posture: the emitters import lazily at call time, so patching the
+    module attribute is enough)."""
+    import kunglao_log
+
+    calls: list[dict] = []
+
+    def _fake(ws, actor, action, **kw):
+        calls.append({"actor": actor, "action": action, **kw})
+        return True
+
+    monkeypatch.setattr(kunglao_log, "emit", _fake)
+    return calls
+
+
+def test_scored_settlement_emits_rail_class(tmp_path, monkeypatch):
+    """One settlement_ruled row per ruling: a scored settlement carries
+    the verdict's rail tier and the deterministic check states — the
+    blind scorer stops being silent about WHY a score is what it is."""
+    ws = _ws(tmp_path)
+    rl.record(ws, kind="task", anchor="C-9",
+              signals=[_sig("oracle_verdict", "oracle_runner", "pass")])
+    calls = _capture_emits(monkeypatch)
+
+    res = bss.settle_blind(
+        ws, "task/C-9", _verdict(1.0, "evidence/raw-step.bin"),
+        input_doc=_input(ws),
+        oracle_verdict="pass", has_reproducible_evidence=False,
+        claim="C-9")
+
+    assert res["settled"] is True, res
+    rows = [c for c in calls if c["action"] == "settlement_ruled"]
+    assert len(rows) == 1, "exactly one settlement_ruled row per ruling"
+    row = rows[0]
+    assert row["claim"] == "C-9"
+    detail = json.loads(row["detail"])
+    assert detail["settled"] is True
+    assert detail["tier"] == "GOLD", (
+        "the rail class rides the row (credit 1.0 under an oracle pass "
+        "locks GOLD)")
+    assert detail["identity"] == "settle-1", (
+        "the named grader rides the row")
+    assert detail["citation_wall"] == "pass"
+    assert detail["refusal_rail"] is None
+
+
+def test_refused_settlement_names_the_stopping_rail(tmp_path, monkeypatch):
+    """A refusal names WHICH rail stopped it: a blind-gate refusal (an
+    excluded producer face among the artifacts) lands refusal_rail
+    blind_gate with the named exclusion in the reason — a hand-crafted
+    citation-wall failure lands citation_wall."""
+    ws = _ws(tmp_path)
+    rl.record(ws, kind="task", anchor="C-9",
+              signals=[_sig("oracle_verdict", "oracle_runner", "pass")])
+
+    # 1: the blind gate refuses an excluded-face artifact
+    calls = _capture_emits(monkeypatch)
+    gated_doc = _input(ws)
+    gated_doc["artifacts"] = [{"path": "notes/worker-report.md",
+                               "sha256": "0" * 64}]
+    res = bss.settle_blind(
+        ws, "task/C-9", _verdict(1.0, "notes/worker-report.md"),
+        input_doc=gated_doc,
+        oracle_verdict=None, has_reproducible_evidence=False)
+    assert res["settled"] is False
+    rows = [c for c in calls if c["action"] == "settlement_ruled"]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["matched_rule"] == "blind_gate"
+    detail = json.loads(row["detail"])
+    assert detail["refusal_rail"] == "blind_gate"
+    assert "notes" in detail["reason"], "the refusal names the excluded face"
+    assert detail["settled"] is False
+
+    # 2: a hand-crafted verdict citing an unresolvable id stops at the
+    # citation wall
+    calls.clear()
+    bad_verdict = _verdict(1.0, "evidence/never-existed.bin")
+    res = bss.settle_blind(
+        ws, "task/C-9", bad_verdict, input_doc=_input(ws),
+        oracle_verdict=None, has_reproducible_evidence=False,
+        claim="C-9")
+    assert res["settled"] is False
+    rows = [c for c in calls if c["action"] == "settlement_ruled"]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["matched_rule"] == "citation_wall"
+    detail = json.loads(row["detail"])
+    assert detail["refusal_rail"] == "citation_wall"
+    assert detail["citation_wall"] == "fail"
