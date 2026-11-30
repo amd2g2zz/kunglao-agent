@@ -169,8 +169,12 @@ def bonus_resolvable_ids(ws) -> set[str]:
             or {}).get("claims") or []
         ids |= {str(c.get("id")) for c in reg
                 if isinstance(c, dict) and c.get("id")}
-    except (OSError, ValueError):  # noqa: B906 — tolerant read
-        pass
+    except (OSError, ValueError) as exc:
+        # the tolerant read degrades to no register ids — but never
+        # silently: one rate-limited trace names the degraded face
+        # (the silent-handler discipline: no bare swallow, no pass)
+        _warn(f"claim register read degraded to empty: "
+              f"{type(exc).__name__}: {exc}")
     except Exception as exc:  # noqa: BLE001 — fail-open telemetry
         _warn(f"claim register read failed: {type(exc).__name__}: {exc}")
     return ids

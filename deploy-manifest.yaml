@@ -1507,7 +1507,7 @@ files:
   - src: scripts/rlvr/judge_bonus.py
     dest: .claude/scripts/rlvr/judge_bonus.py
     kind: scaffold
-    sha256: 709daba21264cd444cc31ebbcf492030aadd9b73ae222803c7f49870211a3f85
+    sha256: a8e2ca052512d17b8e0c23b3982a3307e7744654731764b28011dc08b6993325
   - src: scripts/rlvr/key_freeze.py
     dest: .claude/scripts/rlvr/key_freeze.py
     kind: scaffold
