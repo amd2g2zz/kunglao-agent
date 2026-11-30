@@ -1,0 +1,6 @@
+goal_verbatim: determine the dispatch mode of a legacy sample
+success_criterion: the dispatch mode is named with the byte evidence
+verification_method: manual
+primary_questions:
+- id: pq-dispatch
+  q: which dispatch mode does the sample use?

@@ -1,0 +1,10 @@
+claims:
+- id: C-001
+  status: OPEN
+  answers_question: pq-dispatch
+  depends_on: []
+- id: C-002
+  status: OPEN
+  answers_question: pq-dispatch
+  depends_on:
+  - C-001

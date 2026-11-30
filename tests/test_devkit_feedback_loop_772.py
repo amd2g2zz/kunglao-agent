@@ -160,6 +160,18 @@ def _live_ws(tmp_path: Path) -> Path:
     # the growth faces emitted through kunglao_log, which owns its own
     # timestamped files; the fixture collapses every log stream back
     # into the seeded file so the runs/logs/latest reads see ALL rows
+    # the mock-round gate instrument: the checklist emitter's fired
+    # evidence — one round-verdict/1 doc (five criteria rows, seed +
+    # round stamped) under runs/round-verdict/
+    (ws / "runs" / "round-verdict").mkdir(parents=True, exist_ok=True)
+    (ws / "runs" / "round-verdict" / "round-1.json").write_text(
+        json.dumps({"schema": "round-verdict/1", "round": 1, "seed": 1,
+                    "criteria": [
+                        {"schema": "round-verdict/1", "round": 1,
+                         "seed": 1, "criterion": f"S{i}",
+                         "passed": True, "detail": {}}
+                        for i in range(1, 6)]})
+        + "\n", encoding="utf-8")
     merged: list[str] = []
     for log_f in sorted(logs.glob("kunglao-*.jsonl")):
         merged.extend(ln for ln in

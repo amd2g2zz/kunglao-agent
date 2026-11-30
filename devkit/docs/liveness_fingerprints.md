@@ -137,3 +137,15 @@ task row settles WITH polarity (task/oracle-red -> SETTLED_RED).
   legality lint plus the runner's structural law validate; the machine
   never authors). The row proves the case bank GREW mid-run. Evidence: an
   `action=oracle_case_minted` row.
+
+## The mock-round gate instrument (rc4, 2026-12-01)
+
+- **mock-round-checklist** — the mock-round harness's S1-S5 checklist
+  emitter (scripts/mock_round_harness.py, the rc4 release-gate
+  instrument): after each driven round ONE `round-verdict/1` doc lands
+  in `runs/round-verdict/` (five criteria rows, seed + round stamped,
+  machine-independent evidence only). The F1-F4 fault rounds and the
+  ablation pair record the same rows, so the gate's PASS/FAIL evidence
+  is durable and the instrument is provably not decorative. Evidence:
+  a `runs/round-verdict/round-*.json` doc carrying `round-verdict/1`
+  and the `S1` criterion row.
