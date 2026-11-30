@@ -99,7 +99,7 @@ files:
   - src: hooks/worker_budget_sinks.py
     dest: .claude/hooks/worker_budget_sinks.py
     kind: hook
-    sha256: 0dbdd14a92780b44b27bd1e9d04c91ea6b6a7344235085cc6ca1e7cd3422c81e
+    sha256: 61e8c30c99c8a58c2f36d4c5f89985852481299b6de5f34c3d2730d5e09d4175
   - src: hooks/worker_pulse.py
     dest: .claude/hooks/worker_pulse.py
     kind: hook
