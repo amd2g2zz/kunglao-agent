@@ -51,7 +51,8 @@ from pathlib import Path
 
 from kunglao_log import iter_jsonl, warn  # canonical warn: ONE implementation
 
-FAMILIES = ("experience", "settlement", "telemetry", "knowledge")
+FAMILIES = ("experience", "settlement", "telemetry", "knowledge",
+            "chains")
 
 #: family -> consolidated file (all ws-relative — the knowledge family
 #: is workspace-local too: every learning store resolves inside the
@@ -61,6 +62,9 @@ CONSOLIDATED: dict[str, str] = {
     "settlement": "runs/settlement.jsonl",
     "telemetry": "runs/telemetry.jsonl",
     "knowledge": "runs/posterior/knowledge-store.jsonl",
+    # the rollout-chain index (one subagent session = one chain; an
+    # index over the step/settlement rows, never a content copy)
+    "chains": "runs/rollout-chains.jsonl",
 }
 
 #: the knowledge family's file name (resolved under the workspace's
@@ -153,6 +157,9 @@ NATIVE_SCHEMAS: dict[str, tuple[str, ...]] = {
     # table all live in the knowledge family file
     "knowledge": ("posterior-store/1", "marl-negative/1",
                   "feature-table/1"),
+    # the rollout-chain index rows (born in a consolidated file — a
+    # dead chain writer must read 0, never be absent)
+    "chains": ("rollout-chain/1",),
 }
 
 #: family -> every registered stamp (liveness reports all of them; a dead
