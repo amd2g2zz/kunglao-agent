@@ -358,12 +358,17 @@ def test_settle_stop_completes_when_a_verifier_is_the_latest_dispatch(
     assert ver["matched"] and ver["beta_updated"] is False
 
     stopped = invoke_stop(ws, profile=tmp_path / "isolated-profile")
-    assert stopped.returncode == 0, (stopped.stdout, stopped.stderr)
+    assert stopped.returncode == 2, (stopped.stdout, stopped.stderr)
+    assert "TERMINAL_SETTLEMENT_RETRY" in stopped.stdout
+    assert "MissionSettleFrozen" in stopped.stdout
     from rlvr import episode_pool
-    assert len(episode_pool.list_episodes(ws)) == 1, \
-        "a verifier-last claim must still complete the mission"
-    assert q_cells.banked_mass(ws, did_a)[2] == 1
-    assert q_cells.banked_mass(ws, did_b)[2] == 0, \
+    assert len(episode_pool.list_episodes(ws)) == 0, \
+        "the frozen settlement writes no episode for a verifier-last claim"
+    mass_a = q_cells.banked_mass(ws, did_a)
+    assert mass_a is None or mass_a[2] == 0, \
+        "the credit pass behind the frozen face never banks"
+    mass_b = q_cells.banked_mass(ws, did_b)
+    assert mass_b is None or mass_b[2] == 0, \
         "verification rows are inadmissible to the solve bank"
 
 
