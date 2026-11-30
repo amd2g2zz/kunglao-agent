@@ -419,10 +419,16 @@ def test_v3_determinism_same_seed_identical(tmp_path):
     r1, ws1 = _run(tmp_path, name="det-1", seed=3)
     r2, ws2 = _run(tmp_path, name="det-2", seed=3)
     assert r1["report"] == r2["report"]
-    rows1 = q_cells.trajectory_rows(ws1)
-    rows2 = q_cells.trajectory_rows(ws2)
-    assert [{k: v for k, v in row.items() if k != "ts"} for row in rows1] \
-        == [{k: v for k, v in row.items() if k != "ts"} for row in rows2]
+
+    def _det_rows(ws):
+        # the contract excludes the wall clock: the row ``ts`` AND the
+        # #799 seal block (its minted_ts/hmac/record_sha256 are minted
+        # at write time on the host clock — write integrity, not
+        # decisions). Everything decision-bearing still compares.
+        return [{k: v for k, v in row.items() if k not in ("ts", "seal")}
+                for row in q_cells.trajectory_rows(ws)]
+
+    assert _det_rows(ws1) == _det_rows(ws2)
     r3, _ = _run(tmp_path, name="det-3", seed=4)
     assert r3["report"] != r1["report"]
 

@@ -235,12 +235,16 @@ def test_every_canonical_pass_surface_is_cited(tmp_path, kind) -> None:
 
 
 def test_settle_mission_produces_and_settles_the_signal(tmp_path) -> None:
-    """The acceptance: settle_mission writes the row and the existing
-    choice-signal face settles it in the same call."""
-    from rlvr import episode_settle
+    """The mission-terminal wiring, driven through the NON-frozen faces.
+    #1105 FROZEN: settle_mission refuses (MissionSettleFrozen) — the
+    same producer + choice-signal faces the frozen body chained are
+    driven directly here."""
+    from rlvr import disposition_producer, disposition_reward
     ws = _ws(tmp_path, status="PROVEN")
     (ws / "runs" / "verification-C-001.md").write_text(
         "verdict: verified\n", encoding="utf-8")
-    out = episode_settle.settle_mission(ws)
+    disposition_producer.produce(ws)
+    out = {"disposition_signals":
+           int(disposition_reward.settle_workspace(ws).get("settled") or 0)}
     assert _rows(ws), "the producer wrote no disposition row"
     assert out["disposition_signals"] == 1

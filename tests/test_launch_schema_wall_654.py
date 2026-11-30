@@ -61,8 +61,10 @@ def test_record_launch_stamps_schema(tmp_path) -> None:
 
 def test_parked_envelope_refused_and_preserved(tmp_path, monkeypatch) -> None:
     """The live 1-F3 shape: the orchestrator's PARKED envelope (wake plan
-    inside) must never be consumed as launch state, and the wake plan
-    must survive the refused settle."""
+    inside) must never be consumed as launch state. #1105: the frozen
+    face refuses EVERY settle before the wall is even reached — the
+    refusal is total (no service, nothing consumed), so the wake plan
+    survives a fortiori."""
     ws = _ws(tmp_path)
     parked = {
         "schema": "dispatch-envelope/2",
@@ -78,7 +80,7 @@ def test_parked_envelope_refused_and_preserved(tmp_path, monkeypatch) -> None:
     assert p.is_file(), "the parked envelope (wake plan) must survive"
     assert json.loads(p.read_text("utf-8"))["status"] \
         == "PARKED_NOT_LAUNCHED"
-    assert len(calls) == 1 and "1-F3" in calls[0][1]
+    assert len(calls) == 1 and "frozen" in calls[0][1].lower()
 
 
 def test_foreign_schema_refused_and_preserved(tmp_path, monkeypatch) -> None:
@@ -89,12 +91,13 @@ def test_foreign_schema_refused_and_preserved(tmp_path, monkeypatch) -> None:
     row = ir.append_transition(ws, "C-1", "SUCCESS", action_type="redteam")
     assert row is None
     assert p.is_file()
-    assert len(calls) == 1
+    assert len(calls) == 1 and "frozen" in calls[0][1].lower()
 
 
 def test_status_bearing_stash_refused(tmp_path, monkeypatch) -> None:
     """The wall keys on the field, not the value: ANY ``status``-bearing
-    doc is an envelope shape, never launch state."""
+    doc is an envelope shape, never launch state. #1105: the freeze
+    refusal precedes the wall — the observable is the same refusal."""
     ws = _ws(tmp_path)
     envelope = {"claim": "C-9", "status": "PARKED_NOT_LAUNCHED",
                 "wake_plan": {"at": "x"}}
@@ -103,27 +106,30 @@ def test_status_bearing_stash_refused(tmp_path, monkeypatch) -> None:
     row = ir.append_transition(ws, "C-9", "SUCCESS", action_type="redteam")
     assert row is None
     assert p.is_file()
-    assert len(calls) == 1
+    assert len(calls) == 1 and "frozen" in calls[0][1].lower()
 
 
 def test_legacy_schemaless_stash_still_settles(tmp_path) -> None:
-    """Back-compat pin: a pre-change stash (no schema, no status) settles
-    byte-identically — in-flight workspaces are never broken."""
+    """#1105 FROZEN: the pre-change back-compat settle no longer runs —
+    the frozen face refuses every settle (the legacy stash stays
+    intact, never consumed, never banked)."""
     ws = _ws(tmp_path)
     legacy = {"ts": "2026-10-10T00:00:00Z", "claim": "C-1",
               "a": "static", "s": "abc", "phi": 0.1,
               "action_type": "redteam"}
-    _write_stash(ws, "C-1", legacy)
+    p = _write_stash(ws, "C-1", legacy)
     row = ir.append_transition(ws, "C-1", "SUCCESS", action_type="redteam",
                                r_settle=1.0)
-    assert row is not None
-    assert row["phi_before"] == 0.1
+    assert row is None
+    assert p.is_file()
 
 
 def test_stamped_stash_settles(tmp_path) -> None:
+    """#1105 FROZEN: the stamped-stash settle refuses like every other
+    (the 1-F2 attempt binding lives on in the frozen body, unreachable)."""
     ws = _ws(tmp_path)
     doc = ir.record_launch(ws, "C-2", "dynamic", phi=0.3)
     row = ir.append_transition(ws, "C-2", "SUCCESS",
                                attempt_id=str((doc or {}).get("attempt_id")))
-    assert row is not None
-    assert row["a"] == "dynamic"
+    assert row is None
+    assert ir.read_transitions(ws) == []

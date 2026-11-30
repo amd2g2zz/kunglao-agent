@@ -59,7 +59,7 @@ files:
   - src: hooks/round_closure.py
     dest: .claude/hooks/round_closure.py
     kind: hook
-    sha256: 11d282fcb564db8c289676251c76ab801993fb9943a1d7d3667e1d141f71ac4a
+    sha256: 6baa6a5ed7d1bb48138372d372ade9ae6c787d426cda32fde8aae9f6ec18ca39
   - src: hooks/rt_read_barrier.py
     dest: .claude/hooks/rt_read_barrier.py
     kind: hook
@@ -1383,7 +1383,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: 38e552157357b44a550b79c6217283fbce910d9bfcb5a47ddb32100762f8ceee
+    sha256: 14db195a11efd79f61abf611b387215129a722be197b2c206859f96369b773e9
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold
@@ -1471,7 +1471,7 @@ files:
   - src: scripts/rlvr/episode_settle.py
     dest: .claude/scripts/rlvr/episode_settle.py
     kind: scaffold
-    sha256: 0bc1ff56c7a2f90fb85deb232ae6dcab801293d6f8eb67f20ea8507f5a1f98be
+    sha256: 2d60b4e4d1d99928a8f485a722b38b1090e5320ea27211a956f518231c2f847c
   - src: scripts/rlvr/expansion.py
     dest: .claude/scripts/rlvr/expansion.py
     kind: scaffold
@@ -1495,7 +1495,7 @@ files:
   - src: scripts/rlvr/incremental_reward.py
     dest: .claude/scripts/rlvr/incremental_reward.py
     kind: scaffold
-    sha256: ea59e5159ad32202fa57bda4a9694682ed2595537a6d30ed27fb9c23682c05fa
+    sha256: cb1bbc4a2feeeac1e9ae9b09717d7d31acff1998320a9f56f31bd0d825f15c3d
   - src: scripts/rlvr/interruption.py
     dest: .claude/scripts/rlvr/interruption.py
     kind: scaffold
@@ -1515,7 +1515,7 @@ files:
   - src: scripts/rlvr/l1_value.py
     dest: .claude/scripts/rlvr/l1_value.py
     kind: scaffold
-    sha256: e4126791899e4e102d9674f87ff5efa7bbaa51e0e2a9dfe5a86e72594bf11e8b
+    sha256: c72cca2d3ec0efa2230e0f6ed39edfec108614ee93afcca79945486f22cab62d
   - src: scripts/rlvr/learning_seal.py
     dest: .claude/scripts/rlvr/learning_seal.py
     kind: scaffold
@@ -1591,7 +1591,7 @@ files:
   - src: scripts/rlvr/prediction_ledger.py
     dest: .claude/scripts/rlvr/prediction_ledger.py
     kind: scaffold
-    sha256: 350a05c5c67ea30b5b9f174c2921d4ced83110fa3d3e7f7c9c4f9aeefd531e3e
+    sha256: 9023ae67d1d2d74bb721694f95eb1da389486c4c59f297813f31e32b8b3bfa0b
   - src: scripts/rlvr/pricing.py
     dest: .claude/scripts/rlvr/pricing.py
     kind: scaffold
@@ -1647,11 +1647,11 @@ files:
   - src: scripts/rlvr/scalar.py
     dest: .claude/scripts/rlvr/scalar.py
     kind: scaffold
-    sha256: a1c546cc530b333c5a13407b2d47163644ddbdfb9a5a6e88e5d4410c2fa9daca
+    sha256: 8904d125828c1e72a8f0a5317c95c0de6e60b739be97f8fb63e95861dd724a93
   - src: scripts/rlvr/settlement_scorer.py
     dest: .claude/scripts/rlvr/settlement_scorer.py
     kind: scaffold
-    sha256: 468b122ebe445384431fb3d7baa62ee5cd9c52c88236cfc392a25d4dc2244b84
+    sha256: b6aaebd6e9352ab897eb0fdc40bd31b80f61f8d1e3d74f8ed374f62976b394fc
   - src: scripts/rlvr/settlement_wire.py
     dest: .claude/scripts/rlvr/settlement_wire.py
     kind: scaffold
@@ -1679,7 +1679,7 @@ files:
   - src: scripts/rlvr/step_grain.py
     dest: .claude/scripts/rlvr/step_grain.py
     kind: scaffold
-    sha256: 7fbfe38f6ba8f55b4fad0f0bdaed797af33d2dff49543bd6e6222ba8921a6b98
+    sha256: 62341f2c1c99e5c29394b496be967649d6ea403eb0d4fbe3ac1718f10bbf9365
   - src: scripts/rlvr/step_ledger.py
     dest: .claude/scripts/rlvr/step_ledger.py
     kind: scaffold
@@ -1727,11 +1727,11 @@ files:
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
-    sha256: 97ba88f5bf221a377722e8d744e3365af2cadd95a9cac849bda02e36bd057675
+    sha256: 69df1dc1496f715496a3be97e80b7c6fa4bdc03e8eb0bda998495e1a932b7c66
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 95065b537c7e6c2c135b1740ab0f04bfbf717bd600f50ba58617067dcde94c9a
+    sha256: 24088b804eafcdbd77b0149f8d1c5feee4dd12c7489d7b421dc2e16c8f8a338d
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold

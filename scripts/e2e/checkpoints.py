@@ -896,29 +896,12 @@ def _settle_dispatch_outcome(ctx: RunContext, claim: str,
         credit = min(1.0, _bin * 0.5 + 0.5 * min(1.0, _n_facts / 2.0))
         if act.outcome == "TIMEOUT":
             credit = 0.0
-        # #539 PR-1: the transition row — s from the launch stash, Φ(s′)
-        # computed now, r_incr = ALPHA·ΔΦ − LAMBDA·cost, r_settle = the
-        # ladder credit above. The cost face: duration_ms rides the act's
-        # audit row; wall seconds serve when it is absent.
+        # #539 PR-1 transition row production is CUT (#1105, owner ruling
+        # 2026-11-28): the transition ledger is FROZEN — the trajectory-
+        # credit layer no longer records, in the replay harness like
+        # anywhere else. t_row stays None and the #548 tiebreaker reads
+        # the honest gap (phi_delta None) off the settlement row.
         t_row = None
-        try:
-            ir = _load_repo_module(ctx.repo, "rlvr.incremental_reward")
-            # G3-matrix fix: ActRecord carries duration in DETAIL
-            # (claim/mode/outcome/detail) — the first wiring read a
-            # phantom act.duration_ms and every TIMEOUT row banked
-            # r_incr=0.0 instead of the -cost term
-            _dur_ms = (act.detail or {}).get("duration_ms") \
-                if isinstance(act.detail, dict) else None
-            t_row = ir.append_transition(
-                str(ctx.ws), claim, str(act.outcome),
-                status=str(getattr(act, "mode", "") or ""),
-                facts=_n_facts,
-                seconds=float(_dur_ms or 0) / 1000.0,
-                r_settle=credit,
-                attempt_id=attempt_id)
-        except Exception as exc:  # noqa: BLE001 — telemetry
-            kunglao_log.warn("e2e.transition",
-                             f"{type(exc).__name__}: {exc}")
 
         def _phi_delta_of(row) -> float | None:
             """Φ(s′) − Φ(s) off the captured transition row — the #548
@@ -1140,21 +1123,13 @@ def _partial_claim_ids(ctx: RunContext) -> list:
 
 def _record_verify_launch(ctx: RunContext, claim: str,
                           variant: str) -> dict | None:
-    """#550: verify/red-team acts enter the SMDP ledger — the launch
-    stash is action-type-scoped (never clobbers a pending dispatch
-    stash for the same claim). Fail-open telemetry. 1-F2: returns
-    the launch doc so the settle binds to THIS attempt's stash."""
-    try:
-        ir = _load_repo_module(ctx.repo, "rlvr.incremental_reward")
-        return ir.record_launch(
-            str(ctx.ws), claim,
-            action_key=("verify:redteam"
-                        if variant == "redteam" else "verify"),
-            action_type="verify", variant=variant)
-    except Exception as exc:  # noqa: BLE001 — telemetry, but loud (#275)
-        kunglao_log.warn("e2e.verify_launch",
-                         f"{type(exc).__name__}: {exc}")
-        return None
+    """#550: verify/red-team acts entered the SMDP ledger — the launch
+    stash was action-type-scoped (never clobbering a pending dispatch
+    stash for the same claim). CUT (#1105, owner ruling 2026-11-28):
+    the verify transition chain is FROZEN — the launch stash's only
+    consumer was the frozen verify settle, so the write is removed and
+    None returned (no verify stash is ever written again)."""
+    return None
 
 
 # The verdict words a hard-killed verify act can be settled from: the
@@ -1229,29 +1204,19 @@ def _record_verify_settle(ctx: RunContext, claim: str, act, variant: str,
     absorb-at-kill settle: the row keeps the kill outcome AND records
     that the verdict was read back from the act's on-disk face.
     1-F2: attempt_id binds the settle to the launch stash THIS
-    act wrote (a re-dispatch's stash is refused, never banked)."""
-    try:
-        ir = _load_repo_module(ctx.repo, "rlvr.incremental_reward")
-        _dur_ms = (act.detail or {}).get("duration_ms") \
-            if isinstance(act.detail, dict) else None
-        ir.append_transition(
-            str(ctx.ws), claim, str(act.outcome), status=variant,
-            facts=_facts_citing(ctx.ws, claim),
-            seconds=float(_dur_ms or 0) / 1000.0,
-            r_settle=ir.verify_credit(verdict),
-            action_type="verify", variant=variant,
-            absorbed_from_disk=absorbed_from_disk,
-            attempt_id=attempt_id)
-    except Exception as exc:  # noqa: BLE001 — telemetry, but loud (#275)
-        kunglao_log.warn("e2e.verify_settle",
-                         f"{type(exc).__name__}: {exc}")
+    act wrote (a re-dispatch's stash is refused, never banked).
+
+    CUT (#1105, owner ruling 2026-11-28): the verify transition close is
+    FROZEN — the ir.append_transition call is removed; the act's
+    verdict keeps its cross-engagement substrate below (the keyed-store
+    row), which was never trajectory-credit."""
     # the refutation fold's cross-engagement substrate: the same outcome
     # banks one keyed-store row (the credit mapping rides inside the
     # leaf) so a second workspace with the same feature signature
-    # inherits the raised verification density. Fail-open telemetry, the
-    # transition above is the authoritative local record. #796 L9: the
-    # absorbed marker rides through — a kill-banked verdict is censored
-    # in the shared store, never clean cross-workspace evidence.
+    # inherits the raised verification density. Fail-open telemetry.
+    # #796 L9: the absorbed marker rides through — a kill-banked verdict
+    # is censored in the shared store, never clean cross-workspace
+    # evidence.
     try:
         _rf = _load_repo_module(ctx.repo, "rlvr.refutation_fold")
         _rf.record_verify_outcome(str(ctx.ws), verdict=str(verdict or ""),

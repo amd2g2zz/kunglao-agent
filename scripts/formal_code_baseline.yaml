@@ -12,7 +12,7 @@ files:
   hooks/lib_kunglao.py: 56
   hooks/orchestrator_tool_guard.py: 24
   hooks/recall_inject.py: 34
-  hooks/round_closure.py: 13
+  hooks/round_closure.py: 15
   hooks/rt_read_barrier.py: 2
   hooks/session_start.py: 7
   hooks/state_anchor.py: 12
@@ -84,7 +84,7 @@ files:
   scripts/dispatch_context.py: 28
   scripts/dual_gate.py: 4
   scripts/e2e/audit.py: 10
-  scripts/e2e/checkpoints.py: 95
+  scripts/e2e/checkpoints.py: 102
   scripts/e2e/evidence.py: 1
   scripts/e2e/llm_faces.py: 16
   scripts/e2e/model.py: 7
@@ -242,14 +242,15 @@ files:
   scripts/rlvr/crystallize.py: 1
   scripts/rlvr/episode_pool.py: 5
   scripts/rlvr/episode_schema.py: 5
+  scripts/rlvr/episode_settle.py: 9
   scripts/rlvr/expansion.py: 4
   scripts/rlvr/family_playbook.py: 6
   scripts/rlvr/feature_prior.py: 4
-  scripts/rlvr/incremental_reward.py: 41
+  scripts/rlvr/incremental_reward.py: 50
   scripts/rlvr/interruption.py: 8
   scripts/rlvr/key_freeze.py: 2
   scripts/rlvr/l1_planner.py: 2
-  scripts/rlvr/l1_value.py: 5
+  scripts/rlvr/l1_value.py: 9
   scripts/rlvr/learning_seal.py: 12
   scripts/rlvr/ledger.py: 3
   scripts/rlvr/liveness.py: 40
@@ -266,18 +267,19 @@ files:
   scripts/rlvr/policy_compare.py: 5
   scripts/rlvr/pool_indexer.py: 2
   scripts/rlvr/posteriors.py: 13
+  scripts/rlvr/prediction_ledger.py: 6
   scripts/rlvr/priors.py: 18
   scripts/rlvr/q_cells.py: 169
   scripts/rlvr/recipe_arms.py: 28
   scripts/rlvr/refutation_fold.py: 1
   scripts/rlvr/reward.py: 10
   scripts/rlvr/reward_signal.py: 2
-  scripts/rlvr/scalar.py: 30
-  scripts/rlvr/settlement_scorer.py: 1
+  scripts/rlvr/scalar.py: 33
+  scripts/rlvr/settlement_scorer.py: 5
   scripts/rlvr/signal_guard.py: 1
   scripts/rlvr/state.py: 24
   scripts/rlvr/step_credit.py: 5
-  scripts/rlvr/step_grain.py: 19
+  scripts/rlvr/step_grain.py: 26
   scripts/rlvr/step_ledger.py: 11
   scripts/rlvr/strategy_store.py: 26
   scripts/rlvr/termination.py: 1

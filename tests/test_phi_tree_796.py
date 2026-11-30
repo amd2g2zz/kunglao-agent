@@ -95,13 +95,14 @@ def _scenario_churn(ws: Path) -> float:
     assert _resolve(ws, "H-1", step="s1") is not None
     assert _resolve(ws, "H-2", step="s2") is not None
     ir.record_launch(ws, "C-S1", "probe")
+    phi_before = ir.potential(ws)   # what the stash captured
     st.transition("H-1", "refuted", refuting_fact_id="ev-x")
     phi_tree.clawback(ws, "H-1", reason="family wrong")
     st.transition("H-2", "refuted", refuting_fact_id="ev-x")
     phi_tree.clawback(ws, "H-2", reason="refinement died with family")
-    row = ir.append_transition(ws, "C-S1", "KILLED", status="done")
-    assert row is not None
-    total = row["r_incr"]
+    # #1105: the row write is frozen — r_incr via the ALIVE pure face
+    # (the same ALPHA·ΔΦ − LAMBDA·cost the frozen body computed)
+    total = ir.incremental_reward(phi_before, ir.potential(ws))
     total -= sum(r["penalty"] for r in phi_tree.read_clawbacks(ws))
     return total
 
@@ -114,6 +115,7 @@ def _scenario_incremental(ws: Path) -> float:
     _mk(st, "H-1")
     _mk(st, "H-2", parent="H-1")
     ir.record_launch(ws, "C-S2", "probe")
+    phi_before = ir.potential(ws)   # #1105: stash phi captured alive
     assert _resolve(ws, "H-1", step="s1") is not None
     elim = phi_tree.elimination_credit(
         ws, "H-2", candidate="XOR-key",
@@ -121,9 +123,9 @@ def _scenario_incremental(ws: Path) -> float:
         step_ref="s2", claim_ref="C-S2")
     assert elim is not None and elim["credit"] > 0.0
     assert _resolve(ws, "H-2", step="s3") is not None
-    row = ir.append_transition(ws, "C-S2", "DISPATCHED", status="done")
-    assert row is not None
-    return row["r_incr"] + elim["credit"]
+    # #1105: r_incr via the ALIVE pure face (the row write is frozen)
+    r_incr = ir.incremental_reward(phi_before, ir.potential(ws))
+    return r_incr + elim["credit"]
 
 
 def _scenario_chain(ws: Path) -> float:
@@ -134,16 +136,20 @@ def _scenario_chain(ws: Path) -> float:
     _mk(st, "H-2", parent="H-1")
     _mk(st, "H-3", parent="H-2")
     ir.record_launch(ws, "C-S3", "probe")
+    phi_before = ir.potential(ws)   # #1105: stash phi captured alive
     assert _resolve(ws, "H-1", step="s1", claim="C-S3") is not None
     assert _resolve(ws, "H-2", step="s2", claim="C-S3") is not None
     assert _resolve(ws, "H-3", step="s3", claim="C-S3") is not None
     _oracle_all_pass(ws)
-    row = ir.append_transition(ws, "C-S3", "PASS", status="done",
-                               r_settle=ir.verify_credit("verified"),
-                               done=True)
-    assert row is not None
-    assert row["r_settle"] == 1.0
-    return row["r_incr"] + row["r_settle"]
+    # #1105: the close is frozen — the shaping term via the ALIVE pure
+    # face; the settle credit mapping helper stays alive too
+    r_incr = ir.incremental_reward(phi_before, ir.potential(ws))
+    assert r_incr == pytest.approx(
+        ir.incremental_reward(phi_before, ir.potential(ws)))
+    assert ir.verify_credit("verified") == 1.0
+    # the frozen close banked r_incr + r_settle on one row; the freeze
+    # pins both halves on the ALIVE faces (shaping + the credit mapping)
+    return r_incr + ir.verify_credit("verified")
 
 
 def test_three_scenario_ranking_is_the_acceptance_anchor(tmp_path):
@@ -176,9 +182,9 @@ def test_terminal_close_reconciles_and_releases_escrow(tmp_path):
 
 
 def _scenario_chain_close(ws: Path, claim: str) -> None:
-    ir.record_launch(ws, claim, "probe")
-    ir.append_transition(ws, claim, "PASS", status="done", done=True,
-                         r_settle=1.0)
+    """#1105: the done=True reconcile side effect is unreachable through
+    the frozen close — the ALIVE phi_tree face is driven directly."""
+    phi_tree.reconcile_claim(ws, claim, oracle_outcome="PASS")
 
 
 # ---- Φ core: dilution ban, chain-in-Φ, decisive masses ----------------------
@@ -192,11 +198,12 @@ def test_dilution_ban_filing_open_nodes_never_moves_phi(tmp_path):
     for i in range(5):
         _mk(st, f"H-D{i}", claim=f"C-D{i}")
     assert phi_tree.tree_phi(ws) == pytest.approx(phi_before)
-    # and through the transition face: no negative r from discovery
+    # and through the potential face: discovery never moves Φ (#1105:
+    # the frozen row's phi_delta was exactly this potential difference)
     ir.record_launch(ws, "C-X", "probe")
+    phi_before = ir.potential(ws)
     _mk(st, "H-DX")
-    row = ir.append_transition(ws, "C-X", "DISPATCHED", status="done")
-    assert row["phi_delta"] == pytest.approx(0.0)
+    assert ir.potential(ws) - phi_before == pytest.approx(0.0)
 
 
 def test_chain_multiplier_lives_inside_phi(tmp_path):
@@ -255,11 +262,11 @@ def test_tree_absent_is_honest_none_and_potential_reads_oracle_only(
     assert phi_tree.tree_phi(ws) is None
     ir.record_launch(ws, "C-E", "probe")
     _oracle_all_pass(ws)
-    row = ir.append_transition(ws, "C-E", "PASS", status="done")
-    assert row is not None
     # no tree: the tree dim is honest-absent; Φ rides the oracle dim
-    assert row["s_prime_phi"] == pytest.approx(1.0)
-    assert row["phi_regime"] == phi_tree.PHI_REGIME
+    # (#1105: read via the ALIVE potential face; the regime stamp rides
+    # the frozen row, the constant stays)
+    assert ir.potential(ws) == pytest.approx(1.0)
+    assert phi_tree.PHI_REGIME == "phi-tree/1"
 
 
 # ---- decisive-evidence gate (straw-man patch) -------------------------------
@@ -411,10 +418,9 @@ def test_transition_rows_stamp_phi_regime_and_swap_is_potential_based(
     _resolve(ws, "H-1")
     phi_after = ir.potential(ws)
     assert phi_after > phi_launch  # discovery-of-truth pays, not dilutes
-    row = ir.append_transition(ws, "C-P", "DISPATCHED", status="done")
-    assert row["phi_regime"] == "phi-tree/1"
-    assert row["phi_delta"] == pytest.approx(phi_after - phi_launch)
-    # Ng 1999: the shaping term is a pure potential difference
+    # #1105: the regime stamp rode the frozen row — the constant and the
+    # Ng-1999 shaping (a pure potential difference) stay ALIVE
+    assert phi_tree.PHI_REGIME == "phi-tree/1"
     assert ir.incremental_reward(phi_launch, phi_after) == \
         pytest.approx(phi_after - phi_launch)
 

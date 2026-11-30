@@ -157,10 +157,16 @@ def test_settlement_is_idempotent_byte_identical(tmp_path):
 # ---------- 3: the grader pays (cost_t) -----------------------------------
 
 def test_settler_cost_enters_cost_t(tmp_path):
+    """#1105 FROZEN: the settler-cost booking WAS the transition-ledger
+    write (ir.append_transition with action_type="settle" — the cost_t
+    arithmetic rode r_incr). The trajectory ledger refuses service now,
+    so the settle succeeds and the receipt carries the honest gap
+    (``settler_cost`` None); the receipt shape is unchanged. The pure
+    cost arithmetic stays pinned through the ALIVE pure face."""
     ws = _ws(tmp_path)
     rl.record(ws, kind="task", anchor="C-9",
               signals=[_sig("oracle_verdict", "oracle_runner", "pass")])
-    # the settle act's launch stash — no stash, no cost row (fail-loud)
+    # the settle act's launch stash still writes (the mechanical face)
     assert ir.record_launch(ws, "C-9", "settle-act", phi=0.5,
                              action_type="settle") is not None
     res = bss.settle_blind(
@@ -169,16 +175,14 @@ def test_settler_cost_enters_cost_t(tmp_path):
         oracle_verdict="pass", has_reproducible_evidence=False,
         claim="C-9", cost_tokens=20_000.0, cost_seconds=3_600.0)
     assert res["settled"] is True, res
-    assert res.get("settler_cost"), "the settler's run cost must be booked"
-    rows = ir.read_transitions(ws)
-    assert rows, "the settler's run must land a transition row"
-    row = rows[-1]
-    assert row["action_type"] == "settle"
+    assert res.get("settler_cost") is None, (
+        "the settler-cost booking is FROZEN (#1105) — nothing is booked")
+    assert ir.read_transitions(ws) == []
+    # the pure cost arithmetic the frozen body computed (cost_t =
+    # 20000/10000 + 3600/3600 = 3.0) stays exact on the alive pure face
     phi_after = ir.potential(ws)
     expected = ir.incremental_reward(0.5, phi_after, tokens=20_000.0, seconds=3_600.0)
     zero_cost = ir.incremental_reward(0.5, phi_after)
-    # cost_t = 20000/10000 + 3600/3600 = 3.0 lands in r_incr
-    assert row["r_incr"] == expected
     assert expected == round(zero_cost - 3.0, 6)
 
 
@@ -282,7 +286,10 @@ def test_gate_refuses_aliased_and_escaping_paths(tmp_path):
 
 
 def test_settler_cost_cannot_double_bill(tmp_path):
-    """The launch stash is the billing guard: first close consumes it."""
+    """#1105 FROZEN: the booking face never bills at all now — the
+    receipt carries ``settler_cost`` None on EVERY settle (there is no
+    first bill to double). The duplicate-settlement refusal below stays
+    pinned: the second settle is refused and writes nothing."""
     ws = _ws(tmp_path)
     rl.record(ws, kind="task", anchor="C-9",
               signals=[_sig("oracle_verdict", "oracle_runner", "pass")])
@@ -294,11 +301,12 @@ def test_settler_cost_cannot_double_bill(tmp_path):
     v = _verdict(1.0, "evidence/raw-step.bin")
     first = bss.settle_blind(ws, "task/C-9", v, **args)
     assert first["settled"] is True, first
-    assert first["settler_cost"]["o"]["status"] == "SUCCESS"
-    # the transition rows land in the consolidated experience file
+    assert first.get("settler_cost") is None, (
+        "the settler-cost booking is FROZEN (#1105) — nothing is booked")
+    # no transition rows land in the consolidated experience file
     trans = ws / "runs" / "experience.jsonl"
     bytes_after_first = trans.read_bytes()
     second = bss.settle_blind(ws, "task/C-9", v, **args)
     assert second["settled"] is False  # duplicate settlement
-    assert second.get("settler_cost") is None  # stash consumed — no bill
+    assert second.get("settler_cost") is None  # nothing is ever billed
     assert trans.read_bytes() == bytes_after_first

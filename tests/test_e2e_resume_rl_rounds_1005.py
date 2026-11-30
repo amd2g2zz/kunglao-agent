@@ -79,14 +79,14 @@ def test_resume_to_learning_and_settlement(tmp_path, seed, monkeypatch):
     assert tuple(posterior) != (1.0, 1.0), (
         f"posterior did not move off the uniform prior: {posterior}")
 
-    # ---- mission terminal: the production Stop, evidence-gated ---------
-    H.terminalize_mission(ws)
-    episode = H.settle_mission(ws)
-    assert episode["status"] == "completed", episode
-    assert episode["episodes_written"] == 1, episode
-    again = H.settle_mission(ws)
-    assert again["status"] == "completed", again
-    assert again["episodes_written"] == 0
+    # ---- mission terminal: FROZEN (#1105, owner ruling 2026-11-28) ----
+    # the A1 settlement line refuses; the resume subject above (rounds,
+    # cells, posteriors) is unaffected
+    from rlvr import episode_settle as _es
+    with pytest.raises(_es.MissionSettleFrozen):
+        H.settle_mission(ws)
+    with pytest.raises(_es.MissionSettleFrozen):
+        H.settle_mission(ws)
 
 
 def test_scenario_plan_is_seeded_and_varies():

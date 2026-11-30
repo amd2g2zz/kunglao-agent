@@ -40,15 +40,13 @@ Faces:
       ~0 lift; honest ones ride the floor-bounded maximum. One
       constant, pinned.
 
-  settle(ws, prediction_id, outcome) -> transition row | None
-      Append the settle row to the ledger history, then close the
-      transition via the existing face (launch stash + append, so the
-      row carries the full SMDP shape): action_type
-      "prediction-settle", r_settle from the credit mapping
-      (confirmed -> 1.0, refuted -> 0.0), the log-lift riding the row
-      as the lift weight. Returns the transition row (None when the
-      prediction is unknown/already settled or the transition face had
-      no stash to close).
+  settle(ws, prediction_id, outcome) -> settled ledger row | None
+      Append the settle row to the ledger history. CUT (#1105, owner
+      ruling 2026-11-28): the transition face (launch stash +
+      append_transition into the frozen trajectory ledger) is removed —
+      no transition row is produced; the base_rate/log_lift pricing
+      rode only that frozen row. Returns the settled ledger row (None
+      when the prediction is unknown/already settled).
 
   pending(ws) -> list
       Open predictions (latest status pending, inside the TTL), oldest
@@ -79,7 +77,9 @@ from _common import utc_now_z
 from kunglao_log import warn  # canonical warn: ONE implementation
 
 from rlvr import consolidated_ledger as _cl
-from rlvr import incremental_reward as ir
+# (the rlvr.incremental_reward import is CUT with the transition face —
+# #1105: the trajectory ledger is frozen, prediction settles write only
+# their own ledger history row)
 
 SCHEMA = "prediction-ledger/1"
 
@@ -291,7 +291,14 @@ def backlog(ws) -> dict:
 
 def settle(ws, prediction_id: str, outcome: str) -> dict | None:
     """Settle one prediction (see module docstring). Returns the
-    transition row."""
+    settled ledger row (None when the settle is refused).
+
+    CUT (#1105, owner ruling 2026-11-28): the transition face (the
+    launch stash + transition close into the frozen ledger) is removed —
+    the trajectory-credit layer no longer records. The settle writes its
+    own ledger history row (the prediction's status transition) and
+    banks nothing else; the lift/verify_credit pricing rode only the
+    frozen transition row."""
     outcome = str(outcome or "").strip().lower()
     if outcome not in SETTLE_OUTCOMES:
         raise ValueError(
@@ -329,30 +336,7 @@ def settle(ws, prediction_id: str, outcome: str) -> dict | None:
         "settled_ts": utc_now_z(),
     }
     _append_row(ws, settle_row)
-    lift = log_lift(base_rate(discriminator, statement))
-    try:
-        # 1-F2: the settle binds to the attempt it just launched —
-        # a concurrent re-dispatch's stash is never banked as this row's
-        # before-state (the guard refuses on a mismatched attempt id).
-        launch_doc = ir.record_launch(ws, claim_id, "prediction-settle",
-                                      action_type="prediction-settle")
-        t_row = ir.append_transition(
-            ws, claim_id, outcome,
-            status=prediction_id,
-            r_settle=ir.verify_credit(outcome),
-            action_type="prediction-settle",
-            lift=lift,
-            attempt_id=str((launch_doc or {}).get("attempt_id") or ""))
-    except (OSError, ValueError, TypeError) as exc:  # loud telemetry
-        warn("prediction_ledger.settle",
-             f"transition face failed for {prediction_id}: "
-             f"{type(exc).__name__}: {exc}")
-        return None
-    if t_row is None:
-        warn("prediction_ledger.settle",
-             f"transition row absent for {prediction_id} (no stash to "
-             f"close) — the ledger history still carries the settle")
-    return t_row
+    return settle_row
 
 
 # ----------------------------------------------------- the wiring face

@@ -47,6 +47,11 @@ def test_verifier_prompt_carries_the_scoped_budget():
 
 def test_settle_reads_duration_from_act_detail():
     # the phantom-attribute bug: duration lives in act.detail, not on
-    # the ActRecord itself
-    assert 'act.detail or {}).get("duration_ms")' in SRC
+    # the ActRecord itself. #1105 FROZEN: the transition-row production
+    # that consumed the duration is CUT in the replay harness (the
+    # r_incr cost term died with it), so the read expression is gone
+    # too — the pin holds the cut open (the #1105 markers) and keeps
+    # the phantom-attribute guard for any revival of the face.
+    assert "#1105" in SRC
+    assert "#539 PR-1 transition row production is CUT" in SRC
     assert 'getattr(act, "duration_ms"' not in SRC

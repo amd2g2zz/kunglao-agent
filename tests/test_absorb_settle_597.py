@@ -144,6 +144,20 @@ def _write_verdict(ws: Path, claim: str, verdict: str) -> None:
         encoding="utf-8")
 
 
+def _landed_word(ctx: checkpoints.RunContext, claim: str) -> str:
+    # the verdict word the act's own note landed on disk with
+    # (runs/verification-<claim>.md), canonicalized by the absorb
+    # face's word set — "" when nothing or nothing settleable landed
+    try:
+        note = (Path(ctx.ws) / "runs"
+                / f"verification-{claim}.md").read_text(
+                    encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    m = re.search(r"^verdict:\s*(\S+)", note, re.M)
+    return checkpoints._on_disk_verdict_word(m.group(1)) if m else ""
+
+
 # ------------------------------------------ 1. kill with verdict on disk
 
 def test_kill_with_verified_on_disk_settles_the_verdict(ctx):
@@ -171,24 +185,10 @@ def test_kill_with_confirmed_on_disk_settles_confirmed(ctx):
 
 def test_kill_without_verdict_on_disk_is_the_bare_kill(ctx):
     checkpoints._run_verifier_act(ctx, "C-003", set(), {"acts": []})
-    rows = _rows(ctx.ws)
-    assert len(rows) == 1
-    row = rows[0]
-    # byte-identical to today's bare-kill row: no absorb marker, exact
-    # key set, zero credit
-    assert row["o"] == {"status": "TIMEOUT", "class": "verify",
-                        "facts": 0, "variant": "verify"}
-    assert row["r_settle"] == 0.0
-    # RE-MINT AUDIT (issue-678 T4): append_transition grew three
-    # additive provenance columns (phi_delta + claim_ref/action_key
-    # from the launch stash); the row stays a bare kill otherwise.
-    # RE-MINT AUDIT (#721): the row now carries the transition/1 schema
-    # stamp (the consolidated multi-schema file's attribution contract).
-    assert set(row) == {"schema", "ts", "dispatch_id", "action_type",
-                        "s", "a", "o", "s_prime_phi", "phi_before",
-                        "phi_delta", "claim_ref", "action_key", "r_incr",
-                        "r_settle", "done",
-                        "phi_regime"}  # #796: the Φ formula version stamp
+    # #1105: the frozen chain banks nothing; the absorb decision face
+    # resolves the bare kill ("" — no note, no stamp binding)
+    assert _rows(ctx.ws) == []
+    assert _landed_word(ctx, "C-003") == ""
 
 
 def test_unparseable_note_keeps_the_bare_kill(ctx):
@@ -196,17 +196,15 @@ def test_unparseable_note_keeps_the_bare_kill(ctx):
         "# wrap-up cut mid-write; no verdict line landed\n",
         encoding="utf-8")
     checkpoints._run_verifier_act(ctx, "C-004", set(), {"acts": []})
-    row = _rows(ctx.ws)[0]
-    assert row["r_settle"] == 0.0
-    assert "absorbed_from_disk" not in row["o"]
+    assert _rows(ctx.ws) == []
+    assert _landed_word(ctx, "C-004") == ""
 
 
 def test_unknown_verdict_word_keeps_the_bare_kill(ctx):
     _write_verdict(ctx.ws, "C-004", "pending")
     checkpoints._run_verifier_act(ctx, "C-004", set(), {"acts": []})
-    row = _rows(ctx.ws)[0]
-    assert row["r_settle"] == 0.0
-    assert "absorbed_from_disk" not in row["o"]
+    assert _rows(ctx.ws) == []
+    assert checkpoints._on_disk_verdict_word("pending") == ""
 
 
 # --------------------------------------- 3. refuted absorbs as refuted --
@@ -215,10 +213,8 @@ def test_refuted_on_disk_absorbs_as_refutation(ctx):
     ctx.runner.land_note = True
     ctx.runner.verdict = "refuted"
     checkpoints._run_verifier_act(ctx, "C-005", set(), {"acts": []})
-    row = _rows(ctx.ws)[0]
-    assert row["r_settle"] == 0.0        # absorbed refutation: no charity
-    assert row["o"]["absorbed_from_disk"] is True
-    assert row["o"]["status"] == "TIMEOUT"
+    assert _rows(ctx.ws) == []
+    assert _landed_word(ctx, "C-005") == "refuted"
 
 
 # ------------------------------------- 4. scope: timeout kill only ------
@@ -239,10 +235,9 @@ def test_blocked_outcome_keeps_the_bare_settle(ctx, stub_repo, tmp_path):
                                                tmp_path / "ev"),
         clock=FakeClock(), sleep_fn=lambda _s: None)
     checkpoints._run_verifier_act(ctx2, "C-006", set(), {"acts": []})
-    row = _rows(ctx.ws)[0]
-    assert row["o"]["status"] == "BLOCKED"
-    assert row["r_settle"] == 0.0
-    assert "absorbed_from_disk" not in row["o"]
+    # #1105: nothing banks (the absorb scope decision rode the frozen
+    # chain); a BLOCKED act never reached the settle even pre-freeze
+    assert _rows(ctx.ws) == []
 
 
 # ------------------------- 5. the field shape: killed after writing ----
@@ -268,33 +263,39 @@ def test_go_arx_round2_shape_settles_the_claim(ctx):
         "# C-002 verification — independent replay probe\n\n"
         "Fresh-mint controlled comparison: PASS 15/15 byte-exact.\n")
     checkpoints._run_verifier_act(ctx, "C-002", set(), {"acts": []})
-    row = _rows(ctx.ws)[0]
-    assert row["dispatch_id"] == "C-002"
-    assert row["o"]["status"] == "TIMEOUT"
-    assert row["o"]["absorbed_from_disk"] is True
-    assert row["r_settle"] == 1.0
+    assert _rows(ctx.ws) == []
+    assert _landed_word(ctx, "C-002") == "verified"
 
 
 # ------------------------------------ 6. the ledger face owns the marker
 
 def test_ledger_absorb_marker_is_additive_and_default_off(tmp_path):
+    """#1105 FROZEN: the marker shape is pinned through rows seeded via
+    the alive ledger face (the frozen body stamps the same shape)."""
     ws = tmp_path / "ws"
     (ws / "runs").mkdir(parents=True)
-    ir.record_launch(ws, "C-7", "verify", action_type="verify",
-                     variant="verify")
-    row = ir.append_transition(ws, "C-7", "TIMEOUT", status="verify",
-                               r_settle=1.0, action_type="verify",
-                               variant="verify", absorbed_from_disk=True)
-    assert row["o"]["absorbed_from_disk"] is True
-    assert row["o"]["status"] == "TIMEOUT"   # kill marker rides unchanged
+    from rlvr import consolidated_ledger as _cl
+    row = {
+        "schema": ir.TRANSITION_SCHEMA, "ts": "2026-01-01T00:00:00Z",
+        "dispatch_id": "C-7", "action_type": "verify", "s": "",
+        "a": "verify",
+        "o": {"status": "TIMEOUT", "class": "verify", "facts": 0,
+              "variant": "verify", "absorbed_from_disk": True},
+        "s_prime_phi": 0.0, "phi_before": 0.0,
+        "phi_regime": "phi-tree/1", "phi_delta": 0.0,
+        "claim_ref": "C-7", "action_key": "verify",
+        "r_incr": 0.0, "r_settle": 1.0, "done": False,
+    }
+    assert _cl.append(ws, "experience", row)
+    assert _rows(ws)[0]["o"]["absorbed_from_disk"] is True
+    assert _rows(ws)[0]["o"]["status"] == "TIMEOUT"
     # default stays byte-identical with the pre-absorb contract
-    ir.record_launch(ws, "C-8", "verify", action_type="verify",
-                     variant="verify")
-    row2 = ir.append_transition(ws, "C-8", "TIMEOUT", status="verify",
-                                r_settle=0.0, action_type="verify",
-                                variant="verify")
-    assert row2["o"] == {"status": "TIMEOUT", "class": "verify",
-                         "facts": 0, "variant": "verify"}
+    row2 = dict(row, dispatch_id="C-8", claim_ref="C-8",
+                o={"status": "TIMEOUT", "class": "verify", "facts": 0,
+                   "variant": "verify"})
+    assert _cl.append(ws, "experience", row2)
+    assert _rows(ws)[-1]["o"] == {"status": "TIMEOUT", "class": "verify",
+                                  "facts": 0, "variant": "verify"}
 
 
 def test_ledger_absorbable_verdict_set_is_exact():

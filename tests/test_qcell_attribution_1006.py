@@ -269,9 +269,21 @@ def test_amendment_is_idempotent_with_a_legacy_incoherent_dispatch(tmp_path):
 def test_policy_compare_excludes_inconsistent_attribution(tmp_path):
     ws = _ws(tmp_path)
     (ws / "runs" / "logs").mkdir(parents=True)
-    doc = ir.record_launch(ws, "C-1", DISPATCHED, phi=0.0, propensity=0.7)
-    ir.append_transition(ws, "C-1", "SUCCESS", r_settle=1.0,
-                         attempt_id=str((doc or {}).get("attempt_id")))
+    # #1105: the transition write is frozen — seed the row through the
+    # alive ledger face (the OPE face reads ledger history)
+    from rlvr import consolidated_ledger as _cl
+    _row = {
+        "schema": ir.TRANSITION_SCHEMA, "ts": "2026-01-01T00:00:00Z",
+        "dispatch_id": "C-1", "action_type": "dispatch", "s": "",
+        "a": DISPATCHED, "o": {"status": "SUCCESS", "class": "",
+                               "facts": 0},
+        "s_prime_phi": 0.0, "phi_before": 0.0,
+        "phi_regime": "phi-tree/1", "phi_delta": 0.0,
+        "claim_ref": "C-1", "action_key": DISPATCHED,
+        "r_incr": 0.0, "r_settle": 1.0, "done": False,
+        "propensity": 0.7,
+    }
+    assert _cl.append(ws, "experience", _row)
     env = {"family": DISPATCHED,
            "candidates": {DISPATCHED: {"weight": 0.7},
                           DRAW: {"weight": 0.3}},
@@ -292,9 +304,21 @@ def test_policy_compare_earlier_incoherent_dispatch_is_not_masked(tmp_path):
     dispatch must still refuse the decision for that claim."""
     ws = _ws(tmp_path)
     (ws / "runs" / "logs").mkdir(parents=True)
-    doc = ir.record_launch(ws, "C-1", DISPATCHED, phi=0.0, propensity=0.7)
-    ir.append_transition(ws, "C-1", "SUCCESS", r_settle=1.0,
-                         attempt_id=str((doc or {}).get("attempt_id")))
+    # #1105: the transition write is frozen — seed the row through the
+    # alive ledger face (the OPE face reads ledger history)
+    from rlvr import consolidated_ledger as _cl
+    _row = {
+        "schema": ir.TRANSITION_SCHEMA, "ts": "2026-01-01T00:00:00Z",
+        "dispatch_id": "C-1", "action_type": "dispatch", "s": "",
+        "a": DISPATCHED, "o": {"status": "SUCCESS", "class": "",
+                               "facts": 0},
+        "s_prime_phi": 0.0, "phi_before": 0.0,
+        "phi_regime": "phi-tree/1", "phi_delta": 0.0,
+        "claim_ref": "C-1", "action_key": DISPATCHED,
+        "r_incr": 0.0, "r_settle": 1.0, "done": False,
+        "propensity": 0.7,
+    }
+    assert _cl.append(ws, "experience", _row)
     env = {"family": DISPATCHED,
            "candidates": {DISPATCHED: {"weight": 0.7},
                           DRAW: {"weight": 0.3}},

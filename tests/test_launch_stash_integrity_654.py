@@ -81,10 +81,12 @@ def test_stale_settle_refused_after_redispatch(tmp_path):
     assert json.loads(stash.read_text("utf-8"))["attempt_id"] \
         == second["attempt_id"]
 
+    # #1105: even the OWNER's settle refuses — the frozen face banks
+    # nothing for any attempt id; the newer stash stays intact
     row = ir.append_transition(ws, "C-1", "DISPATCHED",
                                attempt_id=second["attempt_id"])
-    assert row is not None and row["a"] == "packer-first"
-    assert not stash.exists()
+    assert row is None
+    assert stash.is_file()
 
 
 def test_refused_stale_settle_leaves_one_warn_trace(tmp_path, monkeypatch):
@@ -99,10 +101,12 @@ def test_refused_stale_settle_leaves_one_warn_trace(tmp_path, monkeypatch):
 
 
 def test_settle_without_attempt_id_keeps_legacy_behavior(tmp_path):
+    """#1105 FROZEN: the no-attempt-id back-compat settle refuses like
+    every settle — the legacy pass-through is unreachable."""
     ws = _ws(tmp_path)
     ir.record_launch(ws, "C-2", "strings-first")
     row = ir.append_transition(ws, "C-2", "DISPATCHED", r_settle=1.0)
-    assert row is not None and row["a"] == "strings-first"
+    assert row is None
 
 
 def test_typed_stashes_carry_independent_attempt_ids(tmp_path):
@@ -110,14 +114,17 @@ def test_typed_stashes_carry_independent_attempt_ids(tmp_path):
     d = ir.record_launch(ws, "C-3", "strings-first")
     v = ir.record_launch(ws, "C-3", "verify", action_type="verify")
     assert d["attempt_id"] != v["attempt_id"]
-    # the dispatch settle (no id) consumes only the dispatch stash
-    assert ir.append_transition(ws, "C-3", "DISPATCHED") is not None
+    # #1105: every settle refuses — the ids stay mechanically distinct,
+    # but the frozen close banks nothing and consumes nothing
+    assert ir.append_transition(ws, "C-3", "DISPATCHED") is None
     stale = ir.append_transition(ws, "C-3", "DISPATCHED",
                                  action_type="verify",
                                  attempt_id=d["attempt_id"])
-    assert stale is None  # the dispatch id never matches the verify stash
+    assert stale is None
     assert ir.append_transition(ws, "C-3", "TIMEOUT", action_type="verify",
-                                attempt_id=v["attempt_id"]) is not None
+                                attempt_id=v["attempt_id"]) is None
+    assert (ws / "runs" / "dispatch-launch-C-3.json").is_file()
+    assert (ws / "runs" / "dispatch-launch-C-3--verify.json").is_file()
 
 
 # ---------------------------------------------------------------- 1-F1
@@ -138,24 +145,32 @@ def test_sweep_flags_orphan_with_one_warn(tmp_path, monkeypatch):
 
 def test_sweep_clean_when_the_pair_has_a_transition_row(tmp_path,
                                                         monkeypatch):
+    """#1105 FROZEN: no transition row can ever pair with a stash —
+    every written stash is an orphan by definition (ONE warn, the
+    1-F1 trace)."""
     ws = _ws(tmp_path)
     ir.record_launch(ws, "C-1", "x")
-    assert ir.append_transition(ws, "C-1", "DISPATCHED") is not None
+    assert ir.append_transition(ws, "C-1", "DISPATCHED") is None
     calls = _warn_recorder(monkeypatch)
-    assert ir.sweep_orphan_launches(ws) == []
-    assert calls == []
+    orphans = ir.sweep_orphan_launches(ws)
+    assert [(o["claim"], o["action_type"]) for o in orphans] \
+        == [("C-1", "dispatch")]
+    assert len(calls) == 1
 
 
 def test_sweep_is_action_type_scoped(tmp_path):
     """A dispatch row never excuses an orphaned verify stash (the live
-    1-F1 shape: the pair key is (claim, action_type))."""
+    1-F1 shape: the pair key is (claim, action_type)). #1105: with the
+    transition close frozen, NEITHER stash is consumed here — both are
+    orphans; the sweep's namespace is filename-sorted, so the scoping
+    pin compares the pairs order-independently."""
     ws = _ws(tmp_path)
     ir.record_launch(ws, "C-1", "x")
     ir.record_launch(ws, "C-1", "verify", action_type="verify")
-    assert ir.append_transition(ws, "C-1", "DISPATCHED") is not None
+    assert ir.append_transition(ws, "C-1", "DISPATCHED") is None
     orphans = ir.sweep_orphan_launches(ws)
-    assert [(o["claim"], o["action_type"]) for o in orphans] \
-        == [("C-1", "verify")]
+    assert sorted((o["claim"], o["action_type"]) for o in orphans) \
+        == [("C-1", "dispatch"), ("C-1", "verify")]
 
 
 def test_sweep_reads_foreign_stash_from_the_filename(tmp_path):

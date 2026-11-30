@@ -76,9 +76,11 @@ def _age_stash(ws: Path, claim: str, *, minutes: float) -> None:
 # ---------------------------------------------- 1. SubagentStop settles --
 
 def test_subagent_completion_triggers_settlement(tmp_path, capsys) -> None:
-    """A dispatch launch + SubagentStop closes the transition: the
-    production settlement path runs from the round-closure hook (the
-    append_transition production caller this issue demanded)."""
+    """A dispatch launch + SubagentStop settles the step: the production
+    settlement path runs from the round-closure hook. #1105 FROZEN: the
+    transition leg refuses (no row) while the MECHANICAL bookkeeping is
+    untouched — the step-record/2 row lands with its claim_ref and the
+    settle consumes the launch stash so the barrier lifts."""
     import round_closure
     ws = _ws(tmp_path)
     launch = ir.record_launch(ws, "C-5", "static-first",
@@ -91,10 +93,9 @@ def test_subagent_completion_triggers_settlement(tmp_path, capsys) -> None:
     capsys.readouterr()
     assert rc == 0
     rows = ir.read_transitions(ws)
-    assert rows, "SubagentStop must close the step's transition"
-    assert rows[-1]["dispatch_id"] == "C-5"
+    assert rows == [], "the frozen transition leg banks nothing (#1105)"
     assert not (ws / "runs" / "dispatch-launch-C-5.json").exists(), (
-        "the settle consumes the launch stash")
+        "the mechanical settle consumes the launch stash (barrier lifts)")
     # the completion-grain step row lands with the claim_ref mapped from
     # the dispatch-launch stash (#721: via the read face)
     step2 = sl.read_step_grains(ws)
