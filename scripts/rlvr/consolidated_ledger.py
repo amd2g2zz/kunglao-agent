@@ -139,7 +139,12 @@ NATIVE_SCHEMAS: dict[str, tuple[str, ...]] = {
                   # the pricing face's probe-price row (rlvr.pricing —
                   # the issue-801-shaped probe-consumption account; a
                   # dead writer must read 0, never absent)
-                  "probe-price/1"),
+                  "probe-price/1",
+                  # rollout chain Card C: the sub-skill funnel's ADMITTED
+                  # write row (emitted by the eval_loop_runner face;
+                  # pre-seeded so a dead face reads 0, never absent —
+                  # the orphan-resolution precedent)
+                  "rollout-subskill-distill/1"),
     # issue-1004 R2c: the posterior store's three populations (the
     # cross-task bank rows, the ws-local credit series, the DTS rows —
     # one stamp), the negative-knowledge rows, and the mined feature

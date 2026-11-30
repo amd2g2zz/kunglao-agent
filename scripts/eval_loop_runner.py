@@ -140,6 +140,7 @@ import eval_smoke_runner as rnr
 import tuition_curve
 from rlvr import family_playbook
 from rlvr import playbook_distill
+from rlvr import subskill_store
 
 try:  # repo runtime dep (eval_dataset already requires it)
     import yaml
@@ -1057,11 +1058,21 @@ def playbook_injection_block(family: str | None) -> str:
     the #888 measurement; unset (or any other value) keeps the prompt
     byte-identical to the pre-playbook shape (default OFF, zero
     behavior change). A family with no playbook file also degrades to
-    no block (cold arm), so the same env value is honest on both arms."""
+    no block (cold arm), so the same env value is honest on both arms.
+
+    Card C: the family's ADMITTED sub-skill rides the SAME block as an
+    additive trailing section (same switch, same whole-or-nothing
+    face); with no sub-skill file the block stays byte-identical to
+    the pre-Card-C shape."""
     import runtime_switches  # noqa: PLC0415 — lazy leaf import
     if not runtime_switches.get_bool(ENV_PLAYBOOK):
         return ""
-    return family_playbook.session_block(str(family or ""))
+    fam = str(family or "")
+    block = family_playbook.session_block(fam)
+    sub_block = subskill_store.session_block(fam)
+    if sub_block:
+        block = f"{block}\n\n{sub_block}" if block else sub_block
+    return block
 
 
 def playbook_distill_face(ws: Path, family: str | None) -> dict | None:
@@ -1075,7 +1086,11 @@ def playbook_distill_face(ws: Path, family: str | None) -> dict | None:
     (playbook_injection_block above): unset (or any other value) spends
     ZERO model calls and keeps the run byte-identical to the pre-#969
     shape. A family-less task skips silently (the read side's cold
-    shape). Budget posture: exactly ONE call per terminal, NO retries —
+    shape). Card C: the call arms the sub-skill face (the same call's
+    output may carry sub-skill-targeted ops; the admission funnel and
+    the observation record live in rlvr/subskill_store) — the FREQUENCY
+    restraint is untouched: still exactly ONE call per terminal total.
+    Budget posture: exactly ONE call per terminal, NO retries —
     the distill module owns the fail-closed posture (any fault -> ONE
     loud stderr WARN + the store file byte-untouched); this wrapper
     fails OPEN on top of that: anything that still escapes (e.g. a
@@ -1088,7 +1103,7 @@ def playbook_distill_face(ws: Path, family: str | None) -> dict | None:
     if not fam:
         return None
     try:
-        summary = playbook_distill.distill(ws, fam)
+        summary = playbook_distill.distill(ws, fam, subskill=True)
     except Exception as exc:  # noqa: BLE001 — the write face fails open
         _warn_fail_open("playbook_distill", exc)
         return None
@@ -1098,7 +1113,37 @@ def playbook_distill_face(ws: Path, family: str | None) -> dict | None:
         print(f"[kunglao-agent] eval_loop: playbook_distill family={fam} "
               f"applied ops={len(summary.get('patch') or [])}",
               file=sys.stderr)
+    sub = summary.get("subskill") or {}
+    if sub.get("applied"):
+        print(f"[kunglao-agent] eval_loop: subskill_distill family={fam} "
+              f"applied ops={len(sub.get('patch') or [])}",
+              file=sys.stderr)
+        _emit_subskill_row(ws, fam, sub)
     return summary
+
+
+def _emit_subskill_row(ws: Path, family: str, sub: dict) -> None:
+    """Card C: ONE telemetry audit row when the sub-skill funnel ADMITS
+    content (the registered stamp ``rollout-subskill-distill/1`` in the
+    workspace telemetry family — pre-seeded in
+    consolidated_ledger.NATIVE_SCHEMAS so a dead face reads 0, never
+    absent; the orphan-resolution precedent). The row carries the
+    family, the admitted ops, the observation count behind the
+    admission, and the sub-skill version token. Fail-open: a ledger
+    fault is one rate-limited warn, never a run break."""
+    try:
+        from rlvr import consolidated_ledger  # noqa: PLC0415 — lazy leaf
+        from rlvr.subskill_store import SCHEMA as ss_schema
+        consolidated_ledger.append(ws, "telemetry", {
+            "schema": ss_schema,
+            "family": family,
+            "ops": len(sub.get("patch") or []),
+            "observations": sub.get("observations"),
+            "version": subskill_store.version(family),
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        })
+    except Exception as exc:  # noqa: BLE001 — the audit row fails open
+        _warn_fail_open("subskill_distill_row", exc)
 
 
 # ------------------------------------------------------- factor settle (I4)
