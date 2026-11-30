@@ -415,7 +415,8 @@ REJECT_FIXES: dict[str, dict[str, str]] = {
 }
 
 
-def _record_reject(name: str, msg: str, paths: dict) -> None:
+def _record_reject(name: str, msg: str, paths: dict,
+                   claim: str | None = None) -> None:
     """#683: a REJECT must be DURABLE, not stdout-only — one row appended
     to runs/gate-telemetry.jsonl (the shared gate-telemetry face,
     gate_telemetry.append_row), gate=worker_budget.<name>, rc=2 (the exit
@@ -426,7 +427,18 @@ def _record_reject(name: str, msg: str, paths: dict) -> None:
 
     Fail-open: bookkeeping must never change the verdict (a broken/absent
     ledger degrades to ONE rate-limited warn, the issue-275 batch-3
-    posture) — the REJECT still fires either way."""
+    posture) — the REJECT still fires either way.
+
+    ``claim`` is the dispatch's claim id when one parsed (None scopes the
+    row to the audit marker the feedback face ignores). The second seam
+    mirrors the dispatch-gate hook's rc=2 tail: one ``dispatch-reject/1``
+    row into the unified experience ledger (the decision machine's
+    feedback face counts it — backoff below the retry limit, terminal at
+    the limit — so a refusal becomes a state transition instead of a
+    re-emitted verdict), reason token ``worker_budget.<name>`` naming the
+    refusing gate; then the scheduler wake event, durable row first.
+    Each seam rides its own fail-open envelope in the same posture as
+    the telemetry face above."""
     ws = paths.get('workspace') if isinstance(paths, dict) else None
     if not ws:
         return
@@ -435,9 +447,35 @@ def _record_reject(name: str, msg: str, paths: dict) -> None:
         _gt.append_row(ws, f'worker_budget.{name}', 2, msg=msg)
     except Exception as exc:  # noqa: BLE001 — telemetry never breaks enforcement
         warn('reject_telemetry', f'{type(exc).__name__}: {exc}')
+    claim_token = str(claim or '').strip() or None
+    try:
+        from _path_hygiene import ensure_scripts_path
+        ensure_scripts_path()
+        from harness_common import utc_now_z
+        from rlvr import dispatch_reject as _dr
+        row = _dr.build_reject_row(
+            claim=claim_token or _dr.UNPARSED_CLAIM,
+            reason=f'worker_budget.{name}',
+            detail=msg,
+            trace_id=None,
+            ts=utc_now_z())
+        _dr.append_reject(ws, row)
+        wake_claim = claim_token or _dr.UNPARSED_CLAIM
+    except Exception as exc:  # noqa: BLE001 — the row never breaks enforcement
+        warn('reject_row', f'{type(exc).__name__}: {exc}')
+        wake_claim = claim_token
+    try:
+        from _path_hygiene import scripts_on_path
+        with scripts_on_path():
+            import scheduler_events as _se
+        _se.append(ws, _se.KIND_GATE_REJECT, claim=wake_claim,
+                   reason=f'worker_budget.{name}')
+    except Exception as exc:  # noqa: BLE001 — wake telemetry, never the row
+        warn('reject_wake', f'{type(exc).__name__}: {exc}')
 
 
-def _reject(name: str, msg: str, paths: dict) -> int:
+def _reject(name: str, msg: str, paths: dict,
+            claim: str | None = None) -> int:
     """REJECT with guidance (issue #270): stderr summary + stdout JSON
     hookSpecificOutput.additionalContext. Exit 2 semantics unchanged.
 
@@ -450,9 +488,12 @@ def _reject(name: str, msg: str, paths: dict) -> int:
     #683: THE chokepoint for every worker_budget gate REJECT — the durable
     telemetry row is written HERE, so tier/cap/liveness/heartbeat and the
     whole pre_check battery are auditable without touching each gate.
-    """
+
+    ``claim`` is the dispatch's claim id when the caller has one in
+    scope (the battery, the read-targets and method-family gates all
+    do); it names the refused dispatch on the durable row."""
     print(f'REJECT {name}: {msg}', file=sys.stderr)
-    _record_reject(name, msg, paths)
+    _record_reject(name, msg, paths, claim=claim)
     entry = REJECT_FIXES.get(name)
     if not entry:
         return 2
@@ -1059,7 +1100,8 @@ def _method_family_gate(paths: dict, prompt: str, cid: str | None,
             'methodfamily',
             'method-family registry module unavailable (scripts/'
             'method_families.py not importable) — fail-closed per the '
-            '2026-09-28 owner ruling; repair the deployment.', paths), None, None)
+            '2026-09-28 owner ruling; repair the deployment.', paths,
+            claim=cid), None, None)
     mf_meta = None
     try:
         mf_meta = load_hooks_lib().parse_dispatch_json(prompt)[3]
@@ -1076,11 +1118,11 @@ def _method_family_gate(paths: dict, prompt: str, cid: str | None,
     mf_ok, mf_msg = _mf432.validate_method_family(
         mf_value, ws=paths.get('workspace'))
     if not mf_ok:
-        return (_reject('methodfamily', mf_msg, paths), None, None)
+        return (_reject('methodfamily', mf_msg, paths, claim=cid), None, None)
     from rlvr.strategy_store import method_constraint_violation  # noqa: PLC0415
     restriction = method_constraint_violation(paths.get('workspace'), mf_value)
     if restriction:
-        return (_reject('methodfamily', restriction + '; sampler propensity cannot authorize it', paths), None, None)
+        return (_reject('methodfamily', restriction + '; sampler propensity cannot authorize it', paths, claim=cid), None, None)
     # A deviation from the draw is a recorded decision, never a gate:
     # the reconciliation view rides the usage row below and the
     # sample_deviation event carries the dispatch's own reason when it
@@ -1135,7 +1177,7 @@ def _read_targets_gate(paths: dict, prompt: str, cid) -> int | None:
             return _reject(
                 'readtargets',
                 f'v2 dispatch envelope lacks a valid `read_targets` block '
-                f'({status}): {detail}', paths)
+                f'({status}): {detail}', paths, claim=cid)
     except Exception as exc:  # noqa: BLE001 — never crash the hook
         warn('read_targets_gate', f'{type(exc).__name__}: {exc}')
     return None
@@ -1160,15 +1202,15 @@ def _gate_battery(checks: list, paths: dict, payload: dict,
             {n for n, _ in checks} | {'snapshot', 'priority',
                                       'methodfamily'})
         if _unregistered:
-            return _reject('batteryreg', _unregistered, paths)
+            return _reject('batteryreg', _unregistered, paths, claim=cid)
     except Exception as _exc:  # noqa: BLE001 — a registry-module trouble
         # must not silently ungate either: refuse with the reason.
         return _reject('batteryreg',
                        f'hook battery registry unreadable: '
-                       f'{type(_exc).__name__}: {_exc}', paths)
+                       f'{type(_exc).__name__}: {_exc}', paths, claim=cid)
     for name, (ok, msg) in checks:
         if not ok:
-            return _reject(name, msg, paths)
+            return _reject(name, msg, paths, claim=cid)
     # §1c v1.9.24 — facts-snapshot marker HARD-REQUIRED (anti state-loss spoof).
     # The orchestrator claims it "ls facts/ before dispatch" (§1c) — make it
     # verifiable: the dispatch prompt must carry `facts-snapshot:` (e.g.
@@ -1177,7 +1219,8 @@ def _gate_battery(checks: list, paths: dict, payload: dict,
     if 'facts-snapshot:' not in desc:
         return _reject('snapshot',
                        'dispatch prompt lacks `facts-snapshot:` marker '
-                       '(S1c v1.9.24 - checkpoint state before dispatch).', paths)
+                       '(S1c v1.9.24 - checkpoint state before dispatch).', paths,
+                       claim=cid)
     # best-first priority audit — v1.9.24: DEVIATION REASONING IS HARD-REQUIRED.
     # check_priority returns (ok, msg, deviated). If the dispatch deviates from
     # the ranked #1 claim, the prompt MUST carry an explicit `reasoning:` field —
@@ -1190,7 +1233,7 @@ def _gate_battery(checks: list, paths: dict, payload: dict,
             return _reject('devreason',
                            'dispatch deviates from priority #1 but has no '
                            '`agent-reasoning:` field (v1.9.24 anti-spoof). '
-                           f'PRIORITY: {pmsg}', paths)
+                           f'PRIORITY: {pmsg}', paths, claim=cid)
         print(f'PRIORITY (deviated w/ reasoning): {pmsg}', file=sys.stderr)
     elif pmsg:
         print(f'PRIORITY: {pmsg}', file=sys.stderr)
@@ -1222,7 +1265,7 @@ def pre_check(payload: dict, paths: dict) -> int:
                            'dispatch shape found in the deprecated '
                            'description channel - protocol v1 requires the '
                            'kunglao_dispatch JSON envelope in the prompt '
-                           '(B4/#862).', paths)
+                           '(B4/#862).', paths, claim=d_cid)
     # #237 D2: verifier pass-through — a kunglao-redteam / verdict-scorer
     # dispatch for a PROVEN claim IS the flagged UNVERIFIED_EVIDENCE set's
     # remediation; this hook's own drift gate must allow it too (the

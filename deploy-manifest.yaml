@@ -99,7 +99,7 @@ files:
   - src: hooks/worker_budget_sinks.py
     dest: .claude/hooks/worker_budget_sinks.py
     kind: hook
-    sha256: f32fc4774136fb5a7601e0ef3ef019796ee017a12655be9573698f950b9baf5f
+    sha256: 78f09193525b2037ef1ef9fad1f73c8b1698972238efa599d0b95ad3a1a7c4ed
   - src: hooks/worker_pulse.py
     dest: .claude/hooks/worker_pulse.py
     kind: hook
@@ -511,7 +511,7 @@ files:
   - src: scripts/eval_matrix_runner.py
     dest: .claude/scripts/eval_matrix_runner.py
     kind: scaffold
-    sha256: 410581e543b5b62a42129e8109e0d82ac2abb507e0b50fe89ddfb9052e9e99a8
+    sha256: ceb3d3148906a0596b8638ad8c3da6291672a1c7dc6e6fd65ad8cb419462ff06
   - src: scripts/eval_misdirection.py
     dest: .claude/scripts/eval_misdirection.py
     kind: scaffold
