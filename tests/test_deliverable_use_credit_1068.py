@@ -234,7 +234,11 @@ def test_armed_use_requires_completed_orchestrator_checker(tmp_path, monkeypatch
     claim = {"id": "C-1", "status": "PROVEN", "answers_question": None}
     did = mint_one(ws, claim, agent="maker")
     assert claims_store.confirm_dispatch(ws, "C-1")
-    incremental_reward.append_transition(ws, "C-1", "completed")
+    # FROZEN (trajectory freeze): the transition face refuses service;
+    # the sanctioned barrier lifter is the mechanical settle face, which
+    # consumes the launch stash without scoring or banking credit.
+    from rlvr import step_grain
+    step_grain.settle_step(ws, session_id="maker")
     seed_verifier_dispatch(ws, "C-1")
     kunglao_log.emit(ws, "hook:worker_budget", "dispatch", claim="C-1",
                      detail="tier=1 tools=Read agent=kunglao-redteam")

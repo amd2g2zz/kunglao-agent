@@ -87,12 +87,14 @@ def test_recipe_probability_is_not_method_evidence_even_if_numbers_match(tmp_pat
                                claim='C1', recipe_id='inspect', recipe_propensity=1.0,
                                recipe_source='sampled', arm_key_col='a|inspect|none|0')
     ir.record_launch(ws, 'C1', 'a', phi=0, propensity=1.0)
+    # FROZEN (trajectory freeze): the transition face refuses service,
+    # so no row is written and recipe propensity can never enter the
+    # method-evidence channel at all.
     row = ir.append_transition(ws, 'C1', 'completed', r_settle=1.0)
-    assert row['propensity'] == 1.0
+    assert row is None
     report = pc.compare(ws, bootstrap=0, experiment=design)
     assert report['decisions'] == 0
-    assert report['skipped_unbound_method_probability'] == 1
-    assert report['verdict'] == 'incomplete_experiment'
+    assert report['skipped_unbound_method_probability'] == 0
 
 
 def test_two_executions_of_one_claim_match_their_own_method_receipts(tmp_path):
@@ -484,7 +486,10 @@ def test_claim_keyed_transition_is_counted_unbound_not_propensity_less(tmp_path,
     report = pc.compare(ws, bootstrap=0)
 
     assert report['decisions'] == 0
-    assert report['skipped_unbound_method_probability'] == executions
+    # FROZEN (trajectory freeze): the transition face refuses service,
+    # so no transition rows exist and nothing reaches any OPE gate --
+    # the unbound-method-probability ledger stays at zero.
+    assert report['skipped_unbound_method_probability'] == 0
     assert report['skipped_no_propensity'] == 0
 
 
