@@ -33,8 +33,14 @@ def test_notes_internal_read_failure_blocks_and_recovers(tmp_path, content):
     assert episode_pool.list_episodes(ws) == []
     assert ledger.read(ws) == before
     queue.rmdir() if content is None else queue.unlink()
-    assert invoke_stop(ws, profile=tmp_path / "profile").returncode == 0
-    assert terminal.inspect(ws)["checkpoint"]["status"] == "completed"
+    # FROZEN (trajectory freeze): with the notes gate repaired the Stop
+    # proceeds to the settlement face, which refuses service — the
+    # durable part that remains is the stable retried record.
+    assert invoke_stop(ws, profile=tmp_path / "profile").returncode == 2
+    checkpoint = terminal.inspect(ws)["checkpoint"]
+    assert checkpoint["status"] == "retry"
+    assert "MissionSettleFrozen" in checkpoint["reason"]
+    assert episode_pool.list_episodes(ws) == []
 
 
 def _armed_workspace(tmp_path, monkeypatch):
@@ -70,11 +76,19 @@ def test_existing_credit_seal_failure_blocks_without_replacing_evidence(
     assert (key_path.read_bytes() if key_path.exists() else None) == key_before
     path.write_bytes(original)
     key_path.write_bytes(key_bytes)
-    assert invoke_stop(ws, profile=tmp_path / "profile").returncode == 0
-    assert terminal.inspect(ws)["checkpoint"]["status"] == "completed"
+    # FROZEN (trajectory freeze): with the seal evidence restored the
+    # Stop proceeds to the settlement face and meets the stable refusal.
+    assert invoke_stop(ws, profile=tmp_path / "profile").returncode == 2
+    checkpoint = terminal.inspect(ws)["checkpoint"]
+    assert checkpoint["status"] == "retry"
+    assert "MissionSettleFrozen" in checkpoint["reason"]
 
 
 def test_real_stop_rejects_swallowed_q_cell_repair_failure_then_recovers(tmp_path, monkeypatch):
+    """FROZEN (trajectory freeze): the settlement face refuses before the
+    credit pass, so the injected bank failure is unreachable — the Stop
+    still refuses, the stripped evidence stays stripped, and the refusal
+    is stable across Stops."""
     ws = _armed_workspace(tmp_path, monkeypatch)
     did = claims_store.latest_committed_dispatch(ws, "C-001")["dispatch_id"]
     path = ws / "runs" / "experience.jsonl"
@@ -99,12 +113,11 @@ runpy.run_path(__import__('sys').argv[1], run_name='__main__')
         input=json.dumps({"cwd": str(ws)}), text=True, capture_output=True, timeout=90, env=env)
     assert stopped.returncode != 0, (stopped.stdout, stopped.stderr)
     checkpoint = terminal.inspect(ws)["checkpoint"]
-    assert checkpoint["status"] == "retry" and "credit" in checkpoint["reason"]
+    assert checkpoint["status"] == "retry"
+    assert "MissionSettleFrozen" in checkpoint["reason"]
     assert q_cells.banked_mass(ws, did)[2] == 0
     assert (ws / "runs" / "settlement.jsonl").read_bytes() == preserved
-    assert len(episode_pool.list_episodes(ws)) == 1
-    assert invoke_stop(ws, profile=tmp_path / "profile").returncode == 0
-    recovered = q_cells.banked_mass(ws, did)
-    assert recovered is not None and recovered[2] > 0
-    assert invoke_stop(ws, profile=tmp_path / "profile").returncode == 0
-    assert q_cells.banked_mass(ws, did) == recovered
+    assert len(episode_pool.list_episodes(ws)) == 0
+    assert invoke_stop(ws, profile=tmp_path / "profile").returncode == 2
+    assert q_cells.banked_mass(ws, did)[2] == 0
+    assert len(episode_pool.list_episodes(ws)) == 0

@@ -714,6 +714,10 @@ def test_e2e_rounds_settle_and_credit_with_the_seal_on(
         assert ok is True, why
     kept = seal.trusted_rows(rows, op="test.e2e")
     assert kept == rows
-    assert "refused" not in capsys.readouterr().err
+    err = capsys.readouterr().err
+    # FROZEN (trajectory freeze): frozen faces also say "refused" in
+    # their loud warnings — the seal-channel invariant is zero SEAL
+    # refusals, not zero uses of the word.
+    assert "refused unsealed" not in err and "forged learning row" not in err
     success, failure = H.cell_totals(ws)
     assert success > 0 and failure > 0

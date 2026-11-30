@@ -16,20 +16,26 @@ from rlvr import episode_pool, episode_settle, production_terminal as terminal
 
 
 def test_terminal_spans_have_correlated_start_end_and_real_reader(tmp_path):
+    """FROZEN (trajectory freeze): the settlement span pair closes on the
+    refusal — start/failed under one trace, mission_terminal start/retry,
+    and the operator reader reports the retried checkpoint with no
+    episode."""
     ws = terminal_workspace(tmp_path)
-    assert terminal.settle_stop(ws)["status"] == "completed"
+    with pytest.raises(episode_settle.MissionSettleFrozen):
+        terminal.settle_stop(ws)
     proc = subprocess.run([sys.executable, "-m", "rlvr.production_terminal", str(ws)],
                           text=True, capture_output=True, timeout=60,
                           env=dict(os.environ, PYTHONPATH=str(
                               Path(__file__).resolve().parents[1] / "scripts")))
     assert proc.returncode == 0, proc.stderr
     read = json.loads(proc.stdout)
-    assert read["checkpoint"]["status"] == "completed"
-    assert read["episodes"] == 1 and read["pending_rollouts"] == 0
+    assert read["checkpoint"]["status"] == "retry"
+    assert read["episodes"] == 0
     assert len({r["trace_id"] for r in read["spans"]}) == 1
-    for operation in ("settlement", "mission_terminal"):
+    for operation, closing in (("settlement", "failed"),
+                               ("mission_terminal", "retry")):
         rows = [r for r in read["spans"] if r["gen_ai.operation.name"] == operation]
-        assert [r["event"] for r in rows] == ["start", "completed"]
+        assert [r["event"] for r in rows] == ["start", closing]
         assert rows[0]["span_id"] == rows[1]["span_id"]
         assert all(r["role"] == "orchestrator" and r["usage"] == "unknown" for r in rows)
     settlement = next(r for r in read["spans"]
@@ -76,8 +82,14 @@ def test_span_alone_cannot_close_the_link(tmp_path, monkeypatch):
 
 
 def test_span_write_failure_preserves_real_settlement(tmp_path):
+    """FROZEN (trajectory freeze): with the span sink unwritable the
+    settlement refusal still fires, cleanly, every time — no episode is
+    ever written behind the frozen face."""
     ws = terminal_workspace(tmp_path)
     (ws / "runs" / "face-spans.jsonl").mkdir()
-    assert terminal.settle_stop(ws)["status"] == "completed"
-    assert len(episode_pool.list_episodes(ws)) == 1
-    assert terminal.settle_stop(ws)["episodes_written"] == 0
+    with pytest.raises(episode_settle.MissionSettleFrozen):
+        terminal.settle_stop(ws)
+    assert len(episode_pool.list_episodes(ws)) == 0
+    with pytest.raises(episode_settle.MissionSettleFrozen):
+        terminal.settle_stop(ws)
+    assert len(episode_pool.list_episodes(ws)) == 0

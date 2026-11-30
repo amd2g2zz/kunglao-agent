@@ -94,7 +94,9 @@ def test_declared_family_records_propensity_1_and_rides_candidates(
         set(), {"acts": []})
     trans = [r for r in ir.read_transitions(ws)
              if r.get("dispatch_id") == "C-004"]
-    assert trans and trans[-1].get("propensity") is None
+    # FROZEN (trajectory freeze): the transition face refuses service,
+    # so no transition rows exist for the dispatch.
+    assert trans == []
     rows = strategy_store.load_rows(ws)
     assert rows and rows[-1]["propensity"] is None
     assert rows[-1]["arm_key"] == f"{FAMILY}|facts_snapshot|none|1", \
