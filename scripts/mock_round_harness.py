@@ -209,7 +209,7 @@ def _dispatch(ws: Path, claim: str, family: str) -> str:
     prompt = ("# dispatch\n\n```json\n"
               + json.dumps({"kunglao_dispatch": meta}) + "\n```\n")
     intent = claims_store.begin_dispatch(
-        ws, claim, actor="mock-round-harness", tier=1, prompt=prompt,
+        ws, claim, actor="orchestrator", tier=1, prompt=prompt,
         method_family=family, branch_budget={"wall_s": 600, "retries": 1})
     if not intent.ok:
         raise AssertionError(
@@ -282,7 +282,7 @@ def _worker_act(ws: Path, claim: str, did: str, act: str,
         # worker mid-death (F4): no fact, no artifact; the orchestrator
         # defer face (the public store event) censors the claim
         res = claims_store.apply(ws, claim, "settle_deferred",
-                                 actor="mock-round-harness",
+                                 actor="orchestrator",
                                  evidence="mock fault f4: worker died")
         if not res.ok:
             raise AssertionError(
@@ -386,7 +386,7 @@ def _growth_faces(ws: Path, round_no: int,
     ws_tag = hashlib.sha256(str(ws).encode()).hexdigest()[:8]
     case_doc["id"] = f"case-mock-unit-01-{ws_tag}"
     oracle_mint = mint_oracle_case.mint(
-        ws, case_doc, actor="mock-round-harness")
+        ws, case_doc, actor="orchestrator")
     client_path = ws / "oracle" / "client.py"
     client_path.parent.mkdir(parents=True, exist_ok=True)
     if faults and "f3" in faults:
@@ -712,16 +712,18 @@ def run_ablation(unit: Path, out: Path, *, rounds: int = 2,
     fixture, same seed; the accumulated selection weight vectors and
     the total-variation delta are recorded."""
     import os
+
+    import runtime_switches
     run_on = run_scenarios(unit, out / "ablation-on", rounds=rounds,
                            seed=seed)
     off_var = "KUNGLAO_SCHEDULER"
-    old = os.environ.get(off_var)
+    old = runtime_switches.get_str(off_var)
     os.environ[off_var] = "uniform"
     try:
         run_off = run_scenarios(unit, out / "ablation-off", rounds=rounds,
                                 seed=seed)
     finally:
-        if old is None:
+        if old == "":
             os.environ.pop(off_var, None)
         else:
             os.environ[off_var] = old
