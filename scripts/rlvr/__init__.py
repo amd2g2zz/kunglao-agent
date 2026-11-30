@@ -68,6 +68,7 @@ from . import pricing
 from . import prediction_ledger
 from . import priors
 from . import probe_face
+from . import prompt_templates
 from . import q_cells
 from . import recipe_arms
 from . import refutation_fold
@@ -151,6 +152,7 @@ __all__ = [
     "prediction_ledger",
     "priors",
     "probe_face",
+    "prompt_templates",
     "q_cells",
     "recipe_arms",
     "refutation_fold",
