@@ -313,6 +313,7 @@ EMIT_ACTIONS = [
     "probe_infra_dead",  # issue 303 D2 dead-instrument routing: a probe that cannot prove liveness produced NO evidence — infra repair item, never a business observation
     "probe_price",  # issue-760 pricing face: the supply-admission read's advisory price trace at the approval point
     "probe_price_fail_open",  # issue-760 pricing face: the price read's outage trace (never gates)
+    "prompt_template_rendered",  # dispatch_gate Card A: an envelope-declared prompt_template rendered at the ALLOW tail (template id + version in the detail)
     "proven_waiver_used",  # #819 justified waiver consumed by the PROVEN evidence gate
     "rank_feeds",        # #157/#792 priority_ratio per-RUN case-value feeds + input fingerprint (claims/evidence/posterior hashes; rng_base retired as null) — replayable ranking
     "read_targets_advisory",  # coordinates-first dispatch (v1 phase: advisory) — read_targets block status (ok/missing/opt_out/malformed), logged never gating

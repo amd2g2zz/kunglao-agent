@@ -27,7 +27,7 @@ files:
   - src: hooks/dispatch_gate.py
     dest: .claude/hooks/dispatch_gate.py
     kind: hook
-    sha256: 0818589f1963ee0f5ebbb7d26b5458d06b15e942e8eae821fbcccd07015f56c4
+    sha256: 93e3666ef0ec2eec7559a93df509343bf4de5488ea1bcc47807fffee8b4f6e91
   - src: hooks/env_check_gate.py
     dest: .claude/hooks/env_check_gate.py
     kind: hook
@@ -47,7 +47,7 @@ files:
   - src: hooks/lib_kunglao.py
     dest: .claude/hooks/lib_kunglao.py
     kind: hook
-    sha256: 80f0d42c10c9ce3994b5b0198dbfb207e72e6ed5d8cd2588cbf97dc33332fc3c
+    sha256: ac19c3f5570b928a5ef0305dc75bce8ec8b09b11e32c153ec8d2faef74cf98fa
   - src: hooks/orchestrator_tool_guard.py
     dest: .claude/hooks/orchestrator_tool_guard.py
     kind: hook
@@ -387,7 +387,7 @@ files:
   - src: scripts/deploy_manifest.py
     dest: .claude/scripts/deploy_manifest.py
     kind: scaffold
-    sha256: 97f7ad7ad1ca7581122489ba97ce9bc58ab2805385f4d72e70e758af6200f57e
+    sha256: bbca11b382b30037686d6a2aa54ee29cd9173e50895ef578ad6628379119b530
   - src: scripts/deploy_shim.py
     dest: .claude/scripts/deploy_shim.py
     kind: scaffold
@@ -555,7 +555,7 @@ files:
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
-    sha256: 0b9f79d46d9b0028f7af6266c388bde01e754014c361ba113c9458be863e9488
+    sha256: c6e3a9a1546442c1caca16e471411d84947bab79acdd633f96a6a013d555c673
   - src: scripts/evidence_certify.py
     dest: .claude/scripts/evidence_certify.py
     kind: scaffold
@@ -1608,6 +1608,10 @@ files:
     dest: .claude/scripts/rlvr/production_terminal.py
     kind: scaffold
     sha256: d242d16533a21805751ebaf183d86291476f81b95a5a9f7e9409dab057f6b7cd
+  - src: scripts/rlvr/prompt_templates.py
+    dest: .claude/scripts/rlvr/prompt_templates.py
+    kind: scaffold
+    sha256: 570a39ae3b03d2e367d2c2ccaaf9074a2e0396bfc18a85780c112c3acb26db72
   - src: scripts/rlvr/q_cells.py
     dest: .claude/scripts/rlvr/q_cells.py
     kind: scaffold
@@ -1748,6 +1752,10 @@ files:
     dest: .claude/scripts/tool_tiers.yaml
     kind: scaffold
     sha256: e7e9a3d76b918c7e6602afa23324231d43b7ff0138b533dba7a3b7ec0948e86e
+  - src: scripts/rlvr/templates/probe.yaml
+    dest: .claude/scripts/rlvr/templates/probe.yaml
+    kind: scaffold
+    sha256: c21b10355f8a85ce7415de6f32d1a3f117f7837291ce995e137b8beefe586f08
   - src: references/_INDEX.md
     dest: .claude/references/_INDEX.md
     kind: asset

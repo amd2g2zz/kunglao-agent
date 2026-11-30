@@ -264,6 +264,14 @@ def build_entries() -> list[dict]:
     # the mirror, trimming is forbidden.
     for p in sorted(SKILL_SCRIPTS.glob("*.yaml")):
         ents.append({"src": f"scripts/{p.name}", "kind": "scaffold"})
+    # Card A rollout prompt templates: the versioned template-group
+    # artifacts are RUNTIME DATA the deployed rlvr.prompt_templates face
+    # reads beside itself (TEMPLATES_DIR is package-relative) — same
+    # class as the scripts/*.yaml runtime data above; unmirrored means
+    # every deployed declared template refuses. Trimming stays forbidden.
+    for p in sorted(SKILL_SCRIPTS.glob("rlvr/templates/*.yaml")):
+        ents.append({"src": f"scripts/rlvr/templates/{p.name}",
+                     "kind": "scaffold"})
     for d, p in _iter_asset_files():
         ents.append({"src": f"{d}/{p.relative_to(ROOT / d).as_posix()}",
                      "kind": "asset"})
