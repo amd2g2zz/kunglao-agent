@@ -613,6 +613,19 @@
    }
   },
   {
+   "id": "worker-budget-reject-row",
+   "face": "the worker_budget reject seam lands the durable refusal row (the reject chokepoint's feedback write: one dispatch-reject/1 row with the worker_budget.<gate> reason token into the unified experience ledger, then the gate-reject wake event). The row proves a refused dispatch became decision-visible state instead of stdout plus telemetry",
+   "ledger": "runs/experience.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "schema": "dispatch-reject/1"
+    },
+    "contains": "worker_budget.",
+    "min": 1
+   }
+  },
+  {
    "id": "tick-summary-row",
    "face": "the per-tick audit join row landed (scripts/tick_summary via convergence_check.decide / hooks/round_closure._kernel_faces / scripts/heartbeat_tick; a derived JOIN of the durable rows — never the primary record). Evidence: an action=tick_summary row in the unified stream",
    "ledger": "runs/logs/latest",

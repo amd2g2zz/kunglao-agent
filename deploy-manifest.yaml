@@ -99,7 +99,7 @@ files:
   - src: hooks/worker_budget_sinks.py
     dest: .claude/hooks/worker_budget_sinks.py
     kind: hook
-    sha256: 9e2528f22b91fd8d549d0d2357cec1a201ce513bcda4c70e6d82386bf180cd54
+    sha256: 5a5b0b23f254b6cf02bcb5ff6c6b470c5dd38f116be07859ce6b9235891ff434
   - src: hooks/worker_pulse.py
     dest: .claude/hooks/worker_pulse.py
     kind: hook
@@ -1259,7 +1259,7 @@ files:
   - src: scripts/tick_summary.py
     dest: .claude/scripts/tick_summary.py
     kind: scaffold
-    sha256: 0b02c5a5ca30670ae14700f00714ac59d4578c237a54bb5eb435f2d94b9c76cd
+    sha256: bb616dcebc09b77151ae1d129216d6f94fe265810e585018061adbf09892a33a
   - src: scripts/tier_rules.py
     dest: .claude/scripts/tier_rules.py
     kind: scaffold
