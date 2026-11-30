@@ -3,143 +3,28 @@
  "description": "Per system face, the ledger evidence that proves the face FIRED in a real run. A fingerprint that cannot pass on a live workspace means the face is decorative. Consumed by devkit/liveness_gate.py; the product-side zero-activity auditor derives from the same spec (devkit/docs/liveness_fingerprints.md). Issue 805 extends the file to the HOOK battery: every hooks/battery.yaml face joins a fingerprint here (the registry x fingerprint join must be total); the dispatch checks read the worker_battery pass row the battery lands on every full pass.",
  "fingerprints": [
   {
-   "id": "rl-sampler-exit",
-   "face": "the sampled family reaches the dispatch decision (#691, wiring: #773 W2 — the family-gate reject carries the draw; the retry's usage row records sampled_family+propensity in runs/method-family-log.jsonl). Issue-1004 R2b: the dispatch rows live in the telemetry family file (the legacy runs/strategy-log.jsonl rel stops growing)",
-   "ledger": "runs/telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "schema": "strategy-log/1",
-     "event": "dispatch",
-     "strategy": "sampled"
-    },
-    "min": 1
-   }
-  },
-  {
-   "id": "rl-admission-consumed",
-   "face": "a plan() admission receipt was consumed at dispatch (#760, wiring: #773 W3 — ledger plan-receipt/1)",
-   "ledger": "runs/plan-receipts.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "field_nonempty": "admitted",
-    "min": 1
-   }
-  },
-  {
-   "id": "policy-state-fresh",
-   "face": "the round close projected the policy-state surface — runs/policy-state.json, schema policy-state/1 (#769, producer: scripts/policy_state.run_face via hooks/round_closure; consumer: statusline_snapshot policy face)",
-   "ledger": "runs/policy-state.json",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "schema": "policy-state/1"
-    },
-    "min": 1
-   }
-  },
-  {
-   "id": "rl-posterior-moved",
-   "face": "posterior store rows update after settle — keyed by ARM (#807: case-level movement — key-less rows, dispatch-pending structural mass, or credits with no arm attribution — no longer satisfies the sentinel; INV-003 is a FAMILY-level live signal). Issue-1004 R2c: the rows live in the knowledge family file under the guarded cross-task root (the ws-local legacy rel stops growing). GLOBAL-BY-DESIGN (review fix, honest caveat): since the move the family file is cross-task, so min 1 is satisfied by ANY live workspace's bank row — one live workspace greens this fingerprint on every workspace sharing the root; per-workspace movement is carried by that workspace's own breaker series (rlvr.signal_guard.recent_credits, workspace-scoped) instead. The check grammar cannot template a per-workspace contains-face into this static registry.",
-   "ledger": "@knowledge/knowledge-store.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "schema": "posterior-store/1"
-    },
-    "any_nonempty": [
-     "arm_key",
-     "arm"
-    ],
-    "min": 1
-   }
-  },
-  {
-   "id": "oracle-armed",
-   "face": "armed oracle cases exist — the reward source (#678 T5, wiring: #773 W1)",
-   "ledger": "oracle/cases/*.yaml",
-   "check": {
-    "kind": "file_glob_min",
-    "min": 1,
-    "content_any": [
-     "channel:",
-     "update_map",
-     "hypothesis_ref"
-    ]
-   }
-  },
-  {
-   "id": "settle-credit",
-   "face": "settlement credit flows at claim terminal",
-   "ledger": "runs/logs/latest",
-   "check": {
-    "kind": "jsonl_count",
-    "contains": "task_terminal_settlement",
-    "min": 1
-   }
-  },
-  {
-   "id": "blind-settlement-wired",
-   "face": "production settlements carry settler-identity rows from the BLIND path (#802, wiring: rlvr.settlement_wire.settle_parked via hooks/round_closure blind face; producer: the parked blind-settlement-input/1 ruling consumed through scalar.validate_verdict_doc)",
-   "ledger": "runs/settlement.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "schema": "settlement-wire/1"
-    },
-    "field_nonempty": "identity",
-    "min": 1
-   }
-  },
-  {
-   "id": "battery-check-stepsettled",
-   "face": "the dispatch battery ran with the stepsettled check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "id": "battery-check-agenttype",
+   "face": "the dispatch battery ran with the agenttype check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
    "ledger": "runs/gate-telemetry.jsonl",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
      "gate": "worker_battery"
     },
-    "contains": "stepsettled",
+    "contains": "agenttype",
     "min": 1
    }
   },
   {
-   "id": "battery-check-workers",
-   "face": "the dispatch battery ran with the workers check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "id": "battery-check-backtrack",
+   "face": "the dispatch battery ran with the backtrack check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
    "ledger": "runs/gate-telemetry.jsonl",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
      "gate": "worker_battery"
     },
-    "contains": "workers",
-    "min": 1
-   }
-  },
-  {
-   "id": "battery-check-max_retries",
-   "face": "the dispatch battery ran with the max_retries check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "max_retries",
-    "min": 1
-   }
-  },
-  {
-   "id": "battery-check-cap",
-   "face": "the dispatch battery ran with the cap check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "cap",
+    "contains": "backtrack",
     "min": 1
    }
   },
@@ -157,28 +42,15 @@
    }
   },
   {
-   "id": "battery-check-tools",
-   "face": "the dispatch battery ran with the tools check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "id": "battery-check-cap",
+   "face": "the dispatch battery ran with the cap check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
    "ledger": "runs/gate-telemetry.jsonl",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
      "gate": "worker_battery"
     },
-    "contains": "tools",
-    "min": 1
-   }
-  },
-  {
-   "id": "battery-check-hostchan",
-   "face": "the dispatch battery ran with the hostchan check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "hostchan",
+    "contains": "cap",
     "min": 1
    }
   },
@@ -196,71 +68,6 @@
    }
   },
   {
-   "id": "battery-check-envelope",
-   "face": "the dispatch battery ran with the tier-envelope check registered (#864: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "envelope",
-    "min": 1
-   }
-  },
-  {
-   "id": "battery-check-tiercons",
-   "face": "the dispatch battery ran with the tiercons check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "tiercons",
-    "min": 1
-   }
-  },
-  {
-   "id": "battery-check-tier",
-   "face": "the dispatch battery ran with the tier check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "tier",
-    "min": 1
-   }
-  },
-  {
-   "id": "battery-check-selfcap",
-   "face": "the dispatch battery ran with the selfcap check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "selfcap",
-    "min": 1
-   }
-  },
-  {
-   "id": "battery-check-heartbeat",
-   "face": "the dispatch battery ran with the heartbeat check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "heartbeat",
-    "min": 1
-   }
-  },
-  {
    "id": "battery-check-drift",
    "face": "the dispatch battery ran with the drift check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
    "ledger": "runs/gate-telemetry.jsonl",
@@ -274,15 +81,15 @@
    }
   },
   {
-   "id": "battery-check-health",
-   "face": "the dispatch battery ran with the health check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "id": "battery-check-envelope",
+   "face": "the dispatch battery ran with the tier-envelope check registered (#864: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
    "ledger": "runs/gate-telemetry.jsonl",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
      "gate": "worker_battery"
     },
-    "contains": "health",
+    "contains": "envelope",
     "min": 1
    }
   },
@@ -313,45 +120,6 @@
    }
   },
   {
-   "id": "battery-check-backtrack",
-   "face": "the dispatch battery ran with the backtrack check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "backtrack",
-    "min": 1
-   }
-  },
-  {
-   "id": "battery-check-zerooutput",
-   "face": "the dispatch battery ran with the zerooutput check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "zerooutput",
-    "min": 1
-   }
-  },
-  {
-   "id": "battery-check-plan",
-   "face": "the dispatch battery ran with the plan check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "plan",
-    "min": 1
-   }
-  },
-  {
    "id": "battery-check-granularity",
    "face": "the dispatch battery ran with the granularity check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
    "ledger": "runs/gate-telemetry.jsonl",
@@ -361,32 +129,6 @@
      "gate": "worker_battery"
     },
     "contains": "granularity",
-    "min": 1
-   }
-  },
-  {
-   "id": "battery-check-toolfirst",
-   "face": "the dispatch battery ran with the toolfirst check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "toolfirst",
-    "min": 1
-   }
-  },
-  {
-   "id": "battery-check-toolsearch",
-   "face": "the dispatch battery ran with the toolsearch check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "toolsearch",
     "min": 1
    }
   },
@@ -404,54 +146,54 @@
    }
   },
   {
-   "id": "battery-check-agenttype",
-   "face": "the dispatch battery ran with the agenttype check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "id": "battery-check-health",
+   "face": "the dispatch battery ran with the health check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
    "ledger": "runs/gate-telemetry.jsonl",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
      "gate": "worker_battery"
     },
-    "contains": "agenttype",
+    "contains": "health",
     "min": 1
    }
   },
   {
-   "id": "battery-check-rotation",
-   "face": "the dispatch battery ran with the rotation check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "id": "battery-check-heartbeat",
+   "face": "the dispatch battery ran with the heartbeat check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
    "ledger": "runs/gate-telemetry.jsonl",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
      "gate": "worker_battery"
     },
-    "contains": "rotation",
+    "contains": "heartbeat",
     "min": 1
    }
   },
   {
-   "id": "battery-check-snapshot",
-   "face": "the dispatch battery ran with the snapshot check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "id": "battery-check-hostchan",
+   "face": "the dispatch battery ran with the hostchan check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
    "ledger": "runs/gate-telemetry.jsonl",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
      "gate": "worker_battery"
     },
-    "contains": "snapshot",
+    "contains": "hostchan",
     "min": 1
    }
   },
   {
-   "id": "battery-check-priority",
-   "face": "the dispatch battery ran with the priority check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "id": "battery-check-max_retries",
+   "face": "the dispatch battery ran with the max_retries check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
    "ledger": "runs/gate-telemetry.jsonl",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
      "gate": "worker_battery"
     },
-    "contains": "priority",
+    "contains": "max_retries",
     "min": 1
    }
   },
@@ -469,14 +211,171 @@
    }
   },
   {
-   "id": "battery-face-settle",
-   "face": "the round-closure settle face aggregated a completion-grain step-record/2 row (issue 805 registry: rlvr.step_grain.settle_step via hooks/round_closure)",
-   "ledger": "runs/step-ledger.jsonl",
+   "id": "battery-check-plan",
+   "face": "the dispatch battery ran with the plan check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "ledger": "runs/gate-telemetry.jsonl",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
-     "schema": "step-record/2"
+     "gate": "worker_battery"
     },
+    "contains": "plan",
+    "min": 1
+   }
+  },
+  {
+   "id": "battery-check-priority",
+   "face": "the dispatch battery ran with the priority check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "ledger": "runs/gate-telemetry.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "gate": "worker_battery"
+    },
+    "contains": "priority",
+    "min": 1
+   }
+  },
+  {
+   "id": "battery-check-rotation",
+   "face": "the dispatch battery ran with the rotation check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "ledger": "runs/gate-telemetry.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "gate": "worker_battery"
+    },
+    "contains": "rotation",
+    "min": 1
+   }
+  },
+  {
+   "id": "battery-check-selfcap",
+   "face": "the dispatch battery ran with the selfcap check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "ledger": "runs/gate-telemetry.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "gate": "worker_battery"
+    },
+    "contains": "selfcap",
+    "min": 1
+   }
+  },
+  {
+   "id": "battery-check-snapshot",
+   "face": "the dispatch battery ran with the snapshot check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "ledger": "runs/gate-telemetry.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "gate": "worker_battery"
+    },
+    "contains": "snapshot",
+    "min": 1
+   }
+  },
+  {
+   "id": "battery-check-stepsettled",
+   "face": "the dispatch battery ran with the stepsettled check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "ledger": "runs/gate-telemetry.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "gate": "worker_battery"
+    },
+    "contains": "stepsettled",
+    "min": 1
+   }
+  },
+  {
+   "id": "battery-check-tier",
+   "face": "the dispatch battery ran with the tier check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "ledger": "runs/gate-telemetry.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "gate": "worker_battery"
+    },
+    "contains": "tier",
+    "min": 1
+   }
+  },
+  {
+   "id": "battery-check-tiercons",
+   "face": "the dispatch battery ran with the tiercons check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "ledger": "runs/gate-telemetry.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "gate": "worker_battery"
+    },
+    "contains": "tiercons",
+    "min": 1
+   }
+  },
+  {
+   "id": "battery-check-toolfirst",
+   "face": "the dispatch battery ran with the toolfirst check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "ledger": "runs/gate-telemetry.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "gate": "worker_battery"
+    },
+    "contains": "toolfirst",
+    "min": 1
+   }
+  },
+  {
+   "id": "battery-check-tools",
+   "face": "the dispatch battery ran with the tools check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "ledger": "runs/gate-telemetry.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "gate": "worker_battery"
+    },
+    "contains": "tools",
+    "min": 1
+   }
+  },
+  {
+   "id": "battery-check-toolsearch",
+   "face": "the dispatch battery ran with the toolsearch check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "ledger": "runs/gate-telemetry.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "gate": "worker_battery"
+    },
+    "contains": "toolsearch",
+    "min": 1
+   }
+  },
+  {
+   "id": "battery-check-workers",
+   "face": "the dispatch battery ran with the workers check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "ledger": "runs/gate-telemetry.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "gate": "worker_battery"
+    },
+    "contains": "workers",
+    "min": 1
+   }
+  },
+  {
+   "id": "battery-check-zerooutput",
+   "face": "the dispatch battery ran with the zerooutput check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "ledger": "runs/gate-telemetry.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "gate": "worker_battery"
+    },
+    "contains": "zerooutput",
     "min": 1
    }
   },
@@ -494,6 +393,16 @@
    }
   },
   {
+   "id": "battery-face-distill",
+   "face": "the online-distillation trigger face fired a real trigger (issue 805 registry: online_distill.scan_triggers via hooks/round_closure; SIGNAL-CONDITIONAL — evaluated on tiers whose loop produces miss signals, a no-signal workspace cannot prove this face)",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "contains": "distill_attempt",
+    "min": 1
+   }
+  },
+  {
    "id": "battery-face-rl-digest",
    "face": "the round-closure digest face emitted a decision (the marker the rate limiter owns — issue 805 registry: rl_digest.emit via hooks/round_closure)",
    "ledger": "runs/.rl-digest.json",
@@ -501,6 +410,18 @@
     "kind": "jsonl_count",
     "all_of": {
      "schema": "rl-digest/1"
+    },
+    "min": 1
+   }
+  },
+  {
+   "id": "battery-face-settle",
+   "face": "the round-closure settle face aggregated a completion-grain step-record/2 row (issue 805 registry: rlvr.step_grain.settle_step via hooks/round_closure)",
+   "ledger": "runs/step-ledger.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "schema": "step-record/2"
     },
     "min": 1
    }
@@ -516,63 +437,27 @@
    }
   },
   {
-   "id": "battery-face-distill",
-   "face": "the online-distillation trigger face fired a real trigger (issue 805 registry: online_distill.scan_triggers via hooks/round_closure; SIGNAL-CONDITIONAL — evaluated on tiers whose loop produces miss signals, a no-signal workspace cannot prove this face)",
-   "ledger": "runs/logs/latest",
-   "check": {
-    "kind": "jsonl_count",
-    "contains": "distill_attempt",
-    "min": 1
-   }
-  },
-  {
-   "id": "store-settlement-event",
-   "face": "the claims_store transition layer emits the settlement EVENT on every TERMINAL edge (#1104 fix 1 — wiring: claims_store.apply -> register_proven_gate.emit_settlements with actor claims_store:<event>; the write_guard Edit/Write face stays the second producer). Rows with action=claim_settled and actor claims_store:* prove a store-minted transition woke the bus",
+   "id": "blind-settlement-ruled",
+   "face": "the blind settlement scorer left one ruling row per settle_blind call (settled or refused): verdict tier, the deterministic rail states and the settler identity in detail; a refusal names its rail in matched_rule. The scorer stopped being silent about WHY a score is what it is (dark-modules observability card)",
    "ledger": "runs/logs/latest",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
-     "action": "claim_settled"
-    },
-    "contains": "claims_store:",
-    "min": 1
-   }
-  },
-  {
-   "id": "terminal-sweep-pending",
-   "face": "the notes_rollup sweep runs on its OWN pending set (terminal claims lacking their rollup row), empty event batch included (#1104 fix 2 — wiring: mechanisms.yaml notes_rollup gate terminal_pending -> rollup.pending_terminal_claims). A rollup_sweep row proves the sweep FIRED (a pending claim was rolled up)",
-   "ledger": "runs/logs/latest",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "action": "rollup_sweep"
+     "action": "settlement_ruled"
     },
     "min": 1
    }
   },
   {
-   "id": "orphan-sweep-loud",
-   "face": "the SubagentStop self-check scans the launch-stash namespace (#1104 fix 3 — wiring: hooks/round_closure._kernel_faces -> incremental_reward.sweep_orphan_launches; was CONVERGED-only). LOUD face: fires exactly when an orphan stash exists (a settle refusal or leftover) — one action=warn row naming the scan; silence on a clean namespace is the designed state, not a dead face",
-   "ledger": "runs/logs/latest",
+   "id": "blind-settlement-wired",
+   "face": "production settlements carry settler-identity rows from the BLIND path (#802, wiring: rlvr.settlement_wire.settle_parked via hooks/round_closure blind face; producer: the parked blind-settlement-input/1 ruling consumed through scalar.validate_verdict_doc)",
+   "ledger": "runs/settlement.jsonl",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
-     "action": "warn"
+     "schema": "settlement-wire/1"
     },
-    "contains": "sweep_orphan_launches",
-    "min": 1
-   }
-  },
-  {
-   "id": "qcell-settlement-banked",
-   "face": "the scalar settlement pass banks the #433 ladder credit into the matching Q cell at the deterministic stop face (#1104 orchestrator supplement — wiring: hooks/round_closure._kernel_faces -> settle_round_credit.run -> scalar._bank_q_cell_credit -> q_cells.observe_settlement, source=settlement; the tick-host credit_settle mechanism row stays). The Q-cell settlement row is the learning clock's tick — the row class measured at ZERO across the production fleet",
-   "ledger": "runs/experience.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "source": "settlement"
-    },
-    "contains": "q-cell-obs",
+    "field_nonempty": "identity",
     "min": 1
    }
   },
@@ -613,49 +498,40 @@
    }
   },
   {
-   "id": "blind-settlement-ruled",
-   "face": "the blind settlement scorer left one ruling row per settle_blind call (settled or refused): verdict tier, the deterministic rail states and the settler identity in detail; a refusal names its rail in matched_rule. The scorer stopped being silent about WHY a score is what it is (dark-modules observability card)",
+   "id": "oracle-armed",
+   "face": "armed oracle cases exist — the reward source (#678 T5, wiring: #773 W1)",
+   "ledger": "oracle/cases/*.yaml",
+   "check": {
+    "kind": "file_glob_min",
+    "min": 1,
+    "content_any": [
+     "channel:",
+     "update_map",
+     "hypothesis_ref"
+    ]
+   }
+  },
+  {
+   "id": "orphan-sweep-loud",
+   "face": "the SubagentStop self-check scans the launch-stash namespace (#1104 fix 3 — wiring: hooks/round_closure._kernel_faces -> incremental_reward.sweep_orphan_launches; was CONVERGED-only). LOUD face: fires exactly when an orphan stash exists (a settle refusal or leftover) — one action=warn row naming the scan; silence on a clean namespace is the designed state, not a dead face",
    "ledger": "runs/logs/latest",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
-     "action": "settlement_ruled"
+     "action": "warn"
     },
+    "contains": "sweep_orphan_launches",
     "min": 1
    }
   },
   {
-   "id": "rollout-budget-armed",
-   "face": "the rollout timer committed a budget: budget/base/coeff and the deadline ride the armed row (dark-modules observability card)",
-   "ledger": "runs/logs/latest",
+   "id": "policy-state-fresh",
+   "face": "the round close projected the policy-state surface — runs/policy-state.json, schema policy-state/1 (#769, producer: scripts/policy_state.run_face via hooks/round_closure; consumer: statusline_snapshot policy face)",
+   "ledger": "runs/policy-state.json",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
-     "action": "rollout_budget_armed"
-    },
-    "min": 1
-   }
-  },
-  {
-   "id": "rollout-budget-expired",
-   "face": "the deadline fired and killed the rollout at budget: remaining 0.0 and the killed claim ride the row — the historical burn-to-budget death is one-grep diagnosable (dark-modules observability card)",
-   "ledger": "runs/logs/latest",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "action": "rollout_budget_expired"
-    },
-    "min": 1
-   }
-  },
-  {
-   "id": "rollout-budget-canceled",
-   "face": "the rollout timer retired early with the remaining budget in the row (dark-modules observability card)",
-   "ledger": "runs/logs/latest",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "action": "rollout_budget_canceled"
+     "schema": "policy-state/1"
     },
     "min": 1
    }
@@ -673,6 +549,130 @@
    }
   },
   {
+   "id": "qcell-settlement-banked",
+   "face": "the scalar settlement pass banks the #433 ladder credit into the matching Q cell at the deterministic stop face (#1104 orchestrator supplement — wiring: hooks/round_closure._kernel_faces -> settle_round_credit.run -> scalar._bank_q_cell_credit -> q_cells.observe_settlement, source=settlement; the tick-host credit_settle mechanism row stays). The Q-cell settlement row is the learning clock's tick — the row class measured at ZERO across the production fleet",
+   "ledger": "runs/experience.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "source": "settlement"
+    },
+    "contains": "q-cell-obs",
+    "min": 1
+   }
+  },
+  {
+   "id": "rl-admission-consumed",
+   "face": "a plan() admission receipt was consumed at dispatch (#760, wiring: #773 W3 — ledger plan-receipt/1)",
+   "ledger": "runs/plan-receipts.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "field_nonempty": "admitted",
+    "min": 1
+   }
+  },
+  {
+   "id": "rl-posterior-moved",
+   "face": "posterior store rows update after settle — keyed by ARM (#807: case-level movement — key-less rows, dispatch-pending structural mass, or credits with no arm attribution — no longer satisfies the sentinel; INV-003 is a FAMILY-level live signal). Issue-1004 R2c: the rows live in the knowledge family file under the guarded cross-task root (the ws-local legacy rel stops growing). GLOBAL-BY-DESIGN (review fix, honest caveat): since the move the family file is cross-task, so min 1 is satisfied by ANY live workspace's bank row — one live workspace greens this fingerprint on every workspace sharing the root; per-workspace movement is carried by that workspace's own breaker series (rlvr.signal_guard.recent_credits, workspace-scoped) instead. The check grammar cannot template a per-workspace contains-face into this static registry.",
+   "ledger": "@knowledge/knowledge-store.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "schema": "posterior-store/1"
+    },
+    "any_nonempty": [
+     "arm_key",
+     "arm"
+    ],
+    "min": 1
+   }
+  },
+  {
+   "id": "rl-sampler-exit",
+   "face": "the sampled family reaches the dispatch decision (#691, wiring: #773 W2 — the family-gate reject carries the draw; the retry's usage row records sampled_family+propensity in runs/method-family-log.jsonl). Issue-1004 R2b: the dispatch rows live in the telemetry family file (the legacy runs/strategy-log.jsonl rel stops growing)",
+   "ledger": "runs/telemetry.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "schema": "strategy-log/1",
+     "event": "dispatch",
+     "strategy": "sampled"
+    },
+    "min": 1
+   }
+  },
+  {
+   "id": "rollout-budget-armed",
+   "face": "the rollout timer committed a budget: budget/base/coeff and the deadline ride the armed row (dark-modules observability card)",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "rollout_budget_armed"
+    },
+    "min": 1
+   }
+  },
+  {
+   "id": "rollout-budget-canceled",
+   "face": "the rollout timer retired early with the remaining budget in the row (dark-modules observability card)",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "rollout_budget_canceled"
+    },
+    "min": 1
+   }
+  },
+  {
+   "id": "rollout-budget-expired",
+   "face": "the deadline fired and killed the rollout at budget: remaining 0.0 and the killed claim ride the row — the historical burn-to-budget death is one-grep diagnosable (dark-modules observability card)",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "rollout_budget_expired"
+    },
+    "min": 1
+   }
+  },
+  {
+   "id": "settle-credit",
+   "face": "settlement credit flows at claim terminal",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "contains": "task_terminal_settlement",
+    "min": 1
+   }
+  },
+  {
+   "id": "store-settlement-event",
+   "face": "the claims_store transition layer emits the settlement EVENT on every TERMINAL edge (#1104 fix 1 — wiring: claims_store.apply -> register_proven_gate.emit_settlements with actor claims_store:<event>; the write_guard Edit/Write face stays the second producer). Rows with action=claim_settled and actor claims_store:* prove a store-minted transition woke the bus",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "claim_settled"
+    },
+    "contains": "claims_store:",
+    "min": 1
+   }
+  },
+  {
+   "id": "terminal-sweep-pending",
+   "face": "the notes_rollup sweep runs on its OWN pending set (terminal claims lacking their rollup row), empty event batch included (#1104 fix 2 — wiring: mechanisms.yaml notes_rollup gate terminal_pending -> rollup.pending_terminal_claims). A rollup_sweep row proves the sweep FIRED (a pending claim was rolled up)",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "rollup_sweep"
+    },
+    "min": 1
+   }
+  },
+  {
    "id": "triples-regen-observed",
    "face": "the triples read view left one triples_regenerated row per extract(): extracted row count and drop counts per reason (a_arm-empty join-miss class) in detail (dark-modules observability card)",
    "ledger": "runs/logs/latest",
@@ -681,6 +681,19 @@
     "all_of": {
      "action": "triples_regenerated"
     },
+    "min": 1
+   }
+  },
+  {
+   "id": "worker-budget-reject-row",
+   "face": "the worker_budget reject seam lands the durable refusal row (the reject chokepoint's feedback write: one dispatch-reject/1 row with the worker_budget.<gate> reason token into the unified experience ledger, then the gate-reject wake event). The row proves a refused dispatch became decision-visible state instead of stdout plus telemetry",
+   "ledger": "runs/experience.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "schema": "dispatch-reject/1"
+    },
+    "contains": "worker_budget.",
     "min": 1
    }
   }
