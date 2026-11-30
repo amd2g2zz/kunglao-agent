@@ -597,7 +597,7 @@ def child_argv(plan: RunPlan, *, budget_usd: float, wall_cap_s: float,
 #: the warm-source admissible-row floor. A warm claim needs enough
 #: rows that survive the child's own read + admission faces that the
 #: LAMBDA-tempered anchor is signal, not noise: the machine-wide store
-#: search (2026-11-25) measured the largest production store at 2
+#: search over the machine's production stores measured the largest at 2
 #: admissible rows, folding to ~0.075 anchor pseudo-mass — enough to
 #: LOWER the posterior mean, never to lift it — and every other store
 #: on the machine read 0. Below the floor a "warm" arm is cold with a
