@@ -59,7 +59,7 @@ files:
   - src: hooks/round_closure.py
     dest: .claude/hooks/round_closure.py
     kind: hook
-    sha256: 29ed7c97e4528578e4d792d5051f8f4d4d39cd48720dba8e99e214d7dcfbe8bc
+    sha256: 2197c6cae833e2ca5f981b82766abe415f11c454609d9cdf0444d619832f6595
   - src: hooks/rt_read_barrier.py
     dest: .claude/hooks/rt_read_barrier.py
     kind: hook
@@ -975,7 +975,7 @@ files:
   - src: scripts/policy_state.py
     dest: .claude/scripts/policy_state.py
     kind: scaffold
-    sha256: a40e3559c5b460727136f13fc086449d8cc35f088430d4d594ac02a1239c5358
+    sha256: ca414a8c0104576c62e4e7902813e4cf2c8e983c4b545a886063c636778fa2e8
   - src: scripts/posteriors_case.py
     dest: .claude/scripts/posteriors_case.py
     kind: scaffold
@@ -1115,7 +1115,7 @@ files:
   - src: scripts/rl_digest.py
     dest: .claude/scripts/rl_digest.py
     kind: scaffold
-    sha256: 23c2a64c5536f6f2eee4a5d945d2cc446a9cb372beb368adf4d09a43dc8e35b3
+    sha256: 19360d2196e4c102c2cba0cd1c7394f5a4065724595b25c01abb5b24fd435170
   - src: scripts/roi_settlement.py
     dest: .claude/scripts/roi_settlement.py
     kind: scaffold
@@ -1727,7 +1727,7 @@ files:
   - src: scripts/statusline_render.mjs
     dest: .claude/scripts/statusline_render.mjs
     kind: scaffold
-    sha256: 19be3ebab9107fc443a475be0039c71b057052c3762ccded8133ee51c310802e
+    sha256: 41f7800aa58edd91acaa3261098773339e28479b807fe0b7cef41f6e4765e3fc
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
