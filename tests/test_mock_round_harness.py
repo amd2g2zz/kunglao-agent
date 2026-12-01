@@ -62,6 +62,26 @@ class TestSuccessScenario:
             assert r["verdict"]["S4"] is True, r
             assert r["verdict"]["S5"] is True, r
 
+    def test_negative_settlement_lands_in_sampler_pools(self, unit,
+                                                        tmp_path):
+        """#1106 assertion three: a dispatched claim settling NEGATIVE
+        records ONE class-level dead end into the pools the
+        method-family sampler reads (read back via negative_pools — the
+        sampler's own duck type). Isolated micro-workspace: the refuted
+        settlement must not touch the measurement workspace's mass."""
+        run = mh.run_scenarios(unit, tmp_path / "run", rounds=2)
+        neg = run["growth"]["negative_pool"]
+        assert neg.get("row") is True, neg
+        assert neg.get("pool") is True, neg
+        assert neg.get("settled") is True, neg
+        assert neg.get("transition_to") in ("NEGATIVE", "REFUTED"), neg
+        # the negative face settles its OWN minted claim in its own
+        # micro-workspace — never one of the scenario rounds' claims
+        settled_claims = {str(r["settle"].get("claim_transition", {})
+                              .get("claim") or "")
+                          for r in run["rounds"]}
+        assert neg.get("claim") not in (settled_claims - {""}), neg
+
     def test_failing_ruling_still_settles_polarity(self, unit, tmp_path):
         """A refuted round (oracle fail) settles a polarity row too — a
         NEGATIVE result is a settlement, not a NEUTRAL one."""
