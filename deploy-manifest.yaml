@@ -483,7 +483,7 @@ files:
   - src: scripts/eval_contract.py
     dest: .claude/scripts/eval_contract.py
     kind: scaffold
-    sha256: 2d9b28137548a8000340cfdb3fe78c159853503cd6fdfe0b8f35ce8c65df6d91
+    sha256: 19c6e0ac36f3f7628a6cf33a2a6f14fbbbe8714893acce880b1e83a72396e8f4
   - src: scripts/eval_control_arm.py
     dest: .claude/scripts/eval_control_arm.py
     kind: scaffold
@@ -491,7 +491,7 @@ files:
   - src: scripts/eval_corpus_lint.py
     dest: .claude/scripts/eval_corpus_lint.py
     kind: scaffold
-    sha256: a8bd45abad5cedd2b9fae6ffe30570a7ffafc9cc0f3322c120530ac0def0d5f5
+    sha256: 41ee4765545fea05ac8f519b809a9a2ac959c2c75a4425f50177227978062ee6
   - src: scripts/eval_crypto.py
     dest: .claude/scripts/eval_crypto.py
     kind: scaffold
