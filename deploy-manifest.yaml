@@ -1115,7 +1115,7 @@ files:
   - src: scripts/rl_digest.py
     dest: .claude/scripts/rl_digest.py
     kind: scaffold
-    sha256: 19360d2196e4c102c2cba0cd1c7394f5a4065724595b25c01abb5b24fd435170
+    sha256: 4cbb5817bc3ca85cf1a0bea4f79b400012e3a22354f0c03679db6693e9413d2d
   - src: scripts/roi_settlement.py
     dest: .claude/scripts/roi_settlement.py
     kind: scaffold
@@ -1387,7 +1387,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: 3608fca0b37c362f5848dd4a956df2194a18dc50aeeb86166f2276449f5fb853
+    sha256: d132c1f0415479a3de13ab7e777c52c7704766b8ed09f2873bee0687d8acca26
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold

@@ -24,6 +24,7 @@ from . import belief
 from . import constants_ref
 from . import credit_keys
 from . import crystallize
+from . import dashboard
 from . import dispatch_reject
 from . import disposition
 from . import disposition_measure
@@ -162,9 +163,10 @@ __all__ = [
     "reward",
     "reward_signal",
     "review_windows",
+    "rollout_chain",
     "rollout_timer",
     "rollout_timer_host",
-    "rollout_chain",
+    "signal_guard",
     "route_ledger",
     "scalar",
     "settlement_wire",
