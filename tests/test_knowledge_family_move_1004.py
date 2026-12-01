@@ -138,7 +138,8 @@ def _credit_row(ws_name: str, credit: float, claim: str) -> dict:
 
 
 def _donor_bank_row(credit: float, claim: str = "",
-                    family: str = "graph", arm_key: str = "graph") -> dict:
+                    family: str = "graph",
+                    arm_key: str = "graph|facts_snapshot|none|1") -> dict:
     """A foreign-stamped BANK row — the staged-donor shape an eval arm
     materializes into a workspace's own store."""
     row = {"schema": POSTERIOR_STAMP, "ts": "2026-11-08T00:00:00Z",

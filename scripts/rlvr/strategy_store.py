@@ -399,7 +399,7 @@ def load_rows(ws) -> list[dict]:
     return rows
 
 
-def warm_pools(ws, families) -> dict:
+def warm_pools(ws: str | Path, families) -> dict:
     """The read face — cross-workspace rows as LAMBDA-tempered anchor
     pools. Rows stamped with another workspace's id contribute
     LAMBDA · tiebroken_credit mass to their family's pool (the
@@ -417,37 +417,95 @@ def warm_pools(ws, families) -> dict:
     "verification"`` are EXCLUDED — verification confirms existing
     knowledge, it never produces it, so a family whose only cross-task
     evidence is verification credit warms from nothing. Absent
-    credit_kind is the solve path (bit-identical)."""
+    credit_kind is the solve path (bit-identical).
+
+    Warm-honesty admission: a row the fold itself would refuse never
+    counts as warm value — an UNKEYED row (no arm_key, or the bare
+    family the legacy writer fabricated as its key), a CENSORED row
+    (a censored outcome never banks, the settlement route's own
+    doctrine), and an ATTRIBUTION-INCONSISTENT row (its sampler pair
+    names another arm) are excluded; ``warm_exclusions`` names every
+    refusal."""
+    return _warm_rows(ws, families)[0]
+
+
+def warm_exclusions(ws: str | Path, families) -> list[dict]:
+    """The named refusal face of ``warm_pools``: every store row that
+    cannot be attributed is listed as ``{arm_key, reason}`` (the
+    bounded-reward exclusion precedent — exclude + name, never clamp
+    into value). Reasons: ``unkeyed``, ``censored``, ``inconsistent``.
+    Pure read; [] when every row admits."""
+    return _warm_rows(ws, families)[1]
+
+
+def warm_row_exclusion_reason(row: dict) -> str | None:
+    """The ONE warm-admission predicate: why a store row is not warm
+    value (None = admissible). ``verification`` confirms, never
+    produces; ``infra`` is an environment refusal; ``unkeyed`` (no
+    real arm key — the bare family the legacy writer fabricated is not
+    a key), ``censored`` (a censored outcome never banks), and
+    ``inconsistent`` (its sampler pair names another arm) are rows the
+    fold itself refuses; ``unsettled`` rows carry no outcome. The warm
+    pool and the warm-source admissibility count read THIS face, so a
+    row admitted nowhere can never masquerade as warm value."""
+    if str(row.get("credit_kind") or "solve") == "verification":
+        return "verification"
+    from rlvr.scalar import OUTCOME_INFRA  # noqa: PLC0415 — the class vocab
+    if str(row.get("outcome_class") or "") == OUTCOME_INFRA:
+        return "infra"
+    ak = str(row.get("arm_key") or "").strip()
+    if not ak or "|" not in ak:
+        return "unkeyed"
+    if row.get("censored"):
+        return "censored"
+    if not q_cells.attribution_consistent(row):
+        return "inconsistent"
+    c = row.get("credit")
+    if isinstance(c, bool) or not isinstance(c, (int, float)):
+        return "unsettled"
+    return None
+
+
+def _warm_rows(ws: str | Path, families) -> tuple[dict, list[dict]]:
+    """The warm pool + named exclusion read (ONE store scan behind both
+    faces). Admission mirrors the fold's own refusal faces; the
+    silent-skip reasons (verification/infra) keep the pre-change
+    posture, the mis-attribution reasons are named."""
     rows = load_rows(ws=ws)
     mine = workspace_id_of(ws)
     rows = [r for r in rows
             if str(r.get("workspace_id") or "") != mine]
     if not rows:
-        return {}
+        return {}, []
     wanted = set(families)
     acc: dict[str, list[float]] = {}
+    excluded: list[dict] = []
     from rlvr import meta_arms as _ma  # noqa: PLC0415 — the temper
-    from rlvr.scalar import OUTCOME_INFRA  # noqa: PLC0415 — the class vocab
+    from rlvr.credit_keys import WarmExclusion  # noqa: PLC0415 — the shape
     for r in rows:
-        if str(r.get("credit_kind") or "solve") == "verification":
-            continue          # #705: verification is inadmissible to the prior
         fam = str(r.get("method_family") or "")
         if fam not in wanted:
             continue
-        if str(r.get("outcome_class") or "") == OUTCOME_INFRA:
-            continue  # an environment refusal is not strategy evidence
-        c = r.get("credit")
-        if isinstance(c, bool) or not isinstance(c, (int, float)):
-            continue  # pending/unknown rows carry no outcome
-        eff = q_cells.tiebroken_credit(float(c), r.get("phi_delta"))
+        reason = warm_row_exclusion_reason(r)
+        if reason in ("unkeyed", "censored", "inconsistent"):
+            ak = str(r.get("arm_key") or "").strip()
+            excluded.append(WarmExclusion(
+                arm_key=ak or fam, reason=reason).model_dump())
+            continue
+        if reason is not None:
+            continue  # verification/infra/unsettled: the silent skips
+        eff = q_cells.tiebroken_credit(float(r.get("credit")),
+                                       r.get("phi_delta"))
         s, f, n = acc.get(fam, (0.0, 0.0, 0))
         acc[fam] = (s + _ma.LAMBDA * eff,
                     f + _ma.LAMBDA * (1.0 - eff), n + 1)
     if not acc:
-        return {}
-    from rlvr import feature_prior as _fp  # noqa: PLC0415 — the duck type
-    return {fam: _fp.FeaturePool(s, f, n)
-            for fam, (s, f, n) in sorted(acc.items())}
+        pools = {}
+    else:
+        from rlvr import feature_prior as _fp  # noqa: PLC0415 — the duck type
+        pools = {fam: _fp.FeaturePool(s, f, n)
+                 for fam, (s, f, n) in sorted(acc.items())}
+    return pools, excluded
 
 
 def _registered_only(counts: dict[str, int]) -> dict[str, int]:
@@ -1164,8 +1222,18 @@ def method_decision(receipt: dict, declared: str | None) -> dict:
     }
 
 
-def reconcile_declaration(ws, declared: str | None) -> dict:
-    """Sample once, even when the caller delegates the method choice."""
+def reconcile_declaration(ws, declared: str | None,
+                          *, arm_context: dict | None = None) -> dict:
+    """Sample once, even when the caller delegates the method choice.
+
+    ``arm_context`` (the dispatch envelope's recipe/verif/tier/agent
+    dims) keys the draw at the SAME 4/5-dim address the dispatch bank
+    writes — without it the draw reads the bare-family cell the fold
+    never banks and the propensity describes an address nobody wrote.
+    The signature is the task-open frozen anchor (the SAME freeze face
+    the write side uses), never a fresh snapshot hash: the learner
+    read and the bank must address one cell.
+    """
     gap = {"sampled_family": None, "propensity": None,
            "prior_source": None, "deviates": False,
            "sampled_propensity": None, "round_lead": None}
@@ -1177,10 +1245,9 @@ def reconcile_declaration(ws, declared: str | None) -> dict:
     evidence_mode = True
     try:
         evidence_mode = _support_material_present(ws)
-        from rlvr import state as rlvr_state  # noqa: PLC0415
         store = PosteriorStrategyStore(ws)
-        fp = rlvr_state.signature_hash(rlvr_state.snapshot(Path(ws)))
-        receipt = store.method_sample(fp)
+        fp = q_cells.task_open_signature(ws)
+        receipt = store.method_sample(fp, arm_context=arm_context)
         if receipt is None:
             if _support_material_present(ws):
                 return {**gap, "supported": False,

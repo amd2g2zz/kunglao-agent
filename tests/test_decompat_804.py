@@ -343,7 +343,7 @@ def test_allow_threads_the_usage_view_into_the_dispatch_row(
              "task_spec": ws / "task_spec.yaml"}
     monkeypatch.setattr(
         sinks, "_sample_reconciliation",
-        lambda ws_, declared: {"sampled_family": "static-decompile",
+        lambda ws_, declared, arm_meta=None: {"sampled_family": "static-decompile",
                                "propensity": 0.75,
                                "prior_source": "history",
                                "deviates": False})
@@ -489,7 +489,7 @@ def test_allow_writes_no_usage_file(tmp_path, capsys, monkeypatch):
     ws.mkdir()
     monkeypatch.setattr(
         sinks, "_sample_reconciliation",
-        lambda ws_, declared: {"sampled_family": "static-decompile",
+        lambda ws_, declared, arm_meta=None: {"sampled_family": "static-decompile",
                                "propensity": 1.0,
                                "prior_source": "history",
                                "deviates": False})
