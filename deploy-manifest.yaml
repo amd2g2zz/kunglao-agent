@@ -1387,7 +1387,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: d132c1f0415479a3de13ab7e777c52c7704766b8ed09f2873bee0687d8acca26
+    sha256: fbc04ff2992466d2dc38a4cde5af71ea20b24281d2f4b02bda121eea2e3532cb
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold
