@@ -883,6 +883,17 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:  # noqa: BLE001 — 快照永不打断 tick
             warn("snapshot_write", f"{type(exc).__name__}: {exc}")
 
+    # the per-tick audit join row (host=heartbeat_tick): the cron host's
+    # end-of-tick face, joining the tick's durable rows. Runs before the
+    # verdict prints so every return path below is post-row. Fail-open in
+    # its own cage: the row never fails the tick (same posture as every
+    # report field above).
+    try:
+        from tick_summary import emit_tick_summary
+        emit_tick_summary(ws, host="heartbeat_tick")
+    except Exception as exc:  # noqa: BLE001 — the row never fails the tick
+        warn("tick_summary", f"{type(exc).__name__}: {exc}")
+
     action = report["action_taken"] or "(EMPTY — must be filled: what was dispatched/verified/resolved/reactivated)"
     print(f"heartbeat_tick: {sc} | selfcheck_rc={rc_sc} | renew_rc={rc_renew} | heartbeat_rc={rc_hb} | {hb}")
     if first_failure is not None:
