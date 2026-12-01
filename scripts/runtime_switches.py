@@ -144,6 +144,11 @@ _ENTRIES: tuple[tuple, ...] = (
     # ------------------------------------------------------------ ops
     ("KUNGLAO_WG_DEBUG", "bool", False, "ops", "operator",
      "hooks/write_guard.py", "write-guard debug lines; exact 1 enables"),
+    ("KUNGLAO_DASHBOARD", "bool", False, "ops", "operator",
+     "scripts/rlvr/dashboard.py",
+     "opt-in extended dashboard; the tick face re-renders "
+     "runs/dashboard.html per tick while exact 1 (default off: the CLI "
+     "refuses to collect and nothing is written)"),
     ("KUNGLAO_WARN_BREAKER_ACTION", "str", "", "ops", "operator",
      "hooks/gate_policy.py",
      "ownership action when a warn family trips the bound"),
