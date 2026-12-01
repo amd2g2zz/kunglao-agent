@@ -883,7 +883,7 @@ files:
   - src: scripts/mint_oracle_case.py
     dest: .claude/scripts/mint_oracle_case.py
     kind: scaffold
-    sha256: f4e7eab077d359a6c9632bdc090e2d4386a52c60b60f6120ab42f209ac2d9f94
+    sha256: d5638e59323084161c953433686bcba5a3ba35b5542ab858d39380f921f8e63e
   - src: scripts/mission_ledger.py
     dest: .claude/scripts/mission_ledger.py
     kind: scaffold
