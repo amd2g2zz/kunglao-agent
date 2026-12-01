@@ -555,7 +555,7 @@ files:
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
-    sha256: 71c410ee1c24ada94f70adb5c38ca1a5d0249cb9f13029eb8970d2a95dc40397
+    sha256: 81b127dadac96dc8696df809afb9b64655f3ef6fb8d9d3551f523da5f42530d6
   - src: scripts/evidence_certify.py
     dest: .claude/scripts/evidence_certify.py
     kind: scaffold
@@ -1591,7 +1591,7 @@ files:
   - src: scripts/rlvr/pool_scheduler.py
     dest: .claude/scripts/rlvr/pool_scheduler.py
     kind: scaffold
-    sha256: cd9edee1dc163e42ac055479ccb279efb30ccc6e5ce9f498d2a85c1abd552827
+    sha256: 2018112d523b9d8453c639613cb7985221c5f2020b5618d26e74bae1cbe8ed27
   - src: scripts/rlvr/posteriors.py
     dest: .claude/scripts/rlvr/posteriors.py
     kind: scaffold
@@ -1647,7 +1647,7 @@ files:
   - src: scripts/rlvr/rollout_timer.py
     dest: .claude/scripts/rlvr/rollout_timer.py
     kind: scaffold
-    sha256: 8d645b53d8b872f01f10ac28874339f1bb952ec7b6af25f81b929eecb70be222
+    sha256: accdd3a902edc5beb5b5d87e4607e203eaa49855190ed283018c384515844c2c
   - src: scripts/rlvr/rollout_timer_host.py
     dest: .claude/scripts/rlvr/rollout_timer_host.py
     kind: scaffold
@@ -1663,7 +1663,7 @@ files:
   - src: scripts/rlvr/settlement_scorer.py
     dest: .claude/scripts/rlvr/settlement_scorer.py
     kind: scaffold
-    sha256: b6aaebd6e9352ab897eb0fdc40bd31b80f61f8d1e3d74f8ed374f62976b394fc
+    sha256: e668da0fca0c2d7c54618facadedc759c8adc7ad37e18b87fbfba86d7caff938
   - src: scripts/rlvr/settlement_wire.py
     dest: .claude/scripts/rlvr/settlement_wire.py
     kind: scaffold
@@ -1723,7 +1723,7 @@ files:
   - src: scripts/rlvr/triples.py
     dest: .claude/scripts/rlvr/triples.py
     kind: scaffold
-    sha256: fdbf6e4aeeb378a431afe5b86a09e1120ba875aea6c708c0993068b44aeb34bd
+    sha256: b5332ed7d9cf9745895242b9442cc8b8c4a57299b8f623b4737ac1d3bd07bc4a
   - src: scripts/rlvr/verification_debt.py
     dest: .claude/scripts/rlvr/verification_debt.py
     kind: scaffold
