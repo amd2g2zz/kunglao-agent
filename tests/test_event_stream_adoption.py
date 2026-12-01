@@ -150,6 +150,12 @@ class TestEmitActionVocabulary:
             # owner ruling 2026-09-28 fail-closed faces (top1_fail_open
             # retired: its only emitter now emits top1_gate_error)
             "top1_gate_error", "capability_gate_error",
+            # dark-modules observability card: the four analysis-critical
+            # rlvr modules that import no logging get decision-point faces
+            "settlement_ruled",
+            "rollout_budget_armed", "rollout_budget_expired",
+            "rollout_budget_canceled",
+            "slot_decision", "triples_regenerated",
             # the per-tick audit join row family: three gap events so the
             # summary row can reference them at the moment they happen,
             # plus the summary word itself (scripts/tick_summary)

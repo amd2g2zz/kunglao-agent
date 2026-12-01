@@ -10,6 +10,7 @@ carry no clock and no I/O.
 """
 from __future__ import annotations
 
+import json
 import multiprocessing
 import sys
 from datetime import datetime, timedelta, timezone
@@ -507,3 +508,44 @@ def test_timer_schemas_are_registered_and_counted_by_liveness(ws):
     counts = ledger.liveness(ws)
     assert counts["telemetry:rollout-timer/1"] == 2
     assert counts["telemetry:rollout-budget/1"] == 1
+
+
+# ---------- the budget is loud (dark-modules observability card) ----------
+
+def _capture_emits(monkeypatch) -> list[dict]:
+    """Seam-level capture of kunglao_log.emit (the adopted-face
+    posture: lazy call-time import, so the module attribute patch is
+    enough)."""
+    import kunglao_log
+
+    calls: list[dict] = []
+
+    def _fake(ws, actor, action, **kw):
+        calls.append({"actor": actor, "action": action, **kw})
+        return True
+
+    monkeypatch.setattr(kunglao_log, "emit", _fake)
+    return calls
+
+
+def test_expiry_emits_remaining_budget(ws, monkeypatch):
+    """The deadline fire — the historical burn-to-budget death — leaves
+    one rollout_budget_expired row carrying the killed claim and the
+    remaining budget (zero at the deadline), so a budget death is
+    one-grep diagnosable."""
+    _arm(ws)  # budget 30 min, deadline 12:30
+    calls = _capture_emits(monkeypatch)
+
+    fired = timer.fire(ws, "r-1", now=NOW + timedelta(minutes=30))
+
+    assert fired["fired"] is True, fired
+    rows = [c for c in calls if c["action"] == "rollout_budget_expired"]
+    assert len(rows) == 1, "exactly one expiry row per fire"
+    row = rows[0]
+    assert row["claim"] == "C-1"
+    detail = json.loads(row["detail"])
+    assert detail["rollout_id"] == "r-1"
+    assert detail["remaining_min"] == 0.0, (
+        "the deadline crossed: nothing remains")
+    assert detail["budget_min"] == 30.0
+    assert detail["stop_reason"] == "deadline"
