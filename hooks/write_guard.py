@@ -1031,6 +1031,17 @@ def main() -> int:
                 _dbg(f"settlement leg: {n} claim_settled row(s)")
         except Exception as exc:  # noqa: BLE001 — never moves the ALLOW
             _dbg(f"settlement leg crashed (fail-open): {type(exc).__name__}")
+        # the per-tick audit join: every claims-register write that WILL
+        # land leaves ONE register_mutated row (the summary row references
+        # register writes without re-reading the carrier). Fail-open like
+        # the settlement leg above: observability never moves the ALLOW.
+        try:
+            import kunglao_log
+            kunglao_log.emit(ws, "hook:write_guard",
+                             action="register_mutated",
+                             artifact="claim-register.yaml")
+        except Exception as exc:  # noqa: BLE001 — never moves the ALLOW
+            warn("register_mutated", f"{type(exc).__name__}: {exc}")
     _dbg("exit ALLOW rc=0 — adjudication clean")
     return RC_ALLOW
 

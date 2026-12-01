@@ -209,6 +209,7 @@ EMIT_ACTIONS = [
     "detector_eval",      # #127 a detector ran (detail JSON carries `detector` name + counters)
     "detector_fired",     # #127 a detector FIRED on the pathology it exists for (liveness evidence)
     "dispatch",
+    "dispatch_skipped",  # a decision named a target but a gate refused / no slot (worker_budget _reject chokepoint + dispatch_gate reject tail)
     "disposition_recorded",  # the one evidence-gated disposition row per episode (rlvr/disposition.write_row)
     "disposition_signal",  # the bounded reward-face choice signal per episode (rlvr/disposition_reward.settle_disposition)
     "distill_attempt",    # online distillation: a distillation act dispatched (phase=dispatched) or the production closure's trigger signal (phase=triggered)
@@ -313,6 +314,7 @@ EMIT_ACTIONS = [
     "probe_infra_dead",  # issue 303 D2 dead-instrument routing: a probe that cannot prove liveness produced NO evidence — infra repair item, never a business observation
     "probe_price",  # issue-760 pricing face: the supply-admission read's advisory price trace at the approval point
     "probe_price_fail_open",  # issue-760 pricing face: the price read's outage trace (never gates)
+    "promotion_refused",  # a ->PROVEN transition attempt refused by the register evidence gate (one row per refused claim)
     "proven_waiver_used",  # #819 justified waiver consumed by the PROVEN evidence gate
     "rank_feeds",        # #157/#792 priority_ratio per-RUN case-value feeds + input fingerprint (claims/evidence/posterior hashes; rng_base retired as null) — replayable ranking
     "read_targets_advisory",  # coordinates-first dispatch (v1 phase: advisory) — read_targets block status (ok/missing/opt_out/malformed), logged never gating
@@ -321,6 +323,7 @@ EMIT_ACTIONS = [
     "recall_skip",        # #814 recall hook pass-through with attribution
     "recipe_deviation",   # #695 declared tool-chain recipe != the gate's own arm draw (recorded decision, never a reject; registered/unregistered + reason ride detail)
     "redo_leak_warn",     # #772 dispatch_gate redo-prompt value-overlap WARN face
+    "register_mutated",  # a claims-register write passed every gate and landed (write_guard register ALLOW face)
     "reject",             # hooks/env_check_gate teammate-pollution reject face (#233)
     "renew",              # #619 hook_activation TTL renewal face
     "result_digest",      # #58 S2b result-summary face: files_written/claims_touched/verdict
@@ -356,6 +359,7 @@ EMIT_ACTIONS = [
     "taint_candidates",   # #692 WP5 hypothesis_seeder dexdc-taint->competitor extension
     "task_terminal_settlement",
     "tick_gate_refused",  # P6 guards tick-arming gate: a LOOP-arm launch on an unarmed workspace refused (structured refusal row + stderr, no session)
+    "tick_summary",  # one audit row per loop tick joining decision/targets/launched/landed/skipped/promotions (scripts/tick_summary, the derived-JOIN row)
     "timeline_render_skipped",  # issue 293 progress_timeline render skip decisions (view write declined)
     "tool_call",          # #880 real emitter: Agent PostToolUse claim-granularity tool rows (worker_budget_sinks.post_check)
     "toolbox_promotion_proposed",  # issue 243 promotion flag: a workspace script's `promotion: <why>` note reaching the lesson/settlement channel

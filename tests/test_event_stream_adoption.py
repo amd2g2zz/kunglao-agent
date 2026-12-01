@@ -156,6 +156,11 @@ class TestEmitActionVocabulary:
             "rollout_budget_armed", "rollout_budget_expired",
             "rollout_budget_canceled",
             "slot_decision", "triples_regenerated",
+            # the per-tick audit join row family: three gap events so the
+            # summary row can reference them at the moment they happen,
+            # plus the summary word itself (scripts/tick_summary)
+            "dispatch_skipped", "promotion_refused", "register_mutated",
+            "tick_summary",
         }
         missing = expected - set(et.EMIT_ACTIONS)
         assert not missing, f"EMIT_ACTIONS missing words: {sorted(missing)}"

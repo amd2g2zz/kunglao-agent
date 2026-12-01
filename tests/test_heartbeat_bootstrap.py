@@ -439,7 +439,15 @@ def test_stale_heartbeat_dispatch_still_rejected_no_linkage(tmp_path, quiet_subp
     assert state["phase"] == "IDLE", "rejected dispatch must not flip phase"
     assert _parse_ts(state["expires_at"]) < datetime.now(timezone.utc), (
         "rejected dispatch must not renew the TTL")
-    assert not _dispatch_events(ws), (
+    # scope narrowed to LIFECYCLE dispatch events (action=dispatch): the
+    # sweep predates any reject-observability face, when "no ledger rows"
+    # and "no lifecycle dispatch row" were equivalent. The boundary
+    # stands — a REJECT still must not produce a lifecycle dispatch
+    # event; the skip row (action=dispatch_skipped) is a different,
+    # deliberately-loud class and stays out of this sweep.
+    lifecycle_dispatches = [e for e in _dispatch_events(ws)
+                            if e.get("action") == "dispatch"]
+    assert not lifecycle_dispatches, (
         "rejected dispatch must not emit a dispatch event (that is #459 "
         "reject-observability territory, not a lifecycle event)")
 
