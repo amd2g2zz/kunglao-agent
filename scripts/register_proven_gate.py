@@ -497,7 +497,30 @@ def check_register_transitions(ws: Path, new_text: str,
         except OSError as exc:
             warn("check_register_transitions_2", f"{type(exc).__name__}: {exc}")
     ok = not violations
+    _emit_promotion_refusals(ws, violations)
     return {"ok": ok, "violations": violations, "waivers": waivers}
+
+
+def _emit_promotion_refusals(ws: Path, violations: list) -> None:
+    """One ``promotion_refused`` row per refused ->PROVEN transition (the
+    per-tick audit join references the refusal at the moment it happens).
+    ONLY the per-claim transition refusals of check_register_transitions'
+    final list ride this face — structural post-image refusals (the
+    unparseable/wipe-wall early returns) are different faces and land no
+    row. Fail-open: a fault is one rate-limited warn, never a gate
+    change (the refusal verdict itself is untouched)."""
+    if not violations:
+        return
+    try:
+        from kunglao_log import emit
+        for v in violations:
+            text = str(v or "")
+            head = text.split(":", 1)[0].strip()
+            cid = head if re.fullmatch(r"[A-Za-z]+-[0-9]+", head) else None
+            emit(ws, "hook:write_guard", action="promotion_refused",
+                 claim=cid, detail=text[:2000])
+    except Exception as exc:  # noqa: BLE001 — the row never moves the gate
+        warn("promotion_refused", f"{type(exc).__name__}: {exc}")
 
 
 # ---------------- #880: settlement rows at claim transitions -----------------
