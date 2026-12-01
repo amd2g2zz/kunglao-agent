@@ -220,6 +220,19 @@ def dispatch_authorization(text: str) -> dict | None:
     return block if isinstance(block, dict) else None
 
 
+def dispatch_prompt_template(text: str) -> dict | None:
+    """The envelope's `prompt_template` block, or None when absent or
+    not a mapping. The ONE read face for the declared rollout prompt
+    template reference (the Card A templates face renders it at the
+    dispatch gate's ALLOW tail) — mirrors dispatch_authorization's
+    read posture."""
+    payload = _envelope_payload(text)
+    if payload is None:
+        return None
+    block = payload.get("prompt_template")
+    return block if isinstance(block, dict) else None
+
+
 
 def parse_dispatch_json(text: str) -> tuple[int, list[str], str | None, dict | None]:
     """Parse the dispatch JSON envelope.

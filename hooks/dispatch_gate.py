@@ -581,6 +581,71 @@ def _micro_retro_block(ws: Path, claim_id: str) -> str | None:
         return None
 
 
+def _rollout_template_face(ws: Path, claim_id: str, prompt_text: str,
+                           trace_id: str | None = None) -> int | None:
+    """Card A rollout prompt templates: an envelope declaring
+    `prompt_template` has its template group rendered HERE — the
+    rendered segments ride additionalContext (the additive segment the
+    worker actually reads). Three postures, strictly separated:
+
+      - field absent -> None WITHOUT any side effect: the gate is
+        byte-identical to the pre-Card-A behavior (the additive
+        contract);
+      - declared+valid -> one additionalContext block (the rendered
+        group) + one prompt_template_rendered trace row (the template
+        id + version recorded — the auditability ruling);
+      - declared+broken (unknown ref / missing / unknown param /
+        unknown slot / ref-action mismatch) -> the format-class face
+        via _reject_with_guidance: loud demoted verdict naming the
+        offender + durable sidecar row, NOTHING of the template
+        injects. The renderer itself is fail-closed (the wall's refusal
+        posture); the gate's exit decision belongs to the
+        hooks/gate_policy layering authority, whose closed hard-class
+        allowlist this face does not extend.
+    """
+    try:
+        block = load_hooks_lib().dispatch_prompt_template(prompt_text)
+    except Exception:  # noqa: BLE001 — parse trouble: no declared block
+        return None
+    if block is None:
+        return None
+    try:
+        with scripts_on_path():  # scoped membership, the chain-family cutover
+            from rlvr import prompt_templates as _pt
+        rendered = _pt.render_declared(block)
+        text = rendered.block()
+    except ValueError as exc:  # TemplateRenderError / ActionParamError —
+        # the envelope's declared contract failed at the wall
+        return _reject_with_guidance(
+            "prompt_template",
+            f"declared rollout prompt template failed to render - "
+            f"{type(exc).__name__}: {exc}",
+            "fix the envelope's prompt_template block (action/params/"
+            "template_ref must satisfy rlvr.action_params and the "
+            "rlvr/templates/<kind>.yaml artifact) — or drop the field "
+            "to dispatch without a template; the dispatch will NOT "
+            "carry the declared template segments.",
+            issue="rollout-templates-a", ws=ws)
+    except Exception as exc:  # noqa: BLE001 — machinery, not contract
+        return _gate_error_reject(
+            ws, "prompt_template", claim_id, exc,
+            "repair the rlvr.prompt_templates face wiring "
+            "(scripts_on_path import) so the declared template can "
+            "render.", trace_id=trace_id)
+    print(json.dumps({
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "additionalContext": text,
+        }
+    }, ensure_ascii=False), flush=True)
+    _emit_trace(ws, "prompt_template_rendered", claim_id,
+                f"template={rendered.template_ref} "
+                f"version={rendered.version} "
+                f"segments={len(rendered.segments)}",
+                trace_id=trace_id)
+    return None
+
+
 def _top1_enforcement(ws: Path, claim_id: str, prompt_text: str,
                       trace_id: str | None = None) -> int | None:
     """① #496: top-1 enforcement — exact copy of the #310 agenttype-deviation
@@ -2616,6 +2681,17 @@ def _main_inner() -> int:
                 "additionalContext": micro,
             }
         }, ensure_ascii=False))
+    # Card A rollout prompt templates: an envelope declaring
+    # `prompt_template` renders its group here — the ADDITIVE segment
+    # (declared+valid injects; declared+broken takes the hooks/gate_policy
+    # format-class face; the field absent is byte-identical). Contract
+    # face BEFORE the allow-tail row producers: a demoted verdict means
+    # the declared segments never rode and the tail rows must not
+    # record a dispatch that lost its declared template.
+    rc = _rollout_template_face(ws, claim_id, prompt_text,
+                                trace_id=trace_id)
+    if rc is not None:
+        return rc
     # #567 SECURITY: MCP prefix gate runs BEFORE this point (see main()
     # ordering) — a forbidden MCP namespace is a structural violation,
     # not a session-level concern, so it cannot be deferred to the
