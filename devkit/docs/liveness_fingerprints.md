@@ -137,3 +137,60 @@ task row settles WITH polarity (task/oracle-red -> SETTLED_RED).
   legality lint plus the runner's structural law validate; the machine
   never authors). The row proves the case bank GREW mid-run. Evidence: an
   `action=oracle_case_minted` row.
+
+## The dark-modules faces (observability card, 2026-12-01)
+
+The four analysis-critical rlvr modules that imported no logging got
+decision-point emit faces (additive only — a logging failure never
+changes a score, a timer state, a slot decision, or the triples CSV):
+
+- **blind-settlement-ruled** — one row per blind settlement ruling
+  (`settlement_ruled`, scripts/rlvr/settlement_scorer.settle_blind):
+  the verdict tier (the rail class), the deterministic check states
+  (citation wall / oracle lock / anti-surrender floor / rail clamp),
+  the settler identity, and — on a refusal — WHICH rail stopped it
+  (`matched_rule`: blind_gate / cost_binding / citation_wall /
+  verdict_doc / ledger_write). Evidence: an `action=settlement_ruled`
+  row.
+- **rollout-budget-armed / -expired / -canceled** — the rollout timer's
+  three budget faces (scripts/rlvr/rollout_timer arm / fire / cancel);
+  every row carries the claim and the remaining budget, so the
+  historical burn-to-budget death is one-grep diagnosable. Evidence:
+  an `action=rollout_budget_*` row.
+- **pool-slot-decision** — the pool scheduler's `select_batch` leaves
+  one `slot_decision` row per call with a workspace: granted /
+  occupied / queued counts plus each refusal's reason (deps_unmet /
+  tool_in_flight / serial_tier_blocked). Without a workspace the face
+  stays the pure selection. Evidence: an `action=slot_decision` row.
+- **triples-regen-observed** — the triples read view leaves one
+  `triples_regenerated` row per extract(): extracted row count and
+  drop counts per reason (the a_arm-empty join-miss class is counted,
+  not swallowed). Evidence: an `action=triples_regenerated` row.
+
+## The per-tick audit join family (2026-12-01)
+
+Four fingerprints cover the tick-summary observability slice — the
+2026-10-04 three-way audit's declared highest-leverage single point ("six
+symptoms become one grep diagnosable"): ONE row per loop tick joining the
+causal chain, plus the three gap events the row references at the moment
+they happen. The summary row is a derived JOIN of durable rows and never
+becomes the primary record; the ledgers win on any disagreement.
+
+- **tick-summary-row** — the join row landed at the end of the tick from
+  whichever host ran it (convergence_check.decide / round_closure's
+  closure kernel / heartbeat_tick). Evidence: an `action=tick_summary`
+  row in the unified stream, host=<decide|round_closure|heartbeat_tick>.
+- **dispatch-skipped-face** — a gate refusal became a loud skip EVENT at
+  the moment it happened: worker_budget's reject chokepoint (every gate
+  REJECT lands one row, gate name in matched_rule) plus dispatch_gate's
+  hard-reject tail (admission-class faces demote to WARN and reach no
+  tail — the word stays on the hard face). Evidence: an
+  `action=dispatch_skipped` row.
+- **promotion-refused-face** — a ->PROVEN transition attempt the register
+  evidence gate refused (one row per refused claim; the structural
+  post-image refusals — unparseable/wipe-wall — are different faces and
+  land no row). Evidence: an `action=promotion_refused` row.
+- **register-mutated-face** — a claims-register write passed every gate
+  and landed (write_guard's register-carrier ALLOW face, beside the
+  settlement leg; a BLOCKED write lands no row — the word fires only on
+  writes that WILL land). Evidence: an `action=register_mutated` row.

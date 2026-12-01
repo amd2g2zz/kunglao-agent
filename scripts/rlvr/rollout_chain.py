@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""rlvr/rollout_chain.py — the rollout chain registry.
+
+One subagent session = one rollout chain (the owner's directive), and
+the chain id is the display and drill-down key everywhere: minted at
+the dispatch ALLOW tail, a step line appended at SubagentStop, the
+terminal back-filled at the settle pass. The chain is the episode
+grain AGGREGATED from step rows — a first-class per-rollout entity the
+episode pool (a memory store) was never meant to be.
+
+N0 index doctrine: a chain row carries NO step content and NO
+settlement content — only references. The step line names the
+step-record/2 row's step_id; the terminal names the settled
+``round_credit/<claim>`` row and its band. The chain ledger is an
+INDEX over durable rows; every reader joins through it.
+
+Ledger: the ``chains`` consolidated family (``runs/rollout-chains.jsonl``)
+under the single consolidated-ledger substrate. ONE stamp
+``rollout-chain/1``; the row KIND rides ``status``:
+
+    open     the mint row {chain_id, ts, claim, family, action,
+             params_effective, dispatch_id, agent, plan?}
+    step     the step line {chain_id, step_id} — a JOIN of the
+             step-record/2 row the SubagentStop face wrote
+    terminal solved | failed | censored | abandoned — the back-fill row
+             {credit_ref?, credit_units?, credit_band?, learned_ref?}
+
+Append-only: close is a NEW row, never an edit; the ``chains()`` read
+view folds the three kinds into one chain view per id.
+
+Identity rules:
+  - the id is ``rl-<n>``, n monotonic off the open-row count (never a
+    wall clock). Single-writer posture (the dispatch/stop/settle faces
+    are sequential per workspace, CI single-tenant): the mint reads the
+    count and appends through the consolidated face whose own flock
+    keeps each line atomic. ``family_lock`` is deliberately NOT taken —
+    it must never wrap ``append`` (flock is per open file description;
+    a second exclusive flock inside the held one self-deadlocks, the
+    exact bug this docstring records);
+  - ONE chain per dispatch: a second open for the same dispatch_id is
+    refused and returns the existing id (idempotent mint);
+  - a step line requires an OPEN chain, a fresh step_id, and nothing
+    else (reference by id, never content);
+  - ONE terminal: a second close is refused; a close joins the
+    settled credit by the chain's claim (the settle ledger's
+    round_credit rows key on the claim id).
+
+Posture: fail-open telemetry — every face tolerates a dirty/absent
+ledger and refuses garbage input with ONE canonical warn, never a
+raise into the dispatch/stop/settle callers.
+"""
+from __future__ import annotations
+
+from kunglao_log import warn  # canonical warn: ONE implementation
+
+from rlvr import consolidated_ledger as _cl
+
+SCHEMA = "rollout-chain/1"
+FAMILY = "chains"
+
+STATUS_OPEN = "open"
+STATUS_STEP = "step"
+
+#: the terminal vocabulary (the settle pass back-fills three of the
+#: four; ``abandoned`` is closeable through the explicit face by the
+#: orphan-sweep class of callers)
+TERMINAL_STATUSES = ("solved", "failed", "censored", "abandoned")
+
+#: the claim-status words the settle pass maps to a chain terminal
+_SUCCESS_CLAIM_STATUSES = frozenset({"PROVEN", "VERIFIED"})
+_FAILED_CLAIM_STATUSES = frozenset({"NEGATIVE", "REFUTED", "DEAD"})
+_ROUTE_CENSORED = "censored"
+_ROUTE_PENDING = "pending_no_mass"
+
+_TS_FALLBACK = "1970-01-01T00:00:00Z"
+
+
+def _now_z() -> str:
+    from _common import utc_now_z  # noqa: PLC0415 — lazy (host face)
+    return utc_now_z()
+
+
+def _clean(value, field: str) -> str | None:
+    """A non-empty stripped string, else None (the refusal marker)."""
+    if not isinstance(value, str):
+        return None
+    out = value.strip()
+    return out or None
+
+
+def _rows(ws) -> list[dict]:
+    """Every chain row, oldest first (file order). Dirty/absent -> []."""
+    return _cl.read(ws, FAMILY)
+
+
+def _open_rows(ws) -> list[dict]:
+    """The mint rows whose chain has no terminal row yet (the append-only
+    ledger keeps the mint row forever; 'open' means not yet closed)."""
+    closed = {str(r.get("chain_id") or "") for r in _rows(ws)
+              if r.get("status") in TERMINAL_STATUSES}
+    return [r for r in _rows(ws)
+            if r.get("status") == STATUS_OPEN
+            and str(r.get("chain_id") or "") not in closed]
+
+
+# ------------------------------------------------------------ the mint
+
+def open(ws, claim, method_family, action, params,
+         dispatch_id, agent, plan=None, ts=None) -> dict:
+    """Mint one chain at the dispatch ALLOW tail: a fresh ``rl-<n>``
+    id off the open-row count, one ``open`` row into the chains family.
+
+    Idempotent per dispatch: an existing open row for the same
+    ``dispatch_id`` refuses the mint and returns that row's id
+    (``reason: "duplicate-dispatch"``). Garbage input refuses with
+    ``reason`` naming the field. Fail-open: never raises into the
+    dispatch caller."""
+    try:
+        c_claim = _clean(claim, "claim")
+        c_family = _clean(method_family, "method_family")
+        c_action = _clean(action, "action") or "dispatch"
+        c_did = _clean(dispatch_id, "dispatch_id")
+        c_agent = _clean(agent, "agent") or ""
+        if not c_claim or not c_family or not c_did:
+            warn("rlvr.rollout_chain.open",
+                 f"refused: claim/method_family/dispatch_id must be "
+                 f"non-empty strings (got claim={claim!r}, "
+                 f"family={method_family!r}, dispatch_id={dispatch_id!r})")
+            return {"appended": False, "chain_id": None,
+                    "reason": "invalid-input"}
+        params_effective = params if isinstance(params, dict) else {}
+        for row in _open_rows(ws):
+            if str(row.get("dispatch_id") or "") == c_did:
+                return {"appended": False,
+                        "chain_id": str(row.get("chain_id") or ""),
+                        "reason": "duplicate-dispatch"}
+        minted = sum(1 for r in _rows(ws)
+                     if r.get("status") == STATUS_OPEN)
+        chain_id = f"rl-{minted + 1}"
+        row: dict = {"schema": SCHEMA, "chain_id": chain_id,
+                     "ts": ts or _now_z(), "claim": c_claim,
+                     "family": c_family, "action": c_action,
+                     "params_effective": params_effective,
+                     "dispatch_id": c_did, "agent": c_agent,
+                     "status": STATUS_OPEN}
+        if plan is not None:
+            row["plan"] = plan
+        if _cl.append(ws, FAMILY, row):
+            return {"appended": True, "chain_id": chain_id,
+                    "reason": None}
+        return {"appended": False, "chain_id": None,
+                "reason": "append-refused"}
+    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+        warn("rlvr.rollout_chain.open", f"{type(exc).__name__}: {exc}")
+        return {"appended": False, "chain_id": None,
+                "reason": f"error:{type(exc).__name__}"}
+
+
+# ----------------------------------------------------------- the step line
+
+def append_step(ws, chain_id, step) -> bool:
+    """Append the chain's step line — a reference (``step_id``) to the
+    step-record/2 row the SubagentStop face already wrote. Refuses an
+    unknown or already-closed chain, a repeated step_id, and a missing
+    step id. Fail-open: never raises into the stop caller."""
+    try:
+        cid = _clean(chain_id, "chain_id")
+        step_map = step if isinstance(step, dict) else {}
+        sid = _clean(step_map.get("step_id"), "step_id")
+        if not cid or not sid:
+            warn("rlvr.rollout_chain.append_step",
+                 f"refused: chain_id and step_id must be non-empty "
+                 f"(got chain_id={chain_id!r}, "
+                 f"step_id={step_map.get('step_id')!r})")
+            return False
+        head = next((r for r in _open_rows(ws)
+                     if r.get("chain_id") == cid), None)
+        if head is None:
+            warn("rlvr.rollout_chain.append_step",
+                 f"{cid}: no open chain — step line refused")
+            return False
+        taken = {str(r.get("step_id") or "") for r in _rows(ws)
+                 if r.get("chain_id") == cid
+                 and r.get("status") == STATUS_STEP}
+        if sid in taken:
+            warn("rlvr.rollout_chain.append_step",
+                 f"{cid}: step {sid!r} already joined — refused")
+            return False
+        line = {"schema": SCHEMA, "chain_id": cid,
+                "ts": _now_z(), "status": STATUS_STEP,
+                "step_id": sid,
+                "ordinal": sum(1 for r in _rows(ws)
+                               if r.get("chain_id") == cid
+                               and r.get("status") == STATUS_STEP) + 1}
+        return _cl.append(ws, FAMILY, line)
+    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+        warn("rlvr.rollout_chain.append_step",
+             f"{type(exc).__name__}: {exc}")
+        return False
+
+
+# ------------------------------------------------------------- the close
+
+def close(ws, chain_id, terminal, *, learned_ref=None, ts=None) -> bool:
+    """Back-fill the chain's terminal state. ``terminal`` is one of
+    {solved, failed, censored, abandoned}. When the claim's settled
+    ``round_credit`` row exists, its decomposition rides as REFERENCES
+    (credit_ref / credit_units / credit_band) — never the credited /
+    demoted content. ``learned_ref`` is the learned pointer (cast card
+    id / posterior move — a reference, not a copy). One terminal per
+    chain: a second close is refused. Fail-open."""
+    try:
+        cid = _clean(chain_id, "chain_id")
+        status = _clean(terminal, "terminal")
+        if not cid or status not in TERMINAL_STATUSES:
+            warn("rlvr.rollout_chain.close",
+                 f"refused: chain_id required and terminal must be one "
+                 f"of {TERMINAL_STATUSES} (got chain_id={chain_id!r}, "
+                 f"terminal={terminal!r})")
+            return False
+        head = next((r for r in _open_rows(ws)
+                     if r.get("chain_id") == cid), None)
+        if head is None:
+            warn("rlvr.rollout_chain.close",
+                 f"{cid}: no open chain — close refused")
+            return False
+        row: dict = {"schema": SCHEMA, "chain_id": cid,
+                     "ts": ts or _now_z(), "status": status,
+                     "claim": str(head.get("claim") or "")}
+        settled = _settled_credit(ws, row["claim"])
+        if settled is not None:
+            row.update(settled)
+        learned = _clean(learned_ref, "learned_ref")
+        if learned:
+            row["learned_ref"] = learned
+        return _cl.append(ws, FAMILY, row)
+    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+        warn("rlvr.rollout_chain.close", f"{type(exc).__name__}: {exc}")
+        return False
+
+
+def _settled_credit(ws, claim: str) -> dict | None:
+    """The settled decomposition's REFERENCES for one claim, from the
+    settle ledger's ``round_credit/<claim>`` row; None = not settled yet
+    (the honest gap). Reference fields only — the credited/demoted
+    content stays in the settlement row."""
+    if not claim:
+        return None
+    try:
+        from rlvr import ledger as rl  # noqa: PLC0415 — lazy (cycle)
+        fold = rl.fold(ws, f"round_credit/{claim}")
+    except Exception as exc:  # noqa: BLE001 — a read never breaks a close
+        warn("rlvr.rollout_chain.close",
+             f"settlement read failed for {claim!r}: "
+             f"{type(exc).__name__}: {exc}")
+        return None
+    settlement = (fold or {}).get("settlement") or {}
+    if not isinstance(settlement, dict) or fold is None:
+        return None
+    out: dict = {"credit_ref": f"round_credit/{claim}"}
+    if isinstance(settlement.get("credit_units"), (int, float)):
+        out["credit_units"] = float(settlement["credit_units"])
+    band = settlement.get("band")
+    if isinstance(band, str) and band.strip():
+        out["credit_band"] = band.strip()
+    return out
+
+
+# ------------------------------------------------------------ the read view
+
+def chains(ws, status=None) -> list[dict]:
+    """The folded chain view — the read face the display contracts
+    consume. One dict per chain, ledger order: the open row's identity
+    fields, ``steps`` (the joined step ids in append order), and the
+    terminal back-fill as ``terminal`` (None while open). ``status``
+    filters: None = every chain, ``open`` = the open ones, a terminal
+    word = that terminal. Absent/dirty ledger -> []. Never raises."""
+    try:
+        opens: dict[str, dict] = {}
+        order: list[str] = []
+        steps: dict[str, list[str]] = {}
+        terminals: dict[str, dict] = {}
+        for row in _rows(ws):
+            cid = str(row.get("chain_id") or "")
+            if not cid:
+                continue
+            kind = row.get("status")
+            if kind == STATUS_OPEN and cid not in opens:
+                opens[cid] = dict(row)
+                order.append(cid)
+            elif kind == STATUS_STEP and cid in opens:
+                sid = str(row.get("step_id") or "")
+                if sid:
+                    steps.setdefault(cid, []).append(sid)
+            elif kind in TERMINAL_STATUSES and cid in opens \
+                    and cid not in terminals:
+                terminals[cid] = dict(row)
+        out: list[dict] = []
+        for cid in order:
+            head = opens[cid]
+            terminal = terminals.get(cid)
+            view = {k: head[k] for k in
+                    ("chain_id", "ts", "claim", "family", "action",
+                     "params_effective", "dispatch_id", "agent")
+                    if k in head}
+            if "plan" in head:
+                view["plan"] = head["plan"]
+            view["status"] = terminal.get("status", STATUS_OPEN) \
+                if isinstance(terminal, dict) else STATUS_OPEN
+            view["steps"] = steps.get(cid, [])
+            if isinstance(terminal, dict):
+                view["terminal"] = {k: terminal[k] for k in
+                                    ("ts", "credit_ref", "credit_units",
+                                     "credit_band", "learned_ref")
+                                    if k in terminal}
+            else:
+                view["terminal"] = None
+            wanted = status if status is None else str(status)
+            if wanted is None or view["status"] == wanted:
+                out.append(view)
+        return out
+    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+        warn("rlvr.rollout_chain.chains", f"{type(exc).__name__}: {exc}")
+        return []
+
+
+# ------------------------------------------------- the production wires
+
+def chain_for_dispatch(ws, dispatch_id) -> str | None:
+    """The open chain minted for one dispatch id (None = none)."""
+    did = _clean(dispatch_id, "dispatch_id")
+    if not did:
+        return None
+    return next((str(r.get("chain_id") or "") for r in _open_rows(ws)
+                 if str(r.get("dispatch_id") or "") == did), None) or None
+
+
+def stop_face(ws, *, claim, step_id, dispatch_hint=None) -> bool:
+    """The SubagentStop wire: append the step line for the chain the
+    stopping session belongs to. The dispatch hint (resolved from the
+    launch stash BEFORE the settle consumes it) picks the chain; without
+    it, the claim's UNIQUE open chain does. No chain -> silent False
+    (pre-wire workspaces and non-worker stops must not warn-spam); a
+    claim with open chains whose chain still could not be picked warns
+    once. Fail-open: never raises into the stop path."""
+    try:
+        sid = _clean(step_id, "step_id")
+        target = _clean(claim, "claim")
+        if not sid or not target:
+            return False
+        chain_id = chain_for_dispatch(ws, dispatch_hint) \
+            if _clean(dispatch_hint, "dispatch_hint") else None
+        if chain_id is None:
+            candidates = [str(r.get("chain_id") or "")
+                          for r in _open_rows(ws)
+                          if str(r.get("claim") or "") == target]
+            if len(candidates) == 1:
+                chain_id = candidates[0]
+            elif candidates:
+                warn("rlvr.rollout_chain.stop_face",
+                     f"{target}: {len(candidates)} open chains and no "
+                     f"dispatch hint — the step line is not joined")
+                return False
+        if chain_id is None:
+            return False
+        return append_step(ws, chain_id, {"step_id": sid})
+    except Exception as exc:  # noqa: BLE001 — never the stop path
+        warn("rlvr.rollout_chain.stop_face", f"{type(exc).__name__}: {exc}")
+        return False
+
+
+def terminal_for(status, route) -> str | None:
+    """The chain terminal for one claim's settle facts: the censoring
+    route outranks the status word (a censored settlement is never a
+    solved chain); a pending (unverified rule-out) route and an unknown
+    status keep the chain open. Pure."""
+    st = str(status or "").strip().upper()
+    if str(route or "") == _ROUTE_CENSORED:
+        return "censored"
+    if str(route or "") == _ROUTE_PENDING:
+        return None
+    if st in _SUCCESS_CLAIM_STATUSES:
+        return "solved"
+    if st in _FAILED_CLAIM_STATUSES:
+        return "failed"
+    return None
+
+
+def close_face(ws, claim, status, route, *, learned_ref=None) -> bool:
+    """The settle wire: close every open chain of one terminal claim
+    with its derived terminal (shared fate — every dispatch chain of the
+    claim closes). A pending route or an underivable terminal leaves the
+    chains open. Fail-open: never raises into the settle pass."""
+    try:
+        terminal = terminal_for(status, route)
+        if terminal is None:
+            return False
+        target = _clean(claim, "claim")
+        if not target:
+            return False
+        ok = True
+        acted = False
+        for row in _open_rows(ws):
+            if str(row.get("claim") or "") != target:
+                continue
+            acted = True
+            if not close(ws, row.get("chain_id"), terminal,
+                         learned_ref=learned_ref):
+                ok = False
+        return ok if acted else False
+    except Exception as exc:  # noqa: BLE001 — never the settle pass
+        warn("rlvr.rollout_chain.close_face", f"{type(exc).__name__}: {exc}")
+        return False
+
+
+if __name__ == "__main__":  # pragma: no cover — library module
+    print(__doc__)

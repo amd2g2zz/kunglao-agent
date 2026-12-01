@@ -485,6 +485,42 @@ class TestMintOracleAction:
         assert "duplicate" in (again.get("refusal") or "")
         assert case_file.read_text(encoding="utf-8") == before
 
+    def test_staging_name_unique_no_legacy_collision(self, tmp_path):
+        """Collision injection: two mints of the same case id must never
+        share one staged name — a fixed per-cid staging path lets a
+        concurrent mint's write/unlink window clobber or unlink another
+        mint's staged doc mid-admission. A sentinel parked on the legacy
+        fixed name proves the mint no longer touches it, and the two
+        derived names differ (the collision precondition is gone)."""
+        import tempfile
+
+        import mint_oracle_case as moc
+        ws = _ws(tmp_path)
+        _seed_family(ws)
+        write_claims_register(ws, [{"id": "C-2", "status": "PROVEN",
+                                    "answers_question": "q_dispatch_mode"}])
+        (ws / "evidence").mkdir()
+        (ws / "evidence" / "blob.bin").write_bytes(b"KUNGLAO-PROBE")
+
+        sentinel = "sentinel: foreign bytes\n"
+        legacy = Path(tempfile.gettempdir()) / \
+            "kunglao-case-stage-case-mint-01.yaml"
+        legacy.write_text(sentinel, encoding="utf-8")
+        try:
+            # Act
+            first = moc.tempfile_staging(ws, "case-mint-01")
+            second = moc.tempfile_staging(ws, "case-mint-01")
+            out = moc.mint(ws, _authored_case(), actor="orchestrator")
+
+            # Assert
+            assert first != second, \
+                "two mints derived the same staging name (collision)"
+            assert out["armed"] is True, out
+            assert legacy.read_text(encoding="utf-8") == sentinel, \
+                "the mint touched the legacy fixed staging name"
+        finally:
+            legacy.unlink(missing_ok=True)
+
     def test_case_vacuous_separation_path_fires(self, tmp_path):
         """Injection for the vacuous face: the minted case greens under
         TWO distinct clients (different bytes, same verdict) — the

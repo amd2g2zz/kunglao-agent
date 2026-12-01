@@ -494,6 +494,20 @@ def _reject(name: str, msg: str, paths: dict,
     do); it names the refused dispatch on the durable row."""
     print(f'REJECT {name}: {msg}', file=sys.stderr)
     _record_reject(name, msg, paths, claim=claim)
+    # the per-tick audit join needs the skip EVENT at the moment it
+    # happens: one dispatch_skipped ledger row per gate REJECT (the gate
+    # name rides matched_rule, the reason rides detail; the claim id is
+    # not resolvable at this chokepoint without widening the signature).
+    # Fail-open: telemetry never moves the verdict, rc stays 2.
+    ws = paths.get('workspace') if isinstance(paths, dict) else None
+    if ws and _klog is not None:
+        try:
+            _klog.emit(Path(ws), 'hook:worker_budget',
+                       action='dispatch_skipped',
+                       matched_rule=str(name or '') or None,
+                       detail=str(msg or '')[:300])
+        except Exception as exc:  # noqa: BLE001 — the skip row never gates
+            warn('reject_skip_row', f'{type(exc).__name__}: {exc}')
     entry = REJECT_FIXES.get(name)
     if not entry:
         return 2
@@ -870,10 +884,35 @@ def _qcell_record_dispatch(paths: dict, prompt: str, cid: str | None,
             claim=cid, agent=agent_name, dispatch_id=dispatch_id,
             tier=tier, tools=tools, sampler_view=sampler_view,
             **({"signature": signature} if signature else {}))
+        if result.get("appended"):
+            # the chain registry's mint at the dispatch ALLOW tail — its
+            # own fail-open cage, NEVER the observation cage below: a
+            # chain failure must not flip this function's result (the
+            # executed-method confirmation reads it to decide whether to
+            # consume the dispatch decision file)
+            _chain_open_face(paths.get('workspace'), cid, result, meta,
+                             dispatch_id, agent_name)
         return bool(result["appended"])
     except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
         warn('qcell_record', f'{type(exc).__name__}: {exc}')
         return False
+
+
+def _chain_open_face(ws, cid, result, meta, dispatch_id, agent_name) -> None:
+    """Mint the rollout chain for one ALLOWED dispatch (one subagent
+    session = one chain). Rides its own fail-open cage: a chain failure
+    is one canonical warn and never touches the observation result."""
+    try:
+        from rlvr import rollout_chain
+        meta_map = meta if isinstance(meta, dict) else {}
+        rollout_chain.open(ws=ws, claim=cid,
+                           method_family=result.get("family"),
+                           action=str(meta_map.get("action_type")
+                                     or "dispatch"),
+                           params=dict(meta_map),
+                           dispatch_id=dispatch_id, agent=agent_name)
+    except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
+        warn('qcell_chain_open', f'{type(exc).__name__}: {exc}')
 
 
 def _dispatch_lifecycle(paths: dict, tier: int, tools: list[str],

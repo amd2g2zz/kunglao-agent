@@ -329,6 +329,28 @@ def emit_settle_event(ws: Path, receipt) -> bool:
         return False
 
 
+def _chain_step_face(ws: Path, dispatch_hint: str | None,
+                     receipt: dict | None) -> None:
+    """The rollout chain's step line at the stop boundary (one subagent
+    session = one chain): the settled step joins its chain by the
+    dispatch id resolved from the launch stash BEFORE the settle
+    consumed it, falling back to the claim's unique open chain. Own
+    fail-open cage: a chain failure is one canonical warn and never
+    disturbs the stop path; no chain (pre-wire workspace, non-worker
+    stop) stays silent."""
+    if not isinstance(receipt, dict):
+        return
+    try:
+        with scripts_on_path():
+            from rlvr import rollout_chain
+            rollout_chain.stop_face(
+                ws, claim=str(receipt.get("claim") or ""),
+                step_id=str(receipt.get("step_id") or ""),
+                dispatch_hint=dispatch_hint)
+    except Exception as exc:  # noqa: BLE001 — never the stop path
+        warn("round_closure_chain_step", f"{type(exc).__name__}: {exc}")
+
+
 def _terminal_bus_faces(ws: Path) -> None:
     """The terminal-trigger-bus stop faces (the trigger-bus slice),
     appended after the settle/wake faces in _kernel_faces — the stop is
@@ -468,9 +490,21 @@ def _kernel_faces(ws: Path, session_id: str = "",
             # the face-span end row must read the launch stash BEFORE
             # the settle - append_transition consumes it below
             _dispatch_face_span(ws, pending, act_outcome, agent_id)
+            # the chain registry's dispatch id — resolved from the SAME
+            # launch stash the settle is about to consume (after the
+            # settle the mapping is gone); no pending step reads as no
+            # dispatch id
+            from rlvr import incremental_reward as _ir_chain
+            chain_dispatch = _ir_chain.current_dispatch_id(
+                ws, str((pending or {}).get("claim") or ""),
+                action_type=str((pending or {}).get("action_type")
+                                or "dispatch"))
             receipt = step_grain.settle_step(
                 ws, session_id, outcome=act_outcome,
                 agent_id=agent_id or None, blind=True)
+            # the chain registry's step line — one line-class beside the
+            # settle (own fail-open cage; no chain = silent skip)
+            _chain_step_face(ws, chain_dispatch, receipt)
             blind_receipt = _blind_settlement_face(
                 ws, settlement_wire, pending,
                 act_outcome=act_outcome) or {}
@@ -526,10 +560,14 @@ def _kernel_faces(ws: Path, session_id: str = "",
     # AFTER the compose face so it reads the strategy object just versioned
     # (and the one in force when compose is caged); the systemMessage
     # envelope is the Claude Code field rendered in the transcript.
+    # Card B2: the envelope carries the chain narrative too (the pending
+    # chain-open / stage / settle lines + the settle snapshot at settle
+    # events, all throttled inside rl_digest) — a display-only addition
+    # inside this same cage; the decision line's rate limit is untouched.
     try:
         with scripts_on_path():
             import rl_digest
-            digest_line = rl_digest.emit(ws)
+            digest_line = rl_digest.emit_transcript(ws)
         if digest_line:
             print(json.dumps({"systemMessage": digest_line},
                              ensure_ascii=False))
@@ -543,6 +581,17 @@ def _kernel_faces(ws: Path, session_id: str = "",
     except Exception as exc:  # noqa: BLE001 — kernel face, never blocks
         warn("round_closure_t2", f"{type(exc).__name__}: {exc}")
     _distill_trigger_face(ws)
+    # the per-tick audit join row (host=round_closure): the closure host's
+    # end-of-tick face, joining the round's durable rows — decision /
+    # targets / launched / landed / skipped / promotions. Runs LAST so it
+    # reads the post-settle, post-sweep state every face above wrote.
+    # Fail-open inside its own cage: the row never disturbs the stop path.
+    try:
+        with scripts_on_path():
+            from tick_summary import emit_tick_summary
+            emit_tick_summary(ws, host="round_closure")
+    except Exception as exc:  # noqa: BLE001 — audit row, never the stop
+        warn("round_closure_tick_summary", f"{type(exc).__name__}: {exc}")
 
     return receipt if isinstance(receipt, dict) else None
 

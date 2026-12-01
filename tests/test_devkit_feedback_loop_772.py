@@ -117,6 +117,20 @@ def _live_ws(tmp_path: Path) -> Path:
                             "class": "worker_budget.snapshot"},
                       "detail": None, "trace_id": None})
         + "\n", encoding="utf-8")
+    # the tick-summary observability family: the join row, the gate
+    # skip, the refused promotion and the landed register write each
+    # carry their fired evidence in the unified stream
+    with (logs / "kunglao-2026-10-18.jsonl").open("a",
+                                                  encoding="utf-8") as fh:
+        fh.write(
+            json.dumps({"action": "tick_summary", "host": "decide"})
+            + "\n" +
+            json.dumps({"action": "dispatch_skipped",
+                        "matched_rule": "tier"}) + "\n" +
+            json.dumps({"action": "promotion_refused", "claim": "C-001"})
+            + "\n" +
+            json.dumps({"action": "register_mutated",
+                        "artifact": "claim-register.yaml"}) + "\n")
     # the growth-loop faces (WP-R4): the produced client, the minted
     # epistemic claim and the minted oracle case each carry their fired
     # evidence through their REAL faces (never a hand-written row)
@@ -157,6 +171,47 @@ def _live_ws(tmp_path: Path) -> Path:
             "feeds_decision": "dispatch-mode promotion",
         },
     })
+    # the dark-modules observability faces: the four analysis-critical
+    # rlvr modules exercise their REAL emit faces (never a hand-written
+    # row), so the settlement_ruled / rollout_budget_* / slot_decision /
+    # triples_regenerated fingerprints prove themselves on this fixture
+    (ws / "claim-register.yaml").write_text("claims: []\n",
+                                            encoding="utf-8")
+    (ws / "evidence" / "raw-step.bin").write_bytes(b"RAW-STEP-ARTIFACT")
+    import rlvr.ledger as _rl772
+    _rl772.record(ws, kind="task", anchor="C-001", signals=[
+        {"type": "oracle_verdict", "source": "oracle_runner",
+         "value": "pass", "ts": "2026-10-18T00:00:00Z"}])
+    import rlvr.settlement_scorer as _bss772
+    _blind772 = _bss772.settle_blind(
+        ws, "task/C-001",
+        {"actions": [{"action_id": "step-1", "credit": 1.0,
+                      "evidence": ["evidence/raw-step.bin"]}],
+         "trajectory_credit": 1.0},
+        input_doc=_bss772.settler_input(
+            ws, claim="C-001", identity="kunglao-settler",
+            artifact_paths=["evidence/raw-step.bin"]),
+        oracle_verdict="pass", has_reproducible_evidence=False,
+        claim="C-001")
+    assert _blind772["settled"] is True, _blind772
+    from datetime import datetime as _dt772, timedelta as _td772
+    from datetime import timezone as _tz772
+    import rlvr.rollout_timer as _timer772
+    _now772 = _dt772(2026, 10, 18, 12, 0, 0, tzinfo=_tz772.utc)
+    _timer772.arm(ws, "r-live", claim="C-001", kind="claim",
+                  difficulty="hard", now=_now772, base_estimate_min=30.0)
+    _timer772.cancel(ws, "r-live", now=_now772, reason="done")
+    # the expiry face needs a timer that reaches its deadline
+    _timer772.arm(ws, "r-live-expired", claim="C-001", kind="claim",
+                  difficulty="hard", now=_now772, base_estimate_min=30.0)
+    _timer772.fire(ws, "r-live-expired",
+                   now=_now772 + _td772(minutes=30))
+    import rlvr.pool_scheduler as _ps772
+    _ps772.select_batch(
+        [{"task_id": "t-live", "family": "f", "tools": []}],
+        1, deps={}, tiers={"t-live": 1}, tool_load={}, ws=ws)
+    import rlvr.triples as _triples772
+    _triples772.extract(ws)
     # the growth faces emitted through kunglao_log, which owns its own
     # timestamped files; the fixture collapses every log stream back
     # into the seeded file so the runs/logs/latest reads see ALL rows

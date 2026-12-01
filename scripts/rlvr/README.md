@@ -426,6 +426,7 @@ the one-line pointer (name — the docstring's opening line):
   scheduler events stream on the FIRST fire of a deadline (an idempotent
   wake replay never re-lands the event; the stream is the wake channel —
   the ledger rows stay the truth).
+- `rollout_chain` — rlvr/rollout_chain.py — the rollout chain registry (one subagent session = one chain; `rl-<n>` mint, step-line join, terminal back-fill, folded read view; the N0 index doctrine — references, never content).
 - `route_ledger` — rlvr/route_ledger.py — the route-attempt ledger (#988):
   `runs/rt-tests/<claim>/routes.json` with the per-claim-kind `routes:`
   declaration from `references/schemas/machine_check_map.yaml`, per-attempt
