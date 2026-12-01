@@ -1191,6 +1191,21 @@ def _log_dispatch_reject(ws: Path, claim_id: str) -> None:
     except Exception as exc:  # noqa: BLE001 — never blocks the reject
         print(f"dispatch_gate: dispatch-reject write failed ({exc!r})",
               file=sys.stderr, flush=True)
+    # the per-tick audit join needs the skip EVENT at the moment it
+    # happens: the same reject, one dispatch_skipped row in the unified
+    # ledger (claim-scoped, gate name in matched_rule). Nested cage AFTER
+    # the durable row: a broken ledger module must never abort the
+    # dispatch-reject row above.
+    try:
+        with scripts_on_path():  # scoped membership
+            from kunglao_log import emit as _emit_skip
+        _emit_skip(ws, "hook:dispatch_gate", action="dispatch_skipped",
+                   claim=str(claim_id or "") or None,
+                   matched_rule=_LAST_REJECT.get("name") or None,
+                   detail=str(_LAST_REJECT.get("msg") or "")[:300])
+    except Exception as exc:  # noqa: BLE001 — the skip row never gates
+        print(f"dispatch_gate: dispatch_skipped emit failed ({exc!r})",
+              file=sys.stderr, flush=True)
     # the scheduler-events producer seam: the SAME fact, one append into
     # the wake stream (derived from the data already in hand; the stream
     # is a wake channel — the ledger row above stays the durable truth).

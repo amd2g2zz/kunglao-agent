@@ -494,6 +494,20 @@ def _reject(name: str, msg: str, paths: dict,
     do); it names the refused dispatch on the durable row."""
     print(f'REJECT {name}: {msg}', file=sys.stderr)
     _record_reject(name, msg, paths, claim=claim)
+    # the per-tick audit join needs the skip EVENT at the moment it
+    # happens: one dispatch_skipped ledger row per gate REJECT (the gate
+    # name rides matched_rule, the reason rides detail; the claim id is
+    # not resolvable at this chokepoint without widening the signature).
+    # Fail-open: telemetry never moves the verdict, rc stays 2.
+    ws = paths.get('workspace') if isinstance(paths, dict) else None
+    if ws and _klog is not None:
+        try:
+            _klog.emit(Path(ws), 'hook:worker_budget',
+                       action='dispatch_skipped',
+                       matched_rule=str(name or '') or None,
+                       detail=str(msg or '')[:300])
+        except Exception as exc:  # noqa: BLE001 — the skip row never gates
+            warn('reject_skip_row', f'{type(exc).__name__}: {exc}')
     entry = REJECT_FIXES.get(name)
     if not entry:
         return 2

@@ -2626,6 +2626,21 @@ def decide(workspace: Path, *, emit_snapshot: bool = True) -> dict:
         _emit_decision_snapshot(workspace, result)
         _emit_oracle_case_error_events(workspace,
                                        result.get("oracle_case_errors"))
+        # the per-tick audit join row (host=decide): the verdict face the
+        # loop just computed, joined with the round's durable rows. The
+        # read-only resume contract (emit_snapshot=False) suppresses the
+        # whole block, this row included. Fail-open: the row never gates
+        # the verdict.
+        try:
+            from tick_summary import emit_tick_summary
+            emit_tick_summary(
+                workspace, host="decide",
+                decision=str(result.get("decision") or "") or None,
+                targets=[str(c.get("id") or "") for c in
+                         (result.get("open_claims") or [])
+                         if isinstance(c, dict)])
+        except Exception as exc:  # noqa: BLE001 — observability never gates
+            warn("tick_summary", f"{type(exc).__name__}: {exc}")
     return result
 
 
