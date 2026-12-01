@@ -44,8 +44,8 @@ oracle verdict), S2 >=1 q-cell moved from its initial state (banked
 mass > 0), S3 the learning on/off ablation's selection distributions
 reproducibly differ, S4 triples a_arm/a_choices non-empty, S5 >=1
 mint-claim and mint-oracle executed and cadence-run AND the negative
-face's dead-end row lands in the sampler-read pools (#1106 assertion
-three). Fault rounds
+face's dead-end row lands in the sampler-read pools (the growth-loop acceptance,
+assertion three). Fault rounds
 record the same rows; the F1-F4 fault hooks are REAL-ENVIRONMENT
 faults (no monkeypatch): F1 the stop face omitted (silenced
 SubagentStop), F2 the q-cell log made non-writable through the real
@@ -371,7 +371,8 @@ def _growth_faces(ws: Path, round_no: int,
                   unit: Path | None = None,
                   out: Path | None = None) -> dict:
     """The S5 faces: mint-claim, mint-oracle, cadence-run, and the
-    negative-pool landing (#1106 assertion three, its own
+    negative-pool landing (the growth-loop acceptance,
+    assertion three, its own
     micro-workspace). The f3 fault writes broken client bytes after the
     case is armed (the client is workspace state — the real append path
     never sees a stub)."""
@@ -414,7 +415,8 @@ def _growth_faces(ws: Path, round_no: int,
 
 
 def _negative_pool_face(unit: Path, out: Path, round_no: int) -> dict:
-    """The S5 negative face (#1106 acceptance, assertion three): a
+    """The S5 negative face (the growth-loop acceptance,
+    assertion three): a
     dispatched claim settling NEGATIVE lands ONE class-level dead end
     in the pools the method-family sampler reads
     (claims_store._record_negative_knowledge -> crystallize ->
@@ -583,7 +585,8 @@ def _check_s4(ws: Path, round_no: int, seed: int) -> dict:
 def _check_s5(round_no: int, seed: int, growth: dict | None) -> dict:
     """S5: >=1 mint-claim and mint-oracle executed and cadence-run, and
     the negative face landed a dead-end row in the sampler-read pools
-    (#1106 assertion three). The detail carries machine-independent
+    (the growth-loop acceptance,
+    assertion three). The detail carries machine-independent
     evidence only (ids, booleans, counts — never a workspace-absolute
     path)."""
     minted: list[str] = []

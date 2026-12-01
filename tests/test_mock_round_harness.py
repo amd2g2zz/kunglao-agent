@@ -64,7 +64,7 @@ class TestSuccessScenario:
 
     def test_negative_settlement_lands_in_sampler_pools(self, unit,
                                                         tmp_path):
-        """#1106 assertion three: a dispatched claim settling NEGATIVE
+        """The growth-loop acceptance, assertion three: a dispatched claim settling NEGATIVE
         records ONE class-level dead end into the pools the
         method-family sampler reads (read back via negative_pools — the
         sampler's own duck type). Isolated micro-workspace: the refuted
