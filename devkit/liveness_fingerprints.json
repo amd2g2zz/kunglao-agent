@@ -744,6 +744,19 @@
     },
     "min": 1
    }
+  },
+  {
+   "id": "judge-bonus-banked",
+   "face": "the judge capped-bonus face banks a passing bonus (script-primary reward + judge extra bonus: rlvr.judge_bonus.grade_bonus -> q_cells.observe_judge_bonus, credit_kind=judge_bonus, keyed on the dispatch's arm_key). The row proves the extra-bonus channel pays in a real run instead of only existing",
+   "ledger": "runs/experience.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "schema": "q-cell-obs/1"
+    },
+    "contains": "judge_bonus",
+    "min": 1
+   }
   }
  ]
 }
