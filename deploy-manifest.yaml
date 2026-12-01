@@ -892,6 +892,10 @@ files:
     dest: .claude/scripts/mission_stall.py
     kind: scaffold
     sha256: a7d7df005b8d01c05a76fefaeb16b6d95b1a110e78cff8cd5ae0a92a0bcf062a
+  - src: scripts/mock_round_harness.py
+    dest: .claude/scripts/mock_round_harness.py
+    kind: scaffold
+    sha256: 1334815fbb7b8abd0516df7123b8d375ed19f1aafbff28a44718fd79f8320ec6
   - src: scripts/normalize_trace.py
     dest: .claude/scripts/normalize_trace.py
     kind: scaffold
@@ -2367,7 +2371,7 @@ files:
   - src: tools/_INDEX.ext.yaml
     dest: .claude/tools/_INDEX.ext.yaml
     kind: asset
-    sha256: 1f6217d42648dd014d9aa5be54ee8d0f52995b70946b8a9f3c1f6cb98c3b8bca
+    sha256: e5d6b867955b9dbdf444613f5998bc18908aa203d54aa2cfdf5fddc3844ae1ca
   - src: tools/_INDEX.md
     dest: .claude/tools/_INDEX.md
     kind: asset
