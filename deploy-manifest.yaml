@@ -895,7 +895,7 @@ files:
   - src: scripts/mock_round_harness.py
     dest: .claude/scripts/mock_round_harness.py
     kind: scaffold
-    sha256: 1334815fbb7b8abd0516df7123b8d375ed19f1aafbff28a44718fd79f8320ec6
+    sha256: aa57185d3242eb5a98817f9a9663202b0c1d8243c474d87a6f4658de6c5660e4
   - src: scripts/normalize_trace.py
     dest: .claude/scripts/normalize_trace.py
     kind: scaffold

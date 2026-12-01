@@ -43,7 +43,9 @@ carries a polarity settlement row (settled wire row with a pass/fail
 oracle verdict), S2 >=1 q-cell moved from its initial state (banked
 mass > 0), S3 the learning on/off ablation's selection distributions
 reproducibly differ, S4 triples a_arm/a_choices non-empty, S5 >=1
-mint-claim and mint-oracle executed and cadence-run. Fault rounds
+mint-claim and mint-oracle executed and cadence-run AND the negative
+face's dead-end row lands in the sampler-read pools (the growth-loop acceptance,
+assertion three). Fault rounds
 record the same rows; the F1-F4 fault hooks are REAL-ENVIRONMENT
 faults (no monkeypatch): F1 the stop face omitted (silenced
 SubagentStop), F2 the q-cell log made non-writable through the real
@@ -365,10 +367,15 @@ def _barrier_verdict(ws: Path) -> tuple[bool, str]:
 # ---------------------------------------------------------------- growth
 
 def _growth_faces(ws: Path, round_no: int,
-                  faults: set[str] | None = None) -> dict:
-    """The S5 faces: mint-claim, mint-oracle, cadence-run. The f3 fault
-    writes broken client bytes after the case is armed (the client is
-    workspace state — the real append path never sees a stub)."""
+                  faults: set[str] | None = None,
+                  unit: Path | None = None,
+                  out: Path | None = None) -> dict:
+    """The S5 faces: mint-claim, mint-oracle, cadence-run, and the
+    negative-pool landing (the growth-loop acceptance,
+    assertion three, its own
+    micro-workspace). The f3 fault writes broken client bytes after the
+    case is armed (the client is workspace state — the real append path
+    never sees a stub)."""
     import hashlib
 
     import mint_oracle_case
@@ -400,8 +407,61 @@ def _growth_faces(ws: Path, round_no: int,
             (DEFAULT_FIXTURE / "oracle-authoring" / "client.py")
             .read_text(encoding="utf-8"), encoding="utf-8")
     cadence = oracle_cadence.run_cadence(ws)
-    return {"round": round_no, "mint_claim": claim_mint,
-            "mint_oracle": oracle_mint, "cadence": cadence}
+    growth = {"round": round_no, "mint_claim": claim_mint,
+              "mint_oracle": oracle_mint, "cadence": cadence}
+    if unit is not None and out is not None:
+        growth["negative_pool"] = _negative_pool_face(unit, out, round_no)
+    return growth
+
+
+def _negative_pool_face(unit: Path, out: Path, round_no: int) -> dict:
+    """The S5 negative face (the growth-loop acceptance,
+    assertion three): a
+    dispatched claim settling NEGATIVE lands ONE class-level dead end
+    in the pools the method-family sampler reads
+    (claims_store._record_negative_knowledge -> crystallize ->
+    marl.record_negative; the read-back is marl.negative_pools — the
+    sampler's own duck type). Runs in a DEDICATED micro-workspace: a
+    refuted settlement banks a rule-out success into the family arm,
+    which would pollute the measurement workspace's S2 mass
+    progression. No assertion here is skipped on failure — a broken
+    emit is exactly what the growth face exists to catch."""
+    from rlvr import marl
+    import plan_epistemics
+
+    ws = seed_workspace(unit, out / "ws-negpool")
+    family = SCENARIO_FAMILIES[0]
+    mint = plan_epistemics.mint(ws, unknowns=[UNKNOWN])
+    claims = [str(c.get("id")) for c in (mint.get("minted") or [])
+              if c.get("id")]
+    if not claims:
+        return {"claim": "", "row": False, "pool": False,
+                "reason": "no-minted-claim"}
+    claim = claims[0]
+    _dispatch(ws, claim, family)
+    # the parked artifact must be a RAW face — facts/ and verification
+    # notes are excluded (the settler stays artifact-blind)
+    artifact = ws / "runs" / f"action-step-{claim}.jsonl"
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    artifact.write_text(
+        json.dumps({"action_id": f"step-{claim}", "act": "fail",
+                    "family": family, "round": round_no}) + "\n",
+        encoding="utf-8")
+    from rlvr import settlement_wire as wire
+    parked = wire.park_blind_input(ws, claim, [str(artifact)])
+    if not parked.get("parked"):
+        return {"claim": claim, "row": False, "pool": False,
+                "reason": f"park refused: {parked.get('reason')}"}
+    _rule(ws, claim, "fail")
+    settle = _settle(ws, claim, round_no, "fail")
+    to = (settle.get("claim_transition") or {}).get("to") or ""
+    rows = [r for r in marl.read_negatives(ws)
+            if str(r.get("claim_ref") or "") == claim]
+    pools = marl.negative_pools(ws, [family])
+    return {"claim": claim, "family": family,
+            "settled": bool(settle.get("settled")),
+            "transition_to": str(to), "row": bool(rows),
+            "pool": bool(pools)}
 
 
 # ------------------------------------------------------------- selection
@@ -523,13 +583,17 @@ def _check_s4(ws: Path, round_no: int, seed: int) -> dict:
 
 
 def _check_s5(round_no: int, seed: int, growth: dict | None) -> dict:
-    """S5: >=1 mint-claim and mint-oracle executed and cadence-run.
-    The detail carries machine-independent evidence only (ids, booleans,
-    counts — never a workspace-absolute path)."""
+    """S5: >=1 mint-claim and mint-oracle executed and cadence-run, and
+    the negative face landed a dead-end row in the sampler-read pools
+    (the growth-loop acceptance,
+    assertion three). The detail carries machine-independent
+    evidence only (ids, booleans, counts — never a workspace-absolute
+    path)."""
     minted: list[str] = []
     armed = False
     cad_reason = ""
     cad_counts: dict = {}
+    neg: dict = {}
     if growth:
         minted = [str(c) for c in
                   (growth.get("mint_claim") or {}).get("minted") or []]
@@ -537,11 +601,20 @@ def _check_s5(round_no: int, seed: int, growth: dict | None) -> dict:
         cad = growth.get("cadence") or {}
         cad_reason = str(cad.get("reason") or "")
         cad_counts = dict(cad.get("counts") or {})
+        neg = dict(growth.get("negative_pool") or {})
     ran = bool(cad_reason == "ok" and cad_counts)
-    return _row(round_no, seed, "S5", bool(minted) and armed and ran,
+    neg_ok = bool(neg.get("row")) and bool(neg.get("pool"))
+    return _row(round_no, seed, "S5",
+                bool(minted) and armed and ran and neg_ok,
                 {"mint_claim": minted, "mint_oracle_armed": armed,
                  "cadence_reason": cad_reason,
-                 "cadence_counts": cad_counts})
+                 "cadence_counts": cad_counts,
+                 "negative_pool": {"claim": str(neg.get("claim") or ""),
+                                   "family": str(neg.get("family") or ""),
+                                   "row": bool(neg.get("row")),
+                                   "pool": bool(neg.get("pool")),
+                                   "transition_to":
+                                       str(neg.get("transition_to") or "")}})
 
 
 def emit_checklist(ws: Path, round_no: int, seed: int, *,
@@ -691,7 +764,7 @@ def run_scenarios(unit: Path, out: Path, *, rounds: int = 2,
         else default_scenario(rounds)
     ws = seed_workspace(unit, out / f"ws-seed-{seed}")
     baseline = _cell_mass(ws)
-    growth = _growth_faces(ws, 1, faults)
+    growth = _growth_faces(ws, 1, faults, unit=unit, out=out)
     receipts = []
     for step in scenario:
         round_no = int(step.get("round") or 0)
