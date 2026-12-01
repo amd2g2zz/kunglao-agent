@@ -165,6 +165,27 @@ function findSnapshot(startDir) {
   return null;
 }
 
+// The chain HUD's data seam: the HUD reads ONLY the policy-state
+// projection (extended with the chain/workers/budget/health/activity
+// fields) — never a raw ledger. Same bounded walk as the snapshot.
+function findPolicyState(startDir) {
+  const start = resolve(startDir);
+  const childDirs = ['analysis_workspace', 'malware-analysis-workspace'];
+  for (const name of childDirs) {
+    const p = join(start, name, 'runs', 'policy-state.json');
+    if (existsSync(p)) return p;
+  }
+  let dir = start;
+  for (let i = 0; i < 4; i++) {
+    const p = join(dir, 'runs', 'policy-state.json');
+    if (existsSync(p)) return p;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return null;
+}
+
 // Sparkline of the last ~8 v_norm points (issue #142: momentum as shape).
 // Normalized within the window — the shape is the signal, not the level.
 function sparkline(vHist) {
@@ -494,6 +515,99 @@ function renderKunglao(snapPath, nowMs) {
   return parts.join(' ');
 }
 
+// The chain HUD: the FIXED one-line template over the
+// policy-state projection's B2 fields (the single data seam):
+//   ▶<claim> <w#> <age> │ R<n> s<k>/<total> │ BUD ▓▓▓░░ <p>% │ <flags>
+// Honest-rendering law: a projection aged past the snapshot liveness
+// policy renders DOWN; stale within policy renders the idle face (no
+// live bar, no fabricated progress); resolved health flags vanish; a
+// missing projection renders no segment at all. Density cap: this face
+// is ONE line segment group on the statusline's last line (pinned by
+// test); state rides the glyphs (▶ ✕ idle/down words), never color.
+function compactAge(ageS) {
+  const v = Math.max(0, Number(ageS) || 0);
+  if (v < 60) return `${Math.floor(v)}s`;
+  if (v < 3600) return `${Math.floor(v / 60)}m`;
+  if (v < 86400) return `${Math.floor(v / 3600)}h`;
+  return `${Math.floor(v / 86400)}d`;
+}
+
+function hudBudgetBar(pct) {
+  const p = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+  const filled = Math.round((p / 100) * 5);
+  const bar = '▓'.repeat(filled) + '░'.repeat(5 - filled);
+  return `BUD ${bar} ${p}%`;
+}
+
+function hudHealthFlags(health) {
+  if (!health || typeof health !== 'object') return [];
+  const flags = [];
+  const rej = health.reject;
+  if (rej && typeof rej === 'object' && Number(rej.n) > 0) {
+    const max = Number.isFinite(Number(rej.max)) && rej.max !== null
+      ? Number(rej.max)
+      : '?';
+    flags.push(`reject ${Number(rej.n)}/${max}`);
+  }
+  if (health.frozen) flags.push('FROZEN');
+  const censored = Array.isArray(health.censored) ? health.censored : [];
+  for (const cid of censored.slice(0, 3)) {
+    if (typeof cid === 'string' && cid) flags.push(`censor ${cid}`);
+  }
+  return flags;
+}
+
+function chainHud(projPath, nowMs) {
+  let proj;
+  try {
+    proj = JSON.parse(readFileSync(projPath, 'utf8'));
+  } catch {
+    return '';
+  }
+  if (!proj || typeof proj !== 'object') return '';
+  let mtime = 0;
+  try {
+    mtime = statSync(projPath).mtimeMs;
+  } catch {
+    return '';
+  }
+  const ageMs = Math.max(0, nowMs - mtime);
+  const claim = typeof proj.claim === 'string' && proj.claim
+    ? proj.claim : '?';
+  if (ageMs > T_DEAD_MS) return PALETTE.red(`▶${claim} chain DOWN`);
+  if (ageMs > T_IDLE_MS) return PALETTE.dim(`▶${claim} chain idle`);
+
+  const workers = proj.workers && typeof proj.workers === 'object'
+    ? proj.workers : null;
+  const chain = proj.chain && typeof proj.chain === 'object'
+    ? proj.chain : null;
+  const claimParts = [PALETTE.cyan(`▶${claim}`)];
+  if (workers && Number.isFinite(Number(workers.active))) {
+    claimParts.push(`w${Number(workers.active)}`);
+  }
+  if (chain && Number.isFinite(Number(chain.age_s))) {
+    claimParts.push(compactAge(chain.age_s));
+  }
+  let out = claimParts.join(' ');
+  const seg2 = [];
+  if (Number.isFinite(Number(proj.round)) && proj.round !== null) {
+    seg2.push(`R${Number(proj.round)}`);
+  }
+  if (chain && Number.isFinite(Number(chain.steps_done))) {
+    const plan = Array.isArray(chain.plan) ? chain.plan : [];
+    seg2.push(`s${Number(chain.steps_done)}${plan.length ? `/${plan.length}` : ''}`);
+  }
+  if (seg2.length) out += ` ${PALETTE.dim('│')} ${seg2.join(' ')}`;
+  const budget = proj.budget && typeof proj.budget === 'object'
+    ? proj.budget : null;
+  if (budget && Number.isFinite(Number(budget.pct)) && budget.pct !== null) {
+    out += ` ${PALETTE.dim('│')} ${PALETTE.amber(hudBudgetBar(budget.pct))}`;
+  }
+  const flags = hudHealthFlags(proj.health);
+  if (flags.length) out += ` ${PALETTE.dim('│')} ${PALETTE.red(flags.join(' '))}`;
+  return out;
+}
+
 function main() {
   const stdinText = readStdin();
   let hudOut = '';
@@ -517,16 +631,21 @@ function main() {
   })();
 
   const snapPath = findSnapshot(cwd);
+  const projPath = findPolicyState(cwd);
   const kunglaoSeg = snapPath ? renderKunglao(snapPath, NOW_MS) : '';
+  const chainSeg = projPath ? chainHud(projPath, NOW_MS) : '';
+  // one physical line: the snapshot chips + the chain HUD share the
+  // last line (the HUD density cap; Claude Code renders only it)
+  const tail = [kunglaoSeg, chainSeg].filter(Boolean).join(' ');
 
   const lines = hudOut.replace(/\n+$/, '').split('\n').filter((l) => l !== '');
-  if (!kunglaoSeg) {
+  if (!tail) {
     process.stdout.write(hudOut);
     return;
   }
   // kunglao metrics on their OWN last line (Claude Code renders only the
   // last statusline line); HUD lines stay above untouched.
-  lines.push(kunglaoSeg);
+  lines.push(tail);
   process.stdout.write(lines.join('\n') + '\n');
 }
 

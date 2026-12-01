@@ -560,10 +560,14 @@ def _kernel_faces(ws: Path, session_id: str = "",
     # AFTER the compose face so it reads the strategy object just versioned
     # (and the one in force when compose is caged); the systemMessage
     # envelope is the Claude Code field rendered in the transcript.
+    # Card B2: the envelope carries the chain narrative too (the pending
+    # chain-open / stage / settle lines + the settle snapshot at settle
+    # events, all throttled inside rl_digest) — a display-only addition
+    # inside this same cage; the decision line's rate limit is untouched.
     try:
         with scripts_on_path():
             import rl_digest
-            digest_line = rl_digest.emit(ws)
+            digest_line = rl_digest.emit_transcript(ws)
         if digest_line:
             print(json.dumps({"systemMessage": digest_line},
                              ensure_ascii=False))
