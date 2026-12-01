@@ -1143,7 +1143,7 @@ files:
   - src: scripts/runtime_switches.py
     dest: .claude/scripts/runtime_switches.py
     kind: scaffold
-    sha256: 104cfde7b7cf3879acf75728565ac138405e98a5dfd2f85414466860215a1b33
+    sha256: a1341be23f82dc42a4493240fe4ffbd9f3dbdeca87114cb1916f36f2bcf94c5b
   - src: scripts/scalar_settlement.py
     dest: .claude/scripts/scalar_settlement.py
     kind: scaffold
@@ -1428,6 +1428,10 @@ files:
     dest: .claude/scripts/rlvr/crystallize.py
     kind: scaffold
     sha256: 894dbb2a43ad01713a10a943c89ad2732ea39bda25d672c131c5ef70038d033b
+  - src: scripts/rlvr/dashboard.py
+    dest: .claude/scripts/rlvr/dashboard.py
+    kind: scaffold
+    sha256: f0257a61690ccd6669a209bbe995762aabce16afbf378567762de8f26f17c3bc
   - src: scripts/rlvr/deliverable_checker.py
     dest: .claude/scripts/rlvr/deliverable_checker.py
     kind: scaffold
