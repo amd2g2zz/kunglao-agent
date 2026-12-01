@@ -88,29 +88,4 @@ def test_quiet_treats_flag_arg_as_absent(tmp_path, monkeypatch):
 
 # ---------- the RC1 repro, end to end ---------------------------------------
 
-def _worktree_heartbeat_touch():
-    """Load THIS worktree's heartbeat_touch by path — the venv also
-    installs a packaged copy whose main() is an older shape, and the
-    pin is about THIS file's behavior."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location(
-        "heartbeat_touch_739", SCRIPTS / "heartbeat_touch.py")
-    mod = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    spec.loader.exec_module(mod)
-    return mod
 
-
-def test_heartbeat_touch_help_makes_no_directory(tmp_path, monkeypatch):
-    """The live RC1 bug: `heartbeat_touch --help` once created a literal
-    `--help/` workspace. Now it exits 2 with guidance and writes
-    nothing."""
-    mod = _worktree_heartbeat_touch()
-    plain = tmp_path / "plain"
-    plain.mkdir()
-    monkeypatch.chdir(plain)
-    with pytest.raises(SystemExit) as exc:
-        mod.main(["--help"])
-    assert exc.value.code == 2
-    assert not (plain / "--help").exists()
-    assert list(plain.iterdir()) == []            # nothing written at all

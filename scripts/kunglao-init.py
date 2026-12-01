@@ -2991,8 +2991,8 @@ def emit_activation_handoff(ws) -> int:
           "(or --set-active dispatch_gate,worker_pulse) — hooks stay "
           "dormant until this Phase-0 arm (default-inactive)")
     print(f"  2. arm the wake: python {el} {ws} register --session "
-          "<orchestrator-session> — a LIVE listener process IS the "
-          "liveness verdict (the loop dies with its process); re-register "
+          "<orchestrator-session> — a LIVE listener process is the "
+          "liveness evidence (the loop dies with its process); re-register "
           "at every analysis entry")
     return RC_OK
 

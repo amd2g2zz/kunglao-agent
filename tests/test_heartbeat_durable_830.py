@@ -127,15 +127,30 @@ def test_writers_append_sidecar(tmp_path):
     assert len(lines) == 1
     assert lines[0]["actor"] == "register"
     assert lines[0]["ts"].endswith("Z")
+    # second writer = the KEPT hooks twin (the scripts twin is retired):
+    # it runs with cwd = workspace and dedups its pulse against the
+    # newest sidecar row (60s window), so the register row is aged out
+    # first to let the hook pulse land.
     import subprocess
+    from datetime import datetime, timedelta, timezone
+    aged = []
+    for x in log.read_text(encoding="utf-8").splitlines():
+        if not x.strip():
+            continue
+        row = json.loads(x)
+        row["ts"] = (datetime.now(timezone.utc)
+                     - timedelta(seconds=120)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        aged.append(json.dumps(row))
+    log.write_text("\n".join(aged) + "\n", encoding="utf-8")
     proc = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "heartbeat_touch.py"), str(ws)],
-        capture_output=True, text=True, encoding="utf-8", errors="replace")
+        [sys.executable, str(ROOT / "hooks" / "heartbeat_touch.py")],
+        cwd=str(ws), capture_output=True, text=True, encoding="utf-8",
+        errors="replace")
     assert proc.returncode == 0, proc.stderr
     lines2 = [json.loads(x) for x in
               log.read_text(encoding="utf-8").splitlines() if x.strip()]
     assert len(lines2) == 2
-    assert lines2[1]["actor"] == "touch"
+    assert lines2[1]["actor"] == "hook"
 
 
 def test_gate_consumer_passes_log_path(tmp_path, now):

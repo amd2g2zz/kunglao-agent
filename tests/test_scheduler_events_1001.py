@@ -476,7 +476,10 @@ class TestWatcher:
         assert contract["once"] is True
         assert contract["may_start_rollout"] is False
         assert isinstance(contract["steps"], list) and contract["steps"]
-        assert "drain" in contract["prompt"].lower()
+        # the disable ruling: the prompt names the honest consumption
+        # state — no stage-1 consumer, no drain instruction
+        assert "no stage-1 consumer" in contract["prompt"].lower()
+        assert "drain" not in contract["prompt"].lower()
 
     def test_once_cli_emits_the_contract_to_stdout(self, ws, capsys):
         se.append(ws, se.KIND_DEADLINE_FIRED, claim="C-1")

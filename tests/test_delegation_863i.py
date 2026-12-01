@@ -214,7 +214,10 @@ K_RESIDUAL_PINS = {
     # .heartbeat.json to preserve it across the baseline rebuild.
     "rlvr/liveness": (2, 1),
     "infeasible_signal": (2, 2),
-    "mechanism_scheduler": (3, 0),
+    # (4, 0): the noop-breaker cluster moved in from the retired tick
+    # face and brought its state read (the _json.loads alias counts as
+    # a substring hit)
+    "mechanism_scheduler": (4, 0),
     "external_kicker": (2, 0),
     # the crystallization write-back: read faces delegate through
     # rlvr.marl/strategy_store; the one residual load is the revocation

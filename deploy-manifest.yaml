@@ -555,11 +555,11 @@ files:
   - src: scripts/event_loop.py
     dest: .claude/scripts/event_loop.py
     kind: scaffold
-    sha256: 914153c3eb59c06b7963e617c58138d09468d30507c3367c93e1042de672cc79
+    sha256: d20bcaa409a2997a8d5a874b9bba5678b4fdd44dab8071f77bdd7f20c12ea425
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
-    sha256: 44b187a2e2a6092c722dcabbff8365017f289efec05e19f7c8e1e6ace63f5d73
+    sha256: a87d7a73a1ebbeaab27c9f0b011744dcd5faa85f5e43db11126b558d374387f0
   - src: scripts/evidence_certify.py
     dest: .claude/scripts/evidence_certify.py
     kind: scaffold
@@ -743,7 +743,7 @@ files:
   - src: scripts/kunglao-init.py
     dest: .claude/scripts/kunglao-init.py
     kind: scaffold
-    sha256: 9b18edd1778e38d6124a4c663cdcbda7c182081f1f2d465c629945f70ca913ce
+    sha256: c042a1ca2f365d22beccfc24d5321c59dd422018b1e9870dbe9235ff0a3d8fdf
   - src: scripts/kunglao-monitor.py
     dest: .claude/scripts/kunglao-monitor.py
     kind: scaffold
@@ -1131,7 +1131,7 @@ files:
   - src: scripts/runtime_switches.py
     dest: .claude/scripts/runtime_switches.py
     kind: scaffold
-    sha256: b10b57c7dcbafbfe184d47c02df3ff0e83fadc7fac1c158f32e9507bc1da630e
+    sha256: 1271d205ffa082450ef146794982724895eda3cf3f3e6af82ad8d1f87ca5440d
   - src: scripts/scalar_settlement.py
     dest: .claude/scripts/scalar_settlement.py
     kind: scaffold

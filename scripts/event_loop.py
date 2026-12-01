@@ -959,8 +959,8 @@ class ThompsonPolicy:
     def legal(self, state: dict) -> list[str]:
         """The state-gated legality mask (mechanical conditions only).
         The slot count is the explicit dispatch-slot parameter (1..5)."""
-        slots = max(1, min(5, int(os.environ.get("KUNGLAO_DISPATCH_SLOTS",
-                                                 "1"))))
+        import runtime_switches
+        slots = max(1, min(5, runtime_switches.get_int("KUNGLAO_DISPATCH_SLOTS")))
         legal: list[str] = []
         if state.get("dispatchable", 0) > 0 and \
                 state.get("workers_active", 0) < slots:

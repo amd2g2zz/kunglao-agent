@@ -214,7 +214,6 @@ clis:
 router_subcommands:
   # kunglao.py unified entry point surface (each must answer --help with exit 0).
   - decide
-  - tick
   - verify
   - record
   - health
