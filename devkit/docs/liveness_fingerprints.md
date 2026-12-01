@@ -138,6 +138,16 @@ task row settles WITH polarity (task/oracle-red -> SETTLED_RED).
   never authors). The row proves the case bank GREW mid-run. Evidence: an
   `action=oracle_case_minted` row.
 
+## The judge capped bonus (WP-R7)
+
+- **judge-bonus-banked** — the judge capped-bonus face banks a passing
+  bonus (rlvr.judge_bonus.grade_bonus -> q_cells.observe_judge_bonus,
+  `credit_kind=judge_bonus`, keyed on the dispatch's arm_key; script
+  credit untouched, the bonus is the capped extra channel). Evidence: a
+  `q-cell-obs` row with `credit_kind: judge_bonus` in
+  runs/experience.jsonl — proves the extra-bonus channel pays in a real
+  run instead of only existing.
+
 ## The dark-modules faces (observability card, 2026-12-01)
 
 The four analysis-critical rlvr modules that imported no logging got

@@ -44,6 +44,7 @@ from . import incremental_reward
 from . import invariants
 from . import l1_planner
 from . import interruption
+from . import judge_bonus
 from . import key_freeze
 from . import l1_value
 from . import ledger
@@ -131,6 +132,7 @@ __all__ = [
     "incremental_reward",
     "invariants",
     "interruption",
+    "judge_bonus",
     "l1_planner",
     "key_freeze",
     "l1_value",

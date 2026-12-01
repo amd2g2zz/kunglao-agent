@@ -148,7 +148,14 @@ NATIVE_SCHEMAS: dict[str, tuple[str, ...]] = {
                   # write row (emitted by the eval_loop_runner face;
                   # pre-seeded so a dead face reads 0, never absent —
                   # the orphan-resolution precedent)
-                  "rollout-subskill-distill/1"),
+                  "rollout-subskill-distill/1",
+                  # the judge capped-bonus face (script-primary reward
+                  # + judge extra bonus): the per-grading telemetry row
+                  # (the saturation detector's only state) and the
+                  # saturation signal (the growth loop's mint-claim
+                  # trigger) — registered so a dead writer reads 0,
+                  # never absent
+                  "judge-bonus-grading/1", "judge-bonus-saturated/1"),
     # issue-1004 R2c: the posterior store's three populations (the
     # cross-task bank rows, the ws-local credit series, the DTS rows —
     # one stamp), the negative-knowledge rows, and the mined feature
