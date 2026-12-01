@@ -465,7 +465,7 @@ def _judge_bonus_line(ws: Path, claim: str | None) -> str:
     try:
         from rlvr import judge_bonus  # noqa: PLC0415 — the stub seam
         kind = judge_bonus.CREDIT_KIND_JUDGE_BONUS
-    except ImportError as exc:
+    except (ImportError, AttributeError) as exc:
         warn("rl_digest.judge_bonus_kind",
              f"the judge capped-bonus face is absent ({exc}) — the row "
              f"renders the explicit pending face")
