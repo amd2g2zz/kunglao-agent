@@ -214,11 +214,12 @@ class TestFixtureAndJoin:
 
     def test_tick_summary_join_is_explicit_while_pending(self, unit,
                                                          tmp_path):
-        """A silent join: while the tick-summary face has not
-        merged, the harness's join receipt must be the explicit pending
-        row (never a silent success, never a missing receipt)."""
+        """A silent join: the harness's join receipt must always be
+        explicit — the live row now that the tick-summary face has
+        merged (executed true/false, never silent), the explicit
+        pending row before that (never a silent success, never a
+        missing receipt)."""
         out = tmp_path / "run"
         run = mh.run_scenarios(unit, out, rounds=1)
         ts = run["rounds"][0]["tick_summary"]
-        assert ts == {"executed": False,
-                      "reason": "join-point-pending-#1117"}
+        assert ts == {"executed": True, "reason": ""}

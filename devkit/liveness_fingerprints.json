@@ -637,6 +637,54 @@
      "\"S1\""
     ]
    }
+  },
+  {
+   "id": "tick-summary-row",
+   "face": "the per-tick audit join row landed (scripts/tick_summary via convergence_check.decide / hooks/round_closure._kernel_faces / scripts/heartbeat_tick; a derived JOIN of the durable rows — never the primary record). Evidence: an action=tick_summary row in the unified stream",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "tick_summary"
+    },
+    "min": 1
+   }
+  },
+  {
+   "id": "dispatch-skipped-face",
+   "face": "a dispatch was refused at a gate and the skip was made loud at the moment it happened (worker_budget_sinks._reject — THE worker_budget gate-REJECT chokepoint — plus dispatch_gate's hard-reject tail; admission-class faces demote to WARN and reach no tail). Evidence: an action=dispatch_skipped row",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "dispatch_skipped"
+    },
+    "min": 1
+   }
+  },
+  {
+   "id": "promotion-refused-face",
+   "face": "a ->PROVEN transition attempt was refused by the register evidence gate (register_proven_gate.check_register_transitions — one row per refused claim; structural post-image refusals are different faces and land no row). Evidence: an action=promotion_refused row",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "promotion_refused"
+    },
+    "min": 1
+   }
+  },
+  {
+   "id": "register-mutated-face",
+   "face": "a claims-register write passed every gate and landed (write_guard register-carrier ALLOW face, next to the settlement leg; a BLOCKED write lands no row). Evidence: an action=register_mutated row",
+   "ledger": "runs/logs/latest",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "action": "register_mutated"
+    },
+    "min": 1
+   }
   }
  ]
 }
