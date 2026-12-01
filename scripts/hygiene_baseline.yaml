@@ -481,7 +481,7 @@ files:
   scripts/rlvr/step_ledger.py:
     r1: 7
   scripts/rlvr/strategy_store.py:
-    r1: 15
+    r1: 14
   scripts/rlvr/triples.py:
     r1: 3
   scripts/rlvr/winrate.py:

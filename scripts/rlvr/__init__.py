@@ -22,7 +22,9 @@ from . import compose
 from . import consolidated_ledger
 from . import belief
 from . import constants_ref
+from . import credit_keys
 from . import crystallize
+from . import dashboard
 from . import dispatch_reject
 from . import disposition
 from . import disposition_measure
@@ -44,6 +46,7 @@ from . import incremental_reward
 from . import invariants
 from . import l1_planner
 from . import interruption
+from . import judge_bonus
 from . import key_freeze
 from . import l1_value
 from . import ledger
@@ -93,6 +96,7 @@ from . import step_record
 from . import stopping
 from . import strategic_action
 from . import strategy_store
+from . import subskill_store
 from . import termination
 from . import timeout_triage
 from . import triples
@@ -110,6 +114,7 @@ __all__ = [
     "compose",
     "consolidated_ledger",
     "constants_ref",
+    "credit_keys",
     "crystallize",
     "deliverable_checker",
     "dispatch_reject",
@@ -131,6 +136,7 @@ __all__ = [
     "incremental_reward",
     "invariants",
     "interruption",
+    "judge_bonus",
     "l1_planner",
     "key_freeze",
     "l1_value",
@@ -160,9 +166,10 @@ __all__ = [
     "reward",
     "reward_signal",
     "review_windows",
+    "rollout_chain",
     "rollout_timer",
     "rollout_timer_host",
-    "rollout_chain",
+    "signal_guard",
     "route_ledger",
     "scalar",
     "settlement_wire",
@@ -175,6 +182,7 @@ __all__ = [
     "stopping",
     "strategic_action",
     "strategy_store",
+    "subskill_store",
     "termination",
     "timeout_triage",
     "triples",

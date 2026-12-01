@@ -175,11 +175,13 @@ def test_infra_outcome_not_booked_as_strategy(tmp_path, monkeypatch):
     ws_a = tmp_path / "ws-a"
     ws_a.mkdir()
     assert store.append_store_row(
-        ws_a, method_family="frida", status="BLOCKED", credit=0.0,
-        outcome_class="infra")["appended"]
+        ws_a, method_family="frida",
+        arm_key="frida|facts_snapshot|none|1", status="BLOCKED",
+        credit=0.0, outcome_class="infra")["appended"]
     assert store.append_store_row(
-        ws_a, method_family="frida", status="DISPATCHED", credit=1.0,
-        outcome_class="strategy")["appended"]
+        ws_a, method_family="frida",
+        arm_key="frida|facts_snapshot|none|1", status="DISPATCHED",
+        credit=1.0, outcome_class="strategy")["appended"]
     store_file = ws_a / "runs" / "posterior" / "knowledge-store.jsonl"
     row = json.loads(store_file.read_text(
         encoding="utf-8").splitlines()[0])

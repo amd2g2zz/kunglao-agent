@@ -115,7 +115,7 @@ def test_store_rows_carry_phi_delta_and_pools_apply_it(
         "fingerprint": "fp",
         "status": "TIMEOUT",
         "credit": 0.5,
-        "censored": True,
+        "censored": False,
         "facts_citing": 2,
         "propensity": 1.0,
         "phi_delta": 0.2,

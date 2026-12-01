@@ -316,8 +316,10 @@ Two live faces turn a run into something observable:
 **The statusline** — a one-line HUD while the agent runs: the semantic state
 glyph (`◈ analyzing` / `✖ DOWN`), claim progress `C 6/8`, current win rate,
 the sampler's top-ranked arm and its age, health dots, the active task chip,
-and a value sparkline. Stale-but-within-policy renders idle (truthful);
-beyond policy it renders DOWN.
+and a value sparkline. When a rollout chain is live it also renders the
+chain HUD (`▶<claim> <w#> <age> │ R<n> s<k>/<total> │ BUD ▓▓▓░░ <p>% │
+<health flags>`) off the policy-state projection. Stale-but-within-policy
+renders idle (truthful); beyond policy it renders DOWN.
 
 **The win-rate curve** — rolling pass rate over the settlement stream:
 

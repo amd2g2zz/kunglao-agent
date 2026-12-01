@@ -61,6 +61,7 @@ scripts/experience_triples.py (which stays a thin re-export adapter).
 from __future__ import annotations
 
 import csv
+import json
 from pathlib import Path
 
 
@@ -71,6 +72,18 @@ TRIPLES_REL = "runs/triples.csv"
 CSV_HEADER = ("grain", "rollout_id", "s_signature", "s_hash", "a_arm",
               "a_choices", "r", "r_source", "ts")
 Q_REPORT_SCHEMA = "q-report/1"
+
+#: the registered emit word for the regen face (observability only —
+#: one row per extract(): the extracted row count + drop counts per
+#: drop reason)
+REGEN_ACTION = "triples_regenerated"
+
+#: the emit actor for the regen face
+_EMIT_ACTOR = "rlvr.triples"
+
+#: the drop reason: the action half missing (the join-miss class — a
+#: settled row whose dispatch/episode arm never joined)
+DROP_A_ARM_EMPTY = "a_arm_empty"
 
 #: THE strategy-log read window (the issue-496 F4 bound, single source):
 #: the family file is append-only (no rewrite path), so the bound lives
@@ -122,22 +135,30 @@ def _strategy_arm_by_claim(ws) -> dict:
 
 def _round_rows(ws) -> list[dict]:
     """One row per settled round_credit rollout (rounds WITH credit — the
-    per-dispatch settlement the issue-379 face already wrote)."""
+    per-dispatch settlement the issue-379 face already wrote). The
+    action columns read the settlement's own key signals first (the
+    credit-key factory join — arm_key + method_choices); the strategy
+    telemetry join stays the fallback face for rows the settlement
+    never keyed."""
     arms = _strategy_arm_by_claim(ws)
     rows = []
     for row in rl.settled(ws, kind="round_credit"):
         st = row.get("settlement") or {}
+        signals = row.get("signals") or []
         rid = str(row.get("rollout_id") or "")
         dispatch_id = rid.split("/", 1)[1] if "/" in rid else rid
         try:
             r = float(st.get("reward") or 0.0)
         except (TypeError, ValueError):
             r = 0.0
+        a_arm = _last_signal(signals, "arm_key") \
+            or arms.get(dispatch_id, "")
+        choices = _last_signal(signals, "method_choices") or []
         rows.append({
             "grain": "round",
             "rollout_id": rid,
-            "a_arm": arms.get(dispatch_id, ""),
-            "a_choices": "",
+            "a_arm": str(a_arm or ""),
+            "a_choices": ";".join(str(c) for c in (choices or [])),
             "r": r,
             "r_source": "round_credit",
             "ts": str(st.get("settled_ts") or row.get("ts") or ""),
@@ -160,7 +181,8 @@ def _episode_rows(ws) -> list[dict]:
             arm = a.get("arm")
             choices = a.get("choices")
         if not arm:
-            arm = _last_signal(signals, "strategy_arm")
+            arm = _last_signal(signals, "arm_key") \
+                or _last_signal(signals, "strategy_arm")
         if not choices:
             choices = _last_signal(signals, "method_choices") or []
         if isinstance(tup, dict) and tup.get("r") is not None:
@@ -188,7 +210,10 @@ def _episode_rows(ws) -> list[dict]:
 def extract(ws) -> dict:
     """Regenerate runs/triples.csv from the ledger (the system of record).
     Round rows first (append order), then episode rows. Returns
-    {"rows", "path", "s_signature", "s_hash"}."""
+    {"rows", "path", "s_signature", "s_hash"}. One ``triples_regenerated``
+    row lands after the write with the extracted row count and the drop
+    counts per drop reason (the a_arm-empty join-miss class is counted,
+    not swallowed). Fail-open: a logging failure never changes the CSV."""
     from rlvr import state as ssig  # the package face (issue 420 Phase 2)
     ws = Path(ws)
     snap = ssig.snapshot(ws)
@@ -204,8 +229,30 @@ def extract(ws) -> dict:
             writer.writerow([row["grain"], row["rollout_id"], sig,
                              sig_hash, row["a_arm"], row["a_choices"],
                              row["r"], row["r_source"], row["ts"]])
+    _emit_regen(ws, rows=rows, path=p)
     return {"rows": len(rows), "path": str(p),
             "s_signature": sig, "s_hash": sig_hash}
+
+
+def _emit_regen(ws, *, rows: list[dict], path: Path) -> None:
+    """The regen emit face. Fail-open: a logging failure never changes
+    the derived view."""
+    dropped: dict[str, int] = {}
+    for row in rows:
+        if not str(row.get("a_arm") or "").strip():
+            dropped[DROP_A_ARM_EMPTY] = dropped.get(DROP_A_ARM_EMPTY, 0) + 1
+    detail = {"rows": len(rows), "dropped": dropped}
+    try:
+        import kunglao_log  # noqa: PLC0415 — lazy: keeps the module import-light
+
+        kunglao_log.emit(ws, _EMIT_ACTOR, REGEN_ACTION,
+                         artifact=TRIPLES_REL,
+                         detail=json.dumps(detail, sort_keys=True,
+                                           ensure_ascii=False))
+    except Exception as exc:  # noqa: BLE001 — never breaks the regen
+        from kunglao_log import warn  # noqa: PLC0415
+
+        warn(_EMIT_ACTOR, f"{REGEN_ACTION} emit failed: {exc}")
 
 
 def read_csv(ws) -> list[dict]:

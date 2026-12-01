@@ -188,6 +188,8 @@ _ENTRIES: tuple[tuple, ...] = (
      "scripts/eval_dataset.py", "operator-local eval corpus root"),
     ("KUNGLAO_PLAYBOOK_ROOT", "str", "", "ops", "operator",
      "scripts/rlvr/family_playbook.py", "family playbook root override"),
+    ("KUNGLAO_SUBSKILL_ROOT", "str", "", "ops", "operator",
+     "scripts/rlvr/subskill_store.py", "family sub-skill root override"),
     ("KUNGLAO_MODEL", "str", "", "ops", "operator",
      "scripts/rlvr/meta_arms.py", "model identity for the env fingerprint"),
     ("ANTHROPIC_MODEL", "str", "", "ops", "operator",

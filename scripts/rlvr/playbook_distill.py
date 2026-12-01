@@ -15,7 +15,16 @@ timeout, non-JSON output, malformed entries, zero gated ops — returns
 ``{"applied": False, "patch": [], ...}`` with ONE loud stderr warn and
 leaves the playbook file byte-untouched. Never a crash, never a
 half-applied patch (the new file is built in memory and written once;
-scripts/rlvr/family_playbook.save is the only writer).
+scripts/rlvr/family_playbook.save is the only writer). THE SUB-SKILL
+FACE (Card C): with ``subskill=True`` the SAME call's output may carry
+per-op ``target`` fields ("playbook" default / "subskill"); the shares
+split BEFORE the gate, each gates against its OWN store's sections,
+and the sub-skill share passes the admission funnel
+(rlvr/subskill_store.apply_admitted — >=2 independent settled
+observations, family-grain novelty). NO extra frozen-model call: the
+per-terminal budget stays ONE (the distillation frequency restraint is
+HARD); ``subskill`` is an additive result key, playbook keys keep
+their semantics.
 
 THE MECHANICAL GATE (no learned judge — the model proposes, arithmetic
 disposes):
@@ -57,9 +66,17 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rlvr import family_playbook as fpb  # noqa: E402
+from rlvr import subskill_store as ss  # noqa: E402
 
 #: the structured patch vocabulary
 PATCH_OPS = ("add", "modify", "retire")
+
+#: the optional per-op routing field of the output contract: absent (or
+#: any other value) keeps the op a PLAYBOOK op; "subskill" routes it to
+#: the family sub-skill store (Card C). The split happens BEFORE the
+#: gate and each share gates against ITS OWN store's sections.
+TARGET_PLAYBOOK = "playbook"
+TARGET_SUBSKILL = "subskill"
 
 #: the executor's wall cap (a hang is an infra fault -> fail-closed)
 DISTILL_WALL_CAP_S = 600.0
@@ -179,7 +196,10 @@ def build_prompt(ws, family: str, playbook_text: str,
         "Rules: add/modify MUST cite at least one real path from the "
         "TERMINAL MATERIAL; retire needs no text or refs; modify and "
         "retire address an entry by its exact situation heading; every "
-        "ref must be a path that exists in the workspace listed above.")
+        "ref must be a path that exists in the workspace listed above. "
+        "The optional \"target\" field (\"playbook\" default, or "
+        "\"subskill\") routes an op to the family sub-skill store "
+        "instead; ops without target stay playbook ops.")
 
 
 # ---- parse + the mechanical gate --------------------------------------------
@@ -315,26 +335,86 @@ def apply_patch(doc: fpb.PlaybookDoc,
 
 
 # ---- the registered seam ----------------------------------------------------
+def _apply_playbook(doc: fpb.PlaybookDoc, gated: list[dict], path: Path,
+                    budget: int, result: dict) -> None:
+    """The playbook share's canonical write: apply, cull, save ONCE.
+    No-op when the share is empty (the file stays byte-untouched)."""
+    if not gated:
+        return
+    merged = apply_patch(doc, gated)
+    fitted, culled = fpb.fit_budget(merged, budget)
+    result["culled"] = culled
+    fpb.save(fitted, path)
+    result["applied"] = True
+    result["patch"] = gated
+
+
+def _subskill_face(patch: list[dict], ws, family: str,
+                   sub_result: dict) -> tuple[list[dict], bool]:
+    """The sub-skill share of ONE call's patch (Card C): split by the
+    optional ``target`` field, gate the share against the SUB-SKILL
+    store's own sections, then run the admission funnel. Mutates
+    ``sub_result`` (dropped / observations / applied / patch / held).
+    Returns (playbook share, whether any sub-skill op is gate-clean)."""
+    raw_ss = [e for e in patch if e.get("target") == TARGET_SUBSKILL]
+    raw_pb = [e for e in patch if e.get("target") != TARGET_SUBSKILL]
+    ss_doc = ss.load_family(str(family)) \
+        if ss.subskill_path(str(family)) is not None else None
+    gated_ss, dropped_ss = gate_patch(
+        raw_ss, ws, ss_doc if ss_doc is not None else fpb.PlaybookDoc(
+            family=str(family), title=""))
+    sub_result["dropped"] = len(dropped_ss)
+    sub_result["observations"] = ss.observation_count(str(family))
+    if gated_ss:
+        ss_out = ss.apply_admitted(gated_ss, str(family))
+        sub_result["applied"] = ss_out["applied"]
+        sub_result["patch"] = ss_out["patch"]
+        sub_result["held"] = ss_out["held"]
+        sub_result["observations"] = ss_out["observations"]
+    return raw_pb, bool(gated_ss)
+
+
 def distill(ws, family: str, playbook_path: Path | None = None,
             *, executor: Executor | None = None,
-            budget: int = fpb.DEFAULT_LINE_BUDGET) -> dict:
+            budget: int = fpb.DEFAULT_LINE_BUDGET,
+            subskill: bool = False) -> dict:
     """THE terminal distillation call: one frozen-model call -> gated
     patch -> canonical playbook write.
 
-    Returns a summary dict — ``applied`` (the file was rewritten),
-    ``patch`` (the gated ops applied; [] on ANY failure), ``reason``
-    (machine-readable), ``dropped`` / ``culled`` (gate + capacity
-    counts), ``calls`` (model calls spent: 0 or 1 — the cost contract).
-    Fail-closed: every fault below warns loudly on stderr and leaves
-    the playbook file byte-untouched."""
+    ``subskill=True`` (Card C) arms the sub-skill face WITHOUT adding a
+    call: the SAME call's output array may carry per-op ``target``
+    fields; the shares split BEFORE the gate and each gates against its
+    own store's sections; the sub-skill share additionally passes the
+    admission funnel (subskill_store.apply_admitted — the >=2
+    independent settled observations floor, family-grain novelty). The
+    terminal itself is recorded as one observation of the family
+    (record-then-count: the distilled terminal counts as an
+    observation). The result doc carries ONE additive key ``subskill``
+    = {"armed", "applied", "patch", "dropped", "held", "observations"}
+    whenever the face is armed; every pre-existing key keeps its
+    semantics (``applied``/``patch`` stay the PLAYBOOK face).
+
+    Returns a summary dict — ``applied`` (the playbook file was
+    rewritten), ``patch`` (the gated playbook ops applied; [] on ANY
+    failure), ``reason`` (machine-readable; "" when there was simply no
+    playbook share), ``dropped`` / ``culled`` (gate + capacity counts),
+    ``calls`` (model calls spent: 0 or 1 — the cost contract). Fail-
+    closed: every fault below warns loudly on stderr and leaves BOTH
+    store files byte-untouched."""
     ws = Path(ws)
     executor = executor or default_executor
     path = playbook_path or fpb.playbook_path(family)
     result: dict = {"applied": False, "patch": [], "reason": "",
                     "dropped": 0, "culled": 0, "calls": 0}
+    sub_result: dict | None = (
+        {"armed": True, "applied": False, "patch": [], "dropped": 0,
+         "held": "", "observations": 0} if subskill else None)
 
     def fail(reason: str) -> dict:
         result["reason"] = reason
+        if sub_result is not None:
+            sub_result["observations"] = ss.observation_count(str(family))
+            result["subskill"] = dict(sub_result)
         _warn(f"{family}: {reason} — playbook left unchanged")
         return result
 
@@ -351,6 +431,10 @@ def distill(ws, family: str, playbook_path: Path | None = None,
     material = collect_material(ws)
     if not material:
         return fail("no-terminal-material")
+    if sub_result is not None:
+        # the settled terminal itself is ONE observation of the family
+        # (record-then-count: it counts toward the admission floor)
+        ss.record_observation(str(family), ws)
     # the cost contract counts the ATTEMPT: a spent-but-faulted call is
     # real money — calls=1 from the moment the executor is invoked
     result["calls"] = 1
@@ -366,15 +450,21 @@ def distill(ws, family: str, playbook_path: Path | None = None,
     except (ValueError, json.JSONDecodeError) as exc:
         return fail(f"parse-fault:{type(exc).__name__}:"
                     f"{str(exc)[:200]}")
-    gated, dropped = gate_patch(patch, ws, current)
-    result["dropped"] = len(dropped)
-    if not gated:
+    # the contract split: the sub-skill share gates against ITS OWN
+    # store's sections (a sub-skill modify must address the SUB-SKILL
+    # file); the playbook share gates against the playbook as before
+    has_ss = False
+    if sub_result is not None:
+        raw_pb, has_ss = _subskill_face(patch, ws, str(family), sub_result)
+    else:
+        raw_pb = patch
+    gated_pb, dropped_pb = gate_patch(raw_pb, ws, current)
+    result["dropped"] = len(dropped_pb)
+    if not gated_pb and not has_ss:
         return fail("no-gated-ops")
-    merged = apply_patch(current, gated)
-    fitted, culled = fpb.fit_budget(merged, budget)
-    result["culled"] = culled
-    fpb.save(fitted, path)
-    result.update({"applied": True, "patch": gated})
+    _apply_playbook(current, gated_pb, path, budget, result)
+    if sub_result is not None:
+        result["subskill"] = dict(sub_result)
     return result
 
 

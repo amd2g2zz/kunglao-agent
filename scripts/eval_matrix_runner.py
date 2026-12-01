@@ -119,6 +119,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -593,11 +594,53 @@ def child_argv(plan: RunPlan, *, budget_usd: float, wall_cap_s: float,
 
 # ---- store materialization ------------------------------------------------
 
+#: the warm-source admissible-row floor. A warm claim needs enough
+#: rows that survive the child's own read + admission faces that the
+#: LAMBDA-tempered anchor is signal, not noise: the machine-wide store
+#: search over the machine's production stores measured the largest at 2
+#: admissible rows, folding to ~0.075 anchor pseudo-mass — enough to
+#: LOWER the posterior mean, never to lift it — and every other store
+#: on the machine read 0. Below the floor a "warm" arm is cold with a
+#: warm label, and the B4-B3 comparison reads a null as "learning does
+#: not help". The count is the child's own admission face
+#: (``strategy_store.warm_row_exclusion_reason``), never a raw line
+#: count.
+WARM_ADMISSIBLE_FLOOR = 4
+
+
+def _admissible_warm_rows(warm_source: Path) -> int:
+    """The child's own admission face, as a count: the staged store file
+    (top level — the materialization layout) is loaded through the REAL
+    read face (``strategy_store.load_rows`` over a temp workspace whose
+    store root holds the same bytes — the load the child itself
+    performs) and only rows surviving the warm admission predicate
+    count. An unreadable read face refuses (the count is unknowable,
+    never assumed zero)."""
+    try:
+        from rlvr import strategy_store as _ss  # noqa: PLC0415 — lazy
+        with tempfile.TemporaryDirectory(prefix="warm-adm-") as td:
+            probe = Path(td) / "ws"
+            (probe / "runs" / "posterior").mkdir(parents=True)
+            shutil.copy2(Path(warm_source) / FAMILY_STORE_FILE,
+                         probe / "runs" / "posterior" / FAMILY_STORE_FILE)
+            rows = _ss.load_rows(probe)
+        return sum(1 for r in rows
+                   if isinstance(r, dict)
+                   and _ss.warm_row_exclusion_reason(r) is None)
+    except Exception as exc:  # noqa: BLE001 — refuse, never guess
+        raise ConfigError(
+            f"warm store source unreadable through the read face "
+            f"({type(exc).__name__}: {exc}): {warm_source}") from exc
+
+
 def warm_source_fault(plan: RunPlan, warm_source: Path | None) -> str | None:
     """Why a warm arm cannot honestly launch with this source (None = no
     fault). Shared by the dry-run face (predict the refusal) and the
     materializer (enforce it) — the dry-run's shape and the launch's
-    behavior can never disagree."""
+    behavior can never disagree. Existence alone is not a warm claim:
+    the source must hold ``WARM_ADMISSIBLE_FLOOR`` rows that survive
+    the child's own read + admission faces (an unsealed-only store
+    launches a cold arm with a warm label)."""
     if plan.store_kind != "warm":
         return None
     if warm_source is None:
@@ -607,6 +650,15 @@ def warm_source_fault(plan: RunPlan, warm_source: Path | None) -> str | None:
     if not (Path(warm_source) / FAMILY_STORE_FILE).is_file():
         return (f"warm store source has no {FAMILY_STORE_FILE}: "
                 f"{warm_source}")
+    try:
+        admissible = _admissible_warm_rows(Path(warm_source))
+    except ConfigError as exc:
+        return str(exc)
+    if admissible < WARM_ADMISSIBLE_FLOOR:
+        return (f"warm store source holds only {admissible} admissible "
+                f"rows (floor {WARM_ADMISSIBLE_FLOOR}, read through the "
+                f"child's own admission face): {warm_source} — the warm "
+                "claim would be noise, refusing")
     return None
 
 

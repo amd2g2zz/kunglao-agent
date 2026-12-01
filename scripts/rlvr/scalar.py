@@ -846,6 +846,17 @@ def settle_round_credit(ws, dispatches: list[dict], artifacts: list[dict],
                               "demoted": len(row["demoted"]),
                               "waste": row["waste"]},
                     "ts": ts_row}]
+        # the credit-key factory join: the dispatch row's arm_key rides
+        # the LEDGER row (an arm_key + method_choices signal, plus the
+        # explicit witness pair in the settlement doc) — the triples
+        # extractor's action columns read this face, and the lint
+        # refuses a settlement that silently dropped a key its dispatch
+        # carried. A missed join is the explicit none-witness (the
+        # honest gap, never a fabricated key); legacy rows (no witness)
+        # stay byte-identical.
+        from rlvr import credit_keys as _ck  # noqa: PLC0415 — lazy sibling
+        row_key = _ck.dispatch_row_key(ws, str(row["dispatch_id"]))
+        signals.extend(_ck.key_signals(row_key, ts_row))
         rec = rl.record(ws, kind=KIND_ROUND_CREDIT,
                         anchor=str(row["dispatch_id"]), signals=signals,
                         ts=ts_row,  # identity ts == signal ts on first write
@@ -869,6 +880,7 @@ def settle_round_credit(ws, dispatches: list[dict], artifacts: list[dict],
                       # kind's rail and reports the exclusion.
                       "reward_rail": rl.REWARD_RAIL_PROVENANCE,
                       "credit_units": row["r"],
+                      **_ck.settlement_witness(row_key),
                       "evidence_refs": [
                           f"creator:{row['dispatch_id']}"] + [
                           f"credited:{aid}" for aid in row["credited"]] + [

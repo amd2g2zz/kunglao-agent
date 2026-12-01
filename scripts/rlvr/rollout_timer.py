@@ -19,9 +19,14 @@ Budget semantics::
     coeff  = clamp(coeff_before x factor, 0.5, 4.0)
 
 The policy helpers are pure (no clock, no I/O); callers pass ``now``.
+
+The budget lifecycle is loud (observability only): arm / fire / cancel
+each leave one registered emit row carrying the claim and the remaining
+budget; a logging failure never changes a timer state.
 """
 from __future__ import annotations
 
+import json
 import math
 import os
 import statistics
@@ -36,6 +41,15 @@ from . import consolidated_ledger
 #: the row stamps (registered in consolidated_ledger.NATIVE_SCHEMAS)
 TIMER_SCHEMA = "rollout-timer/1"
 BUDGET_SCHEMA = "rollout-budget/1"
+
+#: the registered emit words for the budget faces (observability only,
+#: one word per face: start / expiry / early retire)
+BUDGET_ARMED_ACTION = "rollout_budget_armed"
+BUDGET_EXPIRED_ACTION = "rollout_budget_expired"
+BUDGET_CANCELED_ACTION = "rollout_budget_canceled"
+
+#: the emit actor for the budget faces
+_EMIT_ACTOR = "rlvr.rollout_timer"
 
 #: the policy identity carried by every row
 POLICY_REF = "rollout-timer-policy/1"
@@ -424,6 +438,22 @@ def _append(ws, row: dict) -> None:
             f"(rollout {row.get('rollout_id')!r})")
 
 
+def _emit_budget(ws, action: str, claim: str, detail: dict) -> None:
+    """One loud budget-face row (observability only). Fail-open: a
+    logging failure never changes a timer state — the envelope mirrors
+    the rlvr fail-open posture."""
+    try:
+        import kunglao_log  # noqa: PLC0415 — lazy: keeps the module import-light
+
+        kunglao_log.emit(ws, _EMIT_ACTOR, action, claim=claim,
+                         detail=json.dumps(detail, sort_keys=True,
+                                           ensure_ascii=False))
+    except Exception as exc:  # noqa: BLE001 — never breaks the timer
+        from kunglao_log import warn  # noqa: PLC0415
+
+        warn(_EMIT_ACTOR, f"{action} emit failed: {exc}")
+
+
 @contextmanager
 def _timer_lock(ws):
     """Serialize one workspace's read-check-append sequences.
@@ -508,6 +538,14 @@ def arm(ws, rollout_id, *, claim, kind, difficulty, now,
             "policy_ref": POLICY_REF,
         }
         _append(ws, row)
+    _emit_budget(ws, BUDGET_ARMED_ACTION, claim, {
+        "rollout_id": rollout_id,
+        "budget_min": row["budget_min"],
+        "remaining_min": row["budget_min"],
+        "base_min": row["base_min"],
+        "coeff": row["coeff"],
+        "deadline_ts": row["deadline_ts"],
+    })
     return {"row": row, "wake": _wake_contract(row), "idempotent": False}
 
 
@@ -528,8 +566,23 @@ def cancel(ws, rollout_id, *, now, reason) -> dict:
         row = {**state, "state": "canceled", "canceled_ts": when,
                "cancel_reason": reason}
         _append(ws, row)
-        return {"row": _fold_timer(ws, rollout_id), "canceled": True,
-                "idempotent": False}
+    budget = state.get("budget_min")
+    elapsed_min = 0.0
+    if _is_number(budget):
+        armed = state.get("armed_ts")
+        if isinstance(armed, str) and armed:
+            elapsed_min = max(
+                (_utc(now) - _parse_ts(armed)).total_seconds() / 60.0, 0.0)
+        remaining = round(max(float(budget) - elapsed_min, 0.0), 6)
+    else:
+        remaining = None
+    _emit_budget(ws, BUDGET_CANCELED_ACTION, str(state.get("claim") or ""),
+                 {"rollout_id": rollout_id,
+                  "cancel_reason": reason,
+                  "budget_min": budget,
+                  "remaining_min": remaining})
+    return {"row": _fold_timer(ws, rollout_id), "canceled": True,
+            "idempotent": False}
 
 
 def fire(ws, rollout_id, *, now) -> dict:
@@ -559,8 +612,14 @@ def fire(ws, rollout_id, *, now) -> dict:
                "excluded_from_strategy_learning": True}
         _append(ws, row)
         folded = _fold_timer(ws, rollout_id)
-        return {"fired": True, "row": folded,
-                "contract": _stop_contract(folded), "idempotent": False}
+    _emit_budget(ws, BUDGET_EXPIRED_ACTION, str(state.get("claim") or ""),
+                 {"rollout_id": rollout_id,
+                  "budget_min": state.get("budget_min"),
+                  "remaining_min": 0.0,
+                  "deadline_ts": state.get("deadline_ts"),
+                  "stop_reason": STOP_REASON_DEADLINE})
+    return {"fired": True, "row": folded,
+            "contract": _stop_contract(folded), "idempotent": False}
 
 
 def learn(ws, rollout_id, *, actual_min, completed, outcome) -> dict:

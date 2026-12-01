@@ -138,6 +138,57 @@ task row settles WITH polarity (task/oracle-red -> SETTLED_RED).
   never authors). The row proves the case bank GREW mid-run. Evidence: an
   `action=oracle_case_minted` row.
 
+## The mock-round gate instrument (rc4, 2026-12-01)
+
+- **mock-round-checklist** — the mock-round harness's S1-S5 checklist
+  emitter (scripts/mock_round_harness.py, the rc4 release-gate
+  instrument): after each driven round ONE `round-verdict/1` doc lands
+  in `runs/round-verdict/` (five criteria rows, seed + round stamped,
+  machine-independent evidence only). The F1-F4 fault rounds and the
+  ablation pair record the same rows, so the gate's PASS/FAIL evidence
+  is durable and the instrument is provably not decorative. Evidence:
+  a `runs/round-verdict/round-*.json` doc carrying `round-verdict/1`
+  and the `S1` criterion row.
+
+## The judge capped bonus (WP-R7)
+
+- **judge-bonus-banked** — the judge capped-bonus face banks a passing
+  bonus (rlvr.judge_bonus.grade_bonus -> q_cells.observe_judge_bonus,
+  `credit_kind=judge_bonus`, keyed on the dispatch's arm_key; script
+  credit untouched, the bonus is the capped extra channel). Evidence: a
+  `q-cell-obs` row with `credit_kind: judge_bonus` in
+  runs/experience.jsonl — proves the extra-bonus channel pays in a real
+  run instead of only existing.
+
+## The dark-modules faces (observability card, 2026-12-01)
+
+The four analysis-critical rlvr modules that imported no logging got
+decision-point emit faces (additive only — a logging failure never
+changes a score, a timer state, a slot decision, or the triples CSV):
+
+- **blind-settlement-ruled** — one row per blind settlement ruling
+  (`settlement_ruled`, scripts/rlvr/settlement_scorer.settle_blind):
+  the verdict tier (the rail class), the deterministic check states
+  (citation wall / oracle lock / anti-surrender floor / rail clamp),
+  the settler identity, and — on a refusal — WHICH rail stopped it
+  (`matched_rule`: blind_gate / cost_binding / citation_wall /
+  verdict_doc / ledger_write). Evidence: an `action=settlement_ruled`
+  row.
+- **rollout-budget-armed / -expired / -canceled** — the rollout timer's
+  three budget faces (scripts/rlvr/rollout_timer arm / fire / cancel);
+  every row carries the claim and the remaining budget, so the
+  historical burn-to-budget death is one-grep diagnosable. Evidence:
+  an `action=rollout_budget_*` row.
+- **pool-slot-decision** — the pool scheduler's `select_batch` leaves
+  one `slot_decision` row per call with a workspace: granted /
+  occupied / queued counts plus each refusal's reason (deps_unmet /
+  tool_in_flight / serial_tier_blocked). Without a workspace the face
+  stays the pure selection. Evidence: an `action=slot_decision` row.
+- **triples-regen-observed** — the triples read view leaves one
+  `triples_regenerated` row per extract(): extracted row count and
+  drop counts per reason (the a_arm-empty join-miss class is counted,
+  not swallowed). Evidence: an `action=triples_regenerated` row.
+
 ## The per-tick audit join family (2026-12-01)
 
 Four fingerprints cover the tick-summary observability slice — the
