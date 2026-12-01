@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -154,11 +155,16 @@ def mint(ws, doc, *, actor: str = "orchestrator") -> dict:
     return {"armed": True, "path": str(target)}
 
 
-def tempfile_staging(ws, cid: str) -> str:
+def tempfile_staging(ws: Path, cid: str) -> str:
     """A staging path OUTSIDE the bank (a refused doc must never be
-    visible to a concurrent load_cases)."""
+    visible to a concurrent load_cases). Unique per process and per
+    call: two concurrent mints of one case id never share a staged
+    name, so one mint's write/unlink window can neither clobber nor
+    unlink another mint's doc mid-admission."""
     import tempfile
-    return str(Path(tempfile.gettempdir()) / f"kunglao-case-stage-{cid}.yaml")
+    from uuid import uuid4
+    return str(Path(tempfile.gettempdir()) / (
+        f"kunglao-case-stage-{cid}.{os.getpid()}.{uuid4().hex[:8]}.yaml"))
 
 
 def main(argv: list[str] | None = None) -> int:

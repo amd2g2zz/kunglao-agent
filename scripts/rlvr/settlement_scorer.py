@@ -52,6 +52,7 @@ consumes it — a re-run cannot double-bill).
 """
 from __future__ import annotations
 
+import json
 import posixpath
 from pathlib import Path
 
@@ -66,6 +67,20 @@ SETTLEMENT_INPUT_SCHEMA = "blind-settlement-input/1"
 #: the settle act's action_type: its launch stash namespace (and the
 #: cost row's identity) stays scoped away from dispatch/verify stashes
 SETTLE_ACTION_TYPE = "settle"
+
+#: the registered emit word for the ruling face — one row per
+#: settle_blind ruling, settled or refused (observability only)
+RULING_ACTION = "settlement_ruled"
+
+#: the refusal-rail vocabulary: WHICH deterministic rail stopped the
+#: ruling (blind gate before the validator; cost binding before the
+#: ledger; citation wall / verdict-doc shape inside the validator; the
+#: ledger write itself on a duplicate or missing rollout)
+RAIL_BLIND_GATE = "blind_gate"
+RAIL_COST_BINDING = "cost_binding"
+RAIL_CITATION_WALL = "citation_wall"
+RAIL_VERDICT_DOC = "verdict_doc"
+RAIL_LEDGER_WRITE = "ledger_write"
 
 #: excluded faces — mirrored from hooks/rt_read_barrier.py's deny list
 #: (ACT-side there, doc-side here; cross-pin: test_blind_settlement_687)
@@ -313,6 +328,67 @@ def record_settler_cost(ws, claim, *, tokens=0.0, seconds=0.0,
     return None
 
 
+def _refusal_rail(reason, validation) -> str:
+    """WHICH rail stopped the ruling, from the validator stack's own
+    result: citation-wall errors first, any other validator error next,
+    otherwise the ledger write face (duplicate / unknown rollout)."""
+    errors = [str(e) for e in ((validation or {}).get("errors") or [])]
+    if any("unresolved citations" in e for e in errors):
+        return RAIL_CITATION_WALL
+    if errors:
+        return RAIL_VERDICT_DOC
+    return RAIL_LEDGER_WRITE
+
+
+def _emit_ruling(ws, input_doc, *, settled: bool, reason, refusal_rail,
+                 validation=None) -> None:
+    """One loud row per settlement ruling (observability only).
+
+    The verdict tier (the rail class), the deterministic check states,
+    the settler identity and the refusal reason ride the detail JSON;
+    a refusal also names its rail in ``matched_rule``. Fail-open: a
+    logging failure never changes a score (the envelope mirrors the
+    rlvr fail-open posture; a missing workspace emits nothing)."""
+    if ws is None:
+        return
+    doc = input_doc if isinstance(input_doc, dict) else {}
+    if validation is None:
+        citation_wall = "not_reached"
+    elif any("unresolved citations" in str(e)
+             for e in (validation.get("errors") or [])):
+        citation_wall = "fail"
+    else:
+        citation_wall = "pass"
+    detail = {
+        "settled": bool(settled),
+        "tier": validation.get("tier") if validation else None,
+        "reward": validation.get("reward") if validation else None,
+        "identity": str(doc.get("identity") or ""),
+        "citation_wall": citation_wall,
+        "oracle_locked": bool(validation.get("locked")) if validation
+        else False,
+        "anti_surrender_floor": bool(validation.get("floor_applied"))
+        if validation else False,
+        "rail_clamped": bool(validation.get("capped")) if validation
+        else False,
+        "reason": str(reason) if reason else None,
+        "refusal_rail": refusal_rail,
+    }
+    try:
+        import kunglao_log  # noqa: PLC0415 — lazy: keeps the module import-light
+
+        kunglao_log.emit(ws, "rlvr.settlement_scorer", RULING_ACTION,
+                         claim=str(doc.get("claim") or "") or None,
+                         matched_rule=refusal_rail,
+                         detail=json.dumps(detail, sort_keys=True,
+                                           ensure_ascii=False))
+    except Exception as exc:  # noqa: BLE001 — never breaks the ruling
+        from kunglao_log import warn  # noqa: PLC0415
+
+        warn("rlvr.settlement_scorer",
+             f"{RULING_ACTION} emit failed: {exc}")
+
+
 def settle_blind(ws, rollout_id, verdict_doc, *, input_doc,
                  oracle_verdict, has_reproducible_evidence,
                  claim="", cost_tokens=0.0, cost_seconds=0.0,
@@ -327,16 +403,23 @@ def settle_blind(ws, rollout_id, verdict_doc, *, input_doc,
     the row's outcome names the result (SUCCESS iff the ledger row
     landed, SETTLE-DENIED otherwise) and ``attempt_id`` keeps the
     stale-attempt guard usable. Cost without a claim, and a missing
-    workspace, refuse loudly. Never raises on contract violations."""
+    workspace, refuse loudly. Never raises on contract violations. Every
+    ruling lands one ``settlement_ruled`` row (the refusal names its
+    rail)."""
     if ws is None:
+        # no workspace, no ledger to log into — the refusal stands alone
         return {"settled": False, "reason": "input: workspace required"}
     gate = check_blind_input(input_doc)
     if not gate["ok"]:
+        _emit_ruling(ws, input_doc, settled=False, reason=gate["reason"],
+                     refusal_rail=RAIL_BLIND_GATE)
         return {"settled": False, "reason": gate["reason"]}
     if (cost_tokens or cost_seconds) and not str(claim or "").strip():
-        return {"settled": False,
-                "reason": "input: settler cost requires the claim it "
-                          "settles (a silent drop would hide spend)"}
+        reason = ("input: settler cost requires the claim it "
+                  "settles (a silent drop would hide spend)")
+        _emit_ruling(ws, input_doc, settled=False, reason=reason,
+                     refusal_rail=RAIL_COST_BINDING)
+        return {"settled": False, "reason": reason}
     res = scalar.apply_trajectory_settlement(
         Path(ws), rollout_id, verdict_doc, oracle_verdict=oracle_verdict,
         has_reproducible_evidence=has_reproducible_evidence,
@@ -344,6 +427,12 @@ def settle_blind(ws, rollout_id, verdict_doc, *, input_doc,
                           for a in (input_doc.get("artifacts") or [])
                           if isinstance(a, dict)],
         now=now)
+    _emit_ruling(ws, input_doc, settled=bool(res.get("settled")),
+                 reason=res.get("reason"),
+                 refusal_rail=(None if res.get("settled")
+                               else _refusal_rail(res.get("reason"),
+                                                  res.get("validation"))),
+                 validation=res.get("validation"))
     if str(claim or "").strip() and (cost_tokens or cost_seconds):
         res["settler_cost"] = record_settler_cost(
             ws, claim, tokens=cost_tokens, seconds=cost_seconds,
