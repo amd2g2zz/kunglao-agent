@@ -117,6 +117,20 @@ def _live_ws(tmp_path: Path) -> Path:
                             "class": "worker_budget.snapshot"},
                       "detail": None, "trace_id": None})
         + "\n", encoding="utf-8")
+    # the judge capped-bonus face (WP-R7): the bonus bank carries its
+    # fired evidence through the REAL bank faces (the dispatch row the
+    # arm_key join matches, then the judge_bonus credit row) — never a
+    # hand-written row
+    import rlvr.q_cells as _qc772
+    _qc772.record_dispatch_observation(
+        ws, "dispatch envelope",
+        envelope_meta={"method_family": "static-symbolic",
+                       "action_type": "dispatch",
+                       "context_recipe": "facts_snapshot",
+                       "verification_mode": "none", "tier": 0},
+        claim="C-001")
+    _qc772.observe_judge_bonus(ws, "C-001", 0.3,
+                               reason="judge-bonus:judge-agent-1")
     # the tick-summary observability family: the join row, the gate
     # skip, the refused promotion and the landed register write each
     # carry their fired evidence in the unified stream
