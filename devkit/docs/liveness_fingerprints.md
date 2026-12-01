@@ -147,3 +147,31 @@ task row settles WITH polarity (task/oracle-red -> SETTLED_RED).
   `q-cell-obs` row with `credit_kind: judge_bonus` in
   runs/experience.jsonl — proves the extra-bonus channel pays in a real
   run instead of only existing.
+
+## The per-tick audit join family (2026-12-01)
+
+Four fingerprints cover the tick-summary observability slice — the
+2026-10-04 three-way audit's declared highest-leverage single point ("six
+symptoms become one grep diagnosable"): ONE row per loop tick joining the
+causal chain, plus the three gap events the row references at the moment
+they happen. The summary row is a derived JOIN of durable rows and never
+becomes the primary record; the ledgers win on any disagreement.
+
+- **tick-summary-row** — the join row landed at the end of the tick from
+  whichever host ran it (convergence_check.decide / round_closure's
+  closure kernel / heartbeat_tick). Evidence: an `action=tick_summary`
+  row in the unified stream, host=<decide|round_closure|heartbeat_tick>.
+- **dispatch-skipped-face** — a gate refusal became a loud skip EVENT at
+  the moment it happened: worker_budget's reject chokepoint (every gate
+  REJECT lands one row, gate name in matched_rule) plus dispatch_gate's
+  hard-reject tail (admission-class faces demote to WARN and reach no
+  tail — the word stays on the hard face). Evidence: an
+  `action=dispatch_skipped` row.
+- **promotion-refused-face** — a ->PROVEN transition attempt the register
+  evidence gate refused (one row per refused claim; the structural
+  post-image refusals — unparseable/wipe-wall — are different faces and
+  land no row). Evidence: an `action=promotion_refused` row.
+- **register-mutated-face** — a claims-register write passed every gate
+  and landed (write_guard's register-carrier ALLOW face, beside the
+  settlement leg; a BLOCKED write lands no row — the word fires only on
+  writes that WILL land). Evidence: an `action=register_mutated` row.

@@ -131,6 +131,20 @@ def _live_ws(tmp_path: Path) -> Path:
         claim="C-001")
     _qc772.observe_judge_bonus(ws, "C-001", 0.3,
                                reason="judge-bonus:judge-agent-1")
+    # the tick-summary observability family: the join row, the gate
+    # skip, the refused promotion and the landed register write each
+    # carry their fired evidence in the unified stream
+    with (logs / "kunglao-2026-10-18.jsonl").open("a",
+                                                  encoding="utf-8") as fh:
+        fh.write(
+            json.dumps({"action": "tick_summary", "host": "decide"})
+            + "\n" +
+            json.dumps({"action": "dispatch_skipped",
+                        "matched_rule": "tier"}) + "\n" +
+            json.dumps({"action": "promotion_refused", "claim": "C-001"})
+            + "\n" +
+            json.dumps({"action": "register_mutated",
+                        "artifact": "claim-register.yaml"}) + "\n")
     # the growth-loop faces (WP-R4): the produced client, the minted
     # epistemic claim and the minted oracle case each carry their fired
     # evidence through their REAL faces (never a hand-written row)
