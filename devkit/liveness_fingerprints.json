@@ -759,6 +759,19 @@
    }
   },
   {
+   "id": "mock-round-checklist",
+   "face": "the mock-round harness's S1-S5 checklist emitter (the rc4 release-gate instrument, scripts/mock_round_harness.py): after each driven round ONE round-verdict/1 doc lands in runs/round-verdict/ (five criteria rows, seed + round stamped, machine-independent evidence only); the F1-F4 fault rounds and the ablation pair record the same rows, so the gate's PASS/FAIL evidence is durable and the instrument is provably not decorative",
+   "ledger": "runs/round-verdict/round-*.json",
+   "check": {
+    "kind": "file_glob_min",
+    "min": 1,
+    "content_any": [
+     "round-verdict/1",
+     "\"S1\""
+    ]
+   }
+  },
+  {
    "id": "subskill-bank-admitted",
    "face": "the terminal distill's sub-skill funnel ADMITTED content for a family (rollout chain Card C — the >=2 independent settled observations floor passed; the row lands only on an admitted write, silence below the floor is the designed cold state; wiring: eval_loop_runner.playbook_distill_face -> _emit_subskill_row, the KUNGLAO_PLAYBOOK=1 channel)",
    "ledger": "runs/telemetry.jsonl",

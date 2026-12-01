@@ -624,6 +624,7 @@ dependencies = [
     { name = "pandas", version = "3.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "pefile" },
     { name = "pillow" },
+    { name = "pydantic" },
     { name = "pyyaml" },
     { name = "z3-solver" },
 ]
@@ -648,6 +649,7 @@ requires-dist = [
     { name = "pandas", specifier = ">=2.3.3" },
     { name = "pefile", specifier = ">=2023.2.7" },
     { name = "pillow", specifier = ">=10" },
+    { name = "pydantic", specifier = ">=2.11" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "z3-solver", specifier = ">=4.12" },
 ]

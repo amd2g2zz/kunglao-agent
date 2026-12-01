@@ -171,7 +171,7 @@ def test_coherent_reasoned_deviation_passes_and_records(
     _seed_history(ws, 'static-decompile')
     monkeypatch.setattr(
         sinks, '_sample_reconciliation',
-        lambda ws_, declared: {'sampled_family': 'static-decompile',
+        lambda ws_, declared, arm_meta=None: {'sampled_family': 'static-decompile',
                                'propensity': 0.4,
                                'prior_source': 'history',
                                'deviates': True})
@@ -248,7 +248,8 @@ def test_forbidden_dynamic_sample_still_rejects(tmp_path, capsys,
 
     monkeypatch.setattr(
         PosteriorStrategyStore, 'method_sample',
-        lambda self, fingerprint: {'family': 'dynamic-trace',
+        lambda self, fingerprint, arm_context=None: {
+            'family': 'dynamic-trace',
                                    'candidates': {'dynamic-trace': {'weight': 1}},
                                    'prior_source': 'history'})
     rc = sinks.pre_check(

@@ -1,0 +1,416 @@
+# -*- coding: utf-8 -*-
+"""Contract tests for the settlement key factory (single-point arm-key
+wire: settlement ledger signals ride the dispatch row's arm_key, the
+learner read addresses the same cell the bank wrote, unattributable
+rows never count as warm value, and the ledger lint refuses a
+settlement row whose dispatch carried a key the signals dropped).
+
+Fixtures are SYNTHETIC (privacy rule): no real workspace bytes.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "scripts"
+for p in (SCRIPTS,):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+import state_signature as ssig  # noqa: E402
+from rlvr import credit_keys as ck  # noqa: E402
+from rlvr import key_freeze  # noqa: E402
+from rlvr import ledger as rl  # noqa: E402
+from rlvr import q_cells  # noqa: E402
+from rlvr import strategy_store as store_mod  # noqa: E402
+from rlvr import triples as tp  # noqa: E402
+
+TS = "2026-01-01T00:00:00Z"
+FAM = "red-team-verification"
+ARM_CTX = {"context_recipe": "facts_snapshot",
+           "verification_mode": "none", "tier": 0}
+KEY = f"{FAM}|facts_snapshot|none|0"
+
+
+# --------------------------------------------------------------- fixtures
+
+def _ws(tmp_path: Path) -> Path:
+    ws = tmp_path / "ws"
+    (ws / "runs").mkdir(parents=True)
+    return ws
+
+
+def _dispatch_row(ws: Path, dispatch_id: str, claim: str = "C-1") -> None:
+    """The ALLOW-tail row: a pending dispatch observation keyed at the
+    task-open signature with the envelope dims and the gate's own
+    sampler receipt (the real ALLOW-tail shape)."""
+    out = q_cells.record_dispatch_observation(
+        ws, "prompt", envelope_meta={"version": 2, "method_family": FAM,
+                                     "claim": claim,
+                                     **ARM_CTX},
+        claim=claim, dispatch_id=dispatch_id,
+        sampler_view={"sampled_family": FAM, "propensity": 1.0,
+                      "prior_source": "history",
+                      "candidates": {FAM: {"weight": 1.0}},
+                      "candidate_sources": {FAM: ["history"]},
+                      "probability_source": "selection_law_exact"})
+    assert out.get("appended") is True, out
+
+
+def _bank_one(ws: Path, dispatch_id: str, credit: float) -> None:
+    """Bank one settled credit into the dispatch's own cell."""
+    out = q_cells.observe_settlement(ws, dispatch_id, credit,
+                                     reason="unit")
+    assert out.get("matched") and out.get("appended"), out
+
+
+def _seed_round(ws: Path, dispatch_id: str) -> None:
+    """The settlement pass (record + settle one round_credit rollout
+    for the dispatch — zero artifacts, r = 0.0)."""
+    from rlvr.scalar import settle_round_credit as _settle
+    _settle(ws, [{"dispatch_id": dispatch_id}], [])
+
+
+def _round_row(ws: Path) -> dict:
+    rows = rl.settled(ws, kind="round_credit")
+    assert rows, "round_credit row missing"
+    return rows[-1]
+
+
+def _extract_rows(ws: Path) -> list[dict]:
+    tp.extract(ws)
+    return tp.read_csv(ws)
+
+
+def _store_rows(ws: Path, rows: list[dict]) -> None:
+    """Stage raw rows into the workspace's own posterior store."""
+    store_file = ws / "runs" / "posterior" / "knowledge-store.jsonl"
+    store_file.parent.mkdir(parents=True, exist_ok=True)
+    store_file.write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+
+def _stage_warm_source(ws: Path, rows: list[dict]) -> None:
+    """Stage rows in the eval staging layout (the store file at the
+    source dir's top level — what the materializer copies)."""
+    ws.mkdir(parents=True, exist_ok=True)
+    (ws / "knowledge-store.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+
+def _store_row(family: str, **over) -> dict:
+    row = {"schema": "posterior-store/1", "ts": TS, "workspace_id": "other",
+           "arm_key": f"{family}|facts_snapshot|none|1",
+           "method_family": family, "feature_key": "none",
+           "fingerprint": "fp000011112222", "status": "ROUND_CREDIT",
+           "credit": 0.9, "censored": False, "facts_citing": 2,
+           "propensity": None, "phi_delta": None,
+           "provenance": {"dispatch_id": "C-x"}}
+    row.update(over)
+    return row
+
+
+# --------------------------------------------------- face 1: the key wire
+
+def test_dispatch_row_key_joins_the_dispatch_face(tmp_path):
+    """The factory join resolves the pending dispatch row's cell key by
+    dispatch id and by claim id alike."""
+    ws = _ws(tmp_path)
+    _dispatch_row(ws, "d0d0d0d0d0d0")
+
+    # Act
+    by_did = ck.dispatch_row_key(ws, "d0d0d0d0d0d0")
+    by_claim = ck.dispatch_row_key(ws, "C-1")
+
+    # Assert
+    assert by_did is not None and by_claim is not None
+    assert by_did.arm_key == KEY
+    assert by_did.method_family == FAM
+    assert by_did.signature_hash == by_claim.signature_hash
+    assert by_did.signature_hash == q_cells.task_open_signature(ws)
+
+
+def test_dispatch_row_key_falls_back_to_the_banked_row(tmp_path):
+    """A pruned dispatch row never orphans the join: the banked
+    settlement row's own key is the fallback address."""
+    ws = _ws(tmp_path)
+    q_cells.append_observation(
+        ws, "f00d00000000", FAM, 1.0, source="settlement",
+        claim="C-1", dispatch_id="d0d0d0d0d0d0", arm_key_col=KEY)
+
+    # Act
+    key = ck.dispatch_row_key(ws, "C-1")
+
+    # Assert
+    assert key is not None and key.arm_key == KEY
+    assert key.method_family == FAM
+
+
+def test_task_open_signature_face_matches_the_freeze_face(tmp_path):
+    """The public signature face IS the freeze face: frozen doc wins,
+    absent doc falls back to the fresh snapshot hash."""
+    ws = _ws(tmp_path)
+    live = ssig.signature_hash(ssig.snapshot(ws))
+    assert q_cells.task_open_signature(ws) == live
+
+    # Act: freeze
+    anchor = key_freeze.task_signature(ws)
+
+    # Assert
+    assert anchor is not None
+    assert q_cells.task_open_signature(ws) == anchor
+
+
+def test_settlement_row_signals_carry_dispatch_arm_key(tmp_path):
+    """The settlement pass joins the dispatch row and rides its key on
+    the ledger row: an arm_key signal + a method_choices signal, and the
+    settlement doc names the witness explicitly."""
+    ws = _ws(tmp_path)
+    _dispatch_row(ws, "d0d0d0d0d0d0")
+    _seed_round(ws, "d0d0d0d0d0d0")
+    row = _round_row(ws)
+
+    # Assert
+    sig_arm = [s for s in row.get("signals") or []
+               if str(s.get("type")) == "arm_key"]
+    assert sig_arm, "no arm_key signal on the settlement row"
+    assert str(sig_arm[-1].get("value")) == KEY
+    witness = (row.get("settlement") or {}).get("arm_key")
+    assert witness == KEY
+    assert (row.get("settlement") or {}).get("arm_key_none_reason") \
+        in (None, "no-dispatch-row")
+
+
+def test_settlement_without_dispatch_row_stays_honest_gap(tmp_path):
+    """No dispatch row, no fabricated key: the settlement rides the
+    explicit-none witness and carries no arm_key signal."""
+    ws = _ws(tmp_path)
+    _seed_round(ws, "d1d1d1d1d1d1")
+    row = _round_row(ws)
+
+    # Assert
+    assert not [s for s in row.get("signals") or []
+                if str(s.get("type")) == "arm_key"]
+    st = row.get("settlement") or {}
+    assert st.get("arm_key") is None
+    assert st.get("arm_key_none_reason") == "no-dispatch-row"
+
+
+def test_triples_a_columns_non_empty_on_real_shape(tmp_path):
+    """The RED acceptance: a real-shape workspace's round triples carry
+    a_arm (the dispatch row's key) and a_choices (the sampler's choice
+    set) — never the empty columns."""
+    ws = _ws(tmp_path)
+    _dispatch_row(ws, "d0d0d0d0d0d0")
+    _seed_round(ws, "d0d0d0d0d0d0")
+
+    # Act
+    rows = _extract_rows(ws)
+
+    # Assert
+    round_rows = [r for r in rows if r["grain"] == "round"]
+    assert round_rows, "no round triples extracted"
+    assert all(r["a_arm"] == KEY for r in round_rows)
+    assert all(r["a_choices"] for r in round_rows)
+
+
+# ------------------------------------------- face 2: the learner read key
+
+def test_learner_read_addresses_the_banked_cell(tmp_path):
+    """Misalignment regression injection: the learner read resolves to
+    the SAME (signature, arm_key) cell the bank wrote — even after the
+    workspace state moved past the task-open anchor (the frozen anchor
+    must win over the live snapshot hash)."""
+    ws = _ws(tmp_path)
+    anchor = key_freeze.task_signature(ws)
+    assert anchor is not None
+    _dispatch_row(ws, "d0d0d0d0d0d0")
+    _bank_one(ws, "d0d0d0d0d0d0", 1.0)
+    _bank_one(ws, "d0d0d0d0d0d0", 0.0)
+    # drift the live state past the anchor
+    (ws / "runs" / "drift.bin").write_bytes(b"drift")
+
+    # Act: the production learner draw at the frozen task anchor
+    prior = {FAM: 1.0}
+    rng, _ = q_cells.q_cells_seed_state(ws)
+    receipt = ck.learner_draw(ws, prior, arm_context=ARM_CTX)
+
+    # Assert: receipt cell == extracted cell at the frozen anchor
+    fold_view = q_cells.fold(q_cells.JSONLQStore(ws))
+    alpha, beta = q_cells.cell_posterior(
+        fold_view, anchor, FAM, arm_key=KEY)
+    cand = receipt["candidates"][FAM]
+    assert cand["arm_key"] == KEY
+    assert cand["alpha"] == alpha and cand["beta"] == beta
+
+
+def test_reconcile_declaration_draws_at_the_frozen_anchor(tmp_path):
+    """The reconcile face (the gate's own draw) reads the frozen task
+    anchor too: the banked cell moves its posterior after live-state
+    drift."""
+    ws = _ws(tmp_path)
+    anchor = key_freeze.task_signature(ws)
+    _dispatch_row(ws, "d0d0d0d0d0d0")
+    _bank_one(ws, "d0d0d0d0d0d0", 1.0)
+    _bank_one(ws, "d0d0d0d0d0d0", 0.0)
+    (ws / "runs" / "drift.bin").write_bytes(b"drift")
+
+    # Act
+    from rlvr.strategy_store import reconcile_declaration
+    view = reconcile_declaration(ws, None, arm_context=ARM_CTX)
+
+    # Assert
+    receipt_cands = view["candidates"]
+    assert receipt_cands, "no candidates on the reconcile view"
+    cand = receipt_cands[FAM]
+    fold_view = q_cells.fold(q_cells.JSONLQStore(ws))
+    alpha, beta = q_cells.cell_posterior(fold_view, anchor, FAM,
+                                         arm_key=KEY)
+    assert cand["alpha"] == alpha and cand["beta"] == beta
+
+
+def test_propensity_lands_on_the_read_key(tmp_path):
+    """The declared family's propensity is its share under the SAME
+    keyed draw the learner read: the propensity pairs with the family
+    whose receipt candidate carries the read's arm_key, never a foreign
+    arm."""
+    ws = _ws(tmp_path)
+    _dispatch_row(ws, "d0d0d0d0d0d0")
+    from rlvr.strategy_store import reconcile_declaration
+    view = reconcile_declaration(ws, FAM, arm_context=ARM_CTX)
+
+    # Assert
+    cand = view["candidates"][FAM]
+    assert cand["arm_key"] == KEY
+    assert view["sampled_family"] == FAM
+    # the declared face keeps the honest-unknown propensity (the
+    # attribution-consistency rule); the dispatched family's ACTUAL
+    # selection share rides the labelled conditional weight on the same
+    # keyed candidate
+    assert view["propensity"] is None
+    assert view["conditional_sampler_weight"] == pytest.approx(1.0)
+
+
+# --------------------------------------- face 3: the warm store's honesty
+
+def test_warm_pool_excludes_unattributable_rows(tmp_path):
+    """Unkeyed and attribution-inconsistent store rows are EXCLUDED and
+    NAMED — never counted as warm value."""
+    ws = _ws(tmp_path)
+    good = _store_row(FAM)
+    unkeyed = _store_row(FAM, arm_key=FAM)          # bare-family shape
+    inconsistent = _store_row(
+        FAM, sampled_family="hypothesis-falsification",
+        arm_key=f"{FAM}|facts_snapshot|none|1")
+    _store_rows(ws, [good, unkeyed, inconsistent])
+
+    # Act
+    pools = store_mod.warm_pools(ws, [FAM])
+    excluded = store_mod.warm_exclusions(ws, [FAM])
+
+    # Assert: only the good row's tempered mass pools
+    pool = pools.get(FAM)
+    assert pool is not None and pool.rows == 1
+    assert pool.success == pytest.approx(0.9 * 0.25, abs=1e-9)
+    reasons = {str(e.get("reason")) for e in excluded}
+    assert "unkeyed" in reasons and "inconsistent" in reasons
+    assert len(excluded) == 2
+
+
+def test_warm_source_fault_counts_admissible_rows(tmp_path, monkeypatch):
+    """The warm-source refusal predicate reads the admissible population
+    through the same read face the child uses and refuses below the
+    named floor (existence alone is not a warm claim)."""
+    import eval_matrix_runner as mx
+    ws = _ws(tmp_path)
+    plan = mx.RunPlan(arm_id="a-warm", runner_face="loop", unit="u",
+                      tier="smoke", corpus="repo", run_dir=tmp_path / "r",
+                      store_kind="warm", env_extra=(),
+                      store_mode="per-run", seed=0)
+    monkeypatch.setattr(mx, "FAMILY_STORE_FILE", "knowledge-store.jsonl")
+
+    # Act + Assert: no file -> the existence fault (unchanged face)
+    fault = mx.warm_source_fault(plan, ws)
+    assert fault and "knowledge-store.jsonl" in fault
+
+    # unadmissible-only store -> refuse (the defect shape)
+    unsealed = {"schema": "posterior-store/1", "ts": TS,
+                "workspace_id": "other", "arm_key": KEY,
+                "method_family": FAM, "feature_key": "none",
+                "status": "ROUND_CREDIT", "credit": 0.9,
+                "censored": False, "facts_citing": 1,
+                "propensity": None, "phi_delta": None,
+                "provenance": {"dispatch_id": "C-x"}}
+    _stage_warm_source(ws, [unsealed])
+    fault = mx.warm_source_fault(plan, ws)
+    assert fault and "admissible" in fault
+
+    # below the floor -> refuse, floor named
+    _stage_warm_source(ws, [_store_row(FAM)
+                            for _ in range(mx.WARM_ADMISSIBLE_FLOOR - 1)])
+    fault = mx.warm_source_fault(plan, ws)
+    assert fault and str(mx.WARM_ADMISSIBLE_FLOOR) in fault
+
+    # at the floor -> launchable
+    _stage_warm_source(ws, [_store_row(FAM)
+                            for _ in range(mx.WARM_ADMISSIBLE_FLOOR)])
+    assert mx.warm_source_fault(plan, ws) is None
+
+
+# ------------------------------------------------- face 4: the lint guard
+
+def test_lint_catches_settlement_row_missing_its_dispatch_key():
+    """A settlement-sourced row whose dispatch carried a key (the
+    witness field) must carry the matching arm_key signal — the lint
+    names the gap instead of silently reading an unkeyed settlement."""
+    good_signals = [
+        {"type": "round_credit_signal", "source": "scalar_settlement",
+         "value": {}, "ts": TS},
+        {"type": "arm_key", "source": "scalar_settlement",
+         "value": KEY, "ts": TS},
+    ]
+    base = {"schema": "rollout-ledger/1", "rollout_id": "round_credit/C-1",
+            "kind": "round_credit", "anchor": "C-1", "ts": TS,
+            "reward": 1.0}
+
+    # Act
+    clean = rl.row_schema_lint({
+        **base, "signals": good_signals,
+        "settlement": {"reward": 1.0, "band": "ROUND_CREDIT",
+                       "rule_id": "r", "evidence_refs": [],
+                       "arm_key": KEY}})
+    missing_signal = rl.row_schema_lint({
+        **base, "signals": good_signals[:1],
+        "settlement": {"reward": 1.0, "band": "ROUND_CREDIT",
+                       "rule_id": "r", "evidence_refs": [],
+                       "arm_key": KEY}})
+    mismatch = rl.row_schema_lint({
+        **base, "signals": [
+            {"type": "arm_key", "source": "s", "value": "other|a|b|0",
+             "ts": TS}],
+        "settlement": {"reward": 1.0, "band": "ROUND_CREDIT",
+                       "rule_id": "r", "evidence_refs": [],
+                       "arm_key": KEY}})
+    signal_at_record_time = rl.row_schema_lint({
+        **base, "signals": [
+            {"type": "arm_key", "source": "s", "value": KEY, "ts": TS}],
+        "settlement": {"reward": 1.0, "band": "ROUND_CREDIT",
+                       "rule_id": "r", "evidence_refs": []}})
+    legacy = rl.row_schema_lint({
+        **base, "signals": good_signals[:1],
+        "settlement": {"reward": 1.0, "band": "ROUND_CREDIT",
+                       "rule_id": "r", "evidence_refs": []}})
+
+    # Assert
+    assert clean == []
+    assert missing_signal and any("arm_key" in e for e in missing_signal)
+    assert mismatch and any("arm_key" in e for e in mismatch)
+    # the signal rides at RECORD time (before any settlement exists) —
+    # signal-without-witness is the normal mid-flight shape, never a
+    # fabricated key
+    assert signal_at_record_time == []
+    assert legacy == [], "legacy rows without the witness stay clean"

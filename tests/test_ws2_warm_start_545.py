@@ -64,7 +64,7 @@ def _store_rows(ws_id: str, n_fail: int) -> list[dict]:
         "fingerprint": "fp000011112222",
         "status": "TIMEOUT",
         "credit": 0.0,
-        "censored": True,
+        "censored": False,
         "facts_citing": 2,
         "propensity": 1.0,
         "phi_delta": None,
