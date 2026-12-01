@@ -60,6 +60,7 @@ FAMILY_MATERIAL_CLASS: dict[str, str] = {
     "mod-crypto-js": "source-readable",
     "req-sign": "source-readable",
     "net-verify-license": "source-readable",
+    "net-verify-license-hard": "black-box",
     # release, native ladder — binary RE, never source
     "arm-native-kdf": "black-box",
     "win-pe-kdf": "source-readable",  # goal names target/sample_kdf.go
