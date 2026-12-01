@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import importlib.util as _ilu
 import json
-import sys
 from pathlib import Path
 
 import pytest

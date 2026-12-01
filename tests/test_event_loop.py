@@ -421,7 +421,6 @@ def test_tick_gate_unarmed_refuses(tmp_path):
 def test_tick_gate_skip_row_on_unarmed(tmp_path):
     """The fail-loud refusal shape: harness-event row + structured SKIP
     row, no session launch."""
-    import types
     runner = _eval_loop_runner()
     ws = _ws(tmp_path, claims=1)
     out = tmp_path / "out"

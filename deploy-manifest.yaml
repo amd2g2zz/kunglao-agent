@@ -59,7 +59,7 @@ files:
   - src: hooks/round_closure.py
     dest: .claude/hooks/round_closure.py
     kind: hook
-    sha256: 8e440196746324d4adbc06d6efb9b977431721a629939f00870ba4c86cd10c94
+    sha256: 65ba0a461dd990933e9808a4ed4d3b7deae9e1aa036f5856cd9a5dd78341f391
   - src: hooks/rt_read_barrier.py
     dest: .claude/hooks/rt_read_barrier.py
     kind: hook
@@ -775,7 +775,7 @@ files:
   - src: scripts/kunglao_log.py
     dest: .claude/scripts/kunglao_log.py
     kind: scaffold
-    sha256: 0014a6eea35053be447a093ec5198e1833bd5fe80ef67a41296d8c89beb671d2
+    sha256: 62cb253755ee0e438b14f23b7c5c16ec50e538c94d62f7e02732083728d0c27d
   - src: scripts/kunglao_record.py
     dest: .claude/scripts/kunglao_record.py
     kind: scaffold

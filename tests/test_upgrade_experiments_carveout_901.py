@@ -22,7 +22,6 @@ deleted. Three pins:
 """
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import json
 import sys
@@ -36,7 +35,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import template_version as tv  # noqa: E402
-from _factories import stamp_current, write_hook_state  # noqa: E402
+from _factories import write_hook_state  # noqa: E402
 
 UPGRADE_PATH = SCRIPTS / "kunglao_upgrade.py"
 

@@ -820,7 +820,7 @@ REJECT_FIX_KEYWORDS = {
     'tier': 'evidence_tier',
     'tiercons': 'action_tier',  # #680: the derived-tier mechanism
     'selfcap': 'time_budget_minutes',
-    'heartbeat': 'heartbeat-on',
+    'heartbeat': 'register',  # the executable repair word (both faces)
     'drift': 'plan_drift_detector',
     'health': 'convergence_health',
     'backtrack': 'backtrack',
@@ -1030,7 +1030,7 @@ def test_e2e_every_reject_emits_guidance(tmp_path, capsys, monkeypatch):
     # 8 heartbeat — no live heartbeat registered
     ws = _healthy_ws(tmp_path / 'heartbeat')
     (ws / 'runs' / '.heartbeat.json').unlink()
-    scenarios.append(('heartbeat', 'heartbeat-on',
+    scenarios.append(('heartbeat', 'register',
                       lambda ws=ws: wb.pre_check(_budget_payload(), _paths_for(ws))))
 
     # 9 plan — plan-first gate (issue 239 v2): a RE-DISPATCH beyond the planning

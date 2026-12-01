@@ -395,6 +395,24 @@ def _terminal_bus_faces(ws: Path) -> None:
         warn("round_closure_credit_settle", f"{type(exc).__name__}: {exc}")
 
 
+def emit_loop_events(ws: Path, receipt, session_id: str) -> None:
+    """The event-loop producer seam: settle.appended carries the receipt
+    row (a receipt-less round is quiet — no synthetic row),
+    worker.completed carries the terminal session. Fail-open loud: an
+    emit failure prints one stderr line, never blocks the stop."""
+    try:
+        from _path_hygiene import ensure_scripts_path
+        ensure_scripts_path()
+        import event_loop as _el
+        if isinstance(receipt, dict) \
+                and str(receipt.get("claim") or "").strip():
+            _el._emit_quiet(ws, "settle.appended", {"row": receipt})
+        if str(session_id or "").strip():
+            _el._emit_quiet(ws, "worker.completed", {"worker": session_id})
+    except Exception as exc:  # noqa: BLE001 — the emit never blocks the stop
+        warn("round_closure_event_loop_emit", f"{type(exc).__name__}: {exc}")
+
+
 def _kernel_faces(ws: Path, session_id: str = "",
                   agent_id: str = "") -> dict | None:
     """The production round-closure kernel faces (step settlement +
@@ -530,22 +548,9 @@ def _kernel_faces(ws: Path, session_id: str = "",
     # round is quiet — no synthetic row.
     emit_settle_event(ws, receipt)
     # the event-loop producer seam (the wake topology's stream): the
-    # settled round and the worker terminal are events — settle.appended
-    # carries the receipt row, worker.completed carries the session. Both
-    # caged like every face here (fail-open, loud on failure).
-    try:
-        from _path_hygiene import ensure_scripts_path
-        ensure_scripts_path()
-        import event_loop as _el
-        if isinstance(receipt, dict) \
-                and str(receipt.get("claim") or "").strip():
-            _el._emit_quiet(ws, "settle.appended", {"row": receipt})
-        session_id = str(payload.get("session_id") or "") if \
-            isinstance(payload, dict) else ""
-        if session_id:
-            _el._emit_quiet(ws, "worker.completed", {"worker": session_id})
-    except Exception as exc:  # noqa: BLE001 — the emit never blocks the stop
-        warn("round_closure_event_loop_emit", f"{type(exc).__name__}: {exc}")
+    # settled round and the worker terminal are events. Caged like every
+    # face here (fail-open, loud on failure).
+    emit_loop_events(ws, receipt, session_id)
     # the terminal-trigger-bus stop faces (orphan sweep + scalar
     # settlement credit) — hosted in _terminal_bus_faces (the
     # fail-open cages and their full rationale live there), run right

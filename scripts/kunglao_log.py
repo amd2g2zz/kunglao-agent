@@ -463,6 +463,7 @@ _MISSION_MAX = 48
 # is already the established shape (hook:dispatch_gate / hook:worker_budget).
 ACTOR_RE = re.compile(
     r"^(?:orchestrator"
+    r"|event_loop"
     r"|worker:[A-Za-z0-9._-]+"
     r"|verifier:[A-Za-z0-9._-]+"
     r"|subagent:[A-Za-z0-9._:-]+"

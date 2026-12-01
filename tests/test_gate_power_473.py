@@ -15,7 +15,6 @@ Sanitized fixture (SYNTHETIC test data, quoted from the issue's 现象段):
 """
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys

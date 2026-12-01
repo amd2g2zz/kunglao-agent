@@ -33,7 +33,6 @@ are declarative-only (hooks 通道不迁移), no decision authority moves.
 """
 from __future__ import annotations
 
-import importlib.util
 import json
 import subprocess
 import sys

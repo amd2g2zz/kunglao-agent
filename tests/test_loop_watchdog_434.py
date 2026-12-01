@@ -18,7 +18,6 @@ prompt's body reads it (quiet -> NO-OP wake).
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path

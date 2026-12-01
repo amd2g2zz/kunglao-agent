@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from _factories import write_hook_state
-from rlvr import consolidated_ledger, episode_pool, ledger, pool_indexer
+from rlvr import consolidated_ledger, episode_pool, ledger
 import verifier_identity
 
 ROOT = Path(__file__).resolve().parents[1]

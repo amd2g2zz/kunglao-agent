@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import io
 import json
-import sys
 from pathlib import Path
 
 import bash_fact_guard as bfg  # noqa: E402  (hooks/ on pytest path)

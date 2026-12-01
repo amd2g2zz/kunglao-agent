@@ -11,7 +11,6 @@ with the VERIFY_STALE event — one implementation, no drift.
 """
 from __future__ import annotations
 
-import json
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path

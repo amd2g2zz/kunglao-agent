@@ -17,7 +17,6 @@ This suite pins the two mount points:
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 import unittest.mock
 from pathlib import Path

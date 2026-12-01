@@ -17,8 +17,6 @@ These tests pin, per file:
 """
 from __future__ import annotations
 
-import importlib.util
-import json
 import sys
 from pathlib import Path
 

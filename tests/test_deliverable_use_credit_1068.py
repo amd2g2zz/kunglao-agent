@@ -224,7 +224,7 @@ def test_armed_use_requires_completed_orchestrator_checker(tmp_path, monkeypatch
     import worker_budget_sinks
     from _dispatch_fixture import mint_one
     from _factories import seed_verifier_dispatch
-    from rlvr import incremental_reward, learning_seal, q_cells
+    from rlvr import learning_seal, q_cells
     from test_sampled_binds_794 import _min_paths
 
     ws, fact, deliverable = _fixture(tmp_path)
