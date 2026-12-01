@@ -490,7 +490,7 @@ LEGACY_ACTORS = frozenset({
     "env_repair_l1",
     "evidence_certify",  # #803 certification face (evidence_certified/evidence_replayed)
     "external_kicker",
-    "heartbeat_tick",
+    "heartbeat_tick",  # legacy rows only — no live emitter (the tick face is retired)
     "heartbeat_touch",
     "hook",
     "hook_activation",

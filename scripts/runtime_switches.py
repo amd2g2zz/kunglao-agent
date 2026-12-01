@@ -102,7 +102,7 @@ _ENTRIES: tuple[tuple, ...] = (
      "scripts/premise_gate.py",
      "premise expiry sweep horizon, ticks"),
     ("KUNGLAO_NOOP_BREAKER_N", "int", 6, "protection", "operator",
-     "scripts/heartbeat_tick.py",
+     "scripts/mechanism_scheduler.py",
      "consecutive noop ticks before the heartbeat breaker trips"),
     ("KUNGLAO_CRASHED_STOP_N", "int", 3, "protection", "operator",
      "scripts/e2e/checkpoints.py",

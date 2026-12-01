@@ -11,7 +11,7 @@ Two-sided constraint:
     explicit --force) may delete runs/.heartbeat.json.
 
 tick binding: every heartbeat tick must produce a convergence-advancing action
-— the report must carry the action_taken field, filled by the orchestrator
+— every loop turn lands one ledger action row, filled by the orchestrator
 (dispatch / verify / resolve / reactivate); an empty field = idle-fault signal.
 """
 from __future__ import annotations
@@ -152,25 +152,6 @@ def test_heartbeat_off_function_direct(tmp_path):
     assert (ws / "runs" / ".heartbeat.json").exists()
 
 
-def test_tick_report_has_action_taken(tmp_path, monkeypatch, capsys):
-    """Tick report must carry the action_taken field (default empty, filled
-    by the orchestrator) and show it in stdout."""
-    import heartbeat_tick
-    ws = tmp_path / "ws"
-    (ws / "runs").mkdir(parents=True, exist_ok=True)
-
-    def fake_run(script: str, ws_: Path, *extra: str) -> dict:
-        return {"rc": 0, "stdout": "OK (fake tick)"}
-
-    monkeypatch.setattr(heartbeat_tick, "run", fake_run)
-    monkeypatch.setattr(sys, "argv", ["heartbeat_tick.py", str(ws)])
-    rc = heartbeat_tick.main()
-    assert rc == 0
-    report = json.loads((ws / "runs" / ".heartbeat-tick.json").read_text(encoding="utf-8"))
-    assert "action_taken" in report, "tick report must include the action_taken field"
-    assert report["action_taken"] == "", "default empty string, filled by the orchestrator"
-    assert "action_taken" in capsys.readouterr().out, "tick stdout must output that field"
-
 
 def test_prompt_is_imperative(tmp_path):
     """Cron prompt turned from 'suggestion' to 'command': every decision must
@@ -178,28 +159,24 @@ def test_prompt_is_imperative(tmp_path):
 
     Event-wakeup restructure (issue 434): the imperative decision semantics
     moved from the per-tick cron body to the session constitution
-    (heartbeat_loop_prompt.constitution, injected once at SessionStart) —
+    (convergence_check.constitution, injected once at SessionStart) —
     the intent of this pin (semantics exist and bind actions) is unchanged,
     the HOME moved."""
-    from scripts.heartbeat_loop_prompt import build_prompt, constitution
+    from scripts.convergence_check import constitution
     p = constitution(str(tmp_path / "ws"))
     assert "dispatch priority_ratio.py" in p, "DISPATCH must dispatch"
-    assert "no idling" in p, "DISPATCH binds an action, no idling"
+    assert "no idling" in p, "DISPATCH builds an action, no idling"
     assert "idle fault" in p, "no action = idle fault"
     assert "self-recover" in p, "BLOCKED must self-recover"
     assert "reactivat" in p, "DEFERRED must check reactivation"
     assert "handoff-check" in p, "CONVERGED must handoff-check PASS before off"
-    # the cron body stays the watchdog face: it must NOT re-inject the
-    # manual (the restructure's acceptance)
-    body = build_prompt(str(tmp_path / "ws"))
-    assert "idle fault" not in body and "self-recover" not in body
 
 
 def test_prompt_keeps_sendmessage_ping(tmp_path):
     """Regression (issue #88): the heartbeat prompt keeps the SendMessage ping
     step and carries no agent-team markers."""
-    from scripts.heartbeat_loop_prompt import build_prompt
-    p = build_prompt(str(tmp_path / "ws"))
+    from scripts.convergence_check import constitution
+    p = constitution(str(tmp_path / "ws"))
     assert "SendMessage" in p
     assert "ping" in p
     assert ".ping-log.jsonl" in p

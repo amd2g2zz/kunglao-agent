@@ -110,22 +110,21 @@ Run in order; any FAIL blocks the next step.
 
 ## Phase 1 Activate
 
-### 1.1 Hook + heartbeat activation
+### 1.1 Hook + event-loop activation
 
-Run hook + heartbeat activation before the first dispatch (orchestrator-only, 30-min TTL):
+Run hook wire-up + the event-loop wake registration before the first dispatch (orchestrator-only, 30-min TTL):
 
 ```bash
-uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/hook_activation.py <WORKSPACE> --wire-up       # idempotent; before first dispatch
-uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/hook_activation.py <WORKSPACE> --heartbeat-on  # worker_budget REJECTS dispatch without .heartbeat.json
-uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/heartbeat_wake_gate.py <WORKSPACE> --print-registration  # the OS cron runs the GATE wrapper (*/5, carries --wake-gate): QUIET (rc 0) injects NOTHING, WAKE (rc 3) injects the /loop prompt once
-uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/heartbeat_loop_prompt.py <WORKSPACE>           # stdout = the /loop prompt body (what the gate injects on WAKE) → CronCreate */5 * * * * as the armed watchdog (the cron is demoted, never deleted)
+uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/hook_activation.py <WORKSPACE> --wire-up   # idempotent; before first dispatch
+uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/hook_activation.py <WORKSPACE> --renew     # 30-min TTL
+uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/event_loop.py <WORKSPACE> register --session <orchestrator-session>  # the wake registration: THIS process is the listener
 ```
 
-MUSTs: `--renew` every 30 min; `--reconcile` every tick (self-heals zombie workers); cron acceptance HARD — `heartbeat_loop_prompt.py --verify` non-zero = CronCreate did not take. A PASSING dispatch auto-renews the TTL, flips phase to DISPATCH, and writes the dispatch event.
+MUSTs: `--renew` every 30 min; `--reconcile` every turn (self-heals zombie workers); loop-armed acceptance HARD — `event_loop.py <WORKSPACE> armed` non-zero = no LIVE listener process (armed = process liveness AND refs non-empty: pending workers or open claims; the loop dies with its process — never build a cron to pass this gate). The legacy `runs/.heartbeat.json` dispatch-gate credential stays fresh via `heartbeat.py <WORKSPACE> register` where the gate still reads it (stage-2 retires the file). A PASSING dispatch auto-renews the TTL, flips phase to DISPATCH, and writes the dispatch event.
 
 ### 1.2 Oracle backfill (gate power-on)
 
-Before the first dispatch, write the user's task VERBATIM into `<WORKSPACE>/task-oracle.yaml` `task_text:` (init registered the skeleton with a `pending-user-input-backfill` marker) — without it the completion gate judges nothing. The heartbeat tick reports `oracle_registered`; false + marker still present = backfill skipped — do it now.
+Before the first dispatch, write the user's task VERBATIM into `<WORKSPACE>/task-oracle.yaml` `task_text:` (init registered the skeleton with a `pending-user-input-backfill` marker) — without it the completion gate judges nothing. The cockpit health face reports `oracle_registered`; false + marker still present = backfill skipped — do it now.
 
 ### 1.3 Goal operationalization pre-registration
 
@@ -137,13 +136,13 @@ The goal→operationalization translation is a mechanical pre-registration — `
 
 The not-done counterexamples are the load-bearing half: concrete negatives in the "X does not count as done" form — for protocol client simulation the fresh-input case IS the master oracle; replay is the verification ladder, never the closure. After `--stamp-dispatch` the file is append-only — the not_done constitution can grow, never shrink or reword; delivery restates it (`--restatement`); any other drift becomes a re-scope record; ambiguity escalates only through ask_for_direction, never a silent edit.
 
-### 1.4 Tick binding
+### 1.4 Turn binding (event-wakeup)
 
-Run `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/heartbeat_tick.py <WORKSPACE>` once per tick — selfcheck + reconcile + renew + heartbeat-check; exit 1 = manual attention. The scheduler is the pre-LLM wake gate (`heartbeat_wake_gate.py <WORKSPACE> --wake-gate`): a QUIET verdict (rc 0) is a legal outcome — nothing is injected, no model turn happens, and no action is owed for it (`sleep`/`none` are cost-0 actions in the registry). In a WAKEN tick (rc 3) every convergence decision is a COMMAND with a required action; no action in a tick = idle fault.
+The session IS the listener: register at entry (`event_loop.py <WORKSPACE> register --session <id>`), then consume the wake queue (`event_loop.py <WORKSPACE> listen`) — every turn is ONE MDP step: an event arrives (worker terminal / settlement / external) → the policy step samples the action → execute. Every convergence decision is a COMMAND with a required action; a turn with no convergence-advancing action = idle fault. There is no periodic tick and no OS cron — the loop lives exactly as long as this process.
 
-- **THINK seat**: in a WAKEN tick, while the tick waits, heartbeat_tick writes `runs/.think-<ts>.md` — filling its three sections IS that tick's action (EMPTY forbidden); execute `suggested_searches` as the NEXT action. Under a QUIET verdict there is no tick turn and no seat to fill.
-- **Premise expiry**: an env-class blocker unverified >12 ticks drops out; a premise contradicting a liveness PASS is SUSPECT → one-shot re-probe, the probe wins.
-- **Teardown**: stop the loop at closeout with `hook_activation.py <WORKSPACE> --heartbeat-off` — unconverged teardown is rejected.
+- **THINK seat**: during a waiting period, `think_seat.py <WORKSPACE>` writes `runs/.think-<ts>.md` — filling its three sections IS that turn's action (EMPTY forbidden); execute `suggested_searches` as the NEXT action.
+- **Premise expiry**: an env-class blocker unverified >12 turns drops out; a premise contradicting a liveness PASS is SUSPECT → one-shot re-probe, the probe wins.
+- **Teardown**: converge first. The event loop needs no teardown — it dies with its process. The legacy dispatch-gate credential (`runs/.heartbeat.json`) is removed only at convergence via heartbeat.py's guarded teardown face — unconverged teardown is rejected.
 
 ## Phase 2 Dispatch Loop
 
@@ -161,7 +160,7 @@ Act on the decision + exit code — it is a command, not a suggestion:
 | `DISPATCH_VERIFIER` | 2 | partial facts + free slots | Dispatch a verifier; do NOT declare PROVEN without sign-off |
 | `SATURATED` | 3 | open claims but 0 free slots — or live workers on an otherwise-drained claim face (busy is not done) | Poll stuck workers; do not idle |
 | `BLOCKED` | 4 | open claims all blocked (or a stuck worker on a drained claim face) | Resolve blockers (self-recovery), then re-check; a SUSPECT/stale premise is auto-invalidated — re-derive with fresh probe evidence |
-| `THINK` | - | tick waiting period - heartbeat_tick fired the THINK seat | Read `runs/.think-<ts>.md` and fill its three sections IN PLACE (EMPTY forbidden); its `suggested_searches` MUST execute as the NEXT action when present (not searching is a deterministic loss); structured branching goes through the sequentialthinking chain |
+| `THINK` | - | waiting period - the loop face fired the THINK seat | Read `runs/.think-<ts>.md` and fill its three sections IN PLACE (EMPTY forbidden); its `suggested_searches` MUST execute as the NEXT action when present (not searching is a deterministic loss); structured branching goes through the sequentialthinking chain |
 | `CONVERGED` | 0 | no open claims, no partials, all PQs have passes-notes, completion transaction clean | claim loop done — CONVERGED now requires zero global contradictions, zero unconsumed discoveries, and PROVEN provenance (recomputed in `convergence_check.py` + `completion_gate.py`). STOP dispatch; deliver |
 | `CRASHED` | 65 | the check itself crashed — never a decided state | Read the stderr traceback, repair the named file; never dispatch on 65 |
 | `EMPTY_WORKSPACE` | 66 | markers exist but payloads are empty (intake never happened or files rotted) | Re-run init intake: `kunglao-init <ws> --resolve <answers.json>`. Never dispatch, never read as converged |
@@ -279,7 +278,7 @@ Isolation-first: `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` is never enabled — no 
    Put the normal `facts-snapshot:` checkpoint on the next line. Give the checker the workspace and exact fact file. Ask it to inspect the deliverable in context and compute SHA-256 over the bytes of both files. When the fact contributes to the answer, the checker returns a single raw JSON object directly as its final response, without a Markdown fence or hand-back summary. Include `schema: "deliverable-use/1"`, the assigned `fact_id` and `deliverable`, `fact_sha256`, `deliverable_sha256`, an exact shared `excerpt` of at least 32 characters, `verdict: "used"`, and a `reason` explaining the contribution. For incidental mentions, rejection, or uncertain use, return `verdict: "unknown"`. The completion hook records and seals a positive result using the host checker identity when the learning seal is armed.
    The hook supplies `verifier_id` from the completed Agent result. After a checker receipt appears in `<WORKSPACE>/runs/deliverable-use/`, run `uv run --project <SKILL_DIR> python <WORKSPACE>/.claude/scripts/settle_round_credit.py <WORKSPACE>` to reconcile the original producer's credit. This review is optional for completion.
    If Claude Code's fork mode prevents a foreground result, the review needs a session launched with `CLAUDE_CODE_FORK_SUBAGENT=0`. Background results and hand-back summaries leave use unknown. [Claude Code foreground subagents](https://code.claude.com/docs/en/sub-agents#let-claude-wait-for-a-subagent).
-3. **Teardown**: `hook_activation.py <WORKSPACE> --heartbeat-off`; unconverged teardown is rejected.
+3. **Teardown**: converge first; the event loop dies with its process, and the legacy credential file is removed only at convergence (heartbeat.py guarded teardown) — unconverged teardown is rejected.
 4. **Receipt**: `scripts/release_receipt.py` + downstream contract — see `references/_INDEX.md`.
 
 **System boundary**: In = orchestrator + workers + modules + fact base + state files + verify loop + dual hook + Phase 0. Out = hr-report (downstream), report generation, symbol recovery as an end, CTI re-query.
@@ -297,7 +296,7 @@ The learning layer runs OVER the convergence loop, not beside it: one pass of th
 - **select** — the DTS selector samples the next task from the ledger's terminal rollout returns: one Thompson draw per candidate (exploration is the Beta(1,1) prior, not a bolt-on); never a mean-argmax.
 - **assign** — the method assigner combines the planner's family ranking (P) with the ledger's shrunk per-family Beta posterior (Q) in one proportional draw; a rank tilts, evidence decides.
 - **execute** — construction-style worker brief; the loop's termination faces watch it.
-- **terminate** — β(s_t) ends a rollout on question-covered / loss-cut / one-shot watchdog (the family-prior deadline); it is the ONLY rollout-ender — the stagnation face advises (`stagnation-advice/1`, advisory data, `terminates: false`) and never ends anything.
+- **terminate** — β(s_t) ends a rollout on question-covered / loss-cut / deadline terminator (the family-prior deadline); it is the ONLY rollout-ender — the stagnation face advises (`stagnation-advice/1`, advisory data, `terminates: false`) and never ends anything.
 - **settle** — per-dispatch settlement prices ONE dispatch: the three verification layers arrive as data and are recorded verbatim — never re-run, re-ordered, or re-litigated; the conjunctive gate banks +1.0 only when every layer passes.
 - **credit** — settled rows become advantages `A = R − V(s)` with confidence modulation (an uncertain outcome attenuates its own update).
 - **belief** — the fact base aggregates into the structured P(s) read (`belief-snapshot/1`, six cognition elements, every element sourced from an existing face — nothing invented).
@@ -311,8 +310,8 @@ Read `references/orchestration/failure-modes/failure-modes.md` (index; 18 F-rows
 | Symptom | Countermeasure | Enforcement |
 | --- | --- | --- |
 | Idles with slots free (F1) | Dispatch the top-ranked claim from `priority_ratio.py` now | convergence_check exit 1 |
-| Forgot heartbeat (F2) | Schedule `/loop 5m` or CronCreate before first dispatch | worker_budget `check_heartbeat_alive` |
-| Pings only the last-dispatched worker (F3) | Enumerate ALL workers each tick | heartbeat_tick.py |
+| Loop not armed (F2) | Register the event-loop listener (PROCESS liveness + refs non-empty) before first dispatch — never build a cron to pass the gate | `event_loop.py <ws> armed` |
+| Pings only the last-dispatched worker (F3) | Enumerate ALL workers every turn | convergence_check.py |
 | Doesn't re-plan after worker return (F4) | Re-read worker output + re-run `priority_ratio.py` | priority audit |
 | Dead-worker / zombie wait (F5) | Cross-check active_workers + TaskList | `--reconcile` |
 | General-purpose instead of stage agent (F6) | Use the stage-specific agent | worker_budget agenttype gate |

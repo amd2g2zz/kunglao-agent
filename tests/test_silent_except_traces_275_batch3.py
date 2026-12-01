@@ -214,7 +214,7 @@ def test_import_time_lifeline_sidecars_and_keeps_stderr_empty(capsys):
     at import time; the fresh load must still succeed, keep stderr EMPTY
     (hook-embedded importers are token-zero surfaces) and record the
     swallowed NameError in the module's _IMPORT_DEGRADED sidecar — the
-    batch-2 heartbeat_tick precedent (previously a bare pass)."""
+    the batch-2 precedent (previously a bare pass)."""
     spec = importlib.util.spec_from_file_location(
         "completion_gate_275b3_fresh", SCRIPTS / "completion_gate.py")
     mod = importlib.util.module_from_spec(spec)

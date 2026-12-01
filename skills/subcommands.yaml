@@ -54,10 +54,6 @@ cli:
     usage: "kunglao decide <workspace> [--json]"
     summary: "convergence decision (M1)"
     slash: "driven inside /kunglao-agent:analysis"
-  tick:
-    usage: "kunglao tick <workspace>"
-    summary: "heartbeat tick chain (M5)"
-    slash: "driven inside /kunglao-agent:analysis"
   verify:
     usage: "kunglao verify <workspace> <fact_id> [--json]"
     summary: "M3 VERIFY (L1 mechanical + L2 redteam)"
@@ -88,5 +84,5 @@ cli:
     slash: "/kunglao-agent:upgrade"
   analysis:
     usage: "kunglao analysis <workspace>"
-    summary: "analysis entry gate (rc 0 clear / 5 stale / 6 heartbeat verify failed)"
+    summary: "analysis entry gate (rc 0 clear / 5 stale / 6 event-loop liveness verify failed)"
     slash: "/kunglao-agent:analysis"

@@ -12,7 +12,7 @@
 #   entry           script path (repo-relative) — the honest "what runs" answer
 #   channel         host | tick | hooks | os | cli
 #                     host  = the single time host itself (never dispatched)
-#                     tick  = scheduler-dispatched each heartbeat_tick pass
+#                     tick  = scheduler-dispatched each loop-turn pass
 #                     hooks = host lifecycle channel (NOT migrated, issue #878
 #                             explicit exclusion — declaration only)
 #                     os    = OS scheduler channel (schtasks/cron; declaration
@@ -48,22 +48,23 @@ channels: [host, tick, hooks, os, cli]
 depths: [os, session, workspace, mission]
 
 mechanisms:
-  # ---- the single time host (never dispatched by its own scheduler) -------
-  - name: tick_host
-    entry: scripts/heartbeat_tick.py
+  # ---- the wake host (never dispatched by its own scheduler) -------------
+  - name: event_loop_host
+    entry: scripts/event_loop.py
     channel: host
     trigger:
-      type: tick
+      type: event
       gate: always
       host: true
     cost_class: cheap
     depth: session
-    cockpit_signal: "runs/.heartbeat-tick.json (per-tick report + action_taken)"
-    owner: scripts/heartbeat_tick.py
+    cockpit_signal: "runs/.event-loop.json (listeners + event stream + armed)"
+    owner: scripts/event_loop.py
     description: >
-      The ONE-command heartbeat tick (#237 lineage): liveness core
-      (selfcheck/reconcile/renew/heartbeat-check) + registry-driven mechanism
-      traversal. The only in-session time host (#878).
+      The Node-style event-loop wake face: event listeners + the async
+      wake queue + the MDP policy step over the declared action space.
+      Liveness is PROCESS liveness (the loop dies with its process) —
+      the periodic tick host is retired.
 
   # ---- declaration-only channels (execution stays on their own rails) ----
   - name: strategy_compose
@@ -118,20 +119,6 @@ mechanisms:
       Heartbeat register/verify/stop as verifiable file state (#754 E2
       continuous-tick liveness). Human/chain-invoked; lifecycle, not cadence.
 
-  - name: loop_birth
-    entry: scripts/heartbeat_loop_prompt.py
-    channel: cli
-    trigger:
-      type: manual
-      gate: loop_unregistered
-    cost_class: cheap
-    depth: session
-    cockpit_signal: "runs/.heartbeat.json (loop_registered marker, #461)"
-    owner: scripts/heartbeat_loop_prompt.py
-    description: >
-      /loop prompt birth — registration born with the loop, verified by
-      --verify (a silently failed cron registration must never stay silent).
-
   - name: liveness_touch
     entry: hooks/heartbeat_touch.py
     channel: hooks
@@ -161,69 +148,6 @@ mechanisms:
       OS-level dead-session recovery (#39): schtasks/cron cadence, gate
       session_is_dead (heartbeat missing or both last_tick_ts + activity_ts
       stale). Out-of-session by definition — host=os, never tick-dispatched.
-
-  - name: scheduler_event_watch
-    entry: scripts/scheduler_watch.py
-    channel: os
-    trigger:
-      type: event
-      gate: always
-    cost_class: cheap
-    depth: workspace
-    cockpit_signal: "runs/.scheduler-wake.json (the staged wake contract) + stdout"
-    owner: scripts/scheduler_watch.py
-    description: >
-      The event-driven wake path's out-of-session watcher: a byte-tail
-      poll over runs/scheduler/events.jsonl; a material batch stages the
-      wake contract to runs/.scheduler-wake.json (consumed by the
-      scheduler_event_drain face) + prints it to stdout; a quiet stream
-      costs zero LLM tokens. One instance per workspace (lockfile).
-      Out-of-session by definition — host=os, never tick-dispatched.
-      One-time OS cron line (manual registration, the kicker's D5
-      precedent): */1 * * * * <python> scripts/scheduler_watch.py <ws>
-      --once
-
-  - name: scheduler_event_drain
-    entry: scripts/loop_scheduler.py
-    channel: cli
-    trigger:
-      type: event
-      gate: always
-    cost_class: cheap
-    depth: workspace
-    cockpit_signal: "the --drain-events receipt JSON + runs/scheduler/drain-state.json cursor"
-    owner: scripts/loop_scheduler.py
-    description: >
-      The wake's session-side consumer: drains each unread material
-      event exactly once through the existing faces (reject feedback /
-      timer state / RL digest — every kind in the closed vocabulary has
-      a producer and a mapped BUS A wake class, #1086 S19) and
-      consumes the staged wake artifact (read into the receipt, then
-      cleared). Invoked as the wake contract's prompt names — the first
-      mechanical action of the woken session turn — or by hand.
-
-  - name: wake_gate
-    entry: scripts/heartbeat_wake_gate.py
-    channel: os
-    trigger:
-      type: tick
-      gate: always
-    cost_class: cheap
-    depth: os
-    cockpit_signal: "runs/.heartbeat-tick.json wake face + runs/.wake-gate.json (quiet_streak) + runs/.wake-gate-receipt.json (the wrapper's pass receipt) + rc3/0 from --wake-gate"
-    owner: scripts/heartbeat_wake_gate.py
-    description: >
-      The pre-LLM wake gate (#801 Face 1) and its wrapper (#1086 S18): the
-      OS scheduler (cron/schtasks) runs heartbeat_wake_gate.py <ws>
-      --wake-gate — zero LLM. The wrapper runs heartbeat_tick.py --origin
-      cron --wake-gate; a quiet verdict (watchdog silent, no wake-class bus
-      events, park below expiry) exits 0 and injects NOTHING (idle burn
-      750k tok/h -> 0); a wake verdict exits 3 and the wrapper injects the
-      loop prompt exactly once (staged at runs/.wake-gate-prompt.txt;
-      out-of-session delivery is the kicker's D4 shape, skipped when a live
-      session owns the wake). Wrapper/gate faults are loud (rc 1, never a
-      silent QUIET). Out-of-session like dead_session_kicker — declared
-      here so the cockpit answer stays complete; never tick-dispatched.
 
   - name: decide_cli
     entry: scripts/kunglao-decide.py
@@ -284,7 +208,7 @@ mechanisms:
     depth: workspace
     argv: ["stale"]   # #630: feedback.py takes the subcommand positional; the
                       # old ["--check-stale"] never existed -> rc=2 every tick
-    cockpit_signal: "runs/.heartbeat-tick.json (feedback step stdout tail)"
+    cockpit_signal: "runs/logs kunglao-*.jsonl rows (feedback step stdout tail)"
     owner: scripts/feedback.py
     description: >
       feedback.check_stale mechanical caller (#629 — was standalone since
@@ -332,7 +256,7 @@ mechanisms:
     cost_class: cheap
     depth: workspace
     argv: ["--json"]
-    cockpit_signal: "runs/.heartbeat-tick.json (credit_settle stdout tail)"
+    cockpit_signal: "runs/logs kunglao-*.jsonl rows (credit_settle stdout tail)"
     owner: scripts/settle_round_credit.py
     description: >
       #634: the live round-credit settlement feed — per terminal claim,
@@ -434,7 +358,7 @@ mechanisms:
       fingerprint / plan_review ritual gate; window aggregation + drift +
       kunglao-decide land as agenda DATA + PROPOSAL lines — never auto-
       executed (constitutional isolation). Migrated from the hand-wired
-      heartbeat_tick line to the scheduler (#878).
+      scheduler line to the loop host (#878).
 
   # ---- scheduler-dispatched mechanisms (channel: tick) --------------------
   - name: rotation_induction

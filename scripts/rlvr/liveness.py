@@ -6,7 +6,7 @@ scripts/heartbeat.py (which keeps the CLI faces — register / check /
 off / mark-loop — as thin adapters calling this module). The shared
 verdict ``evaluate_tick_continuity`` is single-sourced here so the three
 consumers (hooks/worker_budget_sinks.check_heartbeat_alive, heartbeat.py
---heartbeat-check, heartbeat_loop_prompt --verify) can never drift apart.
+--heartbeat-check) can never drift apart.
 
 Constants: scripts/liveness_policy.py stays THE liveness-minutes source
 (#597 adjudication); this module re-exports, never redefines.
@@ -111,7 +111,7 @@ def reset_continuity_baseline(workspace: Path, *, force: bool = False,
         unknown, fail-closed — the bounded re-arm chain recovers without
         touching the audit.
       - tick rows with origin="manual" alone do NOT block the reset: per
-        #415 every in-session tick is a manual heartbeat_tick run — reading
+        every in-session tick was a manual run — reading
         those as proof "the cron has fired" was the #616 dead zone (the
         reset refused exactly when it was the only legal recovery).
       - the existing heartbeat state older than max_age_hours -> REFUSE
@@ -156,7 +156,7 @@ def reset_continuity_baseline(workspace: Path, *, force: bool = False,
         return {"status": "refused",
                 "reason": ("; ".join(evidence) +
                            f"; a stall is REAL, use the re-arm chain "
-                           f"(heartbeat_tick.py <ws>) — a recovered cadence "
+                           f"(heartbeat.py <ws> register) — a recovered cadence "
                            f"clears the stale gap within one window "
                            f"({CONTINUITY_WINDOW_TICKS} on-cadence ticks), "
                            f"not a reset")}
@@ -344,7 +344,7 @@ def evaluate_tick_continuity(state: dict, *,
             return (False, durable_prefix +
                     "no tick_history (pre-#754 single-tick state, the 35-min blind "
                     "spot shape) - build it with ONE real tick now: python "
-                    "<skill>/scripts/heartbeat_touch.py <ws> (only heartbeat_tick.py "
+                    "<skill>/scripts/event_loop.py <ws> register --session <id> "
                     "<ws>), then re-dispatch")
         stamps = sorted(ts for ts in (_parse_hb_ts(v) for v in raw if isinstance(v, str))
                         if ts is not None)
@@ -387,8 +387,9 @@ def evaluate_tick_continuity(state: dict, *,
                     f"cadence GAP between adjacent ticks ({int(gap.total_seconds()//60)} min "
                     f"> {int(2 * interval)} min = 2x{interval:g}m): "
                     f"{prev.strftime('%Y-%m-%dT%H:%M:%SZ')} -> "
-                    f"{nxt.strftime('%Y-%m-%dT%H:%M:%SZ')} - the cron stalled mid-life; re-arm with "
-                    "heartbeat_tick.py <ws> or re-register the /loop" + aged_note)
+                    f"{nxt.strftime('%Y-%m-%dT%H:%M:%SZ')} - the legacy heartbeat stalled mid-life; "
+                    "re-arm with heartbeat.py <ws> register or register an "
+                    "event-loop listener (scripts/event_loop.py <ws> register)" + aged_note)
     age = moment - stamps[-1]
     if age > timedelta(minutes=stale_minutes):
         return (False, durable_prefix +

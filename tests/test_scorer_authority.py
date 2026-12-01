@@ -42,15 +42,14 @@ sys.path.insert(0, str(_HERE.parent / "scripts"))
 
 ROOT = _HERE.parent
 
-# Live-path instruction surfaces: every file that tells the orchestrator (or
-# the heartbeat) WHICH scorer to run. A deprecated module must not be
+# Live-path instruction surfaces: every file that tells the orchestrator
+# WHICH scorer to run. A deprecated module must not be
 # prescribed on any of them. Note: the string priority_ratio.py does NOT
 # contain the substring priority.py, so the check discriminates cleanly.
 LIVE_PATH_SURFACES = (
     "hooks/worker_pulse.py",
     "hooks/worker_budget.py",
     "scripts/kunglao_resume.py",
-    "scripts/heartbeat_loop_prompt.py",
     "scripts/convergence_check.py",
     # #867 closeout: the kicker's resume prompt prescribes the scorer, and
     # evals pin expected orchestrator behavior — both are instruction faces.

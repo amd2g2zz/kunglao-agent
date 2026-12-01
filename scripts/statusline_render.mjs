@@ -79,7 +79,7 @@ import { dirname, join, resolve } from 'node:path';
 
 // Event-driven contract (#142 refinement): snapshot WRITES happen on
 // semantic events only — tool use via hooks/heartbeat_touch, plus
-// tick-hosted settlement/rollup (heartbeat_tick writes right after its
+// event-driven settlement/rollup (the cockpit faces write right after their
 // settlement block); RENDERS are free pulls. Beyond that the 5-min tick
 // keeps its monitoring/breaker duties but is NO display dependency. An
 // idle workspace writes nothing — stale is TRUTHFUL. Staleness is

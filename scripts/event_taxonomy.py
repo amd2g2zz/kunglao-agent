@@ -328,7 +328,7 @@ EMIT_ACTIONS = [
     "reject",             # hooks/env_check_gate teammate-pollution reject face (#233)
     "renew",              # #619 hook_activation TTL renewal face
     "result_digest",      # #58 S2b result-summary face: files_written/claims_touched/verdict
-    "retro_policy",       # #882 policy retro window face (heartbeat_tick advisory step)
+    "retro_policy",       # policy retro window face (advisory step)
     "retro_report",       # #882 settlement retro report face (runs/<ts>-retro-<claim>.md)
     "rho_checkpoint",     # #823 P2 N-arm V/D/ETA shadow signal face
     "rho_pair",          # #823-P2 (rho,z) checkpoint pairing face

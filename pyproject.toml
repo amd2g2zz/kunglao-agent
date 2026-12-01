@@ -47,7 +47,6 @@ kunglao = "kunglao_agent_cli.kunglao_cli:main"
 kunglao-init = "kunglao_agent_cli.kunglao_init_cli:main"
 kunglao-verify = "kunglao_agent_cli.kunglao_verify_cli:main"
 kunglao-upgrade = "kunglao_agent_cli.kunglao_upgrade_cli:main"
-heartbeat-tick = "kunglao_agent_cli.heartbeat_tick_cli:main"
 convergence-check = "kunglao_agent_cli.convergence_check_cli:main"
 
 # Dev tooling lives in a PEP 735 dependency group, NOT an optional extra:
@@ -168,8 +167,6 @@ max-complexity = 12
 # scripts/heartbeat.py (pinned detail strings + complexity) to
 # scripts/rlvr/liveness.py — the grandfather rides with the body.
 "scripts/rlvr/liveness.py" = ["C901", "E501"]
-"scripts/heartbeat_loop_prompt.py" = ["E501"]
-"scripts/heartbeat_tick.py" = ["C901", "E501"]
 "scripts/hook_activation.py" = ["C901", "E501"]
 "scripts/hook_exit_codes.py" = ["E501"]
 "scripts/hooks_selfcheck.py" = ["E501"]

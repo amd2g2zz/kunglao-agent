@@ -131,39 +131,6 @@ def test_cockpit_summary_no_cost_events(tmp_path):
     assert cs["burn"] == {"spent": 0.0, "remaining": 50.0}
 
 
-def test_tick_emits_cockpit_sample_row(tmp_path):
-    ws = _mk_mission_ws(tmp_path)
-    r = __import__("subprocess").run(
-        [sys.executable, str(ROOT / "scripts" / "heartbeat_tick.py"),
-         str(ws)], capture_output=True, text=True,
-        encoding="utf-8", errors="replace", timeout=120)
-    rows = [json.loads(line)
-            for p in sorted((ws / "runs" / "logs").glob("kunglao-*.jsonl"))
-            for line in p.read_text(encoding="utf-8",
-                                    errors="replace").splitlines() if line]
-    samples = [r for r in rows if r.get("action") == "cockpit_sample"]
-    assert samples, "cockpit_sample row must land in ledger"
-    d = samples[-1]["detail"]
-    if isinstance(d, str):
-        d = json.loads(d)
-    assert d["v"] == 0.75
-    assert d["cost"] == 12.5
-    assert d["burn"] == {"spent": 12.5, "remaining": 37.5}
-    assert "eta_checkpoints" in d and "d_slope" in d
-
-
-def test_tick_skips_without_mission_ledger(tmp_path):
-    ws = _mk_mission_ws(tmp_path, with_mission=False)
-    (ws / "runs" / "logs").mkdir(parents=True, exist_ok=True)
-    __import__("subprocess").run(
-        [sys.executable, str(ROOT / "scripts" / "heartbeat_tick.py"),
-         str(ws)], capture_output=True, text=True,
-        encoding="utf-8", errors="replace", timeout=120)
-    rows = [json.loads(line)
-            for p in sorted((ws / "runs" / "logs").glob("kunglao-*.jsonl"))
-            for line in p.read_text(encoding="utf-8",
-                                    errors="replace").splitlines() if line]
-    assert not [r for r in rows if r.get("action") == "cockpit_sample"]
 
 
 # ---------- 缺口2：rho_pair cost + 学费真实 cost ----------

@@ -1,20 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""scheduler_watch.py — the scheduler's NON-LLM event watcher.
+"""scheduler_watch.py — the scheduler's NON-LLM event watcher (diagnostic).
 
 Watches the scheduler events stream (``runs/scheduler/events.jsonl``,
-the scheduler_events module) from OUTSIDE the session — a cron job or a
-background process — and, on NEW material events, DELIVERS the wake
-contract: staged to the trigger artifact ``runs/.scheduler-wake.json``
-(atomic, exactly once per material batch) AND printed to stdout. The
-artifact is what the session side CONSUMES: the drain face
-(loop_scheduler --drain-events) reads it into its receipt and clears it
-after the drain — the same staged-artifact shape the external kicker
-uses (staged prompt file + a declared OS cron line; registration is a
-one-time manual step, the kicker's D5 precedent). The session then runs
-the drain per the contract's prompt — the materiality gate ran BEFORE
-any LLM turn, and a quiet stream costs zero output and therefore zero
-LLM tokens.
+the scheduler_events module) from OUTSIDE the session and, on NEW
+material events, prints the wake contract to stdout with the
+event-loop consumption hint (``event_loop.py <ws> listen`` — the wake
+topology's declared consumer). The retired staged-artifact delivery
+(the staged trigger file + the drain face) is GONE: a producer
+with no consumer must not ship, so the watcher ships as a stdout
+diagnostic only. A quiet stream costs zero output.
 
 The watcher NEVER calls the model — enforced by the import-allowlist
 AST pin in tests/test_scheduler_events_1001.py (the settlement-wall
@@ -72,7 +67,6 @@ WATCHER_LOCK_NAME = ".watcher.lock"
 #: the trigger artifact the session side consumes (the external
 #: kicker's staged-prompt shape: write the artifact, the consumer face
 #: reads-and-clears it — the drain face owns the clear)
-WAKE_REL = Path("runs") / ".scheduler-wake.json"
 
 #: the first read's bounded tail window (bytes) — the ledger event bus's
 #: convention: a fresh watcher reads the tail, not the big bang
@@ -115,34 +109,14 @@ def wake_contract(events: list[dict]) -> dict:
         "may_start_rollout": False,
         "prompt": (
             f"{_PROMPT_PREFIX} {n} material scheduler event(s) landed "
-            f"({', '.join(kinds)}). Run the drain face once: "
-            f"python scripts/loop_scheduler.py <workspace> --drain-events "
-            f"— it drains each unread event exactly once, acts per "
-            f"type through the existing faces, and consumes the staged "
-            f"wake artifact. Nothing else: no polling sweep, no new "
-            f"rollout."
+            f"({', '.join(kinds)}). Diagnose from the unified ledger rows "
+            f"these events mirror (settlement / stall / gate-reject) and "
+            f"act through the existing decision faces; the scheduler "
+            f"stream itself has no stage-1 consumer. Nothing else: no "
+            f"polling sweep, no new rollout."
         ),
     }
 
-
-def stage_wake(ws, contract: dict) -> bool:
-    """Stage the trigger artifact (``runs/.scheduler-wake.json``) the
-    session side consumes — the delivery half of the wake path (stdout
-    alone is a contract nobody reads). Atomic tmp+replace; best-effort
-    (a failed stage is one stderr note — the stdout contract still
-    prints)."""
-    p = Path(ws) / WAKE_REL
-    try:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(contract, ensure_ascii=False),
-                       encoding="utf-8")
-        tmp.replace(p)
-        return True
-    except OSError as exc:
-        print(f"scheduler_watch: wake artifact write failed ({exc!r})",
-              file=sys.stderr, flush=True)
-        return False
 
 
 def _acquire_lock(lock_path: Path) -> int | None:
@@ -353,7 +327,6 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             contract = poll_once(args.workspace)
             if contract is not None:
-                stage_wake(args.workspace, contract)
                 print(json.dumps(contract, ensure_ascii=False), flush=True)
             passes += 1
             if args.once or (args.max_passes is not None

@@ -446,29 +446,32 @@ def test_below_threshold_no_directive(tmp_path):
 # ------------------------------------------------- 4. the tick gate ----
 
 def _heartbeat_registered(ws: Path) -> None:
-    """The kunglao-init shape: the heartbeat FILE exists, loop_registered
-    stays false (the cron never took)."""
-    from heartbeat import heartbeat_register
-    heartbeat_register(ws)
+    """The unarmed shape: no live listener registered (the event loop was
+    never armed); the legacy heartbeat credential file alone proves
+    nothing about liveness."""
+    import yaml
+    (ws / "claim-register.yaml").write_text(
+        yaml.safe_dump({"claims": [{"id": "C-001", "status": "open"}]}),
+        encoding="utf-8")
 
 
 def _heartbeat_armed(ws: Path) -> None:
-    from heartbeat import heartbeat_register, mark_loop_registered
-    from rlvr.liveness import append_tick_log
-    heartbeat_register(ws)
-    mark_loop_registered(ws)
-    # TWO real tick rows: the sidecar skips the registration row
-    # (actor=register) and continuity requires two ticks minimum.
-    append_tick_log(ws, "tick", origin="cron")
-    append_tick_log(ws, "tick", origin="cron")
+    """The armed shape: a LIVE listener process registered + refs
+    non-empty (process liveness — no timers, no tick continuity)."""
+    import yaml
+    (ws / "claim-register.yaml").write_text(
+        yaml.safe_dump({"claims": [{"id": "C-001", "status": "open"}]}),
+        encoding="utf-8")
+    import event_loop
+    event_loop.register_listener(ws, session="orch")
 
 
 def test_tick_gate_refuses_unarmed_loop_workspace(tmp_path):
     ws = _ws(tmp_path)
     _heartbeat_registered(ws)
     ok, msg = lr.tick_arm_gate(ws)
-    assert not ok, "loop_registered=false means CronCreate did not take"
-    assert "loop_registered" in msg, msg
+    assert not ok, "no live listener = the loop is not armed"
+    assert "register" in msg, msg
 
 
 def test_tick_gate_accepts_armed_workspace(tmp_path):
@@ -482,7 +485,7 @@ def test_tick_gate_refuses_never_registered_workspace(tmp_path):
     ws = _ws(tmp_path)
     ok, msg = lr.tick_arm_gate(ws)
     assert not ok
-    assert "UNREGISTERED" in msg, msg
+    assert "register" in msg, msg
 
 
 _TASK = {"family": "py-derive", "checker": {"kind": "unit"}}
@@ -511,8 +514,8 @@ def test_refusal_row_captures_the_verify_guidance(tmp_path):
     _heartbeat_registered(ws)
     row = lr._tick_gate_skip_row(ws, _TASK, tmp_path / "t1", tmp_path / "o",
                                  arm=lr.ARM, session_cmd=None)
-    assert "loop_registered" in row["failures"][0]["detail"], (
-        "the refusal carries the reused verify face's repair guidance")
+    assert "event_loop" in row["failures"][0]["detail"], (
+        "the refusal carries the reused armed-face repair guidance")
 
 
 def test_stub_session_seam_is_never_gated(tmp_path):

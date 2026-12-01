@@ -20,7 +20,7 @@ reminders) and the four auditable outputs:
                         replay of the claim's trace subgraph lands as
                         runs/<ts>-retro-<claim>.md; PROVEN-without-PQ-movement
                         is flagged (fake-success early exposure).
-    3. policy retro     (heartbeat_tick face): gated by every-N-settlements /
+    3. policy retro     (advisory face): gated by every-N-settlements /
                         mission stall fingerprint / plan_review ritual; the
                         window aggregation + drift report + kunglao-decide
                         output land on runs/retro-agenda-<ts>.md as DATA
@@ -42,7 +42,7 @@ State (runs/, derived-data dotfiles in the recall_metrics style):
                        — the O(1) micro-retro read face (bounded, K per key).
 
 Usage:
-  python backtrack_loop.py --policy <workspace>   # heartbeat_tick step (advisory)
+  python backtrack_loop.py --policy <workspace>   # advisory policy-retro pass
   python backtrack_loop.py <workspace> --policy   # scheduler form (uniform ws-first, #630)
   python backtrack_loop.py --status <workspace>   # lag / pending / due JSON
 Exit codes: always 0 (observability never gates; the tick rc contract is
@@ -394,7 +394,7 @@ def settlement_retro(ws: Path, claim_id: str, *, to: str, frm: str | None =
 
 
 # ---------------------------------------------------------------------------
-# policy retro (touchpoint 3: heartbeat_tick gate -> window aggregation)
+# policy retro (touchpoint 3: the settlement gate -> window aggregation)
 # ---------------------------------------------------------------------------
 
 def policy_due(ws: Path, n: int = POLICY_EVERY_N_SETTLEMENTS) -> dict:
@@ -730,7 +730,7 @@ def run_policy_retro(ws: Path, now: datetime | None = None) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# CLI (heartbeat_tick advisory step; rc never weighs into the tick)
+# CLI (advisory step; rc never weighs into the loop verdict)
 # ---------------------------------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:

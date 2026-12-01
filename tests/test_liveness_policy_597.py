@@ -54,7 +54,6 @@ SURVEYED_CONSTANTS: dict[str, int] = {
     # env-state freshness — worker_budget_core.py:26 ENV_STATE_TTL_MINUTES = 30
     # (kunglao-monitor.py:40 ENV_STATE_TTL_MINUTES = 30 duplicate)
     "ENV_STATE_TTL_MINUTES": 30,
-    # renewal-margin early warning — heartbeat_tick.py:69
     "RENEW_MARGIN_LOW_MINUTES": 10,
     # kicker dead-session default — external_kicker.py:89
     "DEFAULT_STALE_MINUTES": 10,
@@ -112,7 +111,6 @@ CONSUMER_EXPECTED_IMPORTS: dict[str, tuple[str, ...]] = {
     "scripts/kunglao_resume.py": ("HEARTBEAT_STALE_MINUTES", "WORKER_FRESH_MINUTES"),
     "hooks/worker_budget_core.py": ("ENV_STATE_TTL_MINUTES",),
     "scripts/kunglao-monitor.py": ("ENV_STATE_TTL_MINUTES",),
-    "scripts/heartbeat_tick.py": ("RENEW_MARGIN_LOW_MINUTES",),
 }
 
 

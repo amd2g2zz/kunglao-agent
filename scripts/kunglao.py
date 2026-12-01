@@ -15,7 +15,6 @@ E3.1 criteria: kunglao.py decide <ws> --json == convergence_check.py <ws> --json
 
 Subcommands (Phase 3, first wave):
   decide    <- convergence_check.decide (M1)
-  tick      <- heartbeat_tick chain (M5, E3.2)
   verify    <- kunglao_verify.main (M3)
   record    <- kunglao_record.main (M4)
   health    <- convergence_health (M5)
@@ -38,7 +37,6 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import convergence_check as cc
-import heartbeat_tick as hbt
 import template_version
 
 from _hooks_path import load_module_by_path  # #863 Family B: loader delegation (#671 authority)
@@ -77,15 +75,6 @@ def cmd_decide(args) -> int:
     d = cc.decide(ws)
     print(cc._human(d))
     return d["exit_code"]
-
-
-def cmd_tick(args) -> int:
-    """M5 tick: heartbeat_tick chain (selfcheck/reconcile/renew/heartbeat-check).
-    E3.2: output must match legacy heartbeat_tick.py chain."""
-    ws = Path(args.workspace).resolve()
-    # Explicit argv injection (issue #370): a bare hbt.main() read sys.argv[1],
-    # i.e. the router's subcommand token "tick", as the workspace path.
-    return hbt.main([str(ws)])
 
 
 def cmd_verify(args) -> int:
@@ -369,38 +358,27 @@ def _gate_stale_workspace(ws: Path) -> int:
 
 
 def _gate_heartbeat_rearm(ws: Path) -> int:
-    """#754 T3: the analysis-entry machine self-check (does not rely on the
-    orchestrator or the user remembering how heartbeats work):
+    """The analysis-entry liveness gate (the event-loop acceptance face;
+    same rc contract as the retired tick-continuity standard):
 
-      1. durable reconcile — upsert <ws>/.claude/scheduled_tasks.json with our
-         idempotent loop entry (aging rebuild: a deleted/expired Claude Code
-         durable schedule is re-created here BEFORE anyone enters the loop);
-      2. continuous-tick verify — heartbeat_loop_prompt.verify_loop() with the
-         SAME evaluate_tick_continuity standard as the dispatch gate /
-         --heartbeat-check (#754 E2): >=2 consecutive ticks, gaps <= 2x
-         interval_min, newest <= 35min.
+      armed = a LIVE listener process is registered in the workspace's
+      event-loop registry (Node semantics — the loop dies with its
+      process; no timers, no OS cron, no tick continuity).
 
-    Returns 0 when the entry is clear; RC_HEARTBEAT_VERIFY_FAIL (6) with an
-    explicit stderr hint otherwise. The reconcile is best-effort loud: a
-    scheduler-write failure warns but the VERIFY verdict stays authoritative.
-    """
-    try:
-        import loop_scheduler as ls
-        ls.upsert_durable_loop(ws)
-    except Exception as exc:  # noqa: BLE001 — advisory loud, verify decides
+    Returns 0 when the entry is clear; RC_HEARTBEAT_VERIFY_FAIL (6) with
+    an explicit stderr hint otherwise. NEVER a silent pass: a corrupt or
+    missing registry reads as unarmed (armed() fail-closed)."""
+    import event_loop
+    if not event_loop.armed(ws):
         print(
-            f"kunglao: durable /loop reconcile FAILED ({exc}) - register "
-            f"manually: uv run --project <skill> <skill>/scripts/"
-            f"loop_scheduler.py {ws}",
+            "event loop UNARMED — monitoring is not verifiably alive. "
+            "Register a listener: uv run --project <skill> <skill>/scripts/"
+            f"event_loop.py {ws} register --session <orchestrator-session>; "
+            "run /kunglao-agent:resume for re-arm guidance",
             file=sys.stderr)
-    import heartbeat_loop_prompt as hlp
-    if hlp.verify_loop(str(ws)) != 0:
-        print("heartbeat verify failed — run /kunglao-agent:resume for "
-              "re-arm guidance", file=sys.stderr)
         return RC_HEARTBEAT_VERIFY_FAIL
-    print("OK: analysis entry clear - stale gate PASS, durable /loop "
-          f"registered ({ws / '.claude' / 'scheduled_tasks.json'}), "
-          "heartbeat ticking continuously")
+    print("OK: analysis entry clear - event loop armed (a live listener "
+          f"process is registered; registry {ws / 'runs' / '.event-loop.json'})")
     return 0
 
 
@@ -430,8 +408,8 @@ def cmd_analysis(args) -> int:
 
       1. _gate_stale_workspace (#748, same mount-point pattern as resume);
       2. _gate_oracle_anchors (the required intake answers);
-      3. _gate_heartbeat_rearm (#754): durable-loop aging rebuild +
-         continuous-tick verify; rc=6 maps to the re-arm hint.
+      3. _gate_heartbeat_rearm: event-loop liveness verify (a LIVE
+         listener process registered); rc=6 maps to the re-arm hint.
 
     Pure gate/checker surface: entering the loop remains the orchestrator's
     job (this command decides READINESS mechanically, then exits).
@@ -540,10 +518,6 @@ def main() -> int:
     p_decide.add_argument("--json", action="store_true")
     p_decide.set_defaults(func=cmd_decide)
 
-    p_tick = sub.add_parser("tick", help="heartbeat tick chain (M5)")
-    p_tick.add_argument("workspace", nargs="?", default=".")
-    p_tick.set_defaults(func=cmd_tick)
-
     p_verify = sub.add_parser("verify", help="M3 VERIFY (L1 mechanical + L2 redteam)")
     p_verify.add_argument("workspace", nargs="?", default=".")
     p_verify.add_argument("fact_id", nargs="?", default=None)
@@ -591,9 +565,9 @@ def main() -> int:
 
     p_analysis = sub.add_parser(
         "analysis",
-        help="analysis entry gate: stale gate -> durable /loop "
-             "reconcile -> continuous-tick verify; rc0=clear, 5=stale, "
-             "6=heartbeat verify failed")
+        help="analysis entry gate: stale gate -> event-loop liveness "
+             "verify; rc0=clear, 5=stale, "
+             "6=event-loop verify failed")
     p_analysis.add_argument("workspace", nargs="?", default=".")
     p_analysis.set_defaults(func=cmd_analysis)
 

@@ -201,8 +201,8 @@ class TestTickSummaryRowPerTick:
         committed = claims_store.commit_dispatch(ws, "C-1")
         assert committed.ok
         did = str(committed.journal_id)
-        mod.emit_tick_summary(ws, host="heartbeat_tick",
-                              actor="hook:heartbeat_tick")
+        mod.emit_tick_summary(ws, host="round_closure",
+                              actor="hook:round_closure")
 
         rows = _summaries(ws)
         assert rows, "no summary row landed"
@@ -521,10 +521,10 @@ class TestEveryDecisionFace:
         assert mod is not None, "scripts/tick_summary.py missing"
         ws = tmp_path / "host-ws"
         (ws / "runs").mkdir(parents=True)
-        for host in ("decide", "round_closure", "heartbeat_tick"):
+        for host in ("decide", "round_closure"):
             mod.emit_tick_summary(ws, host=host, actor="orchestrator")
         assert {r.get("host") for r in _summaries(ws)} == {
-            "decide", "round_closure", "heartbeat_tick"}
+            "decide", "round_closure"}
         with pytest.raises(ValueError):
             mod.emit_tick_summary(ws, host="somewhere-else",
                                   actor="orchestrator")

@@ -24,7 +24,7 @@ Final semantics (issue body + owner amendments):
   Legacy carve-out (deliberate, per the fail-closed posture): a workspace
   with NO goal-operationalization.yaml AND NO task-oracle.yaml predates the
   contract entirely (pre-#473) and keeps the #108 untouched behavior —
-  task-oracle.yaml registration (#473, heartbeat_tick._oracle_registered)
+  task-oracle.yaml registration (oracle_anchors.oracle_registered)
   is the marker that a workspace owes the Phase-0 operationalization.
 
 Fixtures: (A) required + zero armed -> BLOCKED (this is THE hole — audit

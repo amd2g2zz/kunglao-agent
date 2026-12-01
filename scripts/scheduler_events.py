@@ -9,7 +9,7 @@ scheduler's MATERIAL events, written by the faces that already record
 the underlying facts (one append each, fail-open, derived from data the
 producer has in hand — never a second IO pass), read by the non-LLM
 watcher (scheduler_watch.py) and drained by the session's scheduler
-drain face (loop_scheduler --drain-events).
+session-side consumer face.
 
 The events are EPHEMERAL WAKE SIGNALS, not learning rows: every kind
 has a durable ledger home already (the gate reject rides the unified

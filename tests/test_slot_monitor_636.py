@@ -2,7 +2,7 @@
 """tests/test_slot_monitor_636.py — the #636 slot decision table + the
 #638 teardown addendum: verdict thresholds (keep/ping/gone/terminate_review
 from liveness_policy + the 1800s owner trigger), the slot ledger,
-kind=slot signal emission, and loop_scheduler's sanctioned --remove face.
+kind=slot signal emission.
 Synthetic fixtures with controlled mtimes."""
 from __future__ import annotations
 
@@ -80,15 +80,6 @@ def test_non_keep_emits_slot_signal(tmp_path):
                 encoding="utf-8").splitlines()]
     assert any(r["kind"] == "slot" and r["verdict"] == "gone" for r in rows)
 
-
-def test_loop_scheduler_remove_face(tmp_path):
-    import loop_scheduler as ls
-    ws = _ws(tmp_path)
-    assert ls.upsert_durable_loop(ws, "5m") == 0
-    assert ls.main([str(ws), "--check"]) == 0
-    assert ls.main([str(ws), "--remove"]) == 0
-    assert ls.main([str(ws), "--check"]) == 2  # no entry left
-    assert ls.main([str(ws), "--remove"]) == 0  # idempotent
 
 
 # ---------- decision-table kill tests: CLI faces, boundaries, stubs ----------

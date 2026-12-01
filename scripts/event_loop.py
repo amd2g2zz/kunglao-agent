@@ -1,0 +1,1217 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""event_loop.py — the Node-style event-loop face (stage 1 of 2).
+
+Owner rulings folded in: the heartbeat/cron wake chain is cancelled; the
+monitor is the event-wakeup topology; the loop body is an MDP STEP —
+events only update state, actions only come from the policy step, and
+the terminal judgment is the only stop condition (zero LLM judgment,
+zero proactive-rule layer, zero parallel state files).
+
+  Node.js semantics kept: an event emitter + an async wake queue; the
+  ONLY mechanism taken from the event loop for control flow is ref
+  semantics — pending workers and open (positive-posterior-value)
+  claims are refs; an empty ref set + a terminal policy verdict exits
+  the loop. Liveness = PROCESS liveness: an event loop dies with its
+  process. There are no timers, no OS cron line, no tick-continuity
+  standard. ``armed`` = a live listener process registered AND the ref
+  set non-empty.
+
+  The loop body:
+
+      while True:
+          event = await queue.get()        # external or worker-terminal
+          state.update(event)              # events ONLY update state
+          policy.observe(...)              # settlement credit (mechanical)
+          action = policy.sample(state)    # ONE Thompson step per turn
+          if terminal(action, state): break
+          execute(action)                  # declared action space only
+
+  The formal event taxonomy is DEFINED FIRST (EVENTS below): every
+  event kind is declared as data — severity, payload schema, producer —
+  before the loop listens. emit() refuses unknown kinds (an unregistered
+  kind is a bug; register_extension is the explicit escape). Dispatch of
+  events goes through the declared HANDLERS table (a kind with no
+  handler carries an explicit ``policy: unhandled`` entry — silence is
+  always a declared decision). Actions go through the declared ACTIONS
+  table; event handlers have NO dispatch capability by construction —
+  dispatch exists only as a policy-step action.
+
+  The in-loop state is a derivation-closed PROJECTION of the existing
+  ledgers (consolidated experience rows, claim register, worker-status
+  files): it never persists (no snapshot file, no save/load — the
+  ledgers are the only truth; crash recovery = rebuild the projection
+  from the ledgers + re-judge armed).
+
+Pure stdlib + asyncio. The registry lives at <ws>/runs/.event-loop.json:
+
+    {"schema": "event-loop/1",
+     "listeners": [{"id", "pid", "session", "registered_ts"}, ...],
+     "events": [{"ts", "kind", "detail", "origin"}, ...]}
+
+Events are append-only up to EVENT_CAP (oldest pruned); consumed rows
+are marked ``consumed_by``. Registration/unregistration emit their own
+events, so the registration itself is visible in the event stream.
+
+Usage (CLI):
+    python scripts/event_loop.py <ws> register [--session S]
+    python scripts/event_loop.py <ws> unregister [--session S]
+    python scripts/event_loop.py <ws> emit --kind K --detail '{"k":"v"}'
+    python scripts/event_loop.py <ws> armed     # rc 0 armed / rc 1 unarmed
+    python scripts/event_loop.py <ws> status
+    python scripts/event_loop.py <ws> listen    # runs the loop (blocking)
+Exit 0.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import json
+import os
+import random
+import sys
+import time
+import uuid
+from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+
+SCHEMA = "event-loop/1"
+REG_REL = Path("runs") / ".event-loop.json"
+LOCK_REL = Path("runs") / ".event-loop.lock"
+EVENT_CAP = 200
+LISTENER_GONE_KIND = "loop.listener-gone"
+
+# ---------------------------------------------------------------------------
+# 1. THE FORMAL EVENT TAXONOMY — defined FIRST, then the loop listens.
+#    kind -> {severity, payload_schema, producer, description, origin?}
+#    severity: "info" | "warn" | "critical"
+#    payload_schema: keys emit() REQUIRES in ``detail`` (fail-loud).
+#    origin: how events of this kind enter the loop — "external" (faces
+#    emit directly; the default) or "proactive" (policy-step-injected).
+# ---------------------------------------------------------------------------
+
+EVENTS: dict[str, dict] = {
+    # -- runner lifecycle (the growth-loop acceptance face) -----------------
+    "run.launched": {
+        "severity": "info", "payload_schema": ["task"],
+        "producer": "scripts/eval_loop_runner.py",
+        "description": "a LOOP-arm run session launched for a task",
+    },
+    "run.completed": {
+        "severity": "info", "payload_schema": ["task", "verdict"],
+        "producer": "scripts/eval_loop_runner.py",
+        "description": "a run session finished with a verdict",
+    },
+    "run.exhausted": {
+        "severity": "warn", "payload_schema": ["task"],
+        "producer": "scripts/eval_loop_runner.py",
+        "description": "a task exhausted its attempt budget without a verdict",
+    },
+    "run.failed": {
+        "severity": "warn", "payload_schema": ["task", "reason"],
+        "producer": "scripts/eval_loop_runner.py",
+        "description": "a run session failed (harness fault, not a task verdict)",
+    },
+    # -- dispatch (the dispatch faces) --------------------------------------
+    "dispatch.launched": {
+        "severity": "info", "payload_schema": ["task"],
+        "producer": "scripts/eval_loop_runner.py",
+        "description": "a dispatch action launched a worker session",
+    },
+    "dispatch.completed": {
+        "severity": "info", "payload_schema": ["task"],
+        "producer": "scripts/eval_loop_runner.py",
+        "description": "a dispatched worker session returned",
+    },
+    "dispatch.rejected": {
+        "severity": "warn", "payload_schema": ["task", "reason"],
+        "producer": "hooks/worker_budget_sinks.py",
+        "description": "a dispatch was refused by a gate (budget/liveness/premise)",
+    },
+    # -- worker lifecycle (the worker pulse/reap faces) ----------------------
+    "worker.completed": {
+        "severity": "info", "payload_schema": ["worker"],
+        "producer": "hooks/worker_budget_sinks.py",
+        "description": "a worker session reached a terminal state",
+    },
+    "worker.stuck": {
+        "severity": "warn", "payload_schema": ["worker", "reason"],
+        "producer": "pending (no stage-1 emitter; kunglao-monitor.py consumes)",
+        "description": "a worker stopped stepping inside its step budget",
+    },
+    "worker.reap-window": {
+        "severity": "info", "payload_schema": ["window"],
+        "producer": "hooks/worker_budget_sinks.py",
+        "description": "the reap window opened for dead-worker collection",
+    },
+    # -- settlement (the settlement faces) -----------------------------------
+    "settle.appended": {
+        "severity": "info", "payload_schema": ["row"],
+        "producer": "hooks/round_closure.py",
+        "description": "a settlement row landed in the ledger",
+    },
+    "settle.refused": {
+        "severity": "critical", "payload_schema": ["reason"],
+        "producer": "scripts/rlvr/settlement_scorer.py",
+        "description": "the deterministic stack refused a settlement ruling",
+    },
+    "settle.reconciled": {
+        "severity": "info", "payload_schema": ["count"],
+        "producer": "scripts/rlvr/settlement_scorer.py",
+        "description": "the ledger and settlement rows reconciled",
+    },
+    "settle.amended": {
+        "severity": "info", "payload_schema": ["row"],
+        "producer": "scripts/rlvr/settlement_scorer.py",
+        "description": "a settlement row was amended after the fact",
+    },
+    # -- credit (the credit faces) -------------------------------------------
+    "credit.banked": {
+        "severity": "info", "payload_schema": ["arm"],
+        "producer": "scripts/rlvr/settlement_scorer.py",
+        "description": "credit banked to a policy arm",
+    },
+    "credit.censored": {
+        "severity": "warn", "payload_schema": ["arm", "reason"],
+        "producer": "scripts/rlvr/settlement_scorer.py",
+        "description": "credit censored (harness fault, not a task verdict)",
+    },
+    "credit.clawback": {
+        "severity": "warn", "payload_schema": ["arm", "reason"],
+        "producer": "scripts/rlvr/settlement_scorer.py",
+        "description": "previously banked credit was clawed back",
+    },
+    # -- oracle (the oracle runner) -------------------------------------------
+    "oracle.verdict": {
+        "severity": "info", "payload_schema": ["verdict"],
+        "producer": "scripts/oracle_runner.py",
+        "description": "the oracle runner returned a verdict",
+    },
+    "oracle.cadence": {
+        "severity": "info", "payload_schema": ["cadence"],
+        "producer": "scripts/oracle_runner.py",
+        "description": "oracle cadence bookkeeping (armed cases, cadence state)",
+    },
+    # -- mint (the growth-loop mint faces) ------------------------------------
+    "mint.claim": {
+        "severity": "info", "payload_schema": ["pq_id"],
+        "producer": "scripts/plan_epistemics.py",
+        "description": "a situational unknown minted into the question bank",
+    },
+    "mint.oracle": {
+        "severity": "info", "payload_schema": ["case"],
+        "producer": "scripts/mint_oracle_case.py",
+        "description": "an oracle case minted and armed",
+    },
+    # -- monitors (the old watchdog reasons become proper event kinds) --------
+    "monitor.stale": {
+        "severity": "warn", "payload_schema": ["source"],
+        "producer": "pending (no stage-1 emitter; kunglao-monitor.py consumes)",
+        "description": "a liveness source went stale (the monitor's own verdict)",
+    },
+    "monitor.step-failure": {
+        "severity": "warn", "payload_schema": ["worker", "reason"],
+        "producer": "pending (no stage-1 emitter; kunglao-monitor.py consumes)",
+        "description": "a monitored step failed inside the loop",
+    },
+    "monitor.stuck-worker": {
+        "severity": "critical", "payload_schema": ["worker"],
+        "producer": "pending (no stage-1 emitter; kunglao-monitor.py consumes)",
+        "description": "a worker is stuck beyond its reap budget",
+    },
+    # -- gates (the gate faces) -----------------------------------------------
+    "gate.refused": {
+        "severity": "warn", "payload_schema": ["gate", "reason"],
+        "producer": "scripts/eval_loop_runner.py",
+        "description": "a gate refused a launch (the refusal is an event too)",
+    },
+    "gate.passed": {
+        "severity": "info", "payload_schema": ["gate"],
+        "producer": "scripts/eval_loop_runner.py",
+        "description": "a gate passed a launch",
+    },
+    # -- the loop's own bookkeeping (registration is visible in the stream) ---
+    "loop.listener-registered": {
+        "severity": "info", "payload_schema": ["session"],
+        "producer": "scripts/event_loop.py",
+        "description": "a listener process registered (registration is an event)",
+    },
+    "loop.listener-gone": {
+        "severity": "info", "payload_schema": ["pid"],
+        "producer": "scripts/event_loop.py",
+        "description": "a listener process died or unregistered (the loop dies with its process)",
+    },
+}
+
+#: kinds registered by register_extension (stage-2 escape) beyond EVENTS.
+_EXTENSIONS: dict[str, dict] = {}
+
+#: the fields every taxonomy entry must carry (data, not scattered strings).
+_TAXONOMY_FIELDS = ("severity", "payload_schema", "producer", "description")
+
+
+def register_extension(kind: str, spec: dict) -> None:
+    """The explicit escape hatch for a NEW event kind (stage-2 growth).
+
+    Refuses to shadow a declared kind and demands the same shape as
+    EVENTS: an extension that skips the taxonomy is exactly the bug the
+    fail-loud vocabulary exists to prevent."""
+    if kind in EVENTS:
+        raise ValueError(f"event kind {kind!r} is already declared")
+    missing = [f for f in _TAXONOMY_FIELDS if f not in spec]
+    if missing:
+        raise ValueError(f"extension for {kind!r} missing fields: {missing}")
+    _EXTENSIONS[kind] = spec
+
+
+def taxonomy(kind: str) -> dict:
+    """The full declared taxonomy (EVENTS + extensions) entry for a kind."""
+    table = {**EVENTS, **_EXTENSIONS}
+    if kind not in table:
+        raise KeyError(
+            f"unknown event kind {kind!r} — declare it in EVENTS or via "
+            "register_extension (an unregistered kind is a bug)")
+    return table[kind]
+
+
+# ---------------------------------------------------------------------------
+# 2. THE DECLARED HANDLER MANIFEST — event consumption goes ONLY through
+#    this table (the INPUT face). kind -> {"handler_fn", "module",
+#    "policy", "severity_policy"}. A kind with no handler carries an
+#    explicit ``policy: unhandled`` entry (silence is a declared decision,
+#    never an accident); a declared handler whose function is missing
+#    fails LOUD at loop start. Handlers are consumption faces ONLY — they
+#    have no dispatch capability (dispatch exists solely as a policy-step
+#    action; see the action manifest).
+# ---------------------------------------------------------------------------
+
+UNHANDLED = "unhandled"
+
+
+def _unhandled(kind: str) -> dict:
+    """An explicit policy-unhandled manifest row (severity drives the
+    fallback: info log-and-drop, warn/critical loud)."""
+    return {"handler_fn": None, "module": "scripts/event_loop.py",
+            "policy": UNHANDLED,
+            "severity_policy": taxonomy(kind)["severity"]}
+
+
+HANDLERS: dict[str, dict] = {
+    kind: _unhandled(kind)
+    for kind in EVENTS
+}
+
+#: the loop's own gone-marking is handled inline by the consumption face;
+#: a listener-gone event carries no external handler (declared, not accidental).
+HANDLERS[LISTENER_GONE_KIND] = {
+    "handler_fn": None, "module": "scripts/event_loop.py",
+    "policy": UNHANDLED, "severity_policy": "info",
+    "note": "consumption marks consumed_by inline; no external handler",
+}
+
+
+def declare_handler(kind: str, handler_fn: str, module: str,
+                    severity_policy: str | None = None) -> None:
+    """Declare a real handler for a kind IN THE MANIFEST (no runtime
+    discovery — the declaration is code beside the taxonomy)."""
+    taxonomy(kind)  # unknown kind refuses
+    HANDLERS[kind] = {"handler_fn": handler_fn, "module": module,
+                      "policy": "handle",
+                      "severity_policy": severity_policy
+                      or taxonomy(kind)["severity"]}
+
+
+def resolve_handler(handler_fn: str):
+    """Import "module:qualname" and return the callable (fail-loud)."""
+    mod_name, _, qual = handler_fn.partition(":")
+    if not mod_name or not qual:
+        raise ValueError(f"handler_fn {handler_fn!r} must be 'module:qualname'")
+    mod = __import__(mod_name)
+    obj = mod
+    for part in qual.split("."):
+        obj = getattr(obj, part)
+    if not callable(obj):
+        raise TypeError(f"handler {handler_fn!r} is not callable")
+    return obj
+
+
+def validate_actions(actions: dict | None = None) -> list[str]:
+    """Action-manifest gate: every action space member DECLARED, every
+    declared executor_fn resolvable (fail-loud at loop start)."""
+    actions = ACTIONS if actions is None else actions
+    errors: list[str] = []
+    for action in ACTION_SPACE:
+        if action not in actions:
+            errors.append(f"action {action!r} missing from the action manifest")
+    for action, spec in actions.items():
+        if spec.get("policy") not in ("execute", UNEXECUTED):
+            errors.append(f"action row {action!r}: policy must be "
+                          "'execute' or 'unexecuted'")
+        if spec.get("policy") == "execute":
+            fn = spec.get("executor_fn")
+            if not fn:
+                errors.append(f"action row {action!r}: policy 'execute' "
+                              "requires executor_fn")
+                continue
+            try:
+                callable(resolve_handler(fn))
+            except Exception as exc:  # noqa: BLE001 — refusal names the row
+                errors.append(f"action row {action!r}: executor_fn {fn!r} "
+                              f"does not resolve ({type(exc).__name__}: {exc})")
+    return errors
+
+
+def validate_manifest(handlers: dict | None = None,
+                      actions: dict | None = None) -> list[str]:
+    """Manifest completeness gate: every taxonomy kind DECLARED (present
+    in the table), every declared handler_fn / action executor_fn
+    RESOLVABLE. Returns error strings; a non-empty list is a fail-loud
+    refusal at loop start."""
+    errors: list[str] = []
+    table = {**EVENTS, **_EXTENSIONS}
+    handlers = HANDLERS if handlers is None else handlers
+    for kind in table:
+        if kind not in handlers:
+            errors.append(f"event kind {kind!r} missing from the handler manifest")
+    for kind, spec in handlers.items():
+        if spec.get("policy") not in ("handle", UNHANDLED):
+            errors.append(f"manifest row {kind!r}: policy must be "
+                          "'handle' or 'unhandled'")
+        if spec.get("policy") == "handle":
+            fn = spec.get("handler_fn")
+            if not fn:
+                errors.append(f"manifest row {kind!r}: policy 'handle' "
+                              "requires handler_fn")
+                continue
+            try:
+                callable(resolve_handler(fn))
+            except Exception as exc:  # noqa: BLE001 — the refusal names the row
+                errors.append(f"manifest row {kind!r}: handler_fn {fn!r} "
+                              f"does not resolve ({type(exc).__name__}: {exc})")
+    errors.extend(validate_actions(actions))
+    return errors
+
+
+# ---------------------------------------------------------------------------
+# 3. THE REGISTRY — <ws>/runs/.event-loop.json, atomic write + best-effort
+#    advisory lock (POSIX flock; single-host concurrency discipline).
+# ---------------------------------------------------------------------------
+
+def _reg_path(ws: Path | str) -> Path:
+    return Path(ws) / REG_REL
+
+
+def _read(ws: Path | str) -> dict:
+    """Read the registry; absent/corrupt file -> a FRESH document. A
+    corrupt file means a crashed writer left a torn page — the registry
+    self-heals rather than poisoning every later emit (the file is a
+    transport, not a ledger of record)."""
+    p = _reg_path(ws)
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {"schema": SCHEMA, "listeners": [], "events": []}
+    except (json.JSONDecodeError, OSError, ValueError):
+        return {"schema": SCHEMA, "listeners": [], "events": []}
+    if not isinstance(data, dict):
+        return {"schema": SCHEMA, "listeners": [], "events": []}
+    data.setdefault("schema", SCHEMA)
+    data.setdefault("listeners", [])
+    data.setdefault("events", [])
+    return data
+
+
+@contextlib.contextmanager
+def _locked(ws: Path | str):
+    """Best-effort cross-process advisory lock (POSIX flock; other
+    platforms run lock-free — the atomic write below is the fallback)."""
+    lock_path = Path(ws) / LOCK_REL
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fh = open(lock_path, "a+", encoding="utf-8")
+    locked = False
+    try:
+        try:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            locked = True
+        except (ImportError, OSError):
+            locked = False
+        yield
+    finally:
+        if locked:
+            with contextlib.suppress(Exception):
+                import fcntl
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        fh.close()
+
+
+def _write(ws: Path | str, doc: dict) -> None:
+    """Atomic pre-write (tmp + replace) — the house write discipline."""
+    p = _reg_path(ws)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(p.suffix + ".tmp")
+    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1),
+                   encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def _pid_alive(pid: int) -> bool:
+    """Process-liveness probe, psutil-free.
+
+    POSIX: the zero-signal probe (no signal delivered; EPERM means the
+    process exists under another uid — alive). Windows: os.kill would
+    TERMINATE the target (the CPython win32 kill maps any non-CTRL signal
+    to TerminateProcess), so the process table is queried instead via
+    kernel32.OpenProcess with QUERY-LIMITED-ONLY access."""
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        handle = ctypes.windll.kernel32.OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+        if not handle:
+            return False
+        ctypes.windll.kernel32.CloseHandle(handle)
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # exists, owned by another user
+    return True
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _append_event(doc: dict, kind: str, detail: dict, *,
+                  origin: str = "external") -> None:
+    """Append a validated event row (taxonomy-checked) + prune to cap."""
+    spec = taxonomy(kind)  # unknown kind refuses — fail-loud vocabulary
+    if not isinstance(detail, dict):
+        raise TypeError(f"event {kind!r} detail must be a dict, "
+                        f"got {type(detail).__name__}")
+    missing = [k for k in spec["payload_schema"] if k not in detail]
+    if missing:
+        raise ValueError(f"event {kind!r} payload missing required "
+                         f"keys {missing} (payload_schema)")
+    doc["events"].append({"ts": _now(), "kind": kind, "detail": detail,
+                          "origin": origin})
+    if len(doc["events"]) > EVENT_CAP:
+        doc["events"] = doc["events"][-EVENT_CAP:]
+
+
+# ---------------------------------------------------------------------------
+# 4. THE PUBLIC API
+# ---------------------------------------------------------------------------
+
+def register_listener(ws: Path | str, session: str | None = None) -> dict:
+    """Register THIS PROCESS as a listener (idempotent per session).
+
+    Stamps the CURRENT PROCESS PID — the Node contract: the event loop
+    lives exactly as long as its process. Emits loop.listener-registered
+    (the registration is itself an event)."""
+    ws = Path(ws)
+    session = session or "default"
+    with _locked(ws):
+        doc = _read(ws)
+        for row in doc["listeners"]:
+            if row.get("session") == session:
+                if int(row.get("pid") or 0) == os.getpid():
+                    return dict(row)  # idempotent: same session, same process
+                raise ValueError(
+                    f"session {session!r} is registered by another live "
+                    f"process (pid {row.get('pid')}) — use a distinct "
+                    "session id")
+        row = {"id": uuid.uuid4().hex[:12], "pid": os.getpid(),
+               "session": session, "registered_ts": _now()}
+        doc["listeners"].append(row)
+        _append_event(doc, "loop.listener-registered", {"session": session})
+        _write(ws, doc)
+    return dict(row)
+
+
+def unregister_listener(ws: Path | str, session: str | None = None) -> bool:
+    """Remove THIS PROCESS's listener row (or by session) + emit
+    loop.listener-gone. Returns True when a row was removed."""
+    ws = Path(ws)
+    session = session or "default"
+    with _locked(ws):
+        doc = _read(ws)
+        before = len(doc["listeners"])
+        doc["listeners"] = [
+            r for r in doc["listeners"]
+            if not (r.get("session") == session
+                    and int(r.get("pid") or 0) == os.getpid())]
+        if len(doc["listeners"]) == before:
+            return False
+        _append_event(doc, LISTENER_GONE_KIND, {"pid": os.getpid()})
+        _write(ws, doc)
+    return True
+
+
+def refs(ws: Path | str) -> dict:
+    """The ref set (Node ref semantics): pending workers + open claims.
+
+    Read from the EXISTING ledger surfaces only (worker status files via
+    the canonical hooks lib parser; claim-register.yaml statuses) — no
+    parallel state face. An unreadable surface reads as empty (fail to
+    the loop-exit side: a loop with unprovable refs has no reason to
+    keep running)."""
+    ws = Path(ws)
+    workers = 0
+    try:
+        from _hooks_path import load_hooks_lib
+        mod = load_hooks_lib()
+        states = mod.iter_worker_states(ws)
+        active, _stuck = mod.scan_active_workers(ws, states=states)
+        workers = int(active)
+    except Exception:  # noqa: BLE001 — unprovable refs read as empty
+        workers = 0
+    claims = 0
+    try:
+        import yaml
+        data = yaml.safe_load(
+            (ws / "claim-register.yaml").read_text(encoding="utf-8")) or []
+        rows = data if isinstance(data, list) else data.get("claims") or []
+        claims = sum(1 for r in rows
+                     if isinstance(r, dict) and r.get("status") == "open")
+    except Exception:  # noqa: BLE001 — unprovable refs read as empty
+        claims = 0
+    return {"workers": workers, "claims": claims}
+
+
+def armed(ws: Path | str) -> bool:
+    """The liveness verdict, Node semantics simplified per ruling:
+    PROCESS liveness (a live listener registered) AND the ref set
+    non-empty (pending workers or open claims). Dead listener rows are
+    pruned and each death is emitted as a loop.listener-gone event. No
+    timers, no tick continuity, no cron."""
+    doc = _read(ws)
+    rows = doc.get("listeners", [])
+    live = [r for r in rows if _pid_alive(int(r.get("pid") or 0))]
+    if len(live) != len(rows):
+        with _locked(ws):
+            fresh = _read(ws)
+            fresh["listeners"] = [
+                r for r in fresh["listeners"]
+                if _pid_alive(int(r.get("pid") or 0))]
+            for row in rows:
+                if not _pid_alive(int(row.get("pid") or 0)):
+                    _append_event(fresh, LISTENER_GONE_KIND,
+                                  {"pid": row.get("pid")})
+            _write(ws, fresh)
+    if not live:
+        return False
+    r = refs(ws)
+    return r["workers"] > 0 or r["claims"] > 0
+
+
+def emit(ws: Path | str, kind: str, detail: dict) -> int:
+    """Append an event (taxonomy-checked, fail-loud on an unknown kind or
+    a payload missing its required keys). Returns the stored event count."""
+    with _locked(ws):
+        doc = _read(ws)
+        _append_event(doc, kind, detail)
+        _write(ws, doc)
+        return len(doc["events"])
+
+
+def _emit_quiet(ws: Path | str, kind: str, detail: dict) -> None:
+    """The hooks-side emit discipline: fail-open for the guarded session,
+    LOUD on failure — an emit attempt that fails prints a stderr line,
+    never a silent swallow."""
+    try:
+        emit(ws, kind, detail)
+    except Exception as exc:  # noqa: BLE001 — loud, never silent
+        print(f"[event_loop] emit {kind} FAILED ({type(exc).__name__}: "
+              f"{exc})", file=sys.stderr)
+
+
+def iter_pending(ws: Path | str) -> list[dict]:
+    """The unconsumed events, oldest first (read-only peek)."""
+    return [e for e in _read(ws).get("events", []) if not e.get("consumed_by")]
+
+
+def consume(ws: Path | str, kinds: str | None = None) -> list[dict]:
+    """Consume pending events (marked consumed_by) — the sync face for
+    non-async consumers; ``kinds`` narrows to one dotted-domain prefix
+    (e.g. "monitor."). Unmatched events stay pending (the loop owner's
+    consumption face keeps them)."""
+    out: list[dict] = []
+    with _locked(ws):
+        doc = _read(ws)
+        for row in doc["events"]:
+            if row.get("consumed_by"):
+                continue
+            if kinds and not str(row.get("kind") or "").startswith(kinds):
+                continue
+            row["consumed_by"] = f"pid:{os.getpid()}"
+            out.append(dict(row))
+        if out:
+            _write(ws, doc)
+    return out
+
+
+class WakeQueue:
+    """The async consumption face: ``await queue.get()`` returns the next
+    unconsumed event, marking it ``consumed_by``; when the stream is
+    drained it polls the registry for new rows (the cross-process queue
+    is the file; polling is the transport — stdlib + asyncio only)."""
+
+    def __init__(self, ws: Path | str, poll_s: float = 0.05):
+        self.ws = Path(ws)
+        self.poll_s = poll_s
+
+    async def get(self) -> dict:
+        while True:
+            with _locked(self.ws):
+                doc = _read(self.ws)
+                for row in doc["events"]:
+                    if not row.get("consumed_by"):
+                        row["consumed_by"] = f"pid:{os.getpid()}"
+                        _write(self.ws, doc)
+                        return dict(row)
+            await asyncio.sleep(self.poll_s)
+
+    def get_nowait(self) -> dict | None:
+        """The sync face for non-async callers (drains one row or None)."""
+        with _locked(self.ws):
+            doc = _read(self.ws)
+            for row in doc["events"]:
+                if not row.get("consumed_by"):
+                    row["consumed_by"] = f"pid:{os.getpid()}"
+                    _write(self.ws, doc)
+                    return dict(row)
+        return None
+
+
+def wake_queue(ws: Path | str, poll_s: float = 0.05) -> WakeQueue:
+    """Factory for the async queue face: ``await wake_queue(ws).get()``."""
+    return WakeQueue(ws, poll_s=poll_s)
+
+
+# ---------------------------------------------------------------------------
+# 5. THE DECLARED ACTION MANIFEST — actions go ONLY through this table
+#    (the OUTPUT face). action id -> {"executor_fn", "module", "policy"}.
+#    Same discipline as HANDLERS: no runtime discovery; an explicit
+#    ``policy: unexecuted`` entry marks an action with no executor yet;
+#    a declared executor whose function is missing fails LOUD at loop
+#    start. Event handlers have no access to this face — dispatch exists
+#    only as a policy-step action.
+# ---------------------------------------------------------------------------
+
+UNEXECUTED = "unexecuted"
+
+#: the action space — all existing loop actions (dispatch / probe /
+#: reanchor / env-repair / wait). Legality is state-gated (see
+#: ThompsonPolicy.legal), posteriors move on settlement credit only.
+ACTION_SPACE = ("dispatch", "probe", "reanchor", "env_repair", "wait")
+
+
+def _unexecuted(action: str) -> dict:
+    return {"executor_fn": None, "module": "scripts/event_loop.py",
+            "policy": UNEXECUTED}
+
+
+def default_executor(ws: Path | str, action: str, state) -> None:
+    """The declared default executor (listen mode): records the policy
+    action on the existing ledger surface (kunglao_log) and prints it
+    loud — the session consuming its own loop acts on the record;
+    integration faces override executors via run_loop(actions=...).
+    Never raises: a ledger hiccup is a loud stderr line, not a dead loop."""
+    line = (f"[event_loop] policy action: {action} (state "
+            f"{json.dumps(state.snapshot(), ensure_ascii=False)[:300]})")
+    print(line)
+    try:
+        import kunglao_log
+        kunglao_log.emit(ws, actor="event_loop", action="policy_action",
+                         detail=line[:300])
+    except Exception as exc:  # noqa: BLE001 — loud, never silent
+        print(f"[event_loop] ledger advisory FAILED ({exc})", file=sys.stderr)
+
+
+ACTIONS: dict[str, dict] = {
+    a: {"executor_fn": "event_loop:default_executor",
+        "module": "scripts/event_loop.py", "policy": "execute"}
+    for a in ACTION_SPACE
+}
+
+
+def declare_action(action: str, executor_fn: str, module: str) -> None:
+    """Declare a real executor for an action IN THE MANIFEST."""
+    if action not in ACTION_SPACE:
+        raise KeyError(f"unknown action {action!r} — the action space is "
+                       f"{ACTION_SPACE}")
+    ACTIONS[action] = {"executor_fn": executor_fn, "module": module,
+                       "policy": "execute"}
+
+
+def _resolve_action_executors(actions: dict) -> dict:
+    out: dict[str, object] = {}
+    for action, spec in actions.items():
+        if spec.get("policy") == "execute":
+            out[action] = resolve_handler(spec["executor_fn"])
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 6. THE LOOP BODY — MDP STEP (the single mechanism; no proactive layer).
+#    state = a derivation-closed PROJECTION of the existing ledgers (the
+#    consolidated experience ledger's settlement rows, the claim
+#    register, the worker-status files): it never persists (no snapshot
+#    file, no save/load — the ledgers are the ONLY truth; crash
+#    recovery = rebuild the projection from the ledgers + re-judge
+#    armed). policy = Thompson sampling over the action space
+#    (posterior moves ONLY on mechanically-settled credit). terminal =
+#    the only stop condition (converged / exhausted / budget, plus the
+#    ref semantics: refs empty exits).
+# ---------------------------------------------------------------------------
+
+#: the unstick arms (probe / reanchor / env_repair) — Thompson naturally
+#: shifts sampling toward these as the dispatch arm accumulates failures
+#: (consecutive zero-credit settlements), which IS the arm-switch
+#: mechanism. No thresholds, no separate tuning face.
+UNSTICK_ARMS = ("probe", "reanchor", "env_repair")
+
+#: budget limit source: the spend limit switch (cost-quadrant ruling
+#: lineage). Unset -> the budget terminal never fires (mechanical).
+BUDGET_LIMIT_SWITCH = "KUNGLAO_SDK_BUDGET_USD"
+#: the consolidated experience ledger (the settlement-credit truth).
+EXPERIENCE_REL = Path("runs") / "experience.jsonl"
+_EXPERIENCE_TAIL_BYTES = 256 * 1024
+
+
+def _experience_rows(ws: Path) -> list[dict]:
+    """The experience ledger's tail (bounded read), oldest-last order."""
+    path = Path(ws) / EXPERIENCE_REL
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as fh:
+            if size > _EXPERIENCE_TAIL_BYTES:
+                fh.seek(-_EXPERIENCE_TAIL_BYTES, os.SEEK_END)
+            raw = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    if size > _EXPERIENCE_TAIL_BYTES:
+        raw = raw.split("\n", 1)[-1]  # drop the torn leading line
+    rows = []
+    for ln in raw.splitlines():
+        try:
+            obj = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(obj, dict):
+            rows.append(obj)
+    return rows
+
+
+def ledger_stall(ws: Path) -> int:
+    """Derivation-closed stall: consecutive settlement-credit rows with
+    zero/negative credit, counted from the NEWEST row backwards over the
+    experience ledger (the truth lives in the ledger; never an
+    accumulator field)."""
+    n = 0
+    for row in reversed(_experience_rows(ws)):
+        credit = row.get("credit")
+        if not isinstance(credit, (int, float)):
+            continue
+        if credit <= 0:
+            n += 1
+        else:
+            break
+    return n
+
+
+def ledger_cost(ws: Path) -> float:
+    """Derivation-closed budget projection: settled-cost rows summed
+    over the experience ledger (numeric ``cost_t``/``cost`` fields; the
+    budget terminal never invents a parallel spend counter)."""
+    total = 0.0
+    for row in _experience_rows(ws):
+        for key in ("cost_t", "cost"):
+            val = row.get(key)
+            if isinstance(val, (int, float)):
+                total += float(val)
+    return total
+
+
+class LoopState:
+    """The single projection object: ledger readings + event-driven
+    flags. Control fields are derivation-closed (stall = a ledger
+    query; budget = ledger cost rows; refs = worker-status files
+    intersect process liveness); events flip only the loop's own flags
+    (converged / exhausted)."""
+
+    def __init__(self, ws: Path | str):
+        self.ws = Path(ws)
+        self.converged = False     # run.completed verdict=CONVERGED
+        self.exhausted = False     # run.exhausted landed
+        self.dispatchable = 0      # ledger projection (open claims)
+        self.workers_active = 0    # ledger projection (live workers)
+
+    # -- events (the only flag writers) --------------------------------------
+    def update(self, event: dict) -> tuple[str, float] | None:
+        """Consume one event; returns the (arm, credit) observation for
+        the policy when the event carries a settlement credit."""
+        kind = event.get("kind")
+        detail = event.get("detail") or {}
+        if kind == "run.completed":
+            if str(detail.get("verdict", "")).upper() == "CONVERGED":
+                self.converged = True
+        elif kind == "run.exhausted":
+            self.exhausted = True
+        # ledger projections refresh every turn (single projection object)
+        r = refs(self.ws)
+        self.dispatchable = r["claims"]
+        self.workers_active = r["workers"]
+        return _observation_of(kind, detail)
+
+    # -- budget terminal (derivation-closed; unset switch never fires) -------
+    def budget_exceeded(self) -> bool:
+        try:
+            import runtime_switches
+            limit = float(runtime_switches.get(BUDGET_LIMIT_SWITCH) or 0)
+        except Exception:  # derivations never raise; unset = no fire
+            return False
+        return limit > 0 and ledger_cost(self.ws) > limit
+
+    # -- ref semantics --------------------------------------------------------
+    def refs_empty(self) -> bool:
+        r = refs(self.ws)
+        return r["workers"] == 0 and r["claims"] == 0
+
+    def snapshot(self) -> dict:
+        """The read face for the policy step (pure numbers; stall and
+        budget are ledger queries, never fields)."""
+        return {"converged": self.converged,
+                "exhausted": self.exhausted,
+                "budget_exceeded": self.budget_exceeded(),
+                "dispatchable": self.dispatchable,
+                "workers_active": self.workers_active,
+                "stall": ledger_stall(self.ws),
+                "spent_usd": round(ledger_cost(self.ws), 4)}
+
+
+def _observation_of(kind: str, detail: dict) -> tuple[str, float] | None:
+    """The settlement-credit observation extraction (mechanical): the
+    settle row dict's ``credit``, or a direct ``credit`` field. Arm
+    attribution follows the row's acting arm (``arm`` in the detail, or
+    the method_family/arm_key family on the row); unattributed rows
+    land on the primary dispatch arm."""
+    if kind not in ("settle.appended", "settle.amended",
+                    "credit.banked", "credit.clawback"):
+        return None
+    row = detail.get("row")
+    credit = None
+    if isinstance(row, dict):
+        val = row.get("credit")
+        if isinstance(val, (int, float)):
+            credit = float(val)
+    if credit is None and isinstance(detail.get("credit"), (int, float)):
+        credit = float(detail["credit"])
+    if credit is None:
+        return None
+    arm = str(detail.get("arm") or "")
+    if arm not in ACTION_SPACE:
+        family = ""
+        if isinstance(row, dict):
+            family = str(row.get("method_family") or row.get("arm_key") or "")
+        arm = family.split(".")[0].split("|")[0] if family else "dispatch"
+    if arm not in ACTION_SPACE:
+        arm = "dispatch"
+    if credit > 0:
+        return (arm, 1.0)
+    return (arm, 0.0)
+
+
+class ThompsonPolicy:
+    """Thompson sampling over the declared action space. Posteriors are
+    Beta(a, b) per arm; rewards come ONLY from mechanically-settled
+    credit (settlement events -> observe()). Given the same seed and the
+    same state, the sampled action sequence is deterministic (mechanical
+    replay). Legality is state-gated (invalid actions masked) — the
+    dispatch arm requires an idle slot + a dispatchable claim; the
+    unstick arms require an observed stall."""
+
+    def __init__(self, seed: int | None = None):
+        self.rng = random.Random(seed)
+        self.alpha: dict[str, float] = {a: 1.0 for a in ACTION_SPACE}
+        self.beta: dict[str, float] = {a: 1.0 for a in ACTION_SPACE}
+        self.observations = 0
+
+    def observe(self, arm: str, credit: float) -> None:
+        """A mechanically-settled credit observation moves the posterior
+        of the arm that produced it (credit > 0 success, else failure)."""
+        if arm not in ACTION_SPACE:
+            arm = "dispatch"  # unknown attribution lands on the primary arm
+        if credit > 0:
+            self.alpha[arm] += 1.0
+        else:
+            self.beta[arm] += 1.0
+        self.observations += 1
+
+    def legal(self, state: dict) -> list[str]:
+        """The state-gated legality mask (mechanical conditions only).
+        The slot count is the explicit dispatch-slot parameter (1..5)."""
+        slots = max(1, min(5, int(os.environ.get("KUNGLAO_DISPATCH_SLOTS",
+                                                 "1"))))
+        legal: list[str] = []
+        if state.get("dispatchable", 0) > 0 and \
+                state.get("workers_active", 0) < slots:
+            legal.append("dispatch")  # slot idle AND a dispatchable claim
+        if state.get("stall", 0) > 0:
+            legal.extend(UNSTICK_ARMS)
+        legal.append("wait")  # always legal (idle / no-op turn)
+        return legal
+
+    def sample(self, state: dict) -> str:
+        """One Thompson step: draw a posterior sample per legal arm and
+        pick the argmax (deterministic for a given seed + state)."""
+        legal = self.legal(state)
+        best, best_theta = None, -1.0
+        for arm in legal:
+            theta = self.rng.betavariate(self.alpha[arm], self.beta[arm])
+            if theta > best_theta:
+                best, best_theta = arm, theta
+        return best or "wait"
+
+    def posterior_mean(self, arm: str) -> float:
+        return self.alpha[arm] / (self.alpha[arm] + self.beta[arm])
+
+
+def terminal(action: str, state: LoopState) -> bool:
+    """THE ONLY stop condition: the three terminal judgments (converged
+    / exhausted / budget) or the ref verdict (refs empty — nothing left
+    to act on)."""
+    if state.converged or state.exhausted or state.budget_exceeded():
+        return True
+    return state.refs_empty()
+
+
+def execute(ws: Path | str, action: str, state: LoopState,
+            executors: dict) -> None:
+    """The OUTPUT face: run the declared executor for the action (only
+    policy steps reach here). An unexecuted action at runtime is a
+    fail-loud refusal — never a silent no-op."""
+    executor = executors.get(action)
+    if executor is None:
+        raise RuntimeError(
+            f"action {action!r} has no declared executor (policy "
+            "'unexecuted') — the loop refuses instead of silently idling")
+    result = executor(ws, action, state)
+    if asyncio.iscoroutine(result):
+        raise TypeError(f"executor {action!r} returned a coroutine — "
+                        "executors are sync faces run on the loop thread")
+
+
+class HandlerContext:
+    """The read-only consumption context handed to event handlers.
+
+    Capability decay is STRUCTURAL: the handler sees only the event's
+    public fields — no emitter, no policy, no execute/dispatch surface.
+    Dispatch exists solely as a policy-step action (the OUTPUT face);
+    an input-face handler can no more dispatch than a Node listener can
+    create a process. Only reads are exposed (``kind`` / ``detail`` /
+    ``ts`` / ``origin`` / ``get`` / ``to_dict``)."""
+
+    __slots__ = ("_event",)
+
+    def __init__(self, event: dict):
+        self._event = dict(event)  # snapshot: later marks never leak in
+
+    @property
+    def kind(self) -> str:
+        return str(self._event.get("kind") or "")
+
+    @property
+    def detail(self) -> dict:
+        detail = self._event.get("detail")
+        return dict(detail) if isinstance(detail, dict) else {}
+
+    @property
+    def ts(self) -> str:
+        return str(self._event.get("ts") or "")
+
+    @property
+    def origin(self) -> str:
+        return str(self._event.get("origin") or "external")
+
+    def get(self, key: str, default=None):
+        """A detail field (read-only convenience)."""
+        return self.detail.get(key, default)
+
+    def to_dict(self) -> dict:
+        return {"kind": self.kind, "detail": self.detail, "ts": self.ts,
+                "origin": self.origin}
+
+    def __repr__(self) -> str:  # noqa: D105 — compact debug face
+        return f"HandlerContext(kind={self.kind!r}, ts={self.ts!r})"
+
+
+class EventEmitter:
+    """Node EventEmitter semantics over the declared manifest (the INPUT
+    face): handlers bind per event kind (``.on(kind, handler)``); an
+    event whose kind carries no handler follows the DECLARED severity
+    policy (info -> log-and-drop, warn/critical -> loud). Handlers are
+    consumption faces only — no dispatch capability (dispatch exists
+    solely as a policy-step action)."""
+
+    def __init__(self, ws: Path | str, handlers: dict | None = None):
+        self.ws = ws
+        self._table = dict(HANDLERS if handlers is None else handlers)
+        self._resolved: dict[str, object] = {}
+        errors = validate_manifest(self._table)
+        if errors:
+            raise ValueError("handler manifest invalid at loop start:\n  "
+                             + "\n  ".join(errors))
+        for kind, spec in self._table.items():
+            if spec.get("policy") == "handle":
+                self._resolved[kind] = resolve_handler(spec["handler_fn"])
+
+    def on(self, kind: str, handler) -> None:
+        """Bind a handler for a kind (must be declared in the manifest)."""
+        if kind not in self._table:
+            raise KeyError(f"kind {kind!r} is not declared in the handler "
+                           "manifest — declare it, then bind")
+        self._resolved[kind] = handler
+
+    async def dispatch(self, event: dict) -> None:
+        kind = event.get("kind")
+        spec = self._table.get(kind)
+        if spec is None:
+            raise KeyError(f"emitter dispatch: event kind {kind!r} has no "
+                           "manifest row (unknown kinds refuse at emit)")
+        handler = self._resolved.get(kind)
+        if handler is not None:
+            # capability decay: handlers receive the read-only context,
+            # never the emitter/policy/executor surfaces
+            result = handler(HandlerContext(event))
+            if asyncio.iscoroutine(result):
+                await result
+            return
+        severity = spec.get("severity_policy") or "info"
+        if severity in ("warn", "critical"):
+            print(f"[event_loop] UNHANDLED {severity} event: "
+                  f"{json.dumps(event, ensure_ascii=False)[:500]}",
+                  file=sys.stderr)
+        # info -> declared log-and-drop (the consumption mark is the record)
+
+
+async def run_loop(ws: Path | str, handlers: dict | None = None,
+                   actions: dict | None = None, *,
+                   session: str | None = None,
+                   seed: int | None = None) -> str:
+    """The loop runner (the MDP step): register -> loop over ``await
+    queue.get()`` -> state.update -> one policy step -> terminal? ->
+    execute. Returns the exit reason ("terminal" / "refs-empty"). The
+    loop dies with this process — killing the process IS the unregister.
+    Event handlers fire through the manifest as consumption faces; they
+    have no dispatch capability (dispatch exists only as an action)."""
+    errors = validate_manifest(handlers, actions)
+    if errors:
+        raise ValueError("manifest invalid at loop start:\n  "
+                         + "\n  ".join(errors))
+    executors = _resolve_action_executors(actions or ACTIONS)
+    emitter = EventEmitter(ws, handlers=handlers)
+    register_listener(ws, session=session)
+    state = LoopState(ws)
+    policy = ThompsonPolicy(seed=seed)
+    queue = wake_queue(ws)
+    reason = "refs-empty"
+    try:
+        # Node empty-set semantics: an empty ref set with an empty queue
+        # has NOTHING that can ever wake it — the loop exits immediately
+        # instead of sleeping on an empty queue (refs-empty = unarmed).
+        if state.refs_empty() and not iter_pending(ws):
+            return reason
+        while True:
+            event = await queue.get()
+            obs = state.update(event)
+            if obs is not None:
+                policy.observe(*obs)
+            await emitter.dispatch(event)
+            action = policy.sample(state.snapshot())
+            if terminal(action, state):
+                reason = "terminal" if not state.refs_empty() else "refs-empty"
+                break
+            execute(ws, action, state, executors)
+            if state.refs_empty() and not iter_pending(ws):
+                reason = "refs-empty"
+                break
+    finally:
+        unregister_listener(ws, session=session)
+    return reason
+
+
+# ---------------------------------------------------------------------------
+# 7. CLI
+# ---------------------------------------------------------------------------
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="event_loop.py",
+        description="the Node-style event-loop face (register / "
+                    "emit / armed / listen)")
+    ap.add_argument("workspace")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("register", "unregister"):
+        p = sub.add_parser(name)
+        p.add_argument("--session", default=None)
+    p = sub.add_parser("emit")
+    p.add_argument("--kind", required=True)
+    p.add_argument("--detail", default="{}", help="JSON object payload")
+    sub.add_parser("armed")
+    sub.add_parser("status")
+    p = sub.add_parser("listen")
+    p.add_argument("--session", default=None)
+    args = ap.parse_args(argv)
+    ws = Path(args.workspace).resolve()
+
+    if args.cmd == "register":
+        row = register_listener(ws, session=args.session)
+        print(f"event_loop: listener {row['id']} registered "
+              f"(pid {row['pid']}, session {row['session']}) — armed="
+              f"{armed(ws)}")
+        return 0
+    if args.cmd == "unregister":
+        removed = unregister_listener(ws, session=args.session)
+        state = "removed" if removed else "no row for this process/session"
+        print(f"event_loop: {state}; armed={armed(ws)}")
+        return 0
+    if args.cmd == "emit":
+        detail = json.loads(args.detail)
+        if not isinstance(detail, dict):
+            ap.error("--detail must be a JSON object")
+        n = emit(ws, args.kind, detail)
+        print(f"event_loop: emitted {args.kind} ({n} events stored)")
+        return 0
+    if args.cmd == "armed":
+        is_armed = armed(ws)
+        print(f"event_loop: {'ARMED' if is_armed else 'UNARMED'} ({ws})")
+        return 0 if is_armed else 1
+    if args.cmd == "status":
+        doc = _read(ws)
+        live = sum(1 for r in doc["listeners"]
+                   if _pid_alive(int(r.get("pid") or 0)))
+        print(json.dumps({
+            "schema": doc.get("schema"), "listeners": len(doc["listeners"]),
+            "live_listeners": live,
+            "armed": armed(ws),
+            "events": len(doc["events"]),
+            "pending": len(iter_pending(ws)),
+        }, ensure_ascii=False))
+        return 0
+    # listen — the blocking runner (the loop dies with this process)
+    reason = asyncio.run(run_loop(ws, session=args.session))
+    print(f"event_loop: loop exited ({reason})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

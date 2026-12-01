@@ -2938,26 +2938,26 @@ def resume(ws: Path, text: str) -> int:
 def bootstrap_observability(ws: Path, hooks_json: Path | None = None,
                             no_hooks: bool = False,
                             plugin_mode: bool = False) -> int:
-    """#461: LAST step of every init exit-0 path (fresh initialize / resume
+    """LAST step of every init exit-0 path (fresh initialize / resume
     / legacy type-upgrade). Wire the full hook registry through THE #445
-    canonical registration entry and register the heartbeat.
+    canonical registration entry. Monitoring is NOT registered here: the
+    event-loop face owns liveness, and the orchestrator registers a LIVE
+    listener process at analysis entry (scripts/event_loop.py register) —
+    init alone never fakes liveness, and the legacy runs/.heartbeat.json
+    credential keeps its own faces (heartbeat.py) until stage 2.
 
     Skip semantics:
       - no_hooks / plugin_mode: the engineering layer is explicitly opted
-        out — skip both (#478 pin: --no-hooks must not even create
-        .claude/settings.json);
+        out — skip the hook wire-up entirely (#478 pin: --no-hooks must not
+        even create .claude/settings.json);
       - hooks_json given: the operator owns the hook target file — skip the
-        wire-up (never write a file the operator did not name), still
-        register the heartbeat (workspace monitoring state, not a hook
-        entry).
+        wire-up (never write a file the operator did not name).
 
     Wiring failures surface through the #445 channel (RC_HOOK_WIRING —
-    init FAIL, never a WARN). The heartbeat registers with
-    loop_registered=false: init alone never fakes cron registration;
-    heartbeat_loop_prompt.py --verify is the HARD acceptance check.
+    init FAIL, never a WARN).
     """
     if no_hooks or plugin_mode:
-        print("kunglao-init: heartbeat bootstrap skipped — engineering layer "
+        print("kunglao-init: hook bootstrap skipped — engineering layer "
               "opted out (--no-hooks / plugin seam)")
         return RC_OK
     if hooks_json is None:
@@ -2971,78 +2971,29 @@ def bootstrap_observability(ws: Path, hooks_json: Path | None = None,
     else:
         print("kunglao-init: full wire-up skipped — operator owns the hook "
               "target (--hooks-json)")
-    from heartbeat import heartbeat_register
-    heartbeat_register(ws)
     emit_activation_handoff(ws)
     return RC_OK
 
 
 def emit_activation_handoff(ws) -> int:
-    """#593+#598 机械交接, reworked by #754 (both red lines PRESERVED):
-
-    #754 precise semantics of the red line: "init 不伪造 loop_registered"
-    forbids init from touching runs/.heartbeat.json tick evidence — the
-    marker's definition (#461) is "the /loop prompt BODY really executed".
-    Writing the DURABLE SCHEDULER REGISTRY (<ws>/.claude/
-    scheduled_tasks.json via loop_scheduler.upsert_durable_loop) is a
-    different artifact entirely: it is Claude Code's own resume source for
-    durable schedules (#616 — session-only CronCreate dies with the process)
-    and carries no tick evidence. So init now:
-
-      1. upserts the durable schedule itself (no human CronCreate wait — the
-         2026-08-27 adjudication: users who don't know the heartbeat
-         machinery never reach a printed hint);
-      2. still emits the real /loop prompt body (via the emitter) for
-         transparency + the verify/activate commands;
-      3. prints the 7-day Claude Code expiry cap note.
-
-    loop_registered stays FALSE until the scheduled prompt's first real
-    execution; heartbeat_loop_prompt.py --verify remains the acceptance
-    check. Hooks stay dormant until orchestrator Phase 0.
-    """
-    try:
-        from loop_scheduler import upsert_durable_loop
-        upsert_durable_loop(ws)
-    except Exception as exc:  # scheduler write failure must not fail init,
-        # but it must be LOUD — a silent gap here would reopen the #754
-        # "cron never existed yet gate passed" blind spot downstream.
-        print(f"kunglao-init: durable /loop registration FAILED ({exc}) — "
-              f"register manually: python "
-              f"{Path(__file__).resolve().with_name('loop_scheduler.py')} "
-              f"{ws}", file=sys.stderr)
-    try:
-        from heartbeat_loop_prompt import build_prompt
-        prompt = build_prompt(str(ws))
-        print("kunglao-init: durable /loop registered above — prompt body "
-              "(for reference / manual recreation):")
-        print("---- /loop prompt body ----")
-        print(prompt)
-        print("---- end prompt body ----")
-    except Exception as exc:  # emitter failure must not fail init
-        print(f"kunglao-init: /loop prompt emitter unavailable ({exc}) — "
-              "run heartbeat_loop_prompt.py manually", file=sys.stderr)
+    """The mechanical handoff printed at the end of every init exit-0 path
+    (fresh initialize / resume / legacy type-upgrade). The hook registry is
+    the engineering layer (wire-up + the arm hint); monitoring is the
+    event-loop face: the orchestrator registers a LIVE listener process
+    (scripts/event_loop.py <ws> register) and liveness is process
+    liveness — no cron, no scheduled prompt, no tick continuity. The
+    retired cron acceptance is gone from this handoff. Hooks stay dormant
+    until orchestrator Phase 0."""
     ha = Path(__file__).resolve().with_name("hook_activation.py")
-    ls = Path(__file__).resolve().with_name("loop_scheduler.py")
+    el = Path(__file__).resolve().with_name("event_loop.py")
     print("kunglao-init: next steps (mechanical, copy-paste):")
-    print(f"  1. first tick  : the registered schedule fires within one "
-          "interval; after TWO consecutive ticks accept it:")
-    print(f"                   python heartbeat_loop_prompt.py {ws} --verify")
-    print(f"  2. arm hooks   : python {ha} {ws} --tier advisory "
+    print(f"  1. arm hooks   : python {ha} {ws} --tier advisory "
           "(or --set-active dispatch_gate,worker_pulse) — hooks stay "
           "dormant until this Phase-0 arm (default-inactive)")
-    print(f"  3. re-register : python {ls} {ws} (idempotent; also run at "
-          "any analysis entry — or just re-run init) when the 7-day "
-          "Claude Code durable-schedule cap expires")
-    print("kunglao-init: heartbeat registered (runs/.heartbeat.json); "
-          "durable /loop schedule registered (.claude/scheduled_tasks.json) "
-          "— loop_registered flips true on the schedule's FIRST real "
-          "execution, then accept with two ticks + --verify")
-    print("kunglao-init: NOTE (#415) the durable cron takes effect from the "
-          "NEXT Claude Code session start — until then the session re-arm "
-          "chain (hook_activation --heartbeat-on / heartbeat_tick) is the "
-          "tick source; a quiet gap right after registration is deploy-day "
-          "shape, not a dead cron (heartbeat_tick.py --reset-continuity "
-          "re-arms a verified fresh deploy)")
+    print(f"  2. arm the wake: python {el} {ws} register --session "
+          "<orchestrator-session> — a LIVE listener process IS the "
+          "liveness verdict (the loop dies with its process); re-register "
+          "at every analysis entry")
     return RC_OK
 
 

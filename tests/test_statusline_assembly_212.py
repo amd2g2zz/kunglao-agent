@@ -252,16 +252,16 @@ class TestDeployedDataPlane:
             dm.manifest_digest(manifest["files"]), \
             "deployed closure must be byte-fresh after init"
 
-    def test_heartbeat_tick_writes_snapshot(self, tmp_path):
-        """One heartbeat tick -> <ws>/runs/.kunglao-statusline.json exists."""
+    def test_hook_turn_writes_snapshot(self, tmp_path):
+        """One hook turn (the touch hook) -> <ws>/runs/.kunglao-statusline.json exists."""
         ws = _make_ws(tmp_path)
         _touch_heartbeat(ws)
         r = _run_hook(ws)
         assert r.returncode == 0, r.stderr
         assert (ws / "runs" / ".kunglao-statusline.json").is_file()
 
-    def test_tick_invokes_the_deployed_copy(self, tmp_path):
-        """The tick hook must invoke the DEPLOYED data plane at
+    def test_hook_invokes_the_deployed_copy(self, tmp_path):
+        """The hook must invoke the DEPLOYED data plane at
         <ws>/.claude/scripts/statusline_snapshot.py (workspace-relative),
         not the skill-root original — a sentinel deployed copy proves which
         module actually ran."""

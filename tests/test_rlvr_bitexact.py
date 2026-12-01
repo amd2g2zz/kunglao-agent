@@ -336,9 +336,10 @@ class TestContinuityVerdicts:
             self._state(self._ticks([125, 120, 60, 55, 5])),
             False,
             "cadence GAP between adjacent ticks (60 min > 10 min = 2x5m): "
-            "2026-09-28T10:00:00Z -> 2026-09-28T11:00:00Z - the cron stalled "
-            "mid-life; re-arm with heartbeat_tick.py <ws> or re-register the "
-            "/loop")
+            "2026-09-28T10:00:00Z -> 2026-09-28T11:00:00Z - the legacy "
+            "heartbeat stalled mid-life; re-arm with heartbeat.py <ws> "
+            "register or register an event-loop listener (scripts/"
+            "event_loop.py <ws> register)")
 
     def test_stale_history_rejected(self):
         self._assert_verdict(

@@ -137,10 +137,6 @@ files:
   scripts/guardian_kpi.py: 5
   scripts/harness_common.py: 2
   scripts/heartbeat.py: 23
-  scripts/heartbeat_loop_prompt.py: 17
-  scripts/heartbeat_tick.py: 70
-  scripts/heartbeat_touch.py: 10
-  scripts/heartbeat_wake_gate.py: 13
   scripts/hook_activation.py: 137
   scripts/hook_exit_codes.py: 10
   scripts/hooks_selfcheck.py: 62
@@ -180,7 +176,6 @@ files:
   scripts/local_gate.py: 1
   scripts/log_setup.py: 4
   scripts/loop_holds.py: 1
-  scripts/loop_scheduler.py: 17
   scripts/loop_state.py: 5
   scripts/loop_watchdog.py: 5
   scripts/mcp_probe.py: 43

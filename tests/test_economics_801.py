@@ -23,7 +23,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 HOOKS = ROOT / "hooks"
-TICK = SCRIPTS / "heartbeat_tick.py"
 RUNNER = SCRIPTS / "experiments" / "rc1_econ_replay.py"
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(HOOKS))
@@ -69,100 +68,19 @@ def _make_ws(tmp_path: Path) -> Path:
 
 def _park(ws: Path) -> None:
     """Persist the noop fingerprint so the zero-work park conjunction holds."""
-    import heartbeat_tick
+    import mechanism_scheduler
     (ws / "runs" / ".heartbeat-noop.json").write_text(json.dumps({
-        "hash": heartbeat_tick.state_fingerprint(ws), "count": 1,
+        "hash": mechanism_scheduler.state_fingerprint(ws), "count": 1,
     }), encoding="utf-8")
 
 
-def _tick_gate(ws: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(TICK), str(ws), "--origin", "cron",
-         "--wake-gate"],
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=180, cwd=str(ROOT),
-        env={**os.environ, "PYTHONPATH": os.pathsep.join(
-            [str(ROOT), str(SCRIPTS), str(HOOKS)])})
 
 
 # ---------------------------------------------------------------------------
 # Face 1 — the wake predicate (spec centerpiece, pure pins)
 # ---------------------------------------------------------------------------
 
-class TestWakePredicate:
-    def test_quiet_is_no_wake(self):
-        """Quiet hour: watchdog quiet, no events, park below expiry -> no wake."""
-        import heartbeat_tick
-        v = heartbeat_tick.wake_verdict(
-            watchdog_fired=False, tick_events=(), quiet_streak=3)
-        assert v["needed"] is False
-        assert v["reasons"] == []
 
-    def test_watchdog_fires_wake(self):
-        import heartbeat_tick
-        v = heartbeat_tick.wake_verdict(
-            watchdog_fired=True,
-            watchdog_reasons=["heartbeat-gap:42min"], tick_events=())
-        assert v["needed"] is True
-        assert any("watchdog" in r for r in v["reasons"])
-
-    def test_wake_class_event_fires_wake(self):
-        import heartbeat_tick
-        v = heartbeat_tick.wake_verdict(
-            watchdog_fired=False, tick_events=("settlement",))
-        assert v["needed"] is True
-        assert any("settlement" in r for r in v["reasons"])
-
-    def test_park_expiry_fires_wake(self):
-        import heartbeat_tick
-        v = heartbeat_tick.wake_verdict(
-            watchdog_fired=False, tick_events=(),
-            quiet_streak=heartbeat_tick.PARK_EXPIRY_TICKS_DEFAULT)
-        assert v["needed"] is True
-        assert any("park-expiry" in r for r in v["reasons"])
-
-    def test_expiry_default_is_36(self):
-        import heartbeat_tick
-        assert heartbeat_tick.PARK_EXPIRY_TICKS_DEFAULT == 36
-
-
-# ---------------------------------------------------------------------------
-# Face 1 — the token-meter pin (acceptance 1): quiet fixture -> ZERO prompts
-# ---------------------------------------------------------------------------
-
-class TestQuietHourZeroPrompts:
-    def test_quiet_fixture_injects_zero_prompts(self, tmp_path):
-        """THE pin: parked, healthy quiet workspace -> rc 0, QUIET marker,
-        no WATCHDOG banner, report.wake.needed false. Before #801 the cron
-        woke the LLM to conclude no-op (~750k input tok/h)."""
-        ws = _make_ws(tmp_path)
-        _park(ws)
-        r = _tick_gate(ws)
-        report = json.loads(
-            (ws / "runs" / ".heartbeat-tick.json").read_text(encoding="utf-8"))
-        assert r.returncode == 0, f"quiet tick must exit 0: {r.stderr[-400:]}"
-        assert "QUIET:" in r.stdout
-        assert "*** WATCHDOG" not in r.stdout, "a quiet wake injected a prompt"
-        assert report.get("wake", {}).get("needed") is False
-
-    def test_stale_heartbeat_wakes(self, tmp_path):
-        """A watchdog reason (stale heartbeat) -> rc 3 + WAKE marker."""
-        ws = _make_ws(tmp_path)
-        _park(ws)
-        stale = _iso(_now() - timedelta(hours=2))
-        (ws / "runs" / ".heartbeat.json").write_text(
-            json.dumps({"last_tick_ts": stale}), encoding="utf-8")
-        r = _tick_gate(ws)
-        report = json.loads(
-            (ws / "runs" / ".heartbeat-tick.json").read_text(encoding="utf-8"))
-        assert r.returncode == 3, f"wake must exit 3: {r.stderr[-400:]}"
-        assert "WAKE:" in r.stdout
-        assert report.get("wake", {}).get("needed") is True
-
-
-# ---------------------------------------------------------------------------
-# Face 2 — gate layering (acceptance 2 + 3)
-# ---------------------------------------------------------------------------
 
 class TestGateLayering:
     def test_hard_allowlist_exactly_five(self):
@@ -434,30 +352,6 @@ class TestWarnFamilyBreaker:
         assert state["families"]["write_guard|self_health|other_face"][
             "count"] == 1
 
-    def test_breaker_surfaces_in_tick_report(self, tmp_path):
-        """The heartbeat face: the tick report names the tripped family
-        (nobody-called 41h must become a surfaced, owned state)."""
-        import gate_policy
-        ws = _make_ws(tmp_path)
-        for _ in range(gate_policy.WARN_FAMILY_BOUND + 1):
-            gate_policy.warn_sidecar(ws, "dispatch_gate", "format",
-                                     "same pathology", name="fmt_face")
-        subprocess.run(
-            [sys.executable, str(TICK), str(ws), "--origin", "cron"],
-            capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=180, cwd=str(ROOT),
-            env={**os.environ, "PYTHONPATH": os.pathsep.join(
-                [str(ROOT), str(SCRIPTS), str(HOOKS)])})
-        report = json.loads(
-            (ws / "runs" / ".heartbeat-tick.json").read_text(
-                encoding="utf-8"))
-        fams = report.get("warn_breaker", {}).get("families", {})
-        assert "dispatch_gate|format|fmt_face" in fams
-
-
-# ---------------------------------------------------------------------------
-# R2b — incremental telemetry (emit only on value change)
-# ---------------------------------------------------------------------------
 
 class TestIncrementalTelemetry:
     def test_same_value_emits_once_then_silent(self, tmp_path):

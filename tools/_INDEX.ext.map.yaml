@@ -35,7 +35,6 @@ map:
   priority_ratio: dispatch:priority-ratio
   worker_budget: dispatch:budget
   dispatch_gate: dispatch:gate
-  heartbeat_tick: heartbeat:tick
   # -- env / toolchain --
   env_check: env:check
   env_manifest: env:manifest

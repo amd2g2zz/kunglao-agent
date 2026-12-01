@@ -2,14 +2,18 @@
 """tests/test_reset_continuity_616.py — #616 in-session deploy-day stall.
 
 RED: the #415.3 continuity-baseline reset gate treated ANY actor="tick"
-sidecar row as proof "the cron has fired" — but per #415 a durable cron
-registered MID-SESSION does not fire until the next Claude Code session, so
-every in-session tick is a MANUAL heartbeat_tick.py run. A workspace that
-ticked manually and then went quiet > 2x interval had NO legal in-session
-recovery: the reset refused ("real tick row(s) present"), and the pre-#616
-continuity window (UNION of "last 12 ticks OR within 2h") kept the stale gap
-pair voting no matter how many fresh re-arm ticks landed — locked for up to
-2h (live: five fresh ticks did not clear a 25-min pair).
+sidecar row as proof "the cron has fired" — but a durable cron registered
+MID-SESSION does not fire until the next Claude Code session, so every
+in-session tick is a MANUAL run. A workspace that ticked manually and then
+went quiet > 2x interval had NO legal in-session recovery: the reset refused
+("real tick row(s) present"), and the pre-#616 continuity window (UNION of
+"last 12 ticks OR within 2h") kept the stale gap pair voting no matter how
+many fresh re-arm ticks landed — locked for up to 2h (live: five fresh ticks
+did not clear a 25-min pair).
+
+The legacy continuity core (rlvr.liveness) is still guarded here while its
+file face survives; the live wake topology is the event loop (process
+liveness, no tick continuity).
 
 Contracts pinned here:
   R1 reset gate provenance — manual-origin rows do NOT block the reset;
@@ -19,15 +23,10 @@ Contracts pinned here:
      .heartbeat.json cache: a rewritten cache cannot buy a reset while
      cron/legacy rows sit in the sidecar, and the rotation keeps the old
      rows (audit preserved, never erased).
-  R3 loop_registered survives the reset (recovery no longer needs a
-     --loop-registered re-mark).
+  R3 the registration marker survives the reset.
   R4 bounded re-arm — one window (CONTINUITY_WINDOW_TICKS) of on-cadence
      ticks after a stall clears the stale pair; the tick BEFORE the bound
-     still REJECTs (#754 continuous-tick detection not weakened).
-  R5 tick CLI provenance — heartbeat_tick.py writes origin="manual" by
-     default, origin="cron" under --origin cron, and the /loop prompt body
-     (the cron channel) invokes it with --origin cron while the manual
-     re-arm chain guidance does not.
+     still REJECTs.
 """
 from __future__ import annotations
 
@@ -218,50 +217,3 @@ class TestBoundedRearm616:
 
 
 # ===========================================================================
-# R5 — tick CLI provenance + the cron channel wiring
-# ===========================================================================
-
-def _load_tick(monkeypatch):
-    spec = importlib.util.spec_from_file_location(
-        "heartbeat_tick_uut_616", ROOT / "scripts" / "heartbeat_tick.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-
-    def fake_run(script, ws, *extra):  # keep the tick mechanical-only
-        return {"script": script, "rc": 0, "stdout": "", "stderr": ""}
-
-    monkeypatch.setattr(mod, "run", fake_run)
-    monkeypatch.setattr(mod, "_oracle_registered", lambda ws: True)
-    return mod
-
-
-def _tick_rows(ws: Path) -> list[dict]:
-    log = ws / "runs" / ".heartbeat.log"
-    return [json.loads(ln) for ln in
-            log.read_text(encoding="utf-8").splitlines()
-            if ln.strip() and json.loads(ln).get("actor") == "tick"]
-
-
-class TestTickOriginWiring616:
-    def test_default_tick_row_is_manual(self, tmp_path, monkeypatch, capsys):
-        mod = _load_tick(monkeypatch)
-        ws = _ws(tmp_path)
-        mod.main([str(ws)])
-        rows = _tick_rows(ws)
-        assert rows and rows[-1]["origin"] == "manual", rows
-
-    def test_cron_origin_flag_marks_the_row(self, tmp_path, monkeypatch,
-                                            capsys):
-        mod = _load_tick(monkeypatch)
-        ws = _ws(tmp_path)
-        mod.main([str(ws), "--origin", "cron"])
-        rows = _tick_rows(ws)
-        assert rows and rows[-1]["origin"] == "cron", rows
-
-    def test_loop_prompt_channel_carries_cron_origin(self, tmp_path):
-        import heartbeat_loop_prompt as hlp
-        body = hlp.build_prompt(str(tmp_path), "5m")
-        assert "--origin cron" in body
-        assert "heartbeat_tick.py" in body
-        # the manual re-arm guidance (constitution) must NOT claim cron
-        assert "--origin" not in hlp.constitution(str(tmp_path))

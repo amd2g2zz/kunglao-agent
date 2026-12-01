@@ -8,8 +8,8 @@ and its trend so the two faces read THE SAME computed values:
 
   - display face   — scripts/statusline_snapshot.py renders ``H1.3b`` from
     ``face(ws)`` inside the snapshot (the renderer stays a dumb view);
-  - decision face  — scripts/heartbeat_tick.py carries ``h_bits``/``h_pq``/
-    ``h_trend`` in the tick report (runs/.heartbeat-tick.json); the future
+  - decision face  — the cockpit/statusline face carries ``h_bits``/``h_pq``/
+    ``h_trend`` in the snapshot (runs/.kunglao-statusline.json); the future
     policy/strategy arbiter reads the same module, never a re-computation.
 
 The trend baseline is the PREVIOUS STORED snapshot value

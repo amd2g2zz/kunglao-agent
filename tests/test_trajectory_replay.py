@@ -337,47 +337,39 @@ def _parse_ts(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-class TestHeartbeatSelfArmed:
-    def test_heartbeat_self_armed_e2e_and_cron_hard_verify(
-            self, tmp_path: Path) -> None:
-        """方法 D 行 3: a clean workspace + ONE init run -> heartbeat exists
-        and is fresh, with ZERO manual hook_activation calls in the whole
-        scenario (runtime record check on _INVOKED — the v0.1.1 6-step
-        manual chain is init-owned now). init never fakes cron registration:
-        loop_registered stays false -> --verify HARD-fails (rc=1 + stderr
-        guidance), never silent."""
+class TestEventLoopSelfArmed:
+    def test_init_hands_off_to_the_event_loop(self, tmp_path: Path) -> None:
+        """方法 D 行 3, event-wakeup shape: a clean workspace + ONE init run
+        arms NOTHING by itself (init never fakes liveness) and prints the
+        event-loop registration handoff; the orchestrator's register call
+        is the ONE arming action. Zero manual hook_activation calls in the
+        whole scenario (runtime record check on _INVOKED)."""
         calls_before = len(_INVOKED)
         ws = _mk_init_ws(tmp_path)
         r = _run_init(ws)
         assert r.returncode == 0, f"init failed: {r.stdout!r} {r.stderr!r}"
 
+        # init alone never fakes liveness: no listener row, no legacy
+        # credential written by init
+        el = ws / "runs" / ".event-loop.json"
+        assert not el.exists() or json.loads(el.read_text(
+            encoding="utf-8")).get("listeners") == [], (
+            "init must not register a listener (the orchestrator arms at "
+            "analysis entry): {r.stdout!r}")
         hb = ws / "runs" / ".heartbeat.json"
-        assert hb.exists(), (
-            f"#461 e2e: init exited 0 without the heartbeat: {r.stdout!r}")
-        data = json.loads(hb.read_text(encoding="utf-8"))
-        ts = data.get("last_tick_ts") or data.get("started_ts")
-        assert ts, f"heartbeat carries no freshness timestamp: {data}"
-        age = datetime.now(timezone.utc) - _parse_ts(ts)
-        assert age < timedelta(minutes=HEARTBEAT_STALE_MINUTES), (
-            f"heartbeat registered STALE ({age}): {data}")
-        assert "loop_registered" in data, (
-            f"the cron marker must exist (False until CronCreate fires — "
-            f"init alone never fakes it): {data}")
+        assert not hb.exists(), (
+            "init must not write the legacy credential (stage-2 face): "
+            f"{r.stdout!r}")
 
         # zero manual hook_activation in this scenario (runtime record)
         assert not any("hook_activation" in " ".join(map(str, a))
                        for a in _INVOKED[calls_before:]), (
-            "the heartbeat bootstrap must be init-owned — a manual "
+            "the bootstrap must be init-owned — a manual "
             "hook_activation call appeared in the scenario")
 
-        rv = _run_cli([str(SCRIPTS / "heartbeat_loop_prompt.py"),
-                       str(ws), "--verify"])
-        assert rv.returncode == 1, (
-            f"cron not registered must HARD-fail --verify; rc="
-            f"{rv.returncode}, stdout={rv.stdout!r}")
-        assert "CronCreate" in rv.stderr or "loop_registered" in rv.stderr, (
-            f"stderr must carry the registration guidance: {rv.stderr!r}")
-
+        # the handoff prints the event-loop registration command
+        assert "event_loop.py" in (r.stdout or ""), (
+            "init handoff must name the event-loop registration face")
 
 # ===========================================================================
 # capability card — 看牌 variant: disproof shown -> pass + trace

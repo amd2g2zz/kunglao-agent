@@ -266,10 +266,11 @@ runs/                 # session audit trail
 | `/kunglao-agent:help` | anything else | prints the usage list |
 
 `uv sync` registers the router as the `kunglao` console script —
-`kunglao --help` lists all subcommands (`decide`, `tick`, `verify`,
+`kunglao --help` lists all subcommands (`decide`, `verify`,
 `record`, `health`, `resume`, `check-stale`, `upgrade`, `analysis`).
 Dedicated entries: `kunglao-init`, `kunglao-verify`, `kunglao-upgrade`,
-`heartbeat-tick`, `convergence-check`.
+`convergence-check`. The event-loop face is a uv-run module:
+`uv run python scripts/event_loop.py <workspace> register|emit|armed|listen`.
 
 ---
 

@@ -1,8 +1,3 @@
-schema: comment-hygiene-baseline/1
-unit: per-file count of flagged comment lines and docstrings
-policy: 'ratchet only shrinks: a count above the ledger fails; an entry whose counts
-  reach zero is deleted; a partially cleared entry is tightened in the same change;
-  an entry whose file is gone is stale and fails; new debt without an entry fails'
 files:
   scripts/_entry.py:
     r1: 2
@@ -106,7 +101,7 @@ files:
   scripts/e2e/audit.py:
     r1: 9
   scripts/e2e/checkpoints.py:
-    r1: 78
+    r1: 76
   scripts/e2e/llm_faces.py:
     r1: 13
   scripts/e2e/model.py:
@@ -175,7 +170,7 @@ files:
   scripts/eval_toolflex.py:
     r1: 2
   scripts/event_taxonomy.py:
-    r1: 136
+    r1: 135
     r2: 1
   scripts/evidence_certify.py:
     r1: 2
@@ -207,14 +202,6 @@ files:
     r1: 1
   scripts/heartbeat.py:
     r1: 17
-  scripts/heartbeat_loop_prompt.py:
-    r1: 6
-  scripts/heartbeat_tick.py:
-    r1: 52
-  scripts/heartbeat_touch.py:
-    r1: 9
-  scripts/heartbeat_wake_gate.py:
-    r1: 9
   scripts/hook_activation.py:
     r1: 82
   scripts/hook_exit_codes.py:
@@ -256,13 +243,13 @@ files:
   scripts/kunglao-digest.py:
     r1: 1
   scripts/kunglao-init.py:
-    r1: 203
+    r1: 201
   scripts/kunglao-monitor.py:
     r1: 11
   scripts/kunglao-status.py:
     r1: 1
   scripts/kunglao.py:
-    r1: 20
+    r1: 18
   scripts/kunglao_eval.py:
     r1: 14
   scripts/kunglao_export.py:
@@ -286,13 +273,11 @@ files:
   scripts/lint_facts.py:
     r1: 26
   scripts/liveness_policy.py:
-    r1: 30
+    r1: 29
   scripts/log_setup.py:
     r1: 1
   scripts/loop_holds.py:
     r1: 1
-  scripts/loop_scheduler.py:
-    r1: 8
   scripts/loop_state.py:
     r1: 3
   scripts/loop_watchdog.py:
@@ -809,11 +794,11 @@ files:
   tests/test_climb4_toolflex_pins_818.py:
     r1: 1
   tests/test_closure_contract_628_629.py:
-    r1: 8
+    r1: 7
   tests/test_cockpit_persist_873.py:
     r1: 1
   tests/test_cognition_759.py:
-    r1: 9
+    r1: 7
   tests/test_coldstart_digest_528.py:
     r1: 5
   tests/test_compat_removal_863d.py:
@@ -990,10 +975,10 @@ files:
   tests/test_e2e_resume_rl_rounds_1005.py:
     r1: 1
   tests/test_e2e_runner.py:
-    r1: 31
+    r1: 30
     r2: 5
   tests/test_economics_801.py:
-    r1: 3
+    r1: 2
     r2: 1
   tests/test_emit_gate_880.py:
     r1: 4
@@ -1144,13 +1129,11 @@ files:
   tests/test_gate_machinery_measured_818.py:
     r1: 1
     r2: 1
-  tests/test_gate_pass_mechanisms_1086.py:
-    r1: 3
   tests/test_gate_policy_818.py:
     r1: 1
     r2: 1
   tests/test_gate_power_473.py:
-    r1: 3
+    r1: 2
   tests/test_gate_residuals_427.py:
     r1: 8
   tests/test_gc_harness_720.py:
@@ -1181,10 +1164,6 @@ files:
     r1: 2
   tests/test_harness_common_863g.py:
     r1: 2
-  tests/test_heartbeat_autonomy_754.py:
-    r1: 7
-  tests/test_heartbeat_bootstrap.py:
-    r1: 14
   tests/test_heartbeat_durable_830.py:
     r1: 2
   tests/test_heartbeat_gate.py:
@@ -1193,10 +1172,6 @@ files:
     r1: 6
   tests/test_heartbeat_pulse_618.py:
     r1: 3
-  tests/test_heartbeat_tick.py:
-    r1: 10
-  tests/test_heartbeat_tick_argv.py:
-    r1: 2
   tests/test_heartbeat_window_4.py:
     r1: 3
   tests/test_hook_battery_registry_805.py:
@@ -1360,10 +1335,6 @@ files:
     r1: 8
   tests/test_logging_schema_818.py:
     r1: 1
-  tests/test_loop_completion_contract_523.py:
-    r1: 1
-  tests/test_loop_prompt_split_434.py:
-    r1: 1
   tests/test_machine_check_contract.py:
     r1: 6
   tests/test_marl_architecture_705.py:
@@ -1381,7 +1352,7 @@ files:
     r1: 28
     r2: 1
   tests/test_mechanism_scheduler_878.py:
-    r1: 4
+    r1: 3
   tests/test_mechanisms_retirement.py:
     r1: 4
   tests/test_meta_policy_825.py:
@@ -1401,8 +1372,6 @@ files:
     r1: 1
   tests/test_model_contract_824.py:
     r1: 1
-  tests/test_monitor_wiring_620c.py:
-    r1: 2
   tests/test_must_stop_coverage_601.py:
     r1: 6
   tests/test_no_absolute_paths.py:
@@ -1454,8 +1423,6 @@ files:
   tests/test_outcome_forensics_146.py:
     r1: 5
     r2: 1
-  tests/test_park_face_740.py:
-    r1: 1
   tests/test_partial_proven_510.py:
     r1: 2
   tests/test_pdl_collapse_582.py:
@@ -1519,8 +1486,6 @@ files:
     r1: 1
   tests/test_progress_txt_530.py:
     r1: 1
-  tests/test_prompt_command_611.py:
-    r1: 2
   tests/test_proof_battery_v3_887.py:
     r1: 1
   tests/test_proven_backstop_532.py:
@@ -1738,8 +1703,6 @@ files:
     r1: 2
   tests/test_scheduler_events_1001.py:
     r1: 2
-  tests/test_scheduler_schema_679.py:
-    r1: 1
   tests/test_scheduler_switch_production_1005.py:
     r1: 1
   tests/test_scorer_authority.py:
@@ -1767,8 +1730,6 @@ files:
   tests/test_shell_defaults.py:
     r1: 1
   tests/test_signal_guard_773.py:
-    r1: 1
-  tests/test_silent_except_traces_275.py:
     r1: 1
   tests/test_silent_except_traces_275_batch3.py:
     r1: 2
@@ -1818,7 +1779,7 @@ files:
   tests/test_statusline_feed_914.py:
     r1: 1
   tests/test_statusline_health_883.py:
-    r1: 10
+    r1: 8
   tests/test_statusline_loop_914.py:
     r1: 2
   tests/test_statusline_v2_142.py:
@@ -1882,8 +1843,6 @@ files:
     r1: 2
   tests/test_thompson_tui_face_218.py:
     r1: 1
-  tests/test_tick_rc_617.py:
-    r1: 2
   tests/test_tier_contract_680.py:
     r1: 3
   tests/test_tier_rules.py:
@@ -1944,7 +1903,7 @@ files:
   tests/test_unidbg_harness_template.py:
     r1: 1
   tests/test_upgrade_016_sweep.py:
-    r1: 10
+    r1: 8
   tests/test_upgrade_iron_log_764.py:
     r1: 1
   tests/test_upgrade_safety_753.py:
@@ -1997,18 +1956,12 @@ files:
     r1: 8
   tests/test_verify_transitions_550.py:
     r1: 5
-  tests/test_verify_truth_609.py:
-    r1: 2
   tests/test_violation_capture_718.py:
     r1: 1
   tests/test_vm_normalization_10.py:
     r1: 2
   tests/test_wait_dispose_244.py:
     r1: 1
-  tests/test_wake_decision_wiring_1086.py:
-    r1: 3
-  tests/test_wake_gate_wiring_1086.py:
-    r1: 3
   tests/test_warn_delegation_863f.py:
     r1: 1
   tests/test_watchdog_interval_770.py:
@@ -2052,8 +2005,6 @@ files:
   tests/test_workspace_export_540.py:
     r1: 3
   tests/test_worktree_marker.py:
-    r1: 1
-  tests/test_write_contract_visibility_523.py:
     r1: 1
   tests/test_write_gate.py:
     r1: 1
@@ -2099,3 +2050,8 @@ files:
     r1: 1
   tests/test_zero_output_fingerprint.py:
     r1: 1
+policy: 'ratchet only shrinks: a count above the ledger fails; an entry whose counts
+  reach zero is deleted; a partially cleared entry is tightened in the same change;
+  an entry whose file is gone is stale and fails; new debt without an entry fails'
+schema: comment-hygiene-baseline/1
+unit: per-file count of flagged comment lines and docstrings

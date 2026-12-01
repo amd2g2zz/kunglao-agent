@@ -17,9 +17,9 @@ pass increments ``ticks_since_eval``; at 3 (or --force-eval) it evaluates
 and resets. It writes runs/.cadence-advice.json carrying the
 recommendation, the reason, the cycle counter and a state_hash over the
 observed inputs - the orchestrator reads it at each firing and
-re-registers (CronDelete + CronCreate + loop_scheduler upsert) when
+re-registers (the schedule change is orchestrator-applied) when
 ``evaluation_due`` or the armed registration's state_hash drifts (the
-real-time edge; see heartbeat_loop_prompt's Registration-duty block).
+real-time edge; see the loop-holds holds surface).
 
 RL coupling (#637): the advisor consumes the RL signal bus (a recent
 runs/signals.jsonl row counts as activity) and EMITS one kind=cadence
@@ -139,18 +139,15 @@ def holds(ws: Path) -> list[str]:
 
 
 def watchdog_state(ws: Path) -> dict:
-    """The latest persisted tick report's watchdog verdict (one-pass lag by
-    construction - the report file is written at the END of a tick pass)."""
-    rep = _read_json(ws / "runs" / ".heartbeat-tick.json") or {}
-    wd = rep.get("watchdog") if isinstance(rep, dict) else None
-    wd = wd if isinstance(wd, dict) else {}
-    return {"fired": bool(wd.get("fired")),
-            "reasons": [str(r) for r in (wd.get("reasons") or [])]}
+    """The watchdog verdict face (retired source: the periodic tick report
+    is gone, so the honest verdict is the quiet face — no fired evidence
+    exists until the stage-2 event-driven watchdog lands)."""
+    return {"fired": False, "reasons": []}
 
 
 def state_hash(ws: Path) -> str:
     """Deterministic hash over the brief-relevant state - the registration
-    staleness signal, shared with heartbeat_loop_prompt's situation brief."""
+    staleness signal, shared with the loop-holds holds surface."""
     parts = [f"interval={current_interval_min(ws)}",
              "workers=" + ",".join(active_workers(ws)),
              "holds=" + "|".join(holds(ws))]

@@ -21,7 +21,6 @@ Registered face (pyproject [project.scripts]):
     kunglao-init       -> kunglao-init.py
     kunglao-verify     -> kunglao-verify.py
     kunglao-upgrade    -> kunglao_upgrade.py (no hyphenated file exists)
-    heartbeat-tick     -> heartbeat_tick.py
     convergence-check  -> convergence_check.py
 
 Entry points resolve against a repository checkout (the parent of this

@@ -352,7 +352,7 @@ def renew(workspace: Path, ttl_minutes: int = DEFAULT_TTL_MINUTES) -> dict:
             hstate = _json.loads(hb.read_text(encoding="utf-8"))
             # #754 E2: a renew IS a tick — appending keeps the continuous-tick
             # history fed from the same place last_tick_ts is refreshed (cron
-            # ticks via heartbeat_tick step 6 and dispatch auto-renews alike).
+            # dispatch passes and dispatch auto-renews alike).
             hstate["last_tick_ts"] = utc_now()
             hstate = append_tick(hstate)
             hb.write_text(_json.dumps(hstate, indent=2), encoding="utf-8")
@@ -1481,21 +1481,6 @@ def main() -> int:
                              "files in every .wt-*/ worktree (last status line == in-progress). Removes "
                              "zombie entries that accumulate when PostToolUse remove_worker never fires "
                              "(hooks not wired). Call at Phase 0 and every heartbeat tick.")
-    parser.add_argument("--heartbeat-on", action="store_true",
-                        help="REGISTER the heartbeat as a verifiable state — writes "
-                             "<ws>/runs/.heartbeat.json {started_ts, interval_min, cron_id} so "
-                             "'monitoring is running' is a checked file state, not a self-claim. "
-                             "Call at Phase 0 right after the /loop cron is created.")
-    parser.add_argument("--loop-registered", action="store_true",
-                        help="mark the cron loop registration "
-                             "(loop_registered=true in <ws>/runs/.heartbeat.json). "
-                             "Passed by the heartbeat loop prompt's FIRST action — "
-                             "the prompt body executing is the proof CronCreate "
-                             "accepted it. Combine with --heartbeat-on (register + "
-                             "mark in one call); alone it marks an existing file. "
-                             "heartbeat_loop_prompt.py --verify HARD-fails while the "
-                             "marker is false (silent cron-registration failure is "
-                             "forbidden).")
     parser.add_argument("--heartbeat-check", action="store_true",
                         help="VERIFY the heartbeat is actually registered — exit 0 if "
                              "<ws>/runs/.heartbeat.json exists and is < 35 min old (cron tick should "
@@ -1540,18 +1525,6 @@ def main() -> int:
               f"{DEFAULT_TTL_MINUTES}-min TTL renewed by --renew; "
               f"no .hook_state.json -> hooks sleep")
         return 0
-
-    if args.heartbeat_on:
-        from heartbeat import heartbeat_register, mark_loop_registered
-        rc = heartbeat_register(workspace,
-                                loop_registered=args.loop_registered)
-        if rc == 0 and args.loop_registered:
-            rc = mark_loop_registered(workspace)
-        return rc
-
-    if args.loop_registered:
-        from heartbeat import mark_loop_registered
-        return mark_loop_registered(workspace)
 
     if args.heartbeat_check:
         from heartbeat import heartbeat_check

@@ -28,7 +28,6 @@ from _factories import write_claims_register, write_hook_state, \
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
-TICK = SCRIPTS / "heartbeat_tick.py"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
@@ -117,37 +116,3 @@ class TestWatchdogPredicate:
         write_worker_status(ws, "w1", "done")
         res = loop_watchdog.evaluate(ws)
         assert res["fired"] is False, res
-
-
-class TestTickReportCarriesWatchdog:
-    def test_report_has_watchdog_quiet_on_healthy_ws(self, tmp_path):
-        """The real tick CLI writes report['watchdog'] — quiet when the
-        workspace is healthy (normal-event flow -> no guidance injection)."""
-        ws = _mk_ws(tmp_path, [{"id": "C-1", "status": "PROVEN"}])
-        _register_heartbeat(ws)
-        _activity_row(ws, minutes_ago=1)
-        r = subprocess.run(
-            [sys.executable, str(TICK), str(ws)],
-            capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=180)
-        report = json.loads(
-            (ws / "runs" / ".heartbeat-tick.json").read_text(
-                encoding="utf-8"))
-        wd = report.get("watchdog")
-        assert isinstance(wd, dict), f"watchdog face missing: {sorted(report)}"
-        assert wd["fired"] is False, (wd, r.stdout[-400:])
-        assert wd["reasons"] == []
-
-    def test_report_watchdog_fires_on_stale_activity(self, tmp_path):
-        ws = _mk_ws(tmp_path)
-        _activity_row(ws, minutes_ago=40)
-        subprocess.run(
-            [sys.executable, str(TICK), str(ws)],
-            capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=180)
-        report = json.loads(
-            (ws / "runs" / ".heartbeat-tick.json").read_text(
-                encoding="utf-8"))
-        wd = report.get("watchdog")
-        assert isinstance(wd, dict) and wd["fired"] is True, wd
-        assert wd["reasons"], wd

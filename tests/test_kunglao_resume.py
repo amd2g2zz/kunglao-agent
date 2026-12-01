@@ -205,9 +205,9 @@ def test_stale_heartbeat_rc_manual_with_rearm_advice(tmp_path) -> None:
     brief = kr.build_brief(ws)
     assert brief["health"]["heartbeat"]["status"] == "STALE"
     advice = "\n".join(brief["advice"])
-    assert "--wire-up" in advice and "--heartbeat-on" in advice, (
-        "advice must name the #461 bootstrap chain")
-    assert "CronCreate" in advice
+    assert "--wire-up" in advice and "event_loop.py" in advice, (
+        "advice must name the event-loop re-arm chain")
+    assert "register" in advice
 
 
 def test_missing_heartbeat_rc_manual(tmp_path) -> None:

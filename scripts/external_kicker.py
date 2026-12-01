@@ -31,7 +31,7 @@ Design (see openspec/archive/external-kicker/design.md D1-D6):
      user-level settings.
   D3 competition: `acquire_kick_lock` (O_EXCL + mtime staleness), heartbeat
      alive → skip, fresh in-progress worker status files → skip.
-  D4 kick: prompt = heartbeat_loop_prompt.build_prompt(ws) verbatim, staged at
+  D4 kick: the prompt body verbatim, staged at
      runs/.kicker-prompt.txt, delivered via stdin to detached `claude -p`.
   D5 schtasks/cron commands are built as strings only — one-time registration
      is a manual step (tests never register).

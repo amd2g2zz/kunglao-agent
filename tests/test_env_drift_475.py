@@ -2,7 +2,7 @@
 """tests/test_env_drift_475.py — env-state bound to heartbeat + tool_error_policy wiring (#475).
 
 RED phase — these tests drive the NEW contract:
-  (a) heartbeat_tick step 9 writes runs/env-state.json (schema + idempotency)
+  (a) the env probe (env_state_probe.py) writes runs/env-state.json
   (b) worker_budget.check_env_fresh three states (FAIL_OPEN / FAIL∩tier REJECT /
       stale 2×TTL self-heal hint)
   (c) kunglao-monitor env_drift advisory (DRIFT/OK/NO_DATA; tick never blocked)
@@ -24,7 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
-TICK = SCRIPTS / "heartbeat_tick.py"
+PROBE = SCRIPTS / "env_state_probe.py"
 MONITOR = SCRIPTS / "kunglao-monitor.py"
 ENV_STATE = Path("runs") / "env-state.json"
 
@@ -63,15 +63,15 @@ def _write_env_state(ws: Path, per_capability: dict, ts_age_min: float = 0.0,
 
 
 # =====================================================================
-# (a) heartbeat_tick step 9 — env-state write + idempotency
+# (a) env-state write + idempotency (the probe face)
 # =====================================================================
 
-class TestTickWritesEnvState:
+class TestProbeWritesEnvState:
     def test_env_state_exists_after_tick_with_schema(self, tmp_path):
         """Step 8: after a tick, runs/env-state.json exists with the schema —
         per_capability entries (status/last_probe_ts/detail), written_by, ts."""
         ws = _make_ws(tmp_path)
-        r = subprocess.run([sys.executable, str(TICK), str(ws)],
+        r = subprocess.run([sys.executable, str(PROBE), str(ws)],
                             capture_output=True, text=True, timeout=180,
                             encoding="utf-8", errors="replace")
         p = ws / ENV_STATE
@@ -91,7 +91,7 @@ class TestTickWritesEnvState:
         same written_by — timestamps may advance."""
         ws = _make_ws(tmp_path)
         for _ in range(2):
-            subprocess.run([sys.executable, str(TICK), str(ws)],
+            subprocess.run([sys.executable, str(PROBE), str(ws)],
                            capture_output=True, text=True, timeout=180,
                            encoding="utf-8", errors="replace")
         p = ws / ENV_STATE
@@ -107,7 +107,7 @@ class TestTickWritesEnvState:
         """A machine with no VM host and no adb: capabilities report skip
         with honest detail — never a fabricated 'fail'."""
         ws = _make_ws(tmp_path)
-        subprocess.run([sys.executable, str(TICK), str(ws)],
+        subprocess.run([sys.executable, str(PROBE), str(ws)],
                        capture_output=True, text=True, timeout=180,
                        encoding="utf-8", errors="replace")
         data = json.loads((ws / ENV_STATE).read_text(encoding="utf-8"))
@@ -177,7 +177,7 @@ class TestCheckEnvFresh:
 
     def test_stale_beyond_2x_ttl_rejects_with_selfheal(self, tmp_path, capsys):
         """last_probe_ts older than 2×ENV_STATE_TTL → REJECT telling the
-        dispatcher to run one heartbeat_tick."""
+        dispatcher to re-run the env probe."""
         from worker_budget import check_env_fresh, ENV_STATE_TTL_MINUTES
         ws = _make_ws(tmp_path)
         stale_age = ENV_STATE_TTL_MINUTES * 2 + 5
@@ -185,7 +185,7 @@ class TestCheckEnvFresh:
                          ts_age_min=stale_age)
         ok, msg = check_env_fresh(self._paths(ws), tier=2, tools=['vmr-shell'])
         assert ok is False
-        assert 'heartbeat_tick' in msg, "self-heal hint must name the tick"
+        assert 'env probe' in msg, "self-heal hint must name the env probe"
 
     def test_fresh_pass_allows(self, tmp_path):
         """Fresh passing entries → allow, no message noise."""
@@ -389,7 +389,7 @@ class TestFaultInjection:
                      encoding="utf-8")
         ok, msg = wb.check_env_fresh({'workspace': str(ws)}, tier=2)
         assert ok is False, "ancient ts must REJECT (stale beyond 2×TTL)"
-        assert "heartbeat" in msg.lower() or "tick" in msg.lower(), msg
+        assert 'env probe' in msg, msg
 
 
 # ===========================================================================

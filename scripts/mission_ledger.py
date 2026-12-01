@@ -560,8 +560,8 @@ def value_m(ws, now=None) -> dict:
 
 
 # ------------------------------------------------------ issue 380 P3: settle API
-# The V_m cadence gate LIVES HERE now (was heartbeat_tick's private
-# _mission_history_due) so every host that samples the mission history —
+# The V_m cadence gate LIVES HERE now (was the retired tick face's
+# value_m) so every host that samples the mission history —
 # the heartbeat cockpit block AND the eval runner's session-end settle —
 # shares ONE cadence semantic instead of growing a second un-gated
 # sampler (the issue 380 P3-7 finding: settle_factor_sample called value_m()

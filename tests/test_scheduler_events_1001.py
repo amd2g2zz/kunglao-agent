@@ -22,10 +22,9 @@ reviewed change):
     paths resolve absolute at startup (a session ``cd`` must never empty
     the watch list) and an empty watch list is a visible warn, never a
     silent dead watcher.
-  - the drain face (loop_scheduler) — on wake, drains each unread event
-    exactly once (idempotent row-count cursor) and acts per type through
-    the existing faces (the materiality gate runs before any LLM turn:
-    the watcher and the drain are both mechanical).
+    exactly once and acts per type through the existing faces (the
+    materiality gate runs before any LLM turn: the watcher is pure
+    mechanical delivery; the session-side consumer is the event loop).
 
 Pinned here: the stream round-trip + both materiality gates, the three
 producer seams (gate reject / settle / deadline fired), the watcher's
@@ -48,7 +47,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 import scheduler_events as se  # noqa: E402
 import scheduler_watch as sw  # noqa: E402
-import loop_scheduler as ls  # noqa: E402
 from rlvr import rollout_timer_host as host  # noqa: E402
 
 NOW = datetime(2026, 11, 5, 12, 0, 0, tzinfo=timezone.utc)
@@ -235,7 +233,7 @@ class TestWakeClassUnification:
         write, dropped at read, never drained."""
         for gone in ("worker-exit", "verdict-landed"):
             assert gone not in se.KINDS
-            assert gone not in ls.DRAIN_ACTIONS
+            pass  # the drain face is retired (the events stream stays)
             assert se.append(ws, gone, claim="C-1") is False
         # reader-side: a hand-placed LEGACY row of a removed kind is
         # dropped like any other unmapped kind, never woken
@@ -492,41 +490,6 @@ class TestWatcher:
         assert sw.main([str(ws), "--once"]) == 0
         assert capsys.readouterr().out.strip() == ""
 
-    def test_wake_artifact_staged_once_and_consumed_by_the_drain(
-            self, ws, capsys):
-        """THE DELIVERY CHAIN, pinned end-to-end: material event ->
-        watcher stages the trigger artifact exactly once -> the drain
-        face consumes it (contract rides the receipt, file cleared) ->
-        a second drain sees no wake."""
-        se.append(ws, se.KIND_GATE_REJECT, claim="C-1")
-        assert sw.main([str(ws), "--once"]) == 0
-        capsys.readouterr()
-        artifact = ws / "runs" / ".scheduler-wake.json"
-        doc = json.loads(artifact.read_text(encoding="utf-8"))
-        assert doc["kind"] == "scheduler-event"
-        # a re-poll over the same batch does not re-emit (quiet stdout)
-        assert sw.main([str(ws), "--once"]) == 0
-        assert capsys.readouterr().out.strip() == ""
-        assert json.loads(artifact.read_text(encoding="utf-8")) == doc
-        # the drain CONSUMES the staged wake: contract in, file gone
-        receipt = ls.drain_events(ws)
-        assert receipt["wake"]["kind"] == "scheduler-event"
-        assert not artifact.exists()
-        # exactly-once: the next drain sees no wake
-        assert ls.drain_events(ws)["wake"] is None
-
-    def test_watcher_restart_after_a_drain_emits_nothing(self, ws):
-        """The consumption truth wins on restart: the watcher's first
-        read seeds its byte cursor past the rows the drain cursor
-        already consumed — a restart after a drain never re-emits a
-        stale contract (a real LLM wake saved)."""
-        se.append(ws, se.KIND_GATE_REJECT, claim="C-1")
-        se.append(ws, se.KIND_SETTLE_COMPLETED, claim="C-2")
-        assert sw.poll_once(ws) is not None
-        assert ls.drain_events(ws)["drained"] == 2
-        state = sw.state_path(ws, sw.WATCH_STATE_NAME)
-        state.unlink()  # the restart lost its byte cursor
-        assert sw.poll_once(ws) is None  # seeded past the drained rows
 
     def test_second_watcher_instance_skips_with_rc3(self, ws, capsys):
         """Mutual exclusion: a held watcher lock skips the second
@@ -600,207 +563,3 @@ class TestNoModelCallPath:
             encoding="utf-8")
         hits = [n for n in self._ESC_NEEDLES if n in source]
         assert not hits, f"escape hatch inside the watcher: {hits}"
-
-
-# ------------------------------------------------------ the drain ----
-
-class TestDrain:
-    def test_unread_events_drain_once(self, ws):
-        """The idempotent cursor: each event is drained exactly once —
-        a second drain over the same stream is a zero no-op."""
-        se.append(ws, se.KIND_GATE_REJECT, claim="C-1")
-        se.append(ws, se.KIND_SETTLE_COMPLETED, claim="C-2")
-        receipt = ls.drain_events(ws)
-        assert receipt["drained"] == 2
-        assert receipt["cursor"] == 2
-        again = ls.drain_events(ws)
-        assert again["drained"] == 0
-        assert again["cursor"] == 2
-
-    def test_drain_counts_only_material_rows(self, ws):
-        se.append(ws, se.KIND_GATE_REJECT, claim="C-1")
-        p = _events_file(ws)
-        with p.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"ts": "2026-11-05T12:00:00Z",
-                                 "schema": se.SCHEMA,
-                                 "kind": "heartbeat"}) + "\n")
-        receipt = ls.drain_events(ws)
-        assert receipt["drained"] == 1
-        assert receipt["by_type"] == {se.KIND_GATE_REJECT: 1}
-
-    def test_drain_cli_str_workspace_drains_every_type(
-            self, ws, capsys):
-        """THE PRODUCTION INVOCATION SHAPE, pinned: the wake contract's
-        CLI passes a plain STRING workspace — every one of the action
-        faces must act without a TypeError (the drain boundary coerces
-        to Path once), and the receipt carries no error key."""
-        se.append(ws, se.KIND_GATE_REJECT, claim="C-1")
-        se.append(ws, se.KIND_DEADLINE_FIRED, claim="C-2", rollout_id="r-9")
-        se.append(ws, se.KIND_SETTLE_COMPLETED, claim="C-1")
-        rc = ls.main([str(ws), "--drain-events"])
-        assert rc == 0
-        receipt = json.loads(capsys.readouterr().out)
-        assert receipt["drained"] == 3
-        assert set(receipt["actions"]) == set(se.KINDS)
-        for kind, result in receipt["actions"].items():
-            assert "error" not in result, f"{kind} failed on a str ws"
-
-    def test_failed_kind_blocks_the_cursor_prefix(self, ws, monkeypatch):
-        """A failed action's rows are NEVER consumed with the action
-        failed: the cursor advances only past the succeeded PREFIX; the
-        failed kind's earliest row stays below it and retries on the
-        next drain (the actions are idempotent reads, so the retry is
-        safe)."""
-        def _boom(w, rows):
-            raise RuntimeError("face down")
-        monkeypatch.setitem(ls.DRAIN_ACTIONS, se.KIND_GATE_REJECT, _boom)
-        se.append(ws, se.KIND_SETTLE_COMPLETED, claim="C-1")  # idx 0 — acts
-        se.append(ws, se.KIND_GATE_REJECT, claim="C-2")  # idx 1 — fails
-        receipt = ls.drain_events(ws)
-        assert receipt["drained"] == 1          # the succeeded prefix only
-        assert receipt["cursor"] == 1           # the failed row stays
-        assert "error" in receipt["actions"][se.KIND_GATE_REJECT]
-        retry = ls.drain_events(ws)             # the failed row re-tried
-        assert retry["attempted"] == 1
-
-    def test_poison_kind_advances_after_the_cap(self, ws, monkeypatch):
-        """The poison policy: a kind that blocks POISON_SKIP_AFTER
-        consecutive drains advances despite the failing face (a
-        permanently broken face must not wedge the wake path); the
-        receipt marks it poisoned and the face is still called."""
-        calls = {"n": 0}
-
-        def _boom(w, rows):
-            calls["n"] += 1
-            raise RuntimeError("down")
-        monkeypatch.setitem(ls.DRAIN_ACTIONS, se.KIND_GATE_REJECT, _boom)
-        se.append(ws, se.KIND_GATE_REJECT, claim="C-1")
-        for _ in range(ls.POISON_SKIP_AFTER):
-            receipt = ls.drain_events(ws)
-            assert receipt["drained"] == 0 and receipt["cursor"] == 0
-        receipt = ls.drain_events(ws)
-        assert receipt["drained"] == 1 and receipt["cursor"] == 1
-        assert receipt["actions"][se.KIND_GATE_REJECT]["poisoned"] is True
-        assert calls["n"] == ls.POISON_SKIP_AFTER + 1
-
-    def test_drain_cursor_truncation_guard(self, ws):
-        """A rebuilt/pruned stream shorter than the persisted cursor
-        RESETS it (never skips new events forever) — the receipt
-        reports the cursor actually persisted."""
-        state_dir = ws / "runs" / "scheduler"
-        state_dir.mkdir(parents=True, exist_ok=True)
-        (state_dir / "drain-state.json").write_text(
-            json.dumps({"rows": 100}), encoding="utf-8")
-        se.append(ws, se.KIND_GATE_REJECT, claim="C-1")
-        se.append(ws, se.KIND_SETTLE_COMPLETED, claim="C-2")
-        receipt = ls.drain_events(ws)
-        assert receipt["drained"] == 2   # both drained after the reset
-        assert receipt["cursor"] == 2    # the persisted truth
-
-    def test_concurrent_drain_skips_on_the_lock(self, ws):
-        """Mutual exclusion: a held drain lock skips the second drain
-        (never double-act) — the skip receipt leaves cursor and the
-        staged wake artifact untouched."""
-        se.append(ws, se.KIND_GATE_REJECT, claim="C-1")
-        assert sw.main([str(ws), "--once"]) == 0  # stage the artifact
-        lock_fd = ls._acquire_drain_lock(ws)
-        try:
-            receipt = ls.drain_events(ws)
-            assert receipt["skipped"] == "lock-held"
-            assert receipt["wake"] is None      # artifact NOT consumed
-            assert (ws / "runs" / ".scheduler-wake.json").exists()
-            assert se.read(ws)                  # the event was not consumed
-        finally:
-            ls._release_drain_lock(lock_fd)
-        receipt = ls.drain_events(ws)           # after release: full drain
-        assert receipt["drained"] == 1
-        assert receipt["wake"] is not None
-
-    def test_drain_actions_dispatch_to_existing_faces(self, ws):
-        """The per-type actions dispatch to the faces that already own
-        each fact — the receipt carries each face's own result shape."""
-        se.append(ws, se.KIND_GATE_REJECT, claim="C-1", reason="granularity")
-        se.append(ws, se.KIND_SETTLE_COMPLETED, claim="C-1")
-        se.append(ws, se.KIND_DEADLINE_FIRED, claim="C-2", rollout_id="r-9")
-        receipt = ls.drain_events(ws)
-        assert receipt["drained"] == 3
-        actions = receipt["actions"]
-        # the dispatch-reject feedback face (its own shape)
-        assert actions[se.KIND_GATE_REJECT]["retry_max"] == 3
-        assert "by_claim" in actions[se.KIND_GATE_REJECT]
-        # the digest emit face (silent on a bare workspace)
-        assert "digest" in actions[se.KIND_SETTLE_COMPLETED]
-        # the timer-state read face for the fired rollout
-        assert "r-9" in actions[se.KIND_DEADLINE_FIRED]["rollouts"]
-
-    def test_drain_routes_per_event_type(self, ws, monkeypatch):
-        """The action table routes each drained event to its own face —
-        one call per type present, none for absent types."""
-        calls: list[str] = []
-        for kind in se.KINDS:
-            monkeypatch.setitem(ls.DRAIN_ACTIONS, kind,
-                                (lambda tag: lambda w, rows:
-                                 calls.append(tag) or {"ok": True})(kind))
-        se.append(ws, se.KIND_GATE_REJECT, claim="C-1")
-        se.append(ws, se.KIND_SETTLE_COMPLETED, claim="C-2")
-        receipt = ls.drain_events(ws)
-        assert sorted(calls) == [se.KIND_GATE_REJECT, se.KIND_SETTLE_COMPLETED]
-        assert receipt["drained"] == 2
-
-    def test_drain_table_covers_the_closed_vocabulary(self):
-        assert set(ls.DRAIN_ACTIONS) == set(se.KINDS)
-
-    def test_quiet_stream_drains_to_zero_without_face_calls(
-            self, ws, monkeypatch):
-        calls: list[str] = []
-        for kind in se.KINDS:
-            monkeypatch.setitem(ls.DRAIN_ACTIONS, kind,
-                                (lambda tag: lambda w, rows:
-                                 calls.append(tag) or {})(kind))
-        receipt = ls.drain_events(ws)
-        assert receipt["drained"] == 0
-        assert calls == []
-
-    def test_wake_faces_are_registered_declarations(self):
-        """The consumption wiring's registry face: the watcher (os
-        channel) and the drain (cli channel) are declared mechanisms —
-        the registry validates and the two entries ride the declared
-        out-of-session / CLI faces."""
-        import mechanism_scheduler as ms
-        result = ms.validate_registry()
-        assert result["ok"] is True, result["errors"]
-        entries, errors = ms.load_registry()
-        assert not errors
-        by_name = {e["name"]: e for e in entries}
-        watch = by_name["scheduler_event_watch"]
-        drain = by_name["scheduler_event_drain"]
-        assert watch["channel"] == "os" and watch["entry"] == \
-            "scripts/scheduler_watch.py"
-        assert drain["channel"] == "cli" and drain["entry"] == \
-            "scripts/loop_scheduler.py"
-
-    def test_quiet_day_replay_harness_pins_and_metric(self):
-        """EXP-C1's committed harness: drives the REAL watcher face over
-        synthetic quiet/material/noise days, pins hold, and the
-        acceptance's quiet_tokens metric row reads 0."""
-        harness = ROOT / "experiments" / "scheduler" / "quiet_day_replay.py"
-        assert harness.is_file()  # committed via the tracked-home allowlist
-        spec = importlib.util.spec_from_file_location(
-            "_quiet_day_replay_test", harness)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        result = mod.run_replay(seed=1001)
-        assert mod.check_pins(result) == []
-        metrics = {m["metric"]: m for m in mod.metric_rows(result)}
-        assert metrics["quiet_tokens"] is not None
-        assert metrics["quiet_tokens"]["value"] == 0
-
-    def test_drain_cli_prints_the_receipt(self, ws, capsys):
-        se.append(ws, se.KIND_GATE_REJECT, claim="C-1")
-        rc = ls.main([str(ws), "--drain-events"])
-        assert rc == 0
-        receipt = json.loads(capsys.readouterr().out)
-        assert receipt["drained"] == 1
-        # idempotent through the CLI face too
-        assert ls.main([str(ws), "--drain-events"]) == 0
-        assert json.loads(capsys.readouterr().out)["drained"] == 0

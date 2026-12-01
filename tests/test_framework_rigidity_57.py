@@ -87,25 +87,26 @@ def _make_hb(ws: Path, last_tick_ts: str) -> Path:
     (ROOT / "runs" / ".heartbeat.json").exists(),
     reason="skill-side heartbeat probe would mask the workspace-level absence")
 def test_g1_scheduler_dead_dispatch_rejected_with_start_command(tmp_path):
-    """No .heartbeat.json -> the gate REJECTS and its message carries the
-    concrete start command (hook_activation --heartbeat-on), not a plea."""
+    """No heartbeat credential -> the gate REJECTS and its message carries
+    the concrete start command (heartbeat.py register), not a plea."""
     import worker_budget as wb
     state = tmp_path / "ws" / "loop-state.json"
     state.parent.mkdir(parents=True)
     state.write_text("{}", encoding="utf-8")
     alive, msg = wb.check_heartbeat_alive(state)
     assert alive is False, "dispatch without a registered heartbeat must reject"
-    assert "hook_activation.py" in msg and "--heartbeat-on" in msg, (
+    assert "heartbeat.py" in msg and "register" in msg, (
         f"repair path must carry the exact start command: {msg}")
 
 
 def test_g1_reject_face_carries_concrete_start_command():
     """The #270 additionalContext repair for the heartbeat gate names the
-    exact commands: hook_activation --heartbeat-on + the cron registration."""
+    exact commands: the legacy credential register + the event-loop
+    listener registration."""
     import worker_budget_sinks as sinks
     fix = sinks.REJECT_FIXES["heartbeat"]["additionalContext"]
-    assert "--heartbeat-on" in fix
-    assert "CronCreate" in fix
+    assert "heartbeat.py" in fix and "register" in fix
+    assert "event_loop.py" in fix
 
 
 def test_g1_gate_is_wired_exactly_once_in_pre_check():

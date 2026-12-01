@@ -529,6 +529,23 @@ def _kernel_faces(ws: Path, session_id: str = "",
     # stream degrades to False + one canonical warn); a receipt-less
     # round is quiet — no synthetic row.
     emit_settle_event(ws, receipt)
+    # the event-loop producer seam (the wake topology's stream): the
+    # settled round and the worker terminal are events — settle.appended
+    # carries the receipt row, worker.completed carries the session. Both
+    # caged like every face here (fail-open, loud on failure).
+    try:
+        from _path_hygiene import ensure_scripts_path
+        ensure_scripts_path()
+        import event_loop as _el
+        if isinstance(receipt, dict) \
+                and str(receipt.get("claim") or "").strip():
+            _el._emit_quiet(ws, "settle.appended", {"row": receipt})
+        session_id = str(payload.get("session_id") or "") if \
+            isinstance(payload, dict) else ""
+        if session_id:
+            _el._emit_quiet(ws, "worker.completed", {"worker": session_id})
+    except Exception as exc:  # noqa: BLE001 — the emit never blocks the stop
+        warn("round_closure_event_loop_emit", f"{type(exc).__name__}: {exc}")
     # the terminal-trigger-bus stop faces (orphan sweep + scalar
     # settlement credit) — hosted in _terminal_bus_faces (the
     # fail-open cages and their full rationale live there), run right

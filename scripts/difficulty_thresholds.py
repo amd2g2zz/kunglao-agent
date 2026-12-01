@@ -56,7 +56,7 @@ Enforcement points (compose, minimal, test-visible):
     verifier records (easy/medium keep the legacy messages verbatim).
   - hooks/worker_budget_gates.py compare_register_change_proven_gate — the
     same depth check as a hook-side backstop violation.
-  - scripts/heartbeat_loop_prompt.py build_prompt — guidance-only line when
+  - the session constitution — guidance-only line when
     associated_task_consistency is set (guidance surfaces stay guidance).
 
 Verification-record counting reuses the #57/#72 record shapes:

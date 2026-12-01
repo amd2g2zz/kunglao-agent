@@ -53,17 +53,6 @@ def _make_ws(tmp_path: Path, claims: list[dict] | None = None,
     return ws
 
 
-def _tick(ws: Path) -> tuple[dict, str]:
-    """Run the real tick CLI (same convention as tests/test_heartbeat_tick.py)."""
-    r = subprocess.run(
-        [sys.executable, str(SCRIPTS / "heartbeat_tick.py"), str(ws)],
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=180,
-    )
-    report = json.loads(
-        (ws / "runs" / ".heartbeat-tick.json").read_text(encoding="utf-8"))
-    return report, r.stdout
-
 
 # ===========================================================================
 # T1 = H1 — THINK 席位（等待期认知动作）
@@ -112,44 +101,6 @@ class TestThinkSeatArtifact:
         res = ts.maybe_think(ws)
         assert list(ws.glob("runs/.think-*.md")) == [], \
             "non-waiting seats stay silent"
-
-
-class TestTickWiringThink:
-    def test_waiting_tick_action_taken_references_artifact(self, tmp_path):
-        """Acceptance T1 core: a waiting-period tick's action_taken carries the
-        think artifact path and the file EXISTS (#711 E1 closure)."""
-        ws = _make_ws(tmp_path, [])
-        report, stdout = _tick(ws)
-        at = report.get("action_taken", "")
-        assert at.startswith("THINK runs/.think-"), at
-        rel = at.split(" ", 1)[1]
-        assert (ws / rel).exists(), f"artifact file must exist: {rel}"
-
-    def test_dispatchable_tick_keeps_action_taken_empty(self, tmp_path):
-        claim = {"id": "C-1", "status": "OPEN", "statement": "rce via deserialization"}
-        ws = _make_ws(tmp_path, [claim])
-        report, stdout = _tick(ws)
-        assert report["action_taken"] == "", \
-            "dispatchable workspace keeps the #237 orchestrator-filled contract"
-
-    def test_think_step_never_fails_the_tick(self, monkeypatch, tmp_path):
-        """Advisory posture (#88 freeze): a crashed/unparseable THINK step must
-        not flip rc/alert nor hijack action_taken."""
-        ht = _load_module("heartbeat_tick_t1", SCRIPTS / "heartbeat_tick.py")
-
-        def broken(script, ws_arg, *extra):
-            if script == "think_seat.py":
-                return {"script": script, "rc": -1,
-                        "stdout": "EXC simulated crash", "stderr": ""}
-            return {"script": script, "rc": 0, "stdout": "", "stderr": ""}
-
-        monkeypatch.setattr(ht, "run", broken)
-        monkeypatch.setattr(ht, "_oracle_registered", lambda w: True)
-        ws = _make_ws(tmp_path, [])
-        rc = ht.main([str(ws)])
-        report = json.loads((ws / "runs" / ".heartbeat-tick.json").read_text())
-        assert rc == 0 and report["alert"] is False
-        assert report["action_taken"] == ""
 
 
 def test_skill_decision_table_has_think_row():

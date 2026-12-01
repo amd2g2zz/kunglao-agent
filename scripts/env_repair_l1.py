@@ -3,7 +3,7 @@
 """env_repair_l1.py — bounded L1 deterministic environment repair (#475).
 
 The repair ladder's first rung: deterministic, idempotent, orchestrator-run
-(fires heartbeat_tick first if freshness is needed). NOT a worker, NOT an
+(re-runs the env probe first if freshness is needed). NOT a worker, NOT an
 LLM loop — fixed actions with verified outcomes:
 
   adb-reconnect   adb reconnect + re-forward the conventional ports

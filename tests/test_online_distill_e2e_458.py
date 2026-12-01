@@ -319,8 +319,6 @@ class _ScriptedRunner(llm_faces.CommandRunner):
 
     def run(self, cmd, cwd=None, timeout=None):
         argv = " ".join(str(c) for c in cmd)
-        if "heartbeat_tick.py" in argv:
-            return model.CmdOutcome(rc=0, stdout="{}", stderr="")
         if "convergence_check.py" in argv:
             decision = self.decisions.pop(0) if self.decisions else "CONVERGED"
             return model.CmdOutcome(

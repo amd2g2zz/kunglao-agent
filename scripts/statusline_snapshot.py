@@ -5,7 +5,7 @@
 THE architectural decision (issue #883, refined #142): kunglao logic never
 enters Node. This module pre-writes ONE snapshot file per SEMANTIC EVENT
 (``runs/.kunglao-statusline.json`` — tool use via hooks/heartbeat_touch,
-plus tick-hosted settlement/rollup: heartbeat_tick writes right after its
+plus settlement/rollup event writes: the cockpit faces write right after their
 settlement block) and the repo's
 statusline_render.mjs only reads it (O(1), zero spawn). EVENT-DRIVEN
 WRITES: if nothing happened, nothing changed — a stale snapshot during
@@ -67,7 +67,7 @@ heartbeat tick report reads the same values this snapshot renders.
 
 Usage: python statusline_snapshot.py <workspace>
 (attached from the heartbeat_touch per-tool-use path and from
-heartbeat_tick's post-settlement step — event-driven writes, #142
+the post-settlement cockpit step — event-driven writes
 refinement. Fail-open everywhere.)
 """
 from __future__ import annotations
@@ -723,11 +723,11 @@ def _ledger_activity(ws: Path, now_s: float) -> dict:
 
 def _health_oracle(ws: Path) -> bool:
     """>#473 门电力面：task-oracle.yaml 已注册（init skeleton marker 不算）。
-    Single-sourced on heartbeat_tick._oracle_registered（lazy import —
-    heartbeat_tick 反向只在 main() 内 lazy import 本模块，无环）。"""
+    Single-sourced on oracle_anchors.oracle_registered（lazy import —
+    the oracle-anchors module owns the registration contract）."""
     try:
-        from heartbeat_tick import _oracle_registered
-        return bool(_oracle_registered(ws))
+        from oracle_anchors import oracle_registered
+        return bool(oracle_registered(ws))
     except Exception:  # noqa: BLE001 — a probe never kills the tick
         return False
 

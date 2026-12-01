@@ -27,7 +27,7 @@ same tolerant read backtrack_loop uses) to per-detector counters:
 Detectors with no rows at all are absent — absence is NO_DATA, not
 DORMANT (a detector that never ran says nothing about utilization).
 
-dormant_warn(ws) is the heartbeat_tick face: ONE-TIME WARN when any
+dormant_warn(ws) is the advisory WARN face: ONE-TIME WARN when any
 detector is DORMANT (the #600 DORMANT_SENTINEL shape — stderr nag line +
 sentinel file, so the operator sees it once and fixes the detector, not
 every tick). Fail-open everywhere: liveness is evidence, never a gate.

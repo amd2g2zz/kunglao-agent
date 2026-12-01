@@ -6,7 +6,7 @@ Operator/orchestrator-authored holds ride the composed registration brief
 ("T2 stopped by owner - do not auto-resume" class directives): a standing
 instruction the next firing must see WITHOUT re-deriving it from scattered
 state. Append-only list at runs/.loop-holds.json ([{"ts", "text"}]); the
-cadence advisor and heartbeat_loop_prompt's situation brief read it.
+cadence advisor and the loop-holds holds surface read it.
 
 Usage:
   python loop_holds.py <workspace> add "<text>"

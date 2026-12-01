@@ -11,8 +11,8 @@ shape as scripts/entropy_face.py):
 
   - display face   — scripts/statusline_snapshot.py ships ``rank`` /
     ``rank_log`` inside the snapshot; statusline_render.mjs only renders it;
-  - decision face  — scripts/heartbeat_tick.py carries the same two fields
-    in its report (runs/.heartbeat-tick.json).
+  - decision face  — the cockpit/statusline face carries the same two fields
+    in the cockpit snapshot.
 
 Emit-failure marker: ``priority_ratio._emit_rank_feeds`` stays SILENT
 fail-open (the issue 569 contract — a crash never reaches the ranking

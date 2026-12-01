@@ -149,17 +149,15 @@ UNKNOWN_DECISION_STEP = ("decision not in the resume lookup table — rerun "
                          "convergence_check.py for the authoritative action")
 
 REARM_ADVICE = (
-    "re-arm before continuing (the #461 bootstrap chain — this CLI "
+    "re-arm before continuing (the event-loop wake face — this CLI "
     "writes nothing):\n"
     "  uv run --project <skill> <skill>/scripts/hook_activation.py <ws> --wire-up\n"
-    "  uv run --project <skill> <skill>/scripts/hook_activation.py <ws> --heartbeat-on\n"
-    "  register the wake GATE: uv run --project <skill> "
-    "<skill>/scripts/heartbeat_wake_gate.py <ws> --print-registration,\n"
-    "  install that OS-cron line (--wake-gate: QUIET injects nothing, WAKE "
-    "injects the /loop prompt — #1086),\n"
-    "  and keep the durable /loop watchdog: CronCreate */5 * * * * "
-    "(heartbeat_loop_prompt.py output) — accept it "
-    "with heartbeat_loop_prompt.py --verify"
+    "  register a LIVE listener: uv run --project <skill> "
+    "<skill>/scripts/event_loop.py <ws> register --session <id>\n"
+    "  (liveness = process liveness — the loop dies with its process; "
+    "no cron, no timers), and keep the legacy heartbeat credential "
+    "fresh where the dispatch gate still reads it: "
+    "heartbeat.py <ws> register"
 )
 
 # SEAM (issue #370 family): decide is injected under a private name so

@@ -145,8 +145,13 @@ def _script_common(runner: ScriptedRunner, stub_repo: Path,
         {"hooks": [{"command":
                     "python3 hooks/lib_kunglao.py --precheck"}]}]}}),
         encoding="utf-8")
+    el = ws_root / f"e2e-ws-{run_id}/runs/.event-loop.json"
+    el.parent.mkdir(parents=True, exist_ok=True)
+    el.write_text(json.dumps({"schema": "event-loop/1",
+                              "listeners": [], "events": []}),
+                  encoding="utf-8")
     hb = ws_root / f"e2e-ws-{run_id}/runs/.heartbeat.json"
-    hb.parent.mkdir(parents=True)
+    hb.parent.mkdir(parents=True, exist_ok=True)
     hb.write_text('{"interval_min": 5}\n', encoding="utf-8")
     pending_doc = json.dumps({
         "schema_version": "pending/1", "flow": "init",
@@ -160,8 +165,9 @@ def _script_common(runner: ScriptedRunner, stub_repo: Path,
     runner.on("lib_kunglao.py", rc=0)
     runner.on("hook_activation.py", "--wire-up", rc=0,
               stdout="selfcheck write_guard PASS\nselfcheck yaml PASS\n")
-    runner.on("hook_activation.py", "--heartbeat-on", rc=0)
-    runner.on("heartbeat_tick.py", rc=0)
+    runner.on("event_loop.py", "register", rc=0)
+    runner.on("event_loop.py", "armed", rc=1,
+              stdout="event_loop: UNARMED (no live listener)")
     runner.on("kunglao", "check-stale", rc=0,
               stdout=json.dumps({"status": "current", "rc": 0}))
     runner.on("kunglao", "analysis", rc=0)
