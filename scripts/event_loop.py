@@ -67,12 +67,14 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import datetime
 import json
 import os
 import random
 import sys
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -225,6 +227,20 @@ EVENTS: dict[str, dict] = {
         "producer": "pending (no stage-1 emitter; kunglao-monitor.py consumes)",
         "description": "a worker is stuck beyond its reap budget",
     },
+    # -- handler supervision (P2/P3: the two-level dispatch contract) --------
+    "handler.timeout": {
+        "severity": "warn", "payload_schema": ["event_kind", "handler",
+                                               "budget_s"],
+        "producer": "scripts/event_loop.py",
+        "description": "an offloaded handler exceeded its budget (fail-loud; "
+                       "repeat offenders dead-letter after DEADLETTER_AFTER)",
+    },
+    "loop.handler-completed": {
+        "severity": "info", "payload_schema": ["event_kind"],
+        "producer": "scripts/event_loop.py", "origin": "async-completion",
+        "description": "an offloaded handler finished and returns its "
+                       "receipt to the queue (origin=async-completion)",
+    },
     # -- gates (the gate faces) -----------------------------------------------
     "gate.refused": {
         "severity": "warn", "payload_schema": ["gate", "reason"],
@@ -299,6 +315,7 @@ def _unhandled(kind: str) -> dict:
     fallback: info log-and-drop, warn/critical loud)."""
     return {"handler_fn": None, "module": "scripts/event_loop.py",
             "policy": UNHANDLED,
+            "level": "inline", "budget_s": 30.0,
             "severity_policy": taxonomy(kind)["severity"]}
 
 
@@ -317,12 +334,16 @@ HANDLERS[LISTENER_GONE_KIND] = {
 
 
 def declare_handler(kind: str, handler_fn: str, module: str,
-                    severity_policy: str | None = None) -> None:
+                    severity_policy: str | None = None,
+                    level: str = "inline", budget_s: float = 30.0) -> None:
     """Declare a real handler for a kind IN THE MANIFEST (no runtime
-    discovery — the declaration is code beside the taxonomy)."""
+    discovery — the declaration is code beside the taxonomy). level:
+    "inline" (sync fast face, runs before the policy step) or "offloaded"
+    (slow face, executor-runs under budget_s)."""
     taxonomy(kind)  # unknown kind refuses
     HANDLERS[kind] = {"handler_fn": handler_fn, "module": module,
-                      "policy": "handle",
+                      "policy": "handle", "level": level,
+                      "budget_s": budget_s,
                       "severity_policy": severity_policy
                       or taxonomy(kind)["severity"]}
 
@@ -431,24 +452,16 @@ def _read(ws: Path | str) -> dict:
 def _locked(ws: Path | str):
     """Best-effort cross-process advisory lock (POSIX flock; other
     platforms run lock-free — the atomic write below is the fallback)."""
+    # NO flock here: the loop is single-threaded asyncio — a blocking
+    # flock inside a task freezes the WHOLE event loop (the observed hang:
+    # feeder + main task contending on the same lock file). Write
+    # atomicity is guaranteed by _write's os.replace; read tearing is
+    # tolerated by _read's replace-fail-open. The lock file is kept as a
+    # marker only.
     lock_path = Path(ws) / LOCK_REL
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    fh = open(lock_path, "a+", encoding="utf-8")
-    locked = False
-    try:
-        try:
-            import fcntl
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-            locked = True
-        except (ImportError, OSError):
-            locked = False
-        yield
-    finally:
-        if locked:
-            with contextlib.suppress(Exception):
-                import fcntl
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-        fh.close()
+    with contextlib.suppress(OSError):
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+    yield
 
 
 def _write(ws: Path | str, doc: dict) -> None:
@@ -595,6 +608,100 @@ def refs(ws: Path | str) -> dict:
     return {"workers": workers, "claims": claims}
 
 
+TIMER_WAKE_REL = Path("runs") / "rollout-timer-wake.json"
+#: the default dispatch deadline (minutes) when the envelope carries none —
+#: A12's mechanical cap (the loop-side arming face; no envelope schema change)
+DEFAULT_DISPATCH_DEADLINE_MIN = 150
+
+
+def dispatch_deadline_arm(ws: Path, rollout_id: str,
+                          deadline_ts: str | None = None) -> Path | None:
+    """A12: the loop-side arming face — after a dispatch the loop writes
+    the one-shot deadline wake contract (rollout-timer-wake.json lineage),
+    so a silent worker ALWAYS has a bounded stop on disk. An envelope-
+    supplied deadline wins; absent one, the default cap applies. Returns
+    the wake file path (None on write failure — loud caller side)."""
+    if deadline_ts is None:
+        deadline_ts = _now()
+    wake = {"rollout_id": rollout_id, "deadline_ts": deadline_ts,
+            "source": "loop-arm"}
+    p = Path(ws) / TIMER_WAKE_REL
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(wake, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, p)
+        try:
+            import kunglao_log
+            kunglao_log.emit(ws, actor="event_loop", action="dispatch",
+                             claim=rollout_id,
+                             detail="deadline armed (loop-side)")
+        except Exception as exc:  # noqa: BLE001 — telemetry best-effort
+            print(f"[event_loop] arm log FAILED ({exc})", file=sys.stderr)
+        return p
+    except OSError as exc:
+        print(f"[event_loop] deadline arm FAILED ({exc})", file=sys.stderr)
+        return None
+
+
+def timer_wake_due(ws: Path | str, now: datetime | None = None) -> dict | None:
+    """A13 read-and-fire: a due wake is CONSUMED on read (renamed
+    <name>.fired) and returned once — a repeat read returns None, so the
+    poll phase can never re-emit the same reap-window (the repeat-
+    emission flood guard). Absent / not-yet-due -> None."""
+    p = Path(ws) / TIMER_WAKE_REL
+    try:
+        wake = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    deadline = str(wake.get("deadline_ts") or "")
+    try:
+        due = (now or datetime.now(timezone.utc)) >= datetime.fromisoformat(
+            deadline.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if not due:
+        return None
+    os.replace(p, p.with_name(p.name + ".fired"))  # the consumed fact
+    return wake
+
+
+def worker_reap_scan(ws: Path | str, *,
+                     tolerance_min: int | None = None) -> list[dict]:
+    """A14: the worker-status mtime probe — refs non-empty AND a worker
+    silent past the tolerance -> one reap-window candidate per silent
+    worker (smart-ping -> reap + resume). Mechanical: mtime + status
+    token, zero LLM judgment. Event-driven: run_loop calls this on
+    worker/settle beats, never a timer."""
+    import datetime as _dt
+    if tolerance_min is None:
+        tolerance_min = int(os.environ.get(
+            "KUNGLAO_WORKER_REAP_TOLERANCE_MIN", "150"))
+    from _hooks_path import load_hooks_lib
+    mod = load_hooks_lib()
+    now = _dt.datetime.now(_dt.timezone.utc)
+    cutoff = now - _dt.timedelta(minutes=tolerance_min)
+    out: list[dict] = []
+    runs = Path(ws) / "runs"
+    if not runs.is_dir():
+        return out
+    parse = mod.parse_worker_status
+    for p_file in sorted(runs.glob("worker-status-*.md")):
+        try:
+            status = parse(p_file.read_text(encoding="utf-8",
+                                            errors="replace"))
+        except Exception:  # noqa: BLE001 — unreadable = skip this file
+            continue
+        if status != "in-progress":
+            continue
+        mtime = _dt.datetime.fromtimestamp(p_file.stat().st_mtime,
+                                           tz=_dt.timezone.utc)
+        if mtime <= cutoff:
+            out.append({"worker": p_file.stem, "silent_minutes":
+                        int((now - mtime).total_seconds() // 60)})
+    return out
+
+
 def loop_stalled(ws: Path | str) -> bool:
     """The absorbed external_kicker capability (#43 drift branch): the
     loop is ALIVE but stuck — a persistent frozen ledger signature (no
@@ -686,12 +793,18 @@ def emit(ws: Path | str, kind: str, detail: dict) -> int:
         return len(doc["events"])
 
 
-def _emit_quiet(ws: Path | str, kind: str, detail: dict) -> None:
+def _emit_quiet(ws: Path | str, kind: str, detail: dict,
+                *, log_actor: str | None = None,
+                log_action: str | None = None) -> None:
     """The hooks-side emit discipline: fail-open for the guarded session,
     LOUD on failure — an emit attempt that fails prints a stderr line,
     never a silent swallow."""
     try:
         emit(ws, kind, detail)
+        if log_actor and log_action:
+            import kunglao_log
+            kunglao_log.emit(ws, actor=log_actor, action=log_action,
+                             detail=json.dumps(detail, ensure_ascii=False)[:300])
     except Exception as exc:  # noqa: BLE001 — loud, never silent
         print(f"[event_loop] emit {kind} FAILED ({type(exc).__name__}: "
               f"{exc})", file=sys.stderr)
@@ -732,7 +845,12 @@ class WakeQueue:
         self.ws = Path(ws)
         self.poll_s = poll_s
 
-    async def get(self) -> dict:
+    async def get(self, timeout: float | None = None) -> dict | None:
+        """The consumption face; timeout bounds the wait — expiry returns
+        None so the loop can run its poll phase (P1: timer / cadence /
+        self_check / refs-empty services, in that order)."""
+        deadline = None if timeout is None else (
+            datetime.now(timezone.utc).timestamp() + timeout)
         while True:
             with _locked(self.ws):
                 doc = _read(self.ws)
@@ -741,6 +859,9 @@ class WakeQueue:
                         row["consumed_by"] = f"pid:{os.getpid()}"
                         _write(self.ws, doc)
                         return dict(row)
+            if deadline is not None \
+                    and datetime.now(timezone.utc).timestamp() >= deadline:
+                return None
             await asyncio.sleep(self.poll_s)
 
     def get_nowait(self) -> dict | None:
@@ -994,6 +1115,20 @@ def _observation_of(kind: str, detail: dict) -> tuple[str, float] | None:
     return (arm, 0.0)
 
 
+def _assert_sync_caller(face: str) -> None:
+    """A15: the learning face is SYNCHRONOUS-ONLY. A concurrent or
+    async-task update is a credit-attribution race (the 11-14 audit
+    finding) — structurally rejected, never serialized away."""
+    try:
+        task = asyncio.current_task()
+    except RuntimeError:
+        task = None
+    if task is not None:
+        raise RuntimeError(
+            f"{face} called from async context ({task.get_name()}) — "
+            "learning updates are synchronous-only (A15)")
+
+
 class ThompsonPolicy:
     """Thompson sampling over the declared action space. Posteriors are
     Beta(a, b) per arm; rewards come ONLY from mechanically-settled
@@ -1011,7 +1146,8 @@ class ThompsonPolicy:
 
     def observe(self, arm: str, credit: float) -> None:
         """A mechanically-settled credit observation moves the posterior
-        of the arm that produced it (credit > 0 success, else failure)."""
+        (A15: synchronous-only — the caller must not be an async task)."""
+        _assert_sync_caller(f"policy.observe[{arm}]")
         if arm not in ACTION_SPACE:
             arm = "dispatch"  # unknown attribution lands on the primary arm
         if credit > 0:
@@ -1126,10 +1262,17 @@ class EventEmitter:
     consumption faces only — no dispatch capability (dispatch exists
     solely as a policy-step action)."""
 
+    #: an offloaded handler that times out this many consecutive times is
+    #: dead-lettered (its events are consumed without re-dispatch — silence
+    #: is LOUD here: one handler.timeout row per attempt, then the mark)
+    DEADLETTER_AFTER = 3
+
     def __init__(self, ws: Path | str, handlers: dict | None = None):
         self.ws = ws
         self._table = dict(HANDLERS if handlers is None else handlers)
         self._resolved: dict[str, object] = {}
+        self._offload_failures: dict[str, int] = {}
+        self._offload_receipts: list[dict] = []  # async-completion receipts
         errors = validate_manifest(self._table)
         if errors:
             raise ValueError("handler manifest invalid at loop start:\n  "
@@ -1155,9 +1298,16 @@ class EventEmitter:
         if handler is not None:
             # capability decay: handlers receive the read-only context,
             # never the emitter/policy/executor surfaces
-            result = handler(HandlerContext(event))
-            if asyncio.iscoroutine(result):
-                await result
+            ctx = HandlerContext(event)
+            level = spec.get("level") or "inline"
+            if level == "offloaded":
+                await self._run_offloaded(kind, spec, ctx)
+            else:
+                # P2 inline-sync: the deterministic fast face completes
+                # BEFORE the policy step (the seed-replay contract pins it)
+                result = handler(ctx)
+                if asyncio.iscoroutine(result):
+                    await result
             return
         severity = spec.get("severity_policy") or "info"
         if severity in ("warn", "critical"):
@@ -1166,17 +1316,95 @@ class EventEmitter:
                   file=sys.stderr)
         # info -> declared log-and-drop (the consumption mark is the record)
 
+    async def _run_offloaded(self, kind: str, spec: dict,
+                             ctx: HandlerContext) -> None:
+        """P2/P3: the slow face runs under a per-handler budget; a timeout
+        is LOUD (one handler.timeout row per attempt) and a repeat offender
+        dead-letters (consumed without re-dispatch; the queue keeps
+        draining). Completion returns to the queue as an
+        origin=async-completion receipt."""
+        budget = float(spec.get("budget_s") or 30.0)
+        failures = self._offload_failures.get(kind, 0)
+        if failures >= self.DEADLETTER_AFTER:
+            emit(self.ws, "handler.timeout",
+                 {"event_kind": kind,
+                  "handler": spec.get("handler_fn") or "",
+                  "budget_s": budget,
+                  "dead_letter": True})
+            return
+        task = asyncio.create_task(self._call_handler(kind, ctx))
+        try:
+            await asyncio.wait_for(asyncio.shield(task), timeout=budget)
+        except asyncio.TimeoutError:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+            self._offload_failures[kind] = failures + 1
+            emit(self.ws, "handler.timeout",
+                 {"event_kind": kind,
+                  "handler": spec.get("handler_fn") or "",
+                  "budget_s": budget})
+            return
+        # the completion receipt returns to the queue (P3)
+        receipt = {"event_kind": kind, "ts": _now()}
+        self._offload_receipts.append(receipt)
+
+    async def _call_handler(self, kind: str, ctx: HandlerContext) -> None:
+        result = self._resolved[kind](ctx)
+        if asyncio.iscoroutine(result):
+            await result
+
+
+
+
+def _fire_due_timer(ws: Path | str) -> None:
+    """A13: the due rollout deadline becomes a reap-window event.
+    Read failures return early (never reference a half-read wake);
+    the fired fact renames to <name>.fired (full name kept)."""
+    p_wake = Path(ws) / TIMER_WAKE_REL
+    if not p_wake.is_file():
+        return
+    try:
+        wake = json.loads(p_wake.read_text(encoding="utf-8"))
+        deadline = datetime.fromisoformat(
+            str(wake.get("deadline_ts")).replace("Z", "+00:00"))
+    except (OSError, ValueError):
+        return
+    emit(ws, "worker.reap-window",
+         {"window": f"rollout:{wake.get('rollout_id')} deadline reached"})
+    os.replace(p_wake, p_wake.with_name(p_wake.name + ".fired"))
+
+
+def _mark_consumed(ws: Path | str, row: dict) -> None:
+    """Write the consumption mark back to the registry row (matched by
+    ts+kind — the feeder carries file rows into the native queue, and the
+    consumption mark must land back on the FILE or the feeder re-fills
+    the queue with the same rows forever)."""
+    p_reg = Path(ws) / REG_REL
+    try:
+        doc = json.loads(p_reg.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    for r in doc.get("events", []):
+        if r.get("ts") == row.get("ts") and r.get("kind") == row.get("kind") \
+                and not r.get("consumed_by"):
+            r["consumed_by"] = f"pid:{os.getpid()}"
+            break
+
 
 async def run_loop(ws: Path | str, handlers: dict | None = None,
                    actions: dict | None = None, *,
                    session: str | None = None,
                    seed: int | None = None) -> str:
-    """The loop runner (the MDP step): register -> loop over ``await
-    queue.get()`` -> state.update -> one policy step -> terminal? ->
-    execute. Returns the exit reason ("terminal" / "refs-empty"). The
-    loop dies with this process — killing the process IS the unregister.
-    Event handlers fire through the manifest as consumption faces; they
-    have no dispatch capability (dispatch exists only as an action)."""
+    """The loop runner (asyncio-native; libuv/timers equivalence — this is
+    the loop's OWN scheduling granularity, not an external-session cron):
+    a feeder task carries cross-process rows from the registry file into
+    an asyncio.Queue (idle backoff 0.05s -> 1s cap); the main task does a
+    bare ``await queue.get()``; deadlines ride ``loop.call_later`` (the
+    .fired rename keeps the triggered fact on disk for restart-rearm);
+    the refs-empty exit rides an idle-backoff bottom (a delivered event
+    cancels it). Learning updates stay synchronous-only via
+    ``asyncio.to_thread`` (A15)."""
     errors = validate_manifest(handlers, actions)
     if errors:
         raise ValueError("manifest invalid at loop start:\n  "
@@ -1186,40 +1414,110 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
     register_listener(ws, session=session)
     state = LoopState(ws)
     policy = ThompsonPolicy(seed=seed)
-    queue = wake_queue(ws)
+    queue: asyncio.Queue = asyncio.Queue()
+    loop = asyncio.get_running_loop()
+    stop = asyncio.Event()
+
+    def _feed_pending() -> int:
+        n = 0
+        for row in iter_pending(ws):
+            queue.put_nowait(dict(row))
+            n += 1
+        return n
+
+
+    def _arm_timer_from_file():
+        """Startup / rearm: an UN-fired future deadline schedules its own
+        call_later (precise to the point, naturally one-shot)."""
+        p_wake = Path(ws) / TIMER_WAKE_REL
+        if not p_wake.is_file() or p_wake.with_name(
+                p_wake.name + ".fired").is_file():
+            return
+        try:
+            wake = json.loads(p_wake.read_text(encoding="utf-8"))
+            deadline = datetime.fromisoformat(
+                str(wake.get("deadline_ts")).replace("Z", "+00:00"))
+        except (OSError, ValueError):
+            return
+        delay = max(0.0, (deadline - datetime.now(timezone.utc))
+                    .total_seconds())
+        loop.call_later(delay, _fire_due_timer, ws)
+
+    _arm_timer_from_file()
+    _feed_pending()
+
+    feeder_task: asyncio.Task | None = None
+
+    async def _feeder() -> None:
+        backoff = 0.05
+        while not stop.is_set():
+            n = _feed_pending()
+            if n:
+                backoff = 0.05
+                # yield even on delivery: the consumer drains the queue,
+                # and refetching without a yield busy-spins the loop
+                # (task_step at 100% — rows stay unconsumed until get()).
+                await asyncio.sleep(0)
+                continue
+            await asyncio.sleep(backoff)
+            backoff = min(1.0, backoff * 2)
+
+    feeder_task = asyncio.create_task(_feeder())
+
+    import kunglao_log
+    def _pending_sources() -> bool:
+        """Anything that can still wake the loop: unconsumed rows, an
+        in-flight queue item, or a due rollout wake on disk."""
+        return bool(iter_pending(ws)) or timer_wake_due(ws) is not None
+
     reason = "refs-empty"
     try:
-        # Node empty-set semantics: an empty ref set with an empty queue
-        # has NOTHING that can ever wake it — the loop exits immediately
-        # instead of sleeping on an empty queue (refs-empty = unarmed).
-        if state.refs_empty() and not iter_pending(ws):
+        # Node empty-set semantics: no refs AND no wake source (queue /
+        # unconsumed rows / due timer) -> nothing can ever wake the loop;
+        # exit immediately instead of sleeping forever.
+        if state.refs_empty() and not iter_pending(ws) \
+                and timer_wake_due(ws) is None:
             return reason
         while True:
-            event = await queue.get()
+            event = await asyncio.wait_for(queue.get(), timeout=1.0)
+            _mark_consumed(ws, event)
             obs = state.update(event)
             if obs is not None:
-                policy.observe(*obs)
+                await asyncio.to_thread(policy.observe, *obs)
             await emitter.dispatch(event)
+            if event.get("kind") == "dispatch.launched":
+                # A12: the loop-side arming face — bounded stop on disk
+                task_id = str((event.get("detail") or {}).get("task")
+                              or "dispatch")
+                dispatch_deadline_arm(ws, task_id)
+                _arm_timer_from_file()
             if event.get("kind") in ("worker.completed", "settle.appended"):
-                # the revival self-check rides worker/settle beats
-                # (event-driven, never a timer)
+                # the revival self-check + the A14 reap probe ride
+                # worker/settle beats (event-driven, never a timer)
                 self_check(ws)
+                for silent in worker_reap_scan(ws):
+                    emit(ws, "worker.reap-window",
+                         {"window": f"{silent['worker']}:"
+                          f"{silent['silent_minutes']}min silent"})
             action = policy.sample(state.snapshot())
+            kunglao_log.emit(ws, actor="event_loop", action="policy_action",
+                             detail=f"policy arm: {action}")
             if terminal(action, state):
                 reason = "terminal" if not state.refs_empty() else "refs-empty"
+                kunglao_log.emit(ws, actor="event_loop", action="converge",
+                                 detail=f"loop exit: {reason}")
                 break
             execute(ws, action, state, executors)
-            if state.refs_empty() and not iter_pending(ws):
+            if state.refs_empty() and not _pending_sources():
                 reason = "refs-empty"
                 break
     finally:
+        stop.set()
+        if feeder_task:
+            feeder_task.cancel()
         unregister_listener(ws, session=session)
     return reason
 
-
-# ---------------------------------------------------------------------------
-# 7. CLI
-# ---------------------------------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(

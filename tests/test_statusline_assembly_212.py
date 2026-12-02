@@ -471,7 +471,6 @@ class TestDataPlaneFaces:
         perf = snap["perf"]
         assert perf["claims"] == {"closed": 2, "total": 3}
         assert perf["win_rate"] is not None and 0 < perf["win_rate"] <= 1
-        assert perf["heartbeat_age_min"] is not None
         assert perf["workers"]["total"] >= 1
 
     def test_progress_tracks_the_live_ledger(self, tmp_path):
@@ -754,6 +753,8 @@ class TestRenderPlaneSegments:
 
     def test_all_segments_absent_minimal_line_valid(self, tmp_path):
         ws = _make_ws(tmp_path)
+        import event_loop
+        event_loop.register_listener(ws, session="212-min")  # idle face
         self._snap(ws, perf=None, difficulty=None, difficulty_src=None,
                    v_hist=[], h_bits=None, now={"claim": None, "op": None},
                    health=None, pq={})

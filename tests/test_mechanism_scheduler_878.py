@@ -117,7 +117,7 @@ class TestRegistrySchemaGate:
         assert not errors, errors
         names = {e["name"] for e in entries}
         for required in ("event_loop_host",
-                         "liveness_touch", "dead_session_kicker", "decide_cli",
+                         "liveness_touch", "decide_cli",
                          "workspace_monitor", "verify_watch"):
             assert required in names, required
 
@@ -440,7 +440,7 @@ class TestPlanFace:
         plan = ms.plan_view(ws)
         names = {r["name"] for r in plan["mechanisms"]}
         for required in ("event_loop_host",
-                         "liveness_touch", "dead_session_kicker", "decide_cli",
+                         "liveness_touch", "decide_cli",
                          "workspace_monitor", "verify_watch", "env_probe",
                          "stale_feedback", "notes_rollup", "think_seat",
                          "policy_retro"):
@@ -455,9 +455,9 @@ class TestPlanFace:
         """--plan 对声明面机制现场评估门（session_dead 判死真读心跳）。"""
         ws = _ws(tmp_path)
         plan = ms.plan_view(ws)
-        kicker = next(r for r in plan["mechanisms"]
-                      if r["name"] == "dead_session_kicker")
-        assert kicker["gate_state"] in (True, False)
+        host = next(r for r in plan["mechanisms"]
+                    if r["name"] == "event_loop_host")
+        assert host["gate_state"] in (True, False)
 
 
 class TestCheckFace:
@@ -577,13 +577,12 @@ class TestConstitutionalIsolation:
 
     def test_shipped_registry_channel_postures(self):
         """随仓注册表的通道姿态钉死：heartbeat_touch 留 hooks 通道；
-        kicker 留 os 通道；event_loop_host 是宿主；policy_retro 是唯一
-        调度面的 expensive 机制。"""
+        event_loop_host 是宿主；policy_retro 是唯一调度面的 expensive
+        机制。（kicker 的 os 通道随其脚本退役。）"""
         entries, errors = ms.load_registry()
         assert not errors, errors
         by = {e["name"]: e for e in entries}
         assert by["liveness_touch"]["channel"] == "hooks"
-        assert by["dead_session_kicker"]["channel"] == "os"
         assert by["event_loop_host"]["channel"] == "host"
         assert by["event_loop_host"]["trigger"].get("host") is True
         assert by["policy_retro"]["cost_class"] == "expensive"

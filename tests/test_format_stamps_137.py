@@ -119,10 +119,10 @@ def test_legacy_rows_classify_without_stamp():
 
 
 def test_resume_snapshot_reader_reads_legacy_and_new_rows(tmp_path):
-    """external_kicker._ledger_last_snapshot (the recovery read path)
+    """kunglao_resume._ledger_last_snapshot (the recovery read path)
     counts and returns the LAST snapshot whether or not it carries the
     stamp — a legacy workspace resumes exactly as before."""
-    from external_kicker import _ledger_last_snapshot
+    from kunglao_resume import _ledger_last_snapshot
     legacy = {"ts": "t0", "decision": "CONTINUE", "open_count": 2}
     _append_raw(tmp_path, [legacy])
     last, count = _ledger_last_snapshot(tmp_path)

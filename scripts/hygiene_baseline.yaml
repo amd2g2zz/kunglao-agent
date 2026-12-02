@@ -438,7 +438,7 @@ files:
   scripts/rlvr/priors.py:
     r1: 4
   scripts/rlvr/q_cells.py:
-    r1: 92
+    r1: 90
   scripts/rlvr/recipe_arms.py:
     r1: 8
   scripts/rlvr/refutation_fold.py:
@@ -1679,7 +1679,7 @@ files:
   tests/test_scheduler_switch_production_1005.py:
     r1: 1
   tests/test_scorer_authority.py:
-    r1: 10
+    r1: 9
   tests/test_script_discipline.py:
     r1: 5
   tests/test_script_harvest_engine_477.py:

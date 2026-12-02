@@ -1763,6 +1763,14 @@ def observe_settlement(ws, dispatch_id: str, credit,
                        reward: float | None = None,
                        confidence_band: str | None = None,
                        reason: str | None = None) -> dict:
+    import asyncio as _asyncio
+    try:
+        _t = _asyncio.current_task()
+    except RuntimeError:
+        _t = None  # no running loop = a synchronous caller
+    assert _t is None, (
+        f"observe_settlement called from async context ({_t.get_name()}) — "
+        "credit-attribution updates are synchronous-only (A15)")
     """THE settlement feed's match-and-bank face (issue 462 W5): bank one
     settled round credit into the q cell the dispatch opened.
 
@@ -1905,6 +1913,14 @@ def _bank_matched(ws, did: str, match: dict, credit, *,
                   kind: str, failure_delta: float | None = None,
                   reason: str | None = None,
                   evidence_seal: dict | None = None) -> dict:
+    import asyncio as _asyncio
+    try:
+        _t = _asyncio.current_task()
+    except RuntimeError:
+        _t = None  # no running loop = a synchronous caller
+    assert _t is None, (
+        f"_bank_matched called from async context ({_t.get_name()}) — "
+        "credit-attribution updates are synchronous-only (A15)")
     """Append one credit row into the matched dispatch's cell and shape
     the shared result dict (the #712 faces' common tail: same keys
     observe_settlement returns, so callers — strategy store, case-

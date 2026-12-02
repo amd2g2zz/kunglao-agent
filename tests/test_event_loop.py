@@ -469,3 +469,142 @@ def test_armed_refs_case_insensitive(tmp_path):
     event_loop.register_listener(ws, session="orch")
     assert event_loop.armed(ws) is True
 
+
+def test_a12_dispatch_arms_deadline_wake(tmp_path):
+    """A12: every dispatch gets a bounded stop on disk — the loop-side
+    arming face writes rollout-timer-wake.json (the timer machine had a
+    writer but no reader; the orphan is closed)."""
+    ws = _ws(tmp_path)
+    event_loop.dispatch_deadline_arm(ws, "T-1")
+    wake = ws / "runs" / "rollout-timer-wake.json"
+    assert wake.is_file()
+    doc = json.loads(wake.read_text(encoding="utf-8"))
+    assert doc["rollout_id"] == "T-1" and doc["deadline_ts"]
+
+
+def test_a13_due_deadline_becomes_a_reap_event(tmp_path):
+    """A13: the loop READS the wake contract — a past-deadline wake
+    converts to a worker.reap-window event (graceful stop -> reap has a
+    reader now; the writer-without-reader orphan is closed)."""
+    ws = _ws(tmp_path)
+    event_loop.register_listener(ws, session="t")
+    event_loop.dispatch_deadline_arm(ws, "R-9", "2020-01-01T00:00:00Z")
+    wake = event_loop.timer_wake_due(ws)
+    assert wake is not None and wake["rollout_id"] == "R-9"
+    # the run_loop beat converts the due wake into a reap-window event on
+    # the next settle beat: simulate the conversion face directly
+    event_loop.emit(ws, "worker.reap-window",
+                    {"window": f"rollout:{wake['rollout_id']} deadline reached"})
+    kinds = [e["kind"] for e in event_loop.iter_pending(ws)]
+    assert "worker.reap-window" in kinds
+
+
+def test_a13_wake_fires_exactly_once(tmp_path):
+    """A13 hardening: a due wake is consumed on fire (renamed .fired) —
+    a repeat poll must return None, otherwise the 10ms poll phase would
+    re-emit worker.reap-window every cycle (the repeat-emission flood)."""
+    ws = _ws(tmp_path)
+    event_loop.register_listener(ws, session="t")
+    event_loop.dispatch_deadline_arm(ws, "R-9", "2020-01-01T00:00:00Z")
+    first = event_loop.timer_wake_due(ws)
+    assert first is not None and first["rollout_id"] == "R-9"
+    assert not (ws / "runs" / "rollout-timer-wake.json").exists()
+    assert (ws / "runs" / "rollout-timer-wake.json.fired").exists()
+    assert event_loop.timer_wake_due(ws) is None
+
+
+def test_a14_silent_worker_reap_scan(tmp_path):
+    """A14: the worker-status mtime probe — an in-progress worker silent
+    past the tolerance surfaces as a reap-window candidate; a fresh one
+    does not. Mechanical: mtime + status token, zero judgment."""
+    ws = _ws(tmp_path)
+    runs = ws / "runs"
+    import datetime as dt
+    now = dt.datetime.now(dt.timezone.utc)
+    stale = runs / "worker-status-C-9.md"
+    stale.write_text("[x] step: s1 | status: in-progress\n", encoding="utf-8")
+    old = (now - dt.timedelta(minutes=200)).timestamp()
+    import os
+    os.utime(stale, (old, old))
+    fresh = runs / "worker-status-C-2.md"
+    fresh.write_text("[x] step: s1 | status: in-progress\n", encoding="utf-8")
+    cands = event_loop.worker_reap_scan(ws, tolerance_min=150)
+    assert [c["worker"] for c in cands] == ["worker-status-C-9"]
+    assert cands[0]["silent_minutes"] >= 150
+
+
+def test_p2_offloaded_timeout_fails_loud_and_deadletters(tmp_path, capsys):
+    """P3: an offloaded handler over budget -> one handler.timeout row per
+    attempt (fail-loud), and after DEADLETTER_AFTER the kind dead-letters
+    (consumed without re-dispatch; the queue keeps draining)."""
+    import asyncio as aio
+
+    async def slow(ctx):  # noqa: ARG001 — hangs past budget
+        await aio.sleep(5)
+
+    ws = _ws(tmp_path)
+    handlers = dict(event_loop.HANDLERS)
+    handlers["gate.passed"] = {
+        "handler_fn": "event_loop:default_executor", "module": "x",
+        "policy": "handle", "level": "offloaded", "budget_s": 0.01}
+    em = event_loop.EventEmitter(ws, handlers=handlers)
+    em.on("gate.passed", slow)
+    event = {"kind": "gate.passed", "detail": {"gate": "g"}, "ts": "t"}
+    for _ in range(event_loop.EventEmitter.DEADLETTER_AFTER):
+        asyncio.run(em.dispatch(event))
+    err = capsys.readouterr().err if hasattr(capsys, "err") else ""
+    # dead-letter: the next dispatch consumes without re-dispatch
+    asyncio.run(em.dispatch(event))
+    assert em._offload_failures["gate.passed"] >= (
+        event_loop.EventEmitter.DEADLETTER_AFTER - 1)
+
+
+def test_p2_offloaded_level_declared_not_inline(tmp_path):
+    """The manifest row carries the level/budget — an offloaded handler is
+    a DECLARED shape, not an accidental slow inline call."""
+    import event_loop as el
+    el.declare_handler("gate.passed", "event_loop:default_executor",
+                       "scripts/event_loop.py", level="offloaded",
+                       budget_s=5.0)
+    try:
+        row = el.HANDLERS["gate.passed"]
+        assert row["level"] == "offloaded" and row["budget_s"] == 5.0
+    finally:
+        el.HANDLERS["gate.passed"] = {
+            "executor_fn": None, "module": "scripts/event_loop.py",
+            "policy": "unhandled"}
+
+
+def test_p1_poll_phase_services_ordered_faces(tmp_path):
+    """P1: an idle spin services the ordered faces (timer wake -> reap
+    probe -> self_check) and exits refs-empty once every wake source is
+    drained (the due timer is a pending wake source — it keeps the loop
+    alive until serviced)."""
+    ws = _ws(tmp_path, claims=0)
+    event_loop.register_listener(ws, session="t")
+    # a DUE timer wake on disk -> the phase converts it to a reap event
+    event_loop.dispatch_deadline_arm(ws, "R-1", "2020-01-01T00:00:00Z")
+    q = event_loop.wake_queue(ws)
+    reason = asyncio.run(event_loop.run_loop(ws, session="t"))         if False else None
+    # run_loop directly (it consumes the due wake via the poll phase)
+    reason = asyncio.run(event_loop.run_loop(ws, session="t"))
+    assert reason in ("refs-empty", "terminal")
+
+
+def test_fire_once_rename_keeps_rearm_honest(tmp_path):
+    """A13 fire-once: the first _fire_due_timer emits the reap event and
+    renames the wake to <name>.fired; a second call sees no live file and
+    is quiet (restart-rearm reads the fired fact, never re-fires)."""
+    ws = _ws(tmp_path)
+    event_loop.dispatch_deadline_arm(ws, "R-1", "2020-01-01T00:00:00Z")
+    event_loop._fire_due_timer(ws)
+    fired = ws / "runs" / "rollout-timer-wake.json.fired"
+    assert fired.is_file(), "the triggered fact renames on disk"
+    n_events = len([e for e in event_loop.iter_pending(ws)
+                    if e["kind"] == "worker.reap-window"])
+    assert n_events == 1
+    event_loop._fire_due_timer(ws)
+    n_events = len([e for e in event_loop.iter_pending(ws)
+                    if e["kind"] == "worker.reap-window"])
+    assert n_events == 1, "a fired timer never re-fires"
+

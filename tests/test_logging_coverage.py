@@ -44,9 +44,9 @@ if SCRIPTS_STR not in sys.path:
 TOP_20_MODULES = (
     # init entry + sub-faces
     ("init", "scripts/kunglao-init.py"),
+    ("event_loop", "scripts/event_loop.py"),
     ("migrate_facts", "scripts/migrate_facts.py"),
     ("update_index", "scripts/update_index.py"),
-    ("external_kicker", "scripts/external_kicker.py"),
     ("priority_ratio", "scripts/priority_ratio.py"),
     ("retract_claim", "scripts/retract_claim.py"),
     ("refutation_propagate", "scripts/refutation_propagate.py"),

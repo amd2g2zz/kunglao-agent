@@ -92,7 +92,7 @@ FAST_MODULES = frozenset({
     "test_renderer_unify", "test_renew_audit_619", "test_replay_equivalence_172", "test_report_consistency_check",
     "test_reproduction_oracle_248", "test_rlvr_bitexact",
     "test_rlvr_obstacles_461", "test_rlvr_termination_461",
-    "test_resume_hypotheses_528", "test_resume_prompt", "test_retirement_gate_861", "test_retract_claim",
+    "test_resume_hypotheses_528", "test_retirement_gate_861", "test_retract_claim",
     "test_rho_checkpoint", "test_rho_verifier_823p2", "test_roi_settlement_49", "test_route_capability_providers",
     "test_rpc_skeleton_template", "test_sanction_datetime_47", "test_scan_waiting_902", "test_script_discipline",
     "test_seal_799", "test_secondstop_anchor_831", "test_self_cap_smoke", "test_selfcheck_stamps_536", "test_session_start_notice_25",

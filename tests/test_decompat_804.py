@@ -337,6 +337,8 @@ def test_allow_threads_the_usage_view_into_the_dispatch_row(
         sys.path.pop(0)
     ws = tmp_path / "ws"
     ws.mkdir()
+    import event_loop
+    event_loop.register_listener(ws, session="804-t2")  # the gate face
     paths = {"workspace": str(ws), "state": ws / "analysis_state.txt",
              "register": ws / "claim-register.yaml",
              "deps": ws / "claim_deps.yaml",
@@ -462,6 +464,8 @@ def test_usage_writer_face_is_gone():
 
 
 def _r3_paths(ws):
+    import event_loop
+    event_loop.register_listener(ws, session="804-t")  # the gate face
     return {"workspace": str(ws), "state": ws / "analysis_state.txt",
             "register": ws / "claim-register.yaml",
             "deps": ws / "claim_deps.yaml",
@@ -472,7 +476,9 @@ def _r3_prompt(family):
     import json as _json
     return (_json.dumps({"kunglao_dispatch": {
         "version": 1, "claim": "C-804", "tier": 1, "tools": ["grep"],
-        "agent": "w-test", "method_family": family}})
+        "agent": "w-test", "method_family": family,
+        "action_type": "static_re", "context_recipe": "facts_snapshot",
+        "verification_mode": "replay", "control": "orchestrator"}})
         + "\nfacts-snapshot: 1 facts")
 
 
@@ -520,7 +526,9 @@ def test_prose_only_declaration_is_the_undeclared_gap(tmp_path, capsys):
     ws = tmp_path / "ws"
     ws.mkdir()
     prompt = ('{"kunglao_dispatch": {"version": 1, "claim": "C-804", '
-              '"tier": 1, "tools": ["grep"], "agent": "w-test"}}\n'
+              '"tier": 1, "tools": ["grep"], "agent": "w-test", '
+              '"action_type": "static_re", "context_recipe": "facts_snapshot", '
+              '"verification_mode": "replay", "control": "orchestrator"}}\n'
               'facts-snapshot: 1 facts\n'
               'method-family: static-decompile')
     rc = sinks.pre_check(
