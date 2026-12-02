@@ -700,9 +700,10 @@ contamination:
             self, tmp_path, monkeypatch):
         """Armed reuse: the session pipeline runs in the PROVIDED
         workspace (no fresh init), through the real seed/preflight faces
-        the operator ran pre-arm, to the full harvest + row tail."""
-        from heartbeat import heartbeat_register, mark_loop_registered
-        from rlvr.liveness import append_tick_log
+        the operator ran pre-arm, to the full harvest + row tail. Arming
+        is the event-loop face now: a LIVE listener (this test process)
+        + refs non-empty (the seeded spine's open claims)."""
+        from heartbeat import heartbeat_register
 
         unit = self._make_unit(tmp_path)
         ws = lr.init_workspace(unit, tmp_path / "workspaces")
@@ -710,10 +711,9 @@ contamination:
         lr.seed_question_spine(ws, task)
         pf_ok, pf_reasons = lr.preflight(ws)
         assert pf_ok, pf_reasons
-        heartbeat_register(ws)
-        mark_loop_registered(ws)
-        append_tick_log(ws, "tick", origin="cron")
-        append_tick_log(ws, "tick", origin="cron")
+        heartbeat_register(ws)  # the legacy dispatch-gate credential
+        import event_loop
+        event_loop.register_listener(ws, session="reuse-test")
 
         seen = {}
 
