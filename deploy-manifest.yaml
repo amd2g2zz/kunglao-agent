@@ -555,7 +555,7 @@ files:
   - src: scripts/event_loop.py
     dest: .claude/scripts/event_loop.py
     kind: scaffold
-    sha256: 14779d7b18ab85160afb424189e268e7de65b0dcf34446b6793a098f38fb4432
+    sha256: 783f9d24fea13589c057d85bcfe05085e81478075626db943290263d621425cf
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold

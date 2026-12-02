@@ -645,10 +645,11 @@ def dispatch_deadline_arm(ws: Path, rollout_id: str,
 
 
 def timer_wake_due(ws: Path | str, now: datetime | None = None) -> dict | None:
-    """A13 read-and-fire: a due wake is CONSUMED on read (renamed
-    <name>.fired) and returned once — a repeat read returns None, so the
-    poll phase can never re-emit the same reap-window (the repeat-
-    emission flood guard). Absent / not-yet-due -> None."""
+    """A13 read face: return the due wake contract (absent / not-yet-due
+    -> None). READ-ONLY on purpose — ``_pending_sources`` polls this to
+    decide whether anything can still wake the loop; the destructive
+    consume (the .fired rename + the reap-window emission) lives only at
+    the fire point (``_fire_due_timer``, the call_later callback)."""
     p = Path(ws) / TIMER_WAKE_REL
     try:
         wake = json.loads(p.read_text(encoding="utf-8"))
@@ -660,10 +661,7 @@ def timer_wake_due(ws: Path | str, now: datetime | None = None) -> dict | None:
             deadline.replace("Z", "+00:00"))
     except ValueError:
         return None
-    if not due:
-        return None
-    os.replace(p, p.with_name(p.name + ".fired"))  # the consumed fact
-    return wake
+    return wake if due else None
 
 
 def worker_reap_scan(ws: Path | str, *,
@@ -1366,7 +1364,8 @@ def _fire_due_timer(ws: Path | str) -> None:
         return
     try:
         wake = json.loads(p_wake.read_text(encoding="utf-8"))
-        deadline = datetime.fromisoformat(
+        # parse = validation only: a malformed deadline never fires
+        datetime.fromisoformat(
             str(wake.get("deadline_ts")).replace("Z", "+00:00"))
     except (OSError, ValueError):
         return
@@ -1392,6 +1391,94 @@ def _mark_consumed(ws: Path | str, row: dict) -> None:
             break
 
 
+def _feed_pending(ws: Path | str, queue: asyncio.Queue) -> int:
+    n = 0
+    for row in iter_pending(ws):
+        queue.put_nowait(dict(row))
+        n += 1
+    return n
+
+
+def _pending_sources(ws: Path | str) -> bool:
+    """Anything that can still wake the loop: unconsumed rows, an
+    in-flight queue item, or a due rollout wake on disk."""
+    return bool(iter_pending(ws)) or timer_wake_due(ws) is not None
+
+
+def _arm_timer_from_file(ws: Path | str) -> None:
+    """Startup / rearm: an UN-fired future deadline schedules its own
+    call_later (precise to the point, naturally one-shot)."""
+    p_wake = Path(ws) / TIMER_WAKE_REL
+    if not p_wake.is_file() or p_wake.with_name(
+            p_wake.name + ".fired").is_file():
+        return
+    try:
+        wake = json.loads(p_wake.read_text(encoding="utf-8"))
+        deadline = datetime.fromisoformat(
+            str(wake.get("deadline_ts")).replace("Z", "+00:00"))
+    except (OSError, ValueError):
+        return
+    delay = max(0.0, (deadline - datetime.now(timezone.utc)).total_seconds())
+    asyncio.get_running_loop().call_later(delay, _fire_due_timer, ws)
+
+
+async def _feeder(ws: Path | str, queue: asyncio.Queue,
+                  stop: asyncio.Event) -> None:
+    backoff = 0.05
+    while not stop.is_set():
+        n = _feed_pending(ws, queue)
+        if n:
+            backoff = 0.05
+            # yield even on delivery: the consumer drains the queue,
+            # and refetching without a yield busy-spins the loop
+            # (task_step at 100% — rows stay unconsumed until get()).
+            await asyncio.sleep(0)
+            continue
+        await asyncio.sleep(backoff)
+        backoff = min(1.0, backoff * 2)
+
+
+async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
+                    executors) -> str | None:
+    """One MDP transition for a consumed event: state update -> learning
+    observe (A15: via to_thread, sync-only entry) -> handler dispatch ->
+    beat faces (revival self-check + A14 reap probe) -> policy step.
+    Returns the exit reason when the loop must stop ("terminal" /
+    "refs-empty"), else None to continue."""
+    import kunglao_log
+
+    _mark_consumed(ws, event)
+    obs = state.update(event)
+    if obs is not None:
+        await asyncio.to_thread(policy.observe, *obs)
+    await emitter.dispatch(event)
+    if event.get("kind") == "dispatch.launched":
+        # A12: the loop-side arming face — bounded stop on disk
+        task_id = str((event.get("detail") or {}).get("task") or "dispatch")
+        dispatch_deadline_arm(ws, task_id)
+        _arm_timer_from_file(ws)
+    if event.get("kind") in ("worker.completed", "settle.appended"):
+        # the revival self-check + the A14 reap probe ride worker/settle
+        # beats (event-driven, never a timer)
+        self_check(ws)
+        for silent in worker_reap_scan(ws):
+            emit(ws, "worker.reap-window",
+                 {"window": f"{silent['worker']}:"
+                  f"{silent['silent_minutes']}min silent"})
+    action = policy.sample(state.snapshot())
+    kunglao_log.emit(ws, actor="event_loop", action="policy_action",
+                     detail=f"policy arm: {action}")
+    if terminal(action, state):
+        reason = "terminal" if not state.refs_empty() else "refs-empty"
+        kunglao_log.emit(ws, actor="event_loop", action="converge",
+                         detail=f"loop exit: {reason}")
+        return reason
+    execute(ws, action, state, executors)
+    if state.refs_empty() and not _pending_sources(ws):
+        return "refs-empty"
+    return None
+
+
 async def run_loop(ws: Path | str, handlers: dict | None = None,
                    actions: dict | None = None, *,
                    session: str | None = None,
@@ -1415,106 +1502,29 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
     state = LoopState(ws)
     policy = ThompsonPolicy(seed=seed)
     queue: asyncio.Queue = asyncio.Queue()
-    loop = asyncio.get_running_loop()
     stop = asyncio.Event()
 
-    def _feed_pending() -> int:
-        n = 0
-        for row in iter_pending(ws):
-            queue.put_nowait(dict(row))
-            n += 1
-        return n
-
-
-    def _arm_timer_from_file():
-        """Startup / rearm: an UN-fired future deadline schedules its own
-        call_later (precise to the point, naturally one-shot)."""
-        p_wake = Path(ws) / TIMER_WAKE_REL
-        if not p_wake.is_file() or p_wake.with_name(
-                p_wake.name + ".fired").is_file():
-            return
-        try:
-            wake = json.loads(p_wake.read_text(encoding="utf-8"))
-            deadline = datetime.fromisoformat(
-                str(wake.get("deadline_ts")).replace("Z", "+00:00"))
-        except (OSError, ValueError):
-            return
-        delay = max(0.0, (deadline - datetime.now(timezone.utc))
-                    .total_seconds())
-        loop.call_later(delay, _fire_due_timer, ws)
-
-    _arm_timer_from_file()
-    _feed_pending()
-
-    feeder_task: asyncio.Task | None = None
-
-    async def _feeder() -> None:
-        backoff = 0.05
-        while not stop.is_set():
-            n = _feed_pending()
-            if n:
-                backoff = 0.05
-                # yield even on delivery: the consumer drains the queue,
-                # and refetching without a yield busy-spins the loop
-                # (task_step at 100% — rows stay unconsumed until get()).
-                await asyncio.sleep(0)
-                continue
-            await asyncio.sleep(backoff)
-            backoff = min(1.0, backoff * 2)
-
-    feeder_task = asyncio.create_task(_feeder())
-
-    import kunglao_log
-    def _pending_sources() -> bool:
-        """Anything that can still wake the loop: unconsumed rows, an
-        in-flight queue item, or a due rollout wake on disk."""
-        return bool(iter_pending(ws)) or timer_wake_due(ws) is not None
+    _arm_timer_from_file(ws)
+    _feed_pending(ws, queue)
+    feeder_task = asyncio.create_task(_feeder(ws, queue, stop))
 
     reason = "refs-empty"
     try:
         # Node empty-set semantics: no refs AND no wake source (queue /
         # unconsumed rows / due timer) -> nothing can ever wake the loop;
         # exit immediately instead of sleeping forever.
-        if state.refs_empty() and not iter_pending(ws) \
-                and timer_wake_due(ws) is None:
+        if state.refs_empty() and not _pending_sources(ws):
             return reason
         while True:
             event = await asyncio.wait_for(queue.get(), timeout=1.0)
-            _mark_consumed(ws, event)
-            obs = state.update(event)
-            if obs is not None:
-                await asyncio.to_thread(policy.observe, *obs)
-            await emitter.dispatch(event)
-            if event.get("kind") == "dispatch.launched":
-                # A12: the loop-side arming face — bounded stop on disk
-                task_id = str((event.get("detail") or {}).get("task")
-                              or "dispatch")
-                dispatch_deadline_arm(ws, task_id)
-                _arm_timer_from_file()
-            if event.get("kind") in ("worker.completed", "settle.appended"):
-                # the revival self-check + the A14 reap probe ride
-                # worker/settle beats (event-driven, never a timer)
-                self_check(ws)
-                for silent in worker_reap_scan(ws):
-                    emit(ws, "worker.reap-window",
-                         {"window": f"{silent['worker']}:"
-                          f"{silent['silent_minutes']}min silent"})
-            action = policy.sample(state.snapshot())
-            kunglao_log.emit(ws, actor="event_loop", action="policy_action",
-                             detail=f"policy arm: {action}")
-            if terminal(action, state):
-                reason = "terminal" if not state.refs_empty() else "refs-empty"
-                kunglao_log.emit(ws, actor="event_loop", action="converge",
-                                 detail=f"loop exit: {reason}")
-                break
-            execute(ws, action, state, executors)
-            if state.refs_empty() and not _pending_sources():
-                reason = "refs-empty"
+            step = await _mdp_step(ws, event, state, policy, emitter,
+                                   executors)
+            if step:
+                reason = step
                 break
     finally:
         stop.set()
-        if feeder_task:
-            feeder_task.cancel()
+        feeder_task.cancel()
         unregister_listener(ws, session=session)
     return reason
 

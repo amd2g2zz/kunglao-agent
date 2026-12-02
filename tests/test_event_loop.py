@@ -499,18 +499,24 @@ def test_a13_due_deadline_becomes_a_reap_event(tmp_path):
     assert "worker.reap-window" in kinds
 
 
-def test_a13_wake_fires_exactly_once(tmp_path):
-    """A13 hardening: a due wake is consumed on fire (renamed .fired) —
-    a repeat poll must return None, otherwise the 10ms poll phase would
-    re-emit worker.reap-window every cycle (the repeat-emission flood)."""
+def test_a13_read_is_nondestructive_fire_consumes_once(tmp_path):
+    """A13 split: the read face (timer_wake_due) is read-only —
+    _pending_sources polls it, so a repeat read returns the same due
+    wake; the destructive consume lives only at the fire point
+    (_fire_due_timer renames .fired), and rearm skips fired contracts."""
     ws = _ws(tmp_path)
     event_loop.register_listener(ws, session="t")
     event_loop.dispatch_deadline_arm(ws, "R-9", "2020-01-01T00:00:00Z")
-    first = event_loop.timer_wake_due(ws)
-    assert first is not None and first["rollout_id"] == "R-9"
+    # read-only: repeated checks see the same due wake
+    assert event_loop.timer_wake_due(ws) is not None
+    assert event_loop.timer_wake_due(ws) is not None
+    # fire consumes exactly once via the .fired rename
+    event_loop._fire_due_timer(ws)
     assert not (ws / "runs" / "rollout-timer-wake.json").exists()
     assert (ws / "runs" / "rollout-timer-wake.json.fired").exists()
     assert event_loop.timer_wake_due(ws) is None
+    # rearm skips fired contracts (no second scheduling)
+    event_loop._arm_timer_from_file(ws)
 
 
 def test_a14_silent_worker_reap_scan(tmp_path):
