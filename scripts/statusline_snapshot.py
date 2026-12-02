@@ -87,7 +87,7 @@ import yaml
 from ws_layout import resolve_strict as _resolve_ws
 
 # #597: staleness constants are single-sourced in liveness_policy.
-from liveness_policy import (HEARTBEAT_STALE_MINUTES, TICK_INTERVAL_DEFAULT_MIN,
+from liveness_policy import (TICK_INTERVAL_DEFAULT_MIN,
                              SCHEDULER_STALE_TICKS)
 
 # #142 follow-up: the entropy-honesty face is single-sourced in
@@ -188,11 +188,6 @@ except Exception:  # pragma: no cover
 # ---------------------------------------------------------------------------
 
 PROBES: list[dict] = [
-    {"id": "heartbeat_mtime", "dimension": "alive",
-     "probe": "probe_heartbeat_mtime", "threshold": HEARTBEAT_STALE_MINUTES,
-     "unit": "wall", "staleness_budget": f"{HEARTBEAT_STALE_MINUTES}m",
-     "severity": "HARD", "short_code": "[ledger]", "enabled": True,
-     "detail": "runs/.heartbeat.json mtime (heartbeat_touch producer)"},
     {"id": "ledger_tail", "dimension": "alive",
      "probe": "probe_ledger_tail", "threshold": LEDGER_STALE_MINUTES,
      "unit": "wall", "staleness_budget": f"{LEDGER_STALE_MINUTES}m",
@@ -280,21 +275,6 @@ def _detail(probe_entry: dict, ok: bool, text: str,
             "short_code": probe_entry["short_code"],
             "ok": ok, "detail": text}
 
-
-def probe_heartbeat_mtime(ws: Path, entry: dict) -> dict:
-    """alive 主探针：runs/.heartbeat.json mtime（heartbeat_touch 生产者）。"""
-    hb = ws / "runs" / ".heartbeat.json"
-    try:
-        age_s = max(0.0, datetime.datetime.now(
-            datetime.timezone.utc).timestamp() - hb.stat().st_mtime)
-    except OSError:
-        return _detail(entry, False, "heartbeat file missing (never touched)")
-    budget = (entry["threshold"] or 0) * 60
-    if age_s > budget:
-        return _detail(entry, False,
-                       f"heartbeat stale {int(age_s // 60)}min "
-                       f"> budget {entry['threshold']}min")
-    return _detail(entry, True, f"heartbeat fresh ({int(age_s // 60)}min)")
 
 
 def probe_ledger_tail(ws: Path, entry: dict) -> dict:
@@ -497,16 +477,6 @@ def _component_rows(ws: Path, now: datetime.datetime | None = None) -> dict:
         rows = None
         _note("component_source_read", f"{type(exc).__name__}: {exc}")
     interval = TICK_INTERVAL_DEFAULT_MIN
-    try:
-        hb = json.loads((ws / "runs" / ".heartbeat.json")
-                        .read_text(encoding="utf-8"))
-        v = int(hb.get("interval_min") or 0)
-        if v > 0:
-            interval = v
-    except (OSError, ValueError, TypeError) as exc:  # noqa: BLE001 —
-        # default-cadence fallback keeps the probe fail-open (issue 275:
-        # every swallow leaves one trace)
-        _note("component_interval_read", f"{type(exc).__name__}: {exc}")
     budget_min = SCHEDULER_STALE_TICKS * interval
     try:
         age_min = max(0.0, (now.timestamp() - src.stat().st_mtime) / 60.0)
@@ -989,14 +959,6 @@ def _perf_face(ws: Path) -> dict:
     except Exception as exc:  # noqa: BLE001 — a face never breaks the snapshot
         warn("hit_rate_face", f"{type(exc).__name__}: {exc}")
     try:
-        hb = ws / "runs" / ".heartbeat.json"
-        out["heartbeat_age_min"] = round(max(
-            0.0, (datetime.datetime.now(datetime.timezone.utc).timestamp()
-                  - hb.stat().st_mtime) / 60), 2)
-    except OSError as exc:
-        # absent heartbeat file = pre-first-touch (normal); sidecar names it
-        _note("heartbeat_age", f"{type(exc).__name__}: {exc}")
-    try:
         from _hooks_path import load_hooks_lib
         lib = load_hooks_lib()
         states = list(lib.iter_worker_states(ws))
@@ -1038,11 +1000,21 @@ def _eta_fade_cells(d_slope: float) -> int:
 _STATE_PRECEDENCE = ("down", "flawless", "stall", "toss", "analyzing", "idle")
 
 
+def _loop_listening(ws: Path) -> bool:
+    """The cockpit's liveness half: a LIVE listener process registered
+    (event_loop.listening — process liveness, no clock)."""
+    try:
+        import event_loop
+        return bool(event_loop.listening(ws))
+    except Exception:  # noqa: BLE001 — a face never breaks the snapshot
+        return False
+
+
 def _detect_state(ws: Path, *, alive_ok: bool, open_claims: int,
                   failed_claims: int, pq: dict, toss: bool,
                   stall_ok: bool) -> str:
-    if not alive_ok:
-        return "down"                       # 厥：心跳停（看门狗原则）
+    if not alive_ok or not _loop_listening(ws):
+        return "down"                       # 厥：无活 listener（看门狗原则）
     if (pq["total"] > 0 and open_claims == 0 and failed_claims == 0
             and pq["coverage"] >= 1.0):
         return "flawless"                   # 0 失败 claim 全答
@@ -1173,8 +1145,7 @@ def build_snapshot(ws: Path, now: datetime.datetime | None = None) -> dict:
     probe_detail = run_probe(ws, ctx)
 
     by_id = {d["id"]: d for d in probe_detail}
-    alive_ok = (by_id.get("heartbeat_mtime", {}).get("ok", False)
-                and by_id.get("ledger_tail", {}).get("ok", True))
+    alive_ok = by_id.get("ledger_tail", {}).get("ok", True)
     stall_ok = by_id.get("stall_fingerprint", {}).get("ok", True)
 
     pq = _mission_state(ws)

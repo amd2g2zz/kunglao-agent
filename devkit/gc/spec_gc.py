@@ -65,6 +65,41 @@ def search(root: Path, query: str) -> int:
     return 0
 
 
+def _landed(root: Path, token: str) -> bool:
+    """Rule 4's mechanical judgment: a fully-checked tasks.md means the
+    change LANDED — it belongs in archive/ regardless of age."""
+    tasks = root / "openspec" / "changes" / token / "tasks.md"
+    if not tasks.is_file():
+        return False
+    body = tasks.read_text(encoding="utf-8", errors="replace")
+    return body.count("- [ ]") == 0 and body.count("- [x]") + body.count("- [X]") > 0
+
+
+def _spec_rules(root: Path, e: dict, apply: bool, sid: str, token: str,
+                status: str, code_refs: int, test_refs: int,
+                age: int | None, line: str, *, orphan_days: int) -> None:
+    """Rules 1/2/4 for one registry entry (Rule 3 duplicates stay in
+    scan — they are pairwise, not per-entry)."""
+    # Rule 1: zero code refs AND older than orphan_days -> ARCHIVED
+    if status == "active" and code_refs == 0 and age is not None \
+            and age > orphan_days:
+        if apply:
+            e["status"] = "archived"
+            print(f"ARCHIVED (applied): {line}")
+        else:
+            print(f"ARCHIVED (dry-run — apply to write): {line}")
+    # Rule 2: zero test refs -> SUSPECT (report only, never delete)
+    elif code_refs > 0 and test_refs == 0:
+        print(f"SUSPECT (no test linkage — report only): {line}")
+    # Rule 4: LANDED but never archived (the age rule never caught it)
+    if status == "active" and _landed(root, token):
+        if apply:
+            e["status"] = "archived"
+            print(f"ARCHIVED (landed, applied): {sid} {token}")
+        else:
+            print(f"ARCHIVED (landed — dry-run, apply to write): {sid} {token}")
+
+
 def scan(root: Path, apply: bool) -> int:
     """Rule 1/2/3 over the registry. Dry-run report by default; --apply
     writes only ARCHIVED status transitions (SUSPECT/duplicates never write)."""
@@ -88,19 +123,22 @@ def scan(root: Path, apply: bool) -> int:
         status = str(e.get("status", "")).lower()
         line = (f"{sid}  refs: code={code_refs} test={test_refs} "
                 f"age={age if age is not None else '?'}d  status={status}")
-        # Rule 1: zero code refs AND older than orphan_days -> ARCHIVED
-        if status == "active" and code_refs == 0 and age is not None \
-                and age > orphan_days:
+        _spec_rules(root, e, apply, sid, token, status, code_refs,
+                    test_refs, age, line, orphan_days=orphan_days)
+        # Rule 4: LANDED but never archived (the age rule never caught it)
+        if status == "active" and _landed(root, token):
             if apply:
                 e["status"] = "archived"
-                print(f"ARCHIVED (applied): {line}")
+                print(f"ARCHIVED (landed, applied): {sid} {token}")
             else:
-                print(f"ARCHIVED (dry-run — apply to write): {line}")
-        # Rule 2: zero test refs -> SUSPECT (report only, never delete)
-        elif code_refs > 0 and test_refs == 0:
-            print(f"SUSPECT (no test linkage — report only): {line}")
+                print(f"ARCHIVED (landed — dry-run, apply to write): {sid} {token}")
         else:
             print(f"ok: {line}")
+        # Rule 4 (demolition round): LANDED but never archived — the
+        # change dir carries a fully-checked tasks.md (zero unchecked
+        # boxes) while still sitting in the ACTIVE tree. Landed specs
+        # belong in archive/ regardless of age (orphan_days was the gap:
+        # a fresh-but-landed spec never aged into it).
         # Rule 3: duplicates -> report only (normalized stems collide)
         siblings = [i for i in stems.get(
             C.norm_stem(C.stem_token(str(e.get("path", "")))), []) if i != sid]

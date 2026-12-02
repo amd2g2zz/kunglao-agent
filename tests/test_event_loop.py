@@ -454,3 +454,18 @@ def test_run_loop_exits_immediately_when_refs_and_queue_empty(tmp_path):
     event_loop.consume(ws)  # drain anything already pending
     reason = asyncio.run(event_loop.run_loop(ws, session="orch"))
     assert reason == "refs-empty"
+
+
+def test_armed_refs_case_insensitive(tmp_path):
+    """The status vocabulary is uppercase (OPEN/...) — the ref check must
+    be case-insensitive or every REAL workspace (claim registers written
+    by the seed faces) reads unarmed and the dispatch gate refuses all
+    launches."""
+    ws = _ws(tmp_path)
+    (ws / "claim-register.yaml").write_text(
+        yaml.safe_dump({"claims": [{"id": "C-001", "status": "OPEN"}]}),
+        encoding="utf-8")
+    assert event_loop.refs(ws)["claims"] == 1
+    event_loop.register_listener(ws, session="orch")
+    assert event_loop.armed(ws) is True
+

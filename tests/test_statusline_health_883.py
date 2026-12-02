@@ -21,7 +21,7 @@ import json
 import os
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -52,13 +52,14 @@ def _make_ws(tmp_path: Path) -> Path:
 
 
 def _touch_heartbeat(ws: Path, age_s: int = 0) -> None:
-    hb = ws / "runs" / ".heartbeat.json"
-    hb.write_text(json.dumps({
-        "started_ts": _iso(datetime.now(timezone.utc) - timedelta(seconds=age_s + 60)),
-        "last_tick_ts": _iso(datetime.now(timezone.utc) - timedelta(seconds=age_s)),
-    }), encoding="utf-8")
-    old = time.time() - age_s
-    os.utime(hb, (old, old))
+    """The liveness face by age: fresh -> arm a LIVE listener; stale
+    (past the 35-min line the down-state represents) -> leave unarmed
+    (down)."""
+    import event_loop
+    if age_s < 35 * 60:
+        event_loop.register_listener(ws, session="883-t")
+    else:
+        event_loop.unregister_listener(ws, session="883-t")
 
 
 def _emit(ws: Path, action: str = "dispatch", age_s: int = 0,
@@ -133,7 +134,7 @@ class TestProbeRegistry:
 
     def test_v1_probes_and_slots_present(self):
         ids = {p["id"]: p for p in sls.PROBES}
-        for pid in ("heartbeat_mtime", "ledger_tail",
+        for pid in ("ledger_tail",
                     "hooks_declared_vs_disk", "stall_fingerprint"):
             assert ids.get(pid, {}).get("enabled") is True, pid
         # slots went LIVE when their data sources landed (#879 -> rate,
@@ -168,26 +169,8 @@ class TestProbeRegistry:
 # ---------- alive probes ----------
 
 class TestAliveProbes:
-    def test_fresh_heartbeat_ok(self, tmp_path):
-        ws = _make_ws(tmp_path)
-        _touch_heartbeat(ws)
-        _emit(ws, "tool_call")
-        detail = {d["id"]: d for d in sls.build_snapshot(ws)["probe_detail"]}
-        assert detail["heartbeat_mtime"]["ok"] is True
 
-    def test_stale_heartbeat_fault_hard(self, tmp_path):
-        ws = _make_ws(tmp_path)
-        _touch_heartbeat(ws, age_s=40 * 60)  # > HEARTBEAT_STALE_MINUTES
-        _emit(ws, "tool_call")
-        detail = {d["id"]: d for d in sls.build_snapshot(ws)["probe_detail"]}
-        assert detail["heartbeat_mtime"]["ok"] is False
-        assert detail["heartbeat_mtime"]["severity"] == "HARD"
 
-    def test_missing_heartbeat_faults(self, tmp_path):
-        ws = _make_ws(tmp_path)  # no heartbeat file at all
-        _emit(ws, "tool_call")
-        detail = {d["id"]: d for d in sls.build_snapshot(ws)["probe_detail"]}
-        assert detail["heartbeat_mtime"]["ok"] is False
 
     def test_ledger_tail_stale_fault(self, tmp_path):
         ws = _make_ws(tmp_path)

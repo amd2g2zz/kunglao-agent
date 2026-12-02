@@ -230,9 +230,9 @@ def _liveness_wall(ws: Path) -> dict | None:
     return {"wall": "liveness",
             "detail": f"dispatch gate REJECTs while the heartbeat is down "
                       f"({detail}) — re-arm it before dispatching "
-                      f"(heartbeat.py {ws} register, or register an "
-                      f"event-loop listener: scripts/event_loop.py {ws} "
-                      f"register); until then "
+                      f"(register an event-loop listener: "
+                      f"scripts/event_loop.py {ws} register --session <id>); "
+                      f"until then "
                       f"no dispatch is possible and turn exit is legal "
                       f"sleep (#682c)"}
 

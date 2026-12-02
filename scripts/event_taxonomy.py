@@ -249,7 +249,6 @@ EMIT_ACTIONS = [
     "harness_drift",  # exp3 Part A, boundary widened by the P1 audit: a spawned session escaped its workspace and modified the integrity surface (harness: agents/hooks/skills/scripts; graded: eval/v1/tasks/**) — drift detected at session exit, files restored from HEAD, session row marked harness_contaminated (eval_loop_runner)
     "harvest_landed",     # #477 workspace script harvest landing
     "harvest_scan",       # #477 workspace script harvest sweep
-    "heartbeat_gap",      # #618 dead-window alarm: durable sidecar newest tick over threshold
     "hypothesis_admission_fail_open",  # #109 store-read failure WARN face — admission not enforced, dispatch proceeds
     "hypothesis_admission_reject",  # #109 PQ first-dispatch admission REJECT face (empty competitor field)
     "hypothesis_seed",    # #662 PQ scaffold seeding

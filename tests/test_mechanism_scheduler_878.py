@@ -116,7 +116,7 @@ class TestRegistrySchemaGate:
         entries, errors = ms.load_registry()
         assert not errors, errors
         names = {e["name"] for e in entries}
-        for required in ("heartbeat_register", "event_loop_host",
+        for required in ("event_loop_host",
                          "liveness_touch", "dead_session_kicker", "decide_cli",
                          "workspace_monitor", "verify_watch"):
             assert required in names, required
@@ -439,7 +439,7 @@ class TestPlanFace:
         ws = _ws(tmp_path)
         plan = ms.plan_view(ws)
         names = {r["name"] for r in plan["mechanisms"]}
-        for required in ("heartbeat_register", "event_loop_host",
+        for required in ("event_loop_host",
                          "liveness_touch", "dead_session_kicker", "decide_cli",
                          "workspace_monitor", "verify_watch", "env_probe",
                          "stale_feedback", "notes_rollup", "think_seat",

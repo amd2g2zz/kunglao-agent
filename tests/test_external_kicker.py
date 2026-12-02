@@ -67,46 +67,28 @@ def test_ts_relative_to_call_time():
     assert ts(0) != first
 
 
-def test_fresh_heartbeat_never_ages_via_fixture_clock():
-    """#375 time-immunity invariant: a heartbeat stamped ts(0) is alive no
-    matter when the real clock reads it (within the suite run's lifetime)."""
-    hb = {"last_tick_ts": ts(0), "activity_ts": ts(0)}
-    assert session_is_dead(hb, datetime.now(timezone.utc), 10) is False
-
-
-# ---------- session_is_dead (D1) ----------
-# #375: `now` is computed inside each test so it stays consistent with the
-# per-call ts() fixtures (a module-frozen NOW would go stale mid-suite).
 
 def test_session_is_dead_missing_heartbeat():
     assert session_is_dead(None, datetime.now(timezone.utc), 10) is True
 
 
-def test_session_is_dead_fresh_last_tick_alive():
+def test_session_is_dead_ws_not_listening(tmp_path):
     now = datetime.now(timezone.utc)
-    hb = {"last_tick_ts": ts(2), "activity_ts": ts(120)}
-    assert session_is_dead(hb, now, 10) is False
+    ws = tmp_path / "ws"
+    (ws / "runs").mkdir(parents=True)
+    (ws / "claim-register.yaml").write_text("claims: []\n", encoding="utf-8")
+    assert session_is_dead({}, now, 10, workspace=ws) is True
 
 
-def test_session_is_dead_fresh_activity_alive():
+def test_session_is_dead_ws_listening(tmp_path):
     now = datetime.now(timezone.utc)
-    hb = {"last_tick_ts": ts(120), "activity_ts": ts(2)}
-    assert session_is_dead(hb, now, 10) is False
+    ws = tmp_path / "ws2"
+    (ws / "runs").mkdir(parents=True)
+    (ws / "claim-register.yaml").write_text("claims: []\n", encoding="utf-8")
+    import event_loop
+    event_loop.register_listener(ws, session="kick-t")
+    assert session_is_dead({}, now, 10, workspace=ws) is False
 
-
-def test_session_is_dead_both_stale():
-    now = datetime.now(timezone.utc)
-    hb = {"last_tick_ts": ts(120), "activity_ts": ts(120)}
-    assert session_is_dead(hb, now, 10) is True
-
-
-def test_session_is_dead_unparseable_or_absent_fields():
-    now = datetime.now(timezone.utc)
-    assert session_is_dead({"last_tick_ts": "not-a-timestamp"}, now, 10) is True
-    assert session_is_dead({"started_ts": ts(240)}, now, 10) is True
-
-
-# ---------- ensure_project_hooks (D2) ----------
 
 def test_ensure_project_hooks_preserves_env_and_other_keys(tmp_path):
     hook_dir = str(tmp_path / "hooks")
@@ -322,9 +304,14 @@ def test_main_rejects_30_min_interval_exit_1(tmp_path):
 # ---------- tick orchestration ----------
 
 def _stale_ws(tmp_path, hb_minutes_ago=120):
+    # the tick's alive-skip face is the event loop now: arm the ws so the
+    # "session alive -> skip" shapes stay testable (hb_minutes_ago kept
+    # for call-site compatibility; the staleness read is retired)
+    import event_loop as _el
     ws = tmp_path / "ws"
     runs = ws / "runs"
     runs.mkdir(parents=True)
+    _el.register_listener(ws, session="kick-fixture")  # the alive-skip face
     (runs / ".heartbeat.json").write_text(
         json.dumps({"started_ts": ts(240), "last_tick_ts": ts(hb_minutes_ago),
                     "activity_ts": ts(hb_minutes_ago)}), encoding="utf-8")
@@ -338,7 +325,11 @@ def _settings(tmp_path) -> Path:
 
 
 def test_tick_kill_session_then_kick(tmp_path):
+    import event_loop as _el
+    ws, runs = None, None  # set below via _stale_ws
     ws, runs = _stale_ws(tmp_path)
+    import event_loop as _el
+    _el.unregister_listener(ws, session='kick-fixture')  # kill the session
     settings_path = _settings(tmp_path)
     rc = tick(ws, settings_path=settings_path, dry_run=True)
     assert rc == 0

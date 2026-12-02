@@ -51,7 +51,7 @@ import os
 import subprocess
 import sys
 import textwrap
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -94,19 +94,17 @@ def test_g1_scheduler_dead_dispatch_rejected_with_start_command(tmp_path):
     state.parent.mkdir(parents=True)
     state.write_text("{}", encoding="utf-8")
     alive, msg = wb.check_heartbeat_alive(state)
-    assert alive is False, "dispatch without a registered heartbeat must reject"
-    assert "heartbeat.py" in msg and "register" in msg, (
+    assert alive is False, "dispatch without a live listener must reject"
+    assert "event_loop.py" in msg and "register" in msg, (
         f"repair path must carry the exact start command: {msg}")
 
 
 def test_g1_reject_face_carries_concrete_start_command():
     """The #270 additionalContext repair for the heartbeat gate names the
-    exact commands: the legacy credential register + the event-loop
-    listener registration."""
+    exact command: the event-loop listener registration."""
     import worker_budget_sinks as sinks
     fix = sinks.REJECT_FIXES["heartbeat"]["additionalContext"]
-    assert "heartbeat.py" in fix and "register" in fix
-    assert "event_loop.py" in fix
+    assert "event_loop.py" in fix and "register" in fix
 
 
 def test_g1_gate_is_wired_exactly_once_in_pre_check():
@@ -121,10 +119,14 @@ def test_g1_gate_is_wired_exactly_once_in_pre_check():
 def test_g1_alive_two_tick_history_passes(tmp_path):
     """Compliance pin: a continuous two-tick heartbeat keeps dispatch open."""
     import worker_budget as wb
-    state = _make_hb(tmp_path / "ws",
-                     datetime.now(timezone.utc).isoformat(
-                         timespec="seconds").replace("+00:00", "Z"))
-    alive, msg = wb.check_heartbeat_alive(state)
+    ws = tmp_path / "ws"
+    (ws / "runs").mkdir(parents=True)
+    (ws / "analysis_state.txt").write_text("{}", encoding="utf-8")
+    (ws / "claim-register.yaml").write_text(
+        "claims:\n- id: C-001\n  status: OPEN\n", encoding="utf-8")
+    import event_loop
+    event_loop.register_listener(ws, session="57-armed")
+    alive, msg = wb.check_heartbeat_alive(ws / "analysis_state.txt")
     assert alive, msg
 
 
@@ -409,6 +411,8 @@ def test_g3_approval_point_stamps_the_anchor(tmp_path, capsys):
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "runs").mkdir()
+    import event_loop
+    event_loop.register_listener(ws, session="57-g3")  # the gate face
     (ws / "runs" / "plan-C001.md").write_text(
         "goal: decode strings\nsteps:\nfallback:\n", encoding="utf-8")
     payload = {
@@ -417,7 +421,11 @@ def test_g3_approval_point_stamps_the_anchor(tmp_path, capsys):
             "description": "",
             "prompt": '{"kunglao_dispatch": {"version": 1, "claim": "C-001", '
                       '"tier": 1, "tools": ["grep"], "agent": "w-test", '
-                      '"method_family": "static-decompile"}}\n'
+                      '"method_family": "static-decompile", '
+                      '"action_type": "static_re", '
+                      '"context_recipe": "facts_snapshot", '
+                      '"verification_mode": "replay", '
+                      '"control": "orchestrator"}}\n'
                       "facts-snapshot: 1 facts",
         },
     }

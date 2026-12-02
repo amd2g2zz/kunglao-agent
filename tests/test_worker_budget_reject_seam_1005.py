@@ -48,7 +48,6 @@ for _p in (str(ROOT), str(SCRIPTS)):
 import convergence_check as cc  # noqa: E402
 import rlvr.consolidated_ledger as consolidated_ledger  # noqa: E402
 import rlvr.dispatch_reject as dispatch_reject  # noqa: E402
-import scheduler_events  # noqa: E402
 import worker_budget_sinks as sinks  # noqa: E402
 
 TS = "2026-11-05T12:00:00Z"
@@ -81,6 +80,8 @@ def _stuck_ws(root: Path, *, status: str = "IN_PROGRESS",
     DISPATCH_VERIFIER forever while the gate keeps refusing it."""
     ws = root / "malware-analysis-workspace"
     ws.mkdir(parents=True, exist_ok=True)
+    import event_loop
+    event_loop.register_listener(ws, session='seam-t')  # the gate face
     _write_yaml(ws / "claim-register.yaml", {"claims": [
         {"id": "C-1", "status": status, "statement": "background work",
          "promotion_attempts": 1},
@@ -284,19 +285,3 @@ class TestWorkerBudgetRejectReachesTheDecision:
         assert face["exhausted"] == ["C-1"]
 
 
-# ---------- 3. the wake face ----------
-
-class TestWakeFace:
-    def test_scheduler_wake_event_lands(self, tmp_path) -> None:
-        """The reject also lands the scheduler wake event (kind
-        gate-reject, claim + reason faces), after the durable row —
-        the loop can hear the refusal, not only read it."""
-        root = tmp_path
-        ws = _stuck_ws(root)
-        assert _run_hook(root, ws, REJECT_PROMPT).returncode == 2
-        assert len(_experience_rows(ws)) == 1, "durable row first"
-        events = scheduler_events.read(ws)
-        wakes = [e for e in events if e.get("kind") == "gate-reject"]
-        assert len(wakes) == 1, f"exactly one wake row, got {wakes}"
-        assert wakes[0]["claim"] == "C-1"
-        assert wakes[0]["reason"] == REASON

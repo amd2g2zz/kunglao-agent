@@ -335,20 +335,6 @@ def deadline_wake_face(ws, rollout_id: str, *,
         # and the append) LANDS IT NOW, so the wake path never misses a
         # deadline; a replay that finds its row is quiet. A broken
         # stream must never sink the wake receipt — own cage.
-        try:
-            import scheduler_events
-            already = any(
-                r.get("kind") == scheduler_events.KIND_DEADLINE_FIRED
-                and str(r.get("rollout_id")) == rid
-                for r in scheduler_events.material_rows(workspace))
-            if not already:
-                scheduler_events.append(
-                    workspace, scheduler_events.KIND_DEADLINE_FIRED,
-                    claim=stop.get("claim"), rollout_id=rid,
-                    deadline_ts=row.get("deadline_ts"))
-        except Exception as exc:  # noqa: BLE001 — telemetry, never the wake
-            warn("rollout_timer_host.event_seam",
-                 f"{type(exc).__name__}: {exc}")
         return {
             "rollout_id": rid,
             "stop": stop,

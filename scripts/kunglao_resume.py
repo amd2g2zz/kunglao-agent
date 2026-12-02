@@ -102,7 +102,6 @@ RC_ERROR = 1
 # legitimate quick restart (design D3).
 # legitimate quick restart (design D3). #597: minutes constants
 # single-sourced in liveness_policy (values unchanged).
-from liveness_policy import HEARTBEAT_STALE_MINUTES  # noqa: E402
 # Worker-status freshness: kicker D3 constant — an in-progress file older
 # than this is a dead session's stale worker, surfaced for reconcile.
 from liveness_policy import FRESH_WORKER_MINUTES as WORKER_FRESH_MINUTES  # noqa: E402,F401
@@ -155,9 +154,7 @@ REARM_ADVICE = (
     "  register a LIVE listener: uv run --project <skill> "
     "<skill>/scripts/event_loop.py <ws> register --session <id>\n"
     "  (liveness = process liveness — the loop dies with its process; "
-    "no cron, no timers), and keep the legacy heartbeat credential "
-    "fresh where the dispatch gate still reads it: "
-    "heartbeat.py <ws> register"
+    "no cron, no timers)"
 )
 
 # SEAM (issue #370 family): decide is injected under a private name so
@@ -193,26 +190,17 @@ def _age_minutes(dt: datetime | None, now: datetime) -> float | None:
 # ---------- D2 rc inputs: health ----------
 
 def _heartbeat_health(ws: Path, now: datetime) -> dict:
-    """Liveness from runs/.heartbeat.json via the #39 dead-session
-    predicate at the 35-min gate line (design D3)."""
-    p = ws / HEARTBEAT_PATH
-    hb = None
-    if p.exists():
-        try:
-            hb = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            hb = None  # corrupt -> recovery bias: treat as dead
-    if hb is None and not p.exists():
-        status = "MISSING"
-    elif hb is None:
-        status = "STALE"  # unreadable file: counts as dead (kicker D1)
-    else:
-        status = "STALE" if kicker.session_is_dead(
-            hb, now, stale_minutes=HEARTBEAT_STALE_MINUTES) else "ALIVE"
+    """Liveness, the event-loop face: armed = a LIVE listener process
+    registered + refs non-empty (process liveness — no cron, no clock)."""
+    try:
+        import event_loop
+        armed = bool(event_loop.armed(ws))
+    except Exception:  # noqa: BLE001 — unprovable liveness reads as dead
+        armed = False
     return {
-        "status": status,
-        "last_tick_ts": (hb or {}).get("last_tick_ts"),
-        "activity_ts": (hb or {}).get("activity_ts"),
+        "status": "ALIVE" if armed else "STALE",
+        "armed": armed,
+        "event_loop_registry": str(ws / "runs" / ".event-loop.json"),
     }
 
 
@@ -410,9 +398,9 @@ def _data_age_rows(ws: Path, now: datetime) -> list[dict]:
         row("blockers/", "blockers", blockers.exists() and any(blockers.iterdir()),
             _age_minutes(_mtime(blockers), now),
             "ok" if blockers.exists() and any(blockers.iterdir()) else "missing"),
-        row(HEARTBEAT_ROW, "liveness", (ws / HEARTBEAT_PATH).exists(),
-            _age_minutes(max(filter(None, [_parse_ts(hb["last_tick_ts"]),
-                                           _parse_ts(hb["activity_ts"])]), default=None), now),
+        row("runs/.event-loop.json", "liveness",
+            (ws / "runs" / ".event-loop.json").exists(),
+            None,  # process liveness — no clock
             hb_flag),
         row(".hook_state.json", "activation", bool(hook_activation.read_state(ws)),
             _age_minutes(_parse_ts(act["expires_at"]), now), act_flag),
@@ -449,15 +437,6 @@ def _timeline(ws: Path, now: datetime) -> list[dict]:
     if snap is not None:
         add(snap.get("ts"), LEDGER_NAME,
             f"last snapshot: decision={snap.get('decision')}")
-    hb = None
-    if (ws / HEARTBEAT_PATH).exists():
-        try:
-            hb = json.loads((ws / HEARTBEAT_PATH).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            hb = None  # corrupt file -> recovery bias: no timeline entry
-    if isinstance(hb, dict):
-        add(hb.get("activity_ts"), HEARTBEAT_ROW, "last tool activity")
-        add(hb.get("last_tick_ts"), HEARTBEAT_ROW, "last loop tick")
     ev = _last_structured_event(ws)
     if ev:
         add(ev.get("ts"), "runs/logs/kunglao-*.jsonl",
@@ -514,8 +493,8 @@ def build_brief(ws) -> dict:
             "counts untrustworthy, decision withheld")
     if has_state and heartbeat["status"] != "ALIVE":
         manual_reasons.append(
-            f"heartbeat {heartbeat['status']} — liveness dead (> "
-            f"{HEARTBEAT_STALE_MINUTES} min line), the loop cannot dispatch")
+            f"heartbeat {heartbeat['status']} — liveness dead (no live "
+            "listener / refs empty), the loop cannot dispatch")
     if decision is not None and decision.get("decision") in MANUAL_DECISIONS:
         manual_reasons.append(
             f"convergence decision {decision['decision']} (exit "
@@ -619,8 +598,8 @@ def render_text(brief: dict) -> str:
     L.append("")
     L.append("## health")
     L.append(f"claim-register: {b['health']['claim_register']}")
-    L.append(f"heartbeat: {hb['status']} (last_tick={hb['last_tick_ts']}, "
-             f"activity={hb['activity_ts']})")
+    L.append(f"heartbeat: {hb['status']} "
+             f"(registry={hb.get('event_loop_registry')})")
     L.append(f"activation: {act['status']} (expires_at={act['expires_at']}, "
              f"{len(act['active_hooks'])} active hook(s))")
     L.append(f"blockers: {len(b['health']['blockers'])} "

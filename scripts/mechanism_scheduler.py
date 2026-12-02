@@ -272,6 +272,13 @@ def load_registry(path: Path | None = None) -> tuple[list[dict], list[str]]:
         if not isinstance(argv, list) or \
                 not all(isinstance(a, str) for a in argv):
             errors.append(f"{where}: argv must be a list of strings")
+        # existence validation (demolition round): an entry whose script
+        # is gone from the tree is registry rot — the gate catches it,
+        # never a human eye
+        entry_path = p.parent.parent / str(e.get("entry") or "")
+        if str(e.get("entry")) and not entry_path.is_file():
+            errors.append(f"{where}: entry script missing from the tree: "
+                          f"{e.get('entry')}")
     return [e for e in entries if isinstance(e, dict)], errors
 
 
@@ -385,24 +392,21 @@ def _gate_terminal_pending(ws: Path, events: set) -> bool:
 
 
 def _gate_loop_unregistered(ws: Path, events: set) -> bool:
-    """True while the /loop cron is not proven registered (#461 marker)."""
+    """True while the event loop is not armed (the retired #461 cron
+    marker's face): armed = a LIVE listener + refs non-empty."""
     try:
-        hb = json.loads((Path(ws) / "runs" / ".heartbeat.json")
-                        .read_text(encoding="utf-8"))
-        return not hb.get("loop_registered")
-    except (OSError, ValueError):
-        return True  # no/unreadable heartbeat -> never registered
+        import event_loop
+        return not event_loop.listening(ws)
+    except Exception:  # noqa: BLE001 — fail-open to candidacy
+        return True
 
 
 def _gate_session_dead(ws: Path, events: set) -> bool:
-    """D1 dead-session judgment, reused from external_kicker (zero rewrite)."""
+    """Dead-session judgment, event-loop face: not armed = dead (no LIVE
+    listener / refs empty)."""
     try:
-        import external_kicker as ek
-        hb = None
-        p = Path(ws) / "runs" / ".heartbeat.json"
-        if p.exists():
-            hb = json.loads(p.read_text(encoding="utf-8"))
-        return ek.session_is_dead(hb, datetime.now(timezone.utc))
+        import event_loop
+        return not event_loop.listening(ws)
     except Exception:  # noqa: BLE001 — a gate must never raise (fail-open)
         return True
 

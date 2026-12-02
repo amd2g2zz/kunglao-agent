@@ -136,7 +136,6 @@ files:
   scripts/goal_operationalization.py: 2
   scripts/guardian_kpi.py: 5
   scripts/harness_common.py: 2
-  scripts/heartbeat.py: 23
   scripts/hook_activation.py: 137
   scripts/hook_exit_codes.py: 10
   scripts/hooks_selfcheck.py: 62
@@ -248,7 +247,6 @@ files:
   scripts/rlvr/l1_value.py: 9
   scripts/rlvr/learning_seal.py: 12
   scripts/rlvr/ledger.py: 3
-  scripts/rlvr/liveness.py: 40
   scripts/rlvr/marl.py: 2
   scripts/rlvr/meta_arms.py: 7
   scripts/rlvr/meta_context.py: 3
@@ -286,7 +284,6 @@ files:
   scripts/route_capability.py: 21
   scripts/runtime_facts.py: 3
   scripts/scalar_settlement.py: 2
-  scripts/scheduler_events.py: 3
   scripts/script_harvest.py: 5
   scripts/settle_round_credit.py: 5
   scripts/shell_defaults.py: 4

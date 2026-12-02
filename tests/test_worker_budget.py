@@ -371,6 +371,8 @@ def _min_paths(ws: Path) -> dict:
     from _factories import write_claims_register
     write_claims_register(ws, [{"id": "C-001", "status": "OPEN",
                                 "dispatch_count": 0}])
+    import event_loop
+    event_loop.register_listener(ws, session='min-t')  # armed for the gate
     return {
         'workspace': str(ws),
         'state': ws / 'analysis_state.txt',
@@ -566,6 +568,10 @@ def test_pre_check_rejects_redispatch_without_plan(tmp_path, capsys):
     # settles -> the re-dispatch attempt reaches the plan gate).
     from rlvr import step_grain as _sg690
     assert _sg690.settle_step(ws, 'sess-test') is not None
+    # the loop stays armed across the settle (the listener lives with the
+    # orchestrator session; the test pins the PLAN gate, not the gate order)
+    import event_loop
+    event_loop.register_listener(ws, session='min-t')
     # the second dispatch derives its tier from the attempt history
     rc = pre_check(_dispatch_payload(
         '{"kunglao_dispatch": {"version": 1, "claim": "C-001", "tier": 2, '
@@ -860,8 +866,11 @@ def test_reject_fixes_are_actionable():
 
 
 def _fresh_hb(ws: Path) -> None:
-    """Write a live heartbeat (both timestamps = now) so the heartbeat gate
-    passes unless a scenario explicitly removes it."""
+    """Arm the event loop (a LIVE listener in this process; the seeded
+    open claim supplies refs) so the heartbeat gate passes unless a
+    scenario explicitly removes it."""
+    import event_loop
+    event_loop.register_listener(ws, session='wb-t')
     from datetime import datetime, timedelta as _td, timezone as _tz
     now_dt = datetime.now(_tz.utc)
     now = now_dt.isoformat(timespec='seconds').replace('+00:00', 'Z')
@@ -1027,9 +1036,10 @@ def test_e2e_every_reject_emits_guidance(tmp_path, capsys, monkeypatch):
                               desc='{"kunglao_dispatch": {"version": 1, "claim": "C-001", "tier": 1, "tools": ["grep"]}}\ncap it at 30 min'),
                           _paths_for(ws))))
 
-    # 8 heartbeat — no live heartbeat registered
+    # 8 heartbeat — loop not armed (no live listener)
     ws = _healthy_ws(tmp_path / 'heartbeat')
-    (ws / 'runs' / '.heartbeat.json').unlink()
+    import event_loop
+    event_loop.unregister_listener(ws, session='wb-t')
     scenarios.append(('heartbeat', 'register',
                       lambda ws=ws: wb.pre_check(_budget_payload(), _paths_for(ws))))
 

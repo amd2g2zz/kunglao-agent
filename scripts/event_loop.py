@@ -76,6 +76,10 @@ import uuid
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from status_defs import TERMINAL  # noqa: E402 — the canonical terminal set
 
 SCHEMA = "event-loop/1"
 REG_REL = Path("runs") / ".event-loop.json"
@@ -579,11 +583,39 @@ def refs(ws: Path | str) -> dict:
         data = yaml.safe_load(
             (ws / "claim-register.yaml").read_text(encoding="utf-8")) or []
         rows = data if isinstance(data, list) else data.get("claims") or []
+        # a ref = any claim with work left: OPEN (dispatchable) or
+        # in-flight (IN_PROGRESS — the worker owns it) — the TERMINAL set
+        # is the only non-ref; case-insensitive (the vocabulary is upper)
+        terminal = {s.upper() for s in TERMINAL}
         claims = sum(1 for r in rows
-                     if isinstance(r, dict) and r.get("status") == "open")
+                     if isinstance(r, dict)
+                     and str(r.get("status", "open")).upper() not in terminal)
     except Exception:  # noqa: BLE001 — unprovable refs read as empty
         claims = 0
     return {"workers": workers, "claims": claims}
+
+
+def listening(ws: Path | str) -> bool:
+    """The process-liveness half of the verdict (no refs): a LIVE
+    listener process is registered. This is the DISPATCH-GATE face —
+    a live orchestrator may dispatch even with refs empty (a verifier
+    remediation after the last claim went terminal is exactly that);
+    the refs condition belongs to the loop-exit semantics (armed)."""
+    doc = _read(ws)
+    rows = doc.get("listeners", [])
+    live = [r for r in rows if _pid_alive(int(r.get("pid") or 0))]
+    if len(live) != len(rows):
+        with _locked(ws):
+            fresh = _read(ws)
+            fresh["listeners"] = [
+                r for r in fresh["listeners"]
+                if _pid_alive(int(r.get("pid") or 0))]
+            for row in rows:
+                if not _pid_alive(int(row.get("pid") or 0)):
+                    _append_event(fresh, LISTENER_GONE_KIND,
+                                  {"pid": row.get("pid")})
+            _write(ws, fresh)
+    return bool(live)
 
 
 def armed(ws: Path | str) -> bool:

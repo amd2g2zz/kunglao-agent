@@ -446,9 +446,7 @@ def test_below_threshold_no_directive(tmp_path):
 # ------------------------------------------------- 4. the tick gate ----
 
 def _heartbeat_registered(ws: Path) -> None:
-    """The unarmed shape: no live listener registered (the event loop was
-    never armed); the legacy heartbeat credential file alone proves
-    nothing about liveness."""
+    """The UN-armed shape (kept name): no live listener registered."""
     import yaml
     (ws / "claim-register.yaml").write_text(
         yaml.safe_dump({"claims": [{"id": "C-001", "status": "open"}]}),
@@ -679,7 +677,6 @@ contamination:
                                                 monkeypatch):
         """The tick gate still runs on a reused workspace: registered but
         never armed (loop_registered=false) refuses before any launch."""
-        from heartbeat import heartbeat_register
 
         def _no_launch(*a, **k):
             raise AssertionError("launch_session called on an unarmed "
@@ -687,7 +684,7 @@ contamination:
 
         unit = self._make_unit(tmp_path)
         ws = lr.init_workspace(unit, tmp_path / "workspaces")
-        heartbeat_register(ws)
+        # unarmed for this pin: NO listener registered on purpose
         monkeypatch.setattr(lr, "launch_session", _no_launch)
         row = lr.run_loop_task(str(unit), tmp_path, budget_usd=1.0,
                                wall_cap_s=60.0, session_cmd=None,
@@ -703,7 +700,7 @@ contamination:
         the operator ran pre-arm, to the full harvest + row tail. Arming
         is the event-loop face now: a LIVE listener (this test process)
         + refs non-empty (the seeded spine's open claims)."""
-        from heartbeat import heartbeat_register
+        import event_loop  # the arming face
 
         unit = self._make_unit(tmp_path)
         ws = lr.init_workspace(unit, tmp_path / "workspaces")
@@ -711,7 +708,6 @@ contamination:
         lr.seed_question_spine(ws, task)
         pf_ok, pf_reasons = lr.preflight(ws)
         assert pf_ok, pf_reasons
-        heartbeat_register(ws)  # the legacy dispatch-gate credential
         import event_loop
         event_loop.register_listener(ws, session="reuse-test")
 

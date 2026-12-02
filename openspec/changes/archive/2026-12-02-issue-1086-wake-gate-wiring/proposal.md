@@ -1,3 +1,5 @@
+> SUPERSEDED (2026-12-02): the wake-gate wrapper (heartbeat_wake_gate/heartbeat_tick) is RETIRED - the event loop (scripts/event_loop.py) is the wake face
+
 # issue 1086 — S18 wake gate wiring (the wrapper the gate declaration names)
 
 ## Why

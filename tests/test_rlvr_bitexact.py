@@ -34,7 +34,6 @@ never tmp paths.
 from __future__ import annotations
 
 import sys
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -307,67 +306,3 @@ class TestSettledReceipts:
 
 # ---------- 4. continuity window verdicts --------------------------------------
 
-class TestContinuityVerdicts:
-    NOW = datetime(2026, 9, 28, 12, 0, 0, tzinfo=timezone.utc)
-    FMT = "%Y-%m-%dT%H:%M:%SZ"
-
-    def _ticks(self, minutes_ago: list[int]) -> list[str]:
-        return [((self.NOW - timedelta(minutes=m)).strftime(self.FMT))
-                for m in minutes_ago]
-
-    def _state(self, history):
-        return {"interval_min": 5, "tick_history": history}
-
-    def _assert_verdict(self, state, alive_golden, detail_golden):
-        from heartbeat import evaluate_tick_continuity
-        alive, detail = evaluate_tick_continuity(state, now=self.NOW)
-        assert alive is alive_golden
-        assert detail == detail_golden
-
-    def test_healthy_cadence_alive(self):
-        self._assert_verdict(
-            self._state(self._ticks([25, 20, 15, 10, 5, 0])),
-            True,
-            "continuous ticks OK (6 in window, latest 2026-09-28T12:00:00Z, "
-            "cadence <= 10m)")
-
-    def test_mid_life_stall_rejected(self):
-        self._assert_verdict(
-            self._state(self._ticks([125, 120, 60, 55, 5])),
-            False,
-            "cadence GAP between adjacent ticks (60 min > 10 min = 2x5m): "
-            "2026-09-28T10:00:00Z -> 2026-09-28T11:00:00Z - the legacy "
-            "heartbeat stalled mid-life; re-arm with heartbeat.py <ws> "
-            "register or register an event-loop listener (scripts/"
-            "event_loop.py <ws> register)")
-
-    def test_stale_history_rejected(self):
-        self._assert_verdict(
-            self._state(self._ticks([65, 60, 55, 50, 45])),
-            False,
-            "heartbeat STALE (last tick 45 min ago > 35) - continuous-tick "
-            "history present but the loop died")
-
-    def test_single_tick_is_the_blind_spot(self):
-        self._assert_verdict(
-            self._state(self._ticks([0])),
-            False,
-            "single tick only (registration-time tick, cron never fired "
-            "again) - wait for the SECOND tick (<= 2x interval) or check "
-            "the /loop cron is alive; "
-            "tick_history=['2026-09-28T12:00:00Z']")
-
-    def test_aged_out_stall_is_surfaced(self):
-        """A stall older than the sliding window stops voting but is
-        counted in the detail — pinned including the aged-out note. The
-        history carries 14 ticks so the ancient pair drops out of the
-        last-6 tick-count bound (#616: the count bound is the single
-        retention rule — the pre-#616 union's age arm kept such pairs
-        voting for up to CONTINUITY_WINDOW_HOURS)."""
-        history = self._ticks([3000, 2995] + list(range(55, -1, -5)))
-        self._assert_verdict(
-            self._state(history),
-            True,
-            "continuous ticks OK (6 in window, latest 2026-09-28T12:00:00Z, "
-            "cadence <= 10m); window: last 6 ticks (older history excluded: "
-            "1 stall(s) aged out)")

@@ -197,10 +197,6 @@ K_ZERO_FILES = (
 # kunglao_log counts include the iter_jsonl util body itself (json.loads in
 # the generator + one docstring mention), its own trace-state read, and the
 # #58 current_trace() inheritance read (same state file, same non-loop face).
-# Phase 2 of the rlvr consolidation (issue 420): heartbeat's Family-K
-# loop sites moved to scripts/rlvr/liveness.py (the continuity core) —
-# the delegation import + its residuals are pinned under "rlvr/liveness";
-# heartbeat keeps a pin for its remaining direct state-file parses
 # (register/mark/check, one loads each).
 K_RESIDUAL_PINS = {
     "rho_verifier": (1, 1),
@@ -208,16 +204,16 @@ K_RESIDUAL_PINS = {
     # state file (a workspace state read, not a JSONL loop parse)
     "kunglao_log": (6, 1),
     "kunglao_record": (1, 1),
-    "kunglao_resume": (2, 0),
-    "heartbeat": (3, 2),
+    # kunglao_resume: zero json.loads (the heartbeat-file reads died
+    # with the credential face; everything routes through iter_jsonl)
+    "kunglao_resume": (0, 0),
     # #616: +1 loads — reset_continuity_baseline reads loop_registered from
     # .heartbeat.json to preserve it across the baseline rebuild.
-    "rlvr/liveness": (2, 1),
     "infeasible_signal": (2, 2),
-    # (4, 0): the noop-breaker cluster moved in from the retired tick
-    # face and brought its state read (the _json.loads alias counts as
-    # a substring hit)
-    "mechanism_scheduler": (4, 0),
+    # (2, 0): the noop-breaker cluster moved in from the retired tick
+    # face, and its two heartbeat-file gate reads died with the credential
+    # face (the session-dead gate is the event loop now)
+    "mechanism_scheduler": (2, 0),
     "external_kicker": (2, 0),
     # the crystallization write-back: read faces delegate through
     # rlvr.marl/strategy_store; the one residual load is the revocation
@@ -229,18 +225,12 @@ K_RESIDUAL_PINS = {
 
 @pytest.mark.parametrize(
     "name",
-    tuple(sorted(set(K_RESIDUAL_PINS) - {"kunglao_log", "heartbeat",
+    tuple(sorted(set(K_RESIDUAL_PINS) - {"kunglao_log",
                                          "rlvr/crystallize"})))
 def test_family_k_files_delegate_to_iter_jsonl(name: str):
     src = (SCRIPTS / f"{name}.py").read_text(encoding="utf-8")
     assert "from kunglao_log import iter_jsonl" in src, (
-        f"{name}: iter_jsonl delegation import missing")
-    # heartbeat delegates through its split core (scripts/rlvr/liveness.py,
-    # pinned above) — the adapter itself no longer parses JSONL at all.
-    if name == "rlvr/liveness":
-        hb = (SCRIPTS / "heartbeat.py").read_text(encoding="utf-8")
-        assert "from rlvr.liveness import" in hb, (
-            "heartbeat adapter must consume the delegated core")
+        f"{name} must delegate its JSONL reads to kunglao_log.iter_jsonl")
 
 
 def test_family_k_crystallize_delegates_all_reads():

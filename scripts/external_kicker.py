@@ -209,21 +209,20 @@ def _ts_fresh(value, now: datetime, stale_minutes: int) -> bool:
 
 
 def session_is_dead(heartbeat: dict | None, now: datetime,
-                    stale_minutes: int = DEFAULT_STALE_MINUTES) -> bool:
-    """D1: decide dead/live from heartbeat staleness.
-
-    `last_tick_ts` is written by the loop's renew tick (LLM-driven);
-    `activity_ts` by the heartbeat_touch hook on EVERY tool call (mechanical).
-    Both stale = no session alive. Unparseable/absent fields count as stale
-    (recovery bias — the kicker repairs broken states, it does not preserve
-    them). Missing file → dead (never registered → bootstrap kick).
-    """
-    if not heartbeat:
+                    stale_minutes: int = DEFAULT_STALE_MINUTES,
+                    workspace: Path | None = None) -> bool:
+    """The event-loop face: dead = NOT armed (no LIVE listener process
+    registered, or refs empty — pending workers / open claims). The
+    legacy heartbeat-staleness predicate died with the cron face; the
+    `heartbeat`/`now`/`stale_minutes` parameters stay accepted for
+    call-site compatibility and are ignored. The workspace must be
+    passed by the caller (the registry lives under it)."""
+    try:
+        import event_loop
+        ws = workspace or Path.cwd()
+        return not event_loop.listening(ws)
+    except Exception:  # noqa: BLE001 — recovery bias: broken state = dead
         return True
-    tick_fresh = _ts_fresh(heartbeat.get("last_tick_ts"), now, stale_minutes)
-    activity_fresh = _ts_fresh(heartbeat.get("activity_ts"), now, stale_minutes)
-    return not (tick_fresh or activity_fresh)
-
 
 # ---------- D2: project-level hooks re-registration (env-preserving) ----------
 
@@ -792,7 +791,7 @@ def tick(workspace: Path, *,
                 hb = None  # corrupt file → recovery bias: treat as dead
         now = datetime.now(tz=timezone.utc)
         drift = False
-        if not session_is_dead(hb, now, stale_minutes):
+        if not session_is_dead(hb, now, stale_minutes, workspace):
             drift = should_kick(workspace)
             if not drift:
                 print("kicker: skip — session alive (heartbeat fresh)")

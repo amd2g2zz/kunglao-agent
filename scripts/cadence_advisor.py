@@ -66,14 +66,8 @@ def _read_json(p: Path) -> dict | list | None:
 
 
 def current_interval_min(ws: Path) -> int:
-    """The armed interval: heartbeat state wins, else the policy default."""
-    hb = _read_json(ws / "runs" / ".heartbeat.json") or {}
-    try:
-        val = int(hb.get("interval_min") or 0)
-    except (TypeError, ValueError, AttributeError):
-        val = 0
-    if val > 0:
-        return val
+    """The armed interval: the policy default (the heartbeat state face
+    died with the credential)."""
     from liveness_policy import TICK_INTERVAL_DEFAULT_MIN
     return int(TICK_INTERVAL_DEFAULT_MIN)
 

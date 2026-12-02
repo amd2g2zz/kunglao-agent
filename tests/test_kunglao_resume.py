@@ -49,6 +49,7 @@ def _armed_ws(tmp_path: Path, *, name: str = "ws",
               with_plan: bool = True,
               with_narratives: bool = True,
               with_register: bool = True,
+              with_listener: bool = True,
               claims: list[dict] | None = None) -> Path:
     """A crashed-workspace fixture: the #461-armed shape minus the session.
 
@@ -59,6 +60,10 @@ def _armed_ws(tmp_path: Path, *, name: str = "ws",
     ws.mkdir(parents=True)
     (ws / "runs").mkdir()
     now = datetime.now(timezone.utc)
+    # arming is the event-loop face now: a LIVE listener (this process)
+    if with_listener:
+        import event_loop
+        event_loop.register_listener(ws, session=name)
 
     if with_register:
         rows = claims or [
@@ -196,25 +201,25 @@ def test_armed_open_workspace_rc_resumable_with_real_decision(tmp_path) -> None:
 
 
 def test_stale_heartbeat_rc_manual_with_rearm_advice(tmp_path) -> None:
-    """Issue negative path: state present, heartbeat stale -> annotate +
-    rc 1 + the #461 re-arm chain (resume itself never re-arms)."""
+    """Issue negative path: state present, loop NOT armed -> annotate +
+    rc 1 + the re-arm chain (resume itself never re-arms)."""
     import kunglao_resume as kr
-    ws = _armed_ws(tmp_path, heartbeat_age_min=180)
+    ws = _armed_ws(tmp_path, with_listener=False)
     rc = kr.main([str(ws)])
     assert rc == kr.RC_MANUAL
     brief = kr.build_brief(ws)
     assert brief["health"]["heartbeat"]["status"] == "STALE"
-    advice = "\n".join(brief["advice"])
+    advice = chr(10).join(brief["advice"])
     assert "--wire-up" in advice and "event_loop.py" in advice, (
         "advice must name the event-loop re-arm chain")
     assert "register" in advice
 
-
 def test_missing_heartbeat_rc_manual(tmp_path) -> None:
     import kunglao_resume as kr
-    ws = _armed_ws(tmp_path, heartbeat_age_min=None)
+    ws = _armed_ws(tmp_path, with_listener=False)
     brief = kr.build_brief(ws)
-    assert brief["health"]["heartbeat"]["status"] == "MISSING"
+    assert brief["health"]["heartbeat"]["status"] in ("MISSING", "STALE"), (
+        brief["health"]["heartbeat"])
     assert brief["rc"] == kr.RC_MANUAL
 
 
@@ -416,10 +421,10 @@ def test_stale_inprogress_worker_annotated(tmp_path) -> None:
     assert any(s["worker"] == "w9" for s in brief["stale_workers"])
 
 
-def test_fresh_heartbeat_row_ok(tmp_path) -> None:
+def test_armed_registry_row_ok(tmp_path) -> None:
     import kunglao_resume as kr
-    ws = _armed_ws(tmp_path, heartbeat_age_min=2)
-    row = _row(kr.build_brief(ws), "runs/.heartbeat.json")
+    ws = _armed_ws(tmp_path)  # listener live -> armed
+    row = _row(kr.build_brief(ws), "runs/.event-loop.json")
     assert row["flag"] == "ok"
 
 

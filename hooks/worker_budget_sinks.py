@@ -218,11 +218,10 @@ REJECT_FIXES: dict[str, dict[str, str]] = {
         'additionalContext': (
             'heartbeat NOT registered / STALE - dispatching without monitoring '
             'is the #1 recurring failure. Fix BEFORE dispatching: run '
-            'uv run --project <skill> <skill>/scripts/heartbeat.py <ws> register '
-            '(the legacy dispatch-gate credential), and register the event-loop '
-            'wake face: event_loop.py <ws> register --session <id> (liveness = '
-            'process liveness - a live listener, no cron) so monitoring is '
-            'verifiably alive before the worker starts.'
+            'uv run --project <skill> <skill>/scripts/event_loop.py <ws> register '
+            '--session <id> (a LIVE listener process is the monitoring '
+            'credential; liveness = process liveness + refs, no cron) so '
+            'monitoring is verifiably alive before the worker starts.'
         ),
     },
     'drift': {
@@ -462,14 +461,8 @@ def _record_reject(name: str, msg: str, paths: dict,
     except Exception as exc:  # noqa: BLE001 — the row never breaks enforcement
         warn('reject_row', f'{type(exc).__name__}: {exc}')
         wake_claim = claim_token
-    try:
-        from _path_hygiene import scripts_on_path
-        with scripts_on_path():
-            import scheduler_events as _se
-        _se.append(ws, _se.KIND_GATE_REJECT, claim=wake_claim,
-                   reason=f'worker_budget.{name}')
-    except Exception as exc:  # noqa: BLE001 — wake telemetry, never the row
-        warn('reject_wake', f'{type(exc).__name__}: {exc}')
+    # the scheduler-events stream seam is retired with the stream (the
+    # durable dispatch-reject ledger row above stays the wake truth)
     try:  # the wake topology's event face: a refusal is an event too
         from _path_hygiene import ensure_scripts_path
         ensure_scripts_path()
@@ -536,72 +529,26 @@ def _reject(name: str, msg: str, paths: dict,
 # ---------- hook entry ----------
 
 def check_heartbeat_alive(state_path: Path) -> tuple[bool, str]:
-    """v1.9.28: a dispatch REQUIRES a live heartbeat (mechanical gate).
-
-    The #1 recurring failure (2026-08-03/04, third recurrence across
-    v1.9.12/13/18/25/26): orchestrator dispatches a worker/verifier but
-    forgets to register the /loop heartbeat cron -> monitoring never starts
-    -> 'slots empty, no monitoring' user report. Every prior fix was a SOFT
-    constraint ('orchestrator should self-schedule', 'Phase 0 generates the
-    prompt') — soft constraints lose to context-forgetting every time (new
-    session / CONVERGED / closeout phase). This is the MECHANICAL gate: a
-    dispatch with no live .heartbeat.json is REJECTED, forcing the
-    orchestrator to register monitoring BEFORE dispatch. Closes the
-    soft-constraint gap that prior versions could not.
-
-    #754 E2: 'alive' is now CONTINUITY-based via the shared evaluator
-    (scripts/heartbeat.py::evaluate_tick_continuity): >= 2 ticks, adjacent
-    gaps <= 2x interval_min, newest <= 35 min. The live-run incident (#754)
-    proved single-tick liveness blind: last_tick_ts == started_ts for the
-    whole session life with no cron behind it still passed inside the
-    window. #533 F-H2 semantics kept: TICK data only — activity_ts stays
-    the kicker's signal; and no cross-workspace masking beyond the original
-    cwd-side -> skill-install-dir probe (F-H3 posture).
-    """
-    from _path_hygiene import ensure_scripts_path  # #671 sys.path authority
-    ensure_scripts_path()
-    from heartbeat import evaluate_tick_continuity  # noqa: E402
-
-    if not state_path.exists():
-        return True, 'no kunglao-agent workspace - heartbeat gate skipped'
-    hb = state_path.parent / 'runs' / '.heartbeat.json'
-    hb_skill = Path(__file__).resolve().parents[1] / 'runs' / '.heartbeat.json'
-
-    def _load(hb_path: Path):
-        try:
-            return json.loads(hb_path.read_text(encoding='utf-8'))
-        except Exception:
-            return None
-
-    data = _load(hb) if hb.exists() else None
-    ws_log = hb.parent / '.heartbeat.log'
-    ws_alive, ws_detail = (evaluate_tick_continuity(data, log_path=ws_log)
-                           if data else (False, ''))
-    if ws_alive:
-        return (True, f'heartbeat alive ({ws_detail})')
-    if hb_skill.exists():
-        sk_data = _load(hb_skill)
-        if sk_data:
-            sk_alive, sk_detail = evaluate_tick_continuity(
-                sk_data, log_path=hb_skill.parent / '.heartbeat.log')
-            if sk_alive:
-                return (True, f'heartbeat alive ({sk_detail})')
-            ws_detail = ws_detail or sk_detail
-        elif ws_detail == '':
-            ws_detail = f'skill-side {hb_skill.name} unreadable'
-    if data is None and not hb.exists() and not hb_skill.exists():
-        return (False,
-                'heartbeat NOT registered. BEFORE dispatching, run:\n'
-                '  uv run --project <skill> <skill>/scripts/heartbeat.py <ws> register\n'
-                '  (the legacy dispatch-gate credential) and register the '
-                'event-loop wake face:\n'
-                '  uv run --project <skill> <skill>/scripts/event_loop.py <ws> '
-                'register --session <id>\n'
-                'liveness = process liveness (a live listener); no cron.')
-    detail = ws_detail or ('heartbeat file unreadable / no parseable timestamps - '
-                           're-register with heartbeat.py <ws> register')
-    return (False, f'#754 continuous-tick liveness REJECT - {detail}')
-
+    """v1.9.28 lineage, the event-loop face: a dispatch REQUIRES the wake
+    loop to be verifiably alive. armed = a LIVE listener process
+    registered AND refs non-empty (pending workers / open claims) —
+    process liveness; no cron, no tick continuity (the retired
+    continuous-tick standard died with the cron face)."""
+    try:
+        ws = Path(state_path).resolve().parent  # analysis_state.txt -> ws
+        import event_loop
+        ok = bool(event_loop.listening(ws))
+    except Exception as exc:  # noqa: BLE001 — the gate must answer, never crash
+        return (False, f'event-loop probe unavailable ({exc}) - register: '
+                       'event_loop.py <ws> register --session <id>')
+    if ok:
+        return (True, 'event loop listening (live listener process)')
+    return (False,
+            'event loop NOT LISTENING - monitoring is not verifiably alive. '
+            'BEFORE dispatching, run:\n'
+            '  uv run --project <skill> <skill>/scripts/event_loop.py <ws> '
+            'register --session <id>\n'
+            'liveness = process liveness (a live listener) + refs; no cron.')
 
 # module-level timedelta for the gate (datetime itself stays local-import,
 # same convention as check_heartbeat_alive)

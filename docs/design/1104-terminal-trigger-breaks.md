@@ -37,7 +37,7 @@ It never fires elsewhere for two reasons, both verified on sampled workspaces:
    e2e-snake-loop-v2's ws-…-68731 (three tick passes, `notes_rollup` skipped each
    pass with `events: []`).
 2. **Tick discretion.** The mech pass runs only when the orchestrator model chooses
-   to run the tick (`scripts/heartbeat_tick.py:405`); nothing mechanical owns a
+   to run the tick (the retired tick face; the event loop owns the wake now); nothing mechanical owns a
    cadence (`external_kicker.py` is dead-session recovery only, cron registration is
    a manual step). Verified: a 98-minute run with three PROVEN claims ran zero tick
    passes.
