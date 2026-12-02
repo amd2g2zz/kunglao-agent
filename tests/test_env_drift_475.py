@@ -123,6 +123,8 @@ class TestProbeWritesEnvState:
 class TestCheckEnvFresh:
     def _paths(self, ws: Path) -> dict:
         ws.mkdir(parents=True, exist_ok=True)
+        import event_loop
+        event_loop.register_listener(ws, session="475-t")  # the gate face
         return {
             'workspace': str(ws),
             'state': ws / 'analysis_state.txt',

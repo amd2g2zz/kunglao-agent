@@ -38,7 +38,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SURVEYED_CONSTANTS: dict[str, int] = {
     # worker-status staleness — hooks/lib_kunglao.py STUCK_MINUTES = 20
     # (WORKER_PROGRESS_MINUTES = 20 sibling, same module after the merge,
-    #  external_kicker.py:92 FRESH_WORKER_MINUTES = 20 mirror,
     #  kunglao_resume.py:79 WORKER_FRESH_MINUTES alias)
     "STUCK_MINUTES": 20,
     "WORKER_PROGRESS_MINUTES": 20,
@@ -47,14 +46,12 @@ SURVEYED_CONSTANTS: dict[str, int] = {
     "STALE_MINUTES": 35,
     "HEARTBEAT_STALE_MINUTES": 35,
     # hook-activation TTL — hook_activation.py:92 DEFAULT_TTL_MINUTES = 30
-    # (external_kicker.py:84 ACTIVATION_TTL_MINUTES = 30 duplicate)
     "DEFAULT_TTL_MINUTES": 30,
     "ACTIVATION_TTL_MINUTES": 30,
     # env-state freshness — worker_budget_core.py:26 ENV_STATE_TTL_MINUTES = 30
     # (kunglao-monitor.py:40 ENV_STATE_TTL_MINUTES = 30 duplicate)
     "ENV_STATE_TTL_MINUTES": 30,
     "RENEW_MARGIN_LOW_MINUTES": 10,
-    # kicker dead-session default — external_kicker.py:89
     "DEFAULT_STALE_MINUTES": 10,
 }
 
@@ -105,7 +102,6 @@ def test_liveness_policy_documents_each_rationale() -> None:
 CONSUMER_EXPECTED_IMPORTS: dict[str, tuple[str, ...]] = {
     "hooks/lib_kunglao.py": ("STUCK_MINUTES", "WORKER_PROGRESS_MINUTES"),
     "scripts/hook_activation.py": ("DEFAULT_TTL_MINUTES",),
-    "scripts/external_kicker.py": ("ACTIVATION_TTL_MINUTES", "FRESH_WORKER_MINUTES", "DEFAULT_STALE_MINUTES"),
     "scripts/kunglao_resume.py": ("HEARTBEAT_STALE_MINUTES", "WORKER_FRESH_MINUTES"),
     "hooks/worker_budget_core.py": ("ENV_STATE_TTL_MINUTES",),
     "scripts/kunglao-monitor.py": ("ENV_STATE_TTL_MINUTES",),

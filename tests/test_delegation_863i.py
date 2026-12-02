@@ -214,7 +214,6 @@ K_RESIDUAL_PINS = {
     # face, and its two heartbeat-file gate reads died with the credential
     # face (the session-dead gate is the event loop now)
     "mechanism_scheduler": (2, 0),
-    "external_kicker": (2, 0),
     # the crystallization write-back: read faces delegate through
     # rlvr.marl/strategy_store; the one residual load is the revocation
     # rewrite's raw-line parse (needs the original bytes to preserve).

@@ -134,7 +134,7 @@ def test_keyed_local_read_never_pools_the_bare_family_cell():
 
 def test_declared_family_envelope_field_is_the_only_face():
     assert q_cells.declared_family(
-        {"method_family": "static-symbolic"}, "junk") == "static-symbolic"
+        {"method_family": "static-symbolic", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}, "junk") == "static-symbolic"
 
 
 def test_declared_family_prose_marker_is_no_longer_a_declaration():
@@ -258,14 +258,14 @@ def test_bare_import_posteriors_is_unambiguous():
 # prior_source) ride the dispatch observation row additively; the read
 # faces project it; the old usage write face closes.)
 
-_V1_DECL = '{"kunglao_dispatch": {"method_family": "static-symbolic"}}'
+_V1_DECL = '{"kunglao_dispatch": {"method_family": "static-symbolic", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}}'
 _USAGE_COLS = ("tier", "tools", "propensity", "sampled_family",
                "prior_source")
 
 
 def _record_usage_merged(ws, **kw):
     out = q_cells.record_dispatch_observation(
-        ws, _V1_DECL, envelope_meta={"method_family": "static-symbolic"},
+        ws, _V1_DECL, envelope_meta={"method_family": "static-symbolic", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"},
         claim="C-804", agent="w-test", **kw)
     assert out["appended"] is True, out
     return q_cells.JSONLQStore(ws).observations()[-1]
@@ -349,7 +349,7 @@ def test_allow_threads_the_usage_view_into_the_dispatch_row(
                                "deviates": False})
     prompt = (_json.dumps({"kunglao_dispatch": {
         "version": 1, "claim": "C-804", "tier": 1, "tools": ["grep"],
-        "agent": "w-test", "method_family": "static-decompile"}})
+        "agent": "w-test", "method_family": "static-decompile", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}})
         + "\nfacts-snapshot: 1 facts")
     rc = sinks.pre_check(
         {"tool_input": {"name": "w-test", "description": "",

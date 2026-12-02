@@ -27,7 +27,6 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "devkit"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-import external_kicker as ek  # noqa: E402
 import governance_binding as gb  # noqa: E402
 import priority_ratio  # noqa: E402
 import retirement_gate as rg  # noqa: E402
@@ -67,14 +66,6 @@ def _tmp_repo(tmp_path: Path, files: dict) -> Path:
 
 
 # ---------- 1. closeout: no deprecated shim on the live path ----------
-
-def test_external_kicker_source_has_no_deprecated_priority_import() -> None:
-    src = (ROOT / "scripts" / "external_kicker.py").read_text(encoding="utf-8")
-    assert not DEPRECATED_IMPORT_RE.search(src), (
-        "external_kicker still lives off the DEPRECATED priority shim — "
-        "#867 closeout: rank via priority_ratio (the #499 authority)")
-    assert "priority_ratio" in src, (
-        "closeout must name the canonical scorer it switched to")
 
 
 def test_retirement_gate_real_repo_zero_findings() -> None:
@@ -124,11 +115,6 @@ def test_kicker_ranks_via_ratio_even_without_deprecated_module(
     assert expected == ["C-002", "C-001"], (
         f"fixture sanity: the discriminator must reorder ({expected})")
 
-    # Simulate the #446 retirement end-state: the shim is gone.
-    monkeypatch.setitem(sys.modules, "priority", None)
-    assert ek._priority_ordered_ids(open_ids, ws) == expected, (
-        "kicker ordering must come from priority_ratio, not a silent "
-        "register-order fallback")
 
 
 # ---------- 3. Gate 8 registration lockstep ----------

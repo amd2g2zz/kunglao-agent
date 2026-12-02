@@ -32,10 +32,14 @@ sys.path.insert(0, str(_HERE.parent / 'scripts'))
 import yaml  # noqa: E402
 from worker_budget import check_agent_type, pre_check  # noqa: E402
 
+V2 = ('"action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"')
+
 
 # ---------- fixtures ----------
 
 def _paths(ws: Path) -> dict:
+    import event_loop
+    event_loop.register_listener(ws, session='sg-t')  # the gate face
     return {
         'workspace': str(ws),
         'state': ws / 'analysis_state.txt',
@@ -65,8 +69,8 @@ def _prompt(task: str = 'do the task') -> str:
     # (the v0 prose marker retired, #804)
     return ('{"kunglao_dispatch": {"version": 1, "claim": "C-001", '
             '"tier": 1, "tools": ["grep"], '
-            '"method_family": "static-decompile"}}\n' + task + chr(10)
-            + 'facts-snapshot: 1 facts')
+            '"method_family": "static-decompile", ' + V2 + '}},\n'
+            + task + chr(10) + 'facts-snapshot: 1 facts')
 
 
 PROMPT = 'facts-snapshot: 1 facts'

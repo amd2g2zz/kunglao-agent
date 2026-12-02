@@ -206,7 +206,7 @@ import env_manifest  # noqa: E402
 import claudemd_frame  # noqa: E402  (#755 G2: frame marker wrap on render)
 import template_version  # noqa: E402
 # #534: observability lifeline — every init phase emits one structured
-# event under runs/logs/ (scaffold/toolchain/wire-up/cron-verify/render/
+# event under runs/logs/ (scaffold/toolchain/wire-up/loop-arm/render/
 # exit). A missing row would break the observability chain end-to-end.
 import kunglao_log  # noqa: E402
 
@@ -277,12 +277,12 @@ RC_VERSION_MISMATCH = 9  # 0.1.6 sweep: existing-workspace stamp != skill
 
 # #534: structured init report — same envelope shape as runs/.env-check.json
 # (ts / phases[] / overall / exit). Phases are the six face labels from the
-# #534 acceptance (scaffold / toolchain / wire-up / cron-verify / render /
+# #534 acceptance (scaffold / toolchain / wire-up / loop-arm / render /
 # exit). Written BEFORE the exit so a crash leaves a non-empty report.
 INIT_REPORT_PATH = Path("runs") / ".init-report.json"
 # Phase labels — must match the keys in the phases list exactly so dashboards
 # and tests can index by name. Adding a new phase = add a label + a writer.
-INIT_PHASES = ("scaffold", "toolchain", "wire-up", "cron-verify", "render", "exit")
+INIT_PHASES = ("scaffold", "toolchain", "wire-up", "loop-arm", "render", "exit")
 
 
 def _parse_init_report_keep() -> int:
@@ -411,7 +411,7 @@ GITIGNORE_SNAPSHOT = """\
 # kunglao-init snapshot hygiene (#739): git is the snapshot layer, not
 # the state authority. Immutable input + runtime noise stay out of commits.
 # bins/  = sample binary: immutable analysis input, never rewritten
-# runs/  = runtime telemetry noise (worker status, heartbeats, logs, init reports)
+# runs/  = runtime telemetry noise (worker status, loop registry, logs, init reports)
 # .venv/ = workspace virtualenv: environment artifact, not reviewable state
 bins/
 __pycache__/
@@ -2015,7 +2015,7 @@ LAYOUT_ROWS: tuple[tuple[str, str, str], ...] = (
      "terminal states (refuted/superseded) never reopen"),
     ("blockers/", "Unresolvable env/tooling gaps",
      "closes only when the root cause is resolved and recorded"),
-    ("runs/", "Machine channel: status, heartbeat, logs (runs/logs), ledger",
+    ("runs/", "Machine channel: status, event-loop registry, logs (runs/logs), ledger",
      "machines write here; human notes belong in notes/"),
     ("scratch/", "Free zone for non-contract artifacts",
      "nothing here may carry gate or convergence weight"),
@@ -2928,13 +2928,9 @@ def resume(ws: Path, text: str) -> int:
     return 0
 
 
-# #461: heartbeat bootstrap — the init success path arms the observer spine
-# itself (--wire-up + --heartbeat-on), so "init 后自活" is file state rather
-# than the SKILL.md Phase-1 manual 6-step chain the orchestrator forgets
-# (2026-08-18 field report: worker dispatched, monitoring/heartbeat/events
-# all absent). Idempotent: register_hooks merges by command basename
-# (replace, never stack); heartbeat_register rewrites fresh timestamps while
-# preserving a proven loop_registered marker.
+# the observer bootstrap (event-loop topology): init wires the hook
+# registry itself, then TEACHES the arm command — the listener must be a
+# live process, so init cannot arm it (init alone never fakes liveness).
 def bootstrap_observability(ws: Path, hooks_json: Path | None = None,
                             no_hooks: bool = False,
                             plugin_mode: bool = False) -> int:
@@ -2943,8 +2939,7 @@ def bootstrap_observability(ws: Path, hooks_json: Path | None = None,
     canonical registration entry. Monitoring is NOT registered here: the
     event-loop face owns liveness, and the orchestrator registers a LIVE
     listener process at analysis entry (scripts/event_loop.py register) —
-    init alone never fakes liveness, and the legacy runs/.heartbeat.json
-    credential keeps its own faces (heartbeat.py) until stage 2.
+    init alone never fakes liveness.
 
     Skip semantics:
       - no_hooks / plugin_mode: the engineering layer is explicitly opted
@@ -3240,10 +3235,9 @@ def initialize(ws: Path, hooks_json: Path | None,
     else:
         print(f"kunglao-init: hooks skipped — {hook_report['reason']}")  # reachable ONLY via --no-hooks / plugin seam (#478)
 
-    # #461: heartbeat bootstrap — LAST step of the init success path: the
-    # observer spine must be armed by init itself (exit 0 only with the
-    # heartbeat file on disk and the full registry wired), never left to
-    # the SKILL.md Phase-1 manual chain.
+    # observer bootstrap — LAST step of the init success path: the full
+    # hook registry wired, never left to the SKILL.md Phase-1 manual
+    # chain (the loop arm itself is the orchestrator's register call).
     rc = bootstrap_observability(ws, hooks_json=hooks_json, no_hooks=no_hooks,
                                  plugin_mode=plugin_mode)
     if rc != RC_OK:
@@ -3824,7 +3818,7 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
     # deleted (F2, #414).
     # #534: phase tracking — every key face emits a structured event before
     # the run exits. The init-report.json is written last (after the
-    # dispatch/wire-up/cron-verify phases finish) so a crash mid-run still
+    # dispatch/wire-up/loop-arm phases finish) so a crash mid-run still
     # leaves a partial report with the phases that DID land.
     phase_log: list[dict] = []
     overall = "PASS"
@@ -3881,11 +3875,12 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
                       "ts": utc_now()})
     kunglao_log.emit(ws, actor="init", action="dispatch",
                      exit=final_rc, detail="wire-up complete")
-    # #534: cron-verify phase — heartbeat registration. Loop registration
-    # itself is a human step (the /loop cron), but the init-time file write
-    # is verifiable. Mark PASS on the file write; the orchestrator owns the
-    # actual /loop cron creation.
-    phase_log.append({"name": "cron-verify", "status": "PASS" if final_rc == RC_OK else "FAIL",
+    # loop-arm phase — the wake face is the event loop: init does NOT
+    # arm it (init alone never fakes liveness; the listener must be a
+    # live process whose session id only the session knows). The arm
+    # command is printed in emit_activation_handoff; the phase row marks
+    # the handoff landed.
+    phase_log.append({"name": "loop-arm", "status": "PASS" if final_rc == RC_OK else "FAIL",
                       "ts": utc_now()})
     # #534: exit phase row — the final run() outcome. Written last so the
     # report's overall/exit mirror the actual run() return.

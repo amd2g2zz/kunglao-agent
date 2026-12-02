@@ -213,13 +213,15 @@ def test_qcell_observation_id_matches_the_dispatch_ledger(tmp_path):
     finally:
         sys.path.pop(0)
     ws = _ws(tmp_path)
+    import event_loop
+    event_loop.register_listener(ws, session="1005-t")  # the gate face
     paths = {"workspace": str(ws), "state": ws / "analysis_state.txt",
              "register": ws / "claim-register.yaml",
              "deps": ws / "claim_deps.yaml",
              "task_spec": ws / "task_spec.yaml"}
     prompt = (json.dumps({"kunglao_dispatch": {
         "version": 1, "claim": "C-001", "tier": 1, "tools": ["grep"],
-        "agent": "w-test", "method_family": FAM_WORKER}})
+        "agent": "w-test", "method_family": FAM_WORKER, "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}})
         + "\nfacts-snapshot: 1 facts")
     rc = sinks.pre_check(
         {"tool_input": {"name": "w-test", "description": "",

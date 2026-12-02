@@ -595,6 +595,38 @@ def refs(ws: Path | str) -> dict:
     return {"workers": workers, "claims": claims}
 
 
+def loop_stalled(ws: Path | str) -> bool:
+    """The absorbed external_kicker capability (#43 drift branch): the
+    loop is ALIVE but stuck — a persistent frozen ledger signature (no
+    worker movement) across the escalation window. Mechanical: the drift
+    library is the hooks lib (single source); zero LLM judgment. This is
+    the loop's own session-dead self-check while still listening."""
+    try:
+        from _hooks_path import load_hooks_lib
+        lib = load_hooks_lib()
+        return bool(lib.drift_detected(Path(ws))
+                    and lib.signature_rotation(Path(ws))
+                    >= lib.DRIFT_ESCALATE_ROWS)
+    except Exception:  # noqa: BLE001 — unprovable stall reads as clean
+        return False
+
+
+def self_check(ws: Path | str) -> int:
+    """The loop's self-revival face (run while LISTENING, event-driven —
+    called after each consumed event by run_loop, never on a timer): a
+    listening loop whose ledger is stuck emits monitor.stale through the
+    declared taxonomy (the revival event; the HANDLER manifest owns the
+    consumption). Returns the number of revival events emitted."""
+    if not listening(ws):
+        return 0
+    if loop_stalled(ws):
+        _emit_quiet(ws, "monitor.stale", {"source": "loop self-check: "
+                                                   "frozen ledger signature "
+                                                   "(alive-but-stuck)"})
+        return 1
+    return 0
+
+
 def listening(ws: Path | str) -> bool:
     """The process-liveness half of the verdict (no refs): a LIVE
     listener process is registered. This is the DISPATCH-GATE face —
@@ -1168,6 +1200,10 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
             if obs is not None:
                 policy.observe(*obs)
             await emitter.dispatch(event)
+            if event.get("kind") in ("worker.completed", "settle.appended"):
+                # the revival self-check rides worker/settle beats
+                # (event-driven, never a timer)
+                self_check(ws)
             action = policy.sample(state.snapshot())
             if terminal(action, state):
                 reason = "terminal" if not state.refs_empty() else "refs-empty"

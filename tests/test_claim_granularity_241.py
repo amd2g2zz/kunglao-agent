@@ -519,6 +519,8 @@ def _min_paths(ws: Path) -> dict:
     from _factories import write_claims_register
     write_claims_register(ws, [{"id": "C-001", "status": "OPEN",
                                 "dispatch_count": 0}])
+    import event_loop
+    event_loop.register_listener(ws, session='241-min')  # the gate face
     return {
         'workspace': str(ws),
         'state': ws / 'analysis_state.txt',
@@ -539,11 +541,15 @@ def _payload(prompt: str) -> dict:
 def _dispatch_prompt(tier: int = 1) -> str:
     envelope = {"kunglao_dispatch": {
         "version": 1, "claim": "C-001", "method_family": "static-decompile",
-        "tier": tier, "tools": ["grep"], "agent": "w-test"}}
+        "tier": tier, "tools": ["grep"], "agent": "w-test",
+        "action_type": "static_re", "context_recipe": "facts_snapshot",
+        "verification_mode": "replay", "control": "orchestrator"}}
     return json.dumps(envelope) + '\nfacts-snapshot: 1 facts'
 
 
 def _seed_live_heartbeat(ws: Path) -> None:
+    import event_loop
+    event_loop.register_listener(ws, session='241-t')  # the gate face
     (ws / 'runs').mkdir(parents=True, exist_ok=True)
     now_dt = datetime.now(timezone.utc)
     prev_dt = now_dt - timedelta(minutes=5)

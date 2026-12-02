@@ -120,22 +120,6 @@ mechanisms:
       host lifecycle — NOT migrated to the scheduler (issue #878 explicit
       exclusion); registered here so the cockpit answer stays complete.
 
-  - name: dead_session_kicker
-    entry: scripts/external_kicker.py
-    channel: os
-    trigger:
-      type: tick
-      gate: session_dead
-    cost_class: cheap
-    depth: os
-    cockpit_signal: "ledger actor=external_kicker rows + the loop listening verdict"
-    owner: scripts/external_kicker.py
-    description: >
-      OS-level dead-session recovery (#39): schtasks/cron cadence, gate
-      session_is_dead (the event-loop face: no LIVE listener registered /
-      refs empty). Out-of-session by definition — host=os, never
-      tick-dispatched.
-
   - name: decide_cli
     entry: scripts/kunglao-decide.py
     channel: cli

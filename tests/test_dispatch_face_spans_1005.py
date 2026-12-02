@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Dispatch-face spans at the two production write points.
 
 Every RELEASED dispatch face rides one start/completed pair into
@@ -33,12 +32,14 @@ import worker_budget as wb  # noqa: E402  (hooks on pytest pythonpath)
 import round_closure  # noqa: E402
 from _factories import write_worker_status  # noqa: E402
 from _rl_e2e import round_now  # noqa: E402
+V2 = ('"action_type": "static_re", "context_recipe": "facts_snapshot", '
+      '"verification_mode": "replay", "control": "orchestrator"')
 
 
 ENV = (
     '{"kunglao_dispatch": {"version": 1, "claim": "C-001", "tier": 1, '
     '"tools": ["grep"], "agent": "w-test", '
-    '"method_family": "static-decompile"}}'
+    '"method_family": "static-decompile", ' + V2 + '}}'
 )
 
 
@@ -98,6 +99,8 @@ def _dispatch_ws(tmp_path: Path) -> Path:
 
 
 def _paths_for(ws: Path) -> dict:
+    import event_loop
+    event_loop.register_listener(ws, session="spans-t")  # the gate face
     return {
         "workspace": str(ws),
         "state": ws / "analysis_state.txt",

@@ -287,11 +287,13 @@ def test_render_note_faces(tmp_path):
 # ------------------------------------------------------------ hook faces ----
 
 def _resumable_ws(tmp_path: Path) -> Path:
-    """Minimal crash-shape workspace: register + task_spec + fresh
-    heartbeat (the decide/RC contract is test_kunglao_resume's business —
+    """Minimal crash-shape workspace: register + task_spec + the loop
+    armed (the decide/RC contract is test_kunglao_resume's business —
     here it just has to be RC_RESUMABLE so the render face runs)."""
     ws = tmp_path / "ws"
     (ws / "runs").mkdir(parents=True)
+    import event_loop
+    event_loop.register_listener(ws, session="282-r")
     (ws / "claim-register.yaml").write_text(
         "claims:\n- id: C-1\n  status: OPEN\n  answers_question: q1\n",
         encoding="utf-8")

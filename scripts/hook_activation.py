@@ -51,14 +51,13 @@ is the ONLY escape hatch, explicit opt-in with a stderr warning.
 
 Issue #410 (2026-08-17): hooks may live in EITHER project-level target —
 <workspace>/.claude/settings.json (the --wire-up deployment target) or the
-workspace-parent <workspace-parent>/.claude/settings.json (the external_kicker
 D2 dead-session-recovery read/write target). env_check accepts both; the
 target set derives from wire_up_settings.hook_deployment_targets (single
 source). --wire-up still writes the workspace-level file (#258).
 
 Issue #445 (2026-08-18): this module is THE canonical hook REGISTRATION
 entry (register_hooks / --wire-up). The pre-#445 layout had three
-independent writers (wire_up_settings.wire_up_settings, external_kicker.
+independent writers (wire_up_settings.wire_up_settings
 ensure_project_hooks, kunglao-init deploy_hooks), each hand-rolling entry
 construction and none self-checking — a write landing on a layer that does
 not fire failed silently (the T1 zombie class). Now: wire_up_settings's
@@ -449,8 +448,7 @@ DEPRECATED_ALIASES: tuple = ()
 DECLARED_SUBORDINATE_WRITERS = (
     # dead-session bootstrap subset, workspace-parent target — see
     # external_kicker.REGISTRATION_RELATION for the full contract.
-    "external_kicker.ensure_project_hooks",
-)
+    )
 
 
 class HookWiringSelfcheckError(RuntimeError):

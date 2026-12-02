@@ -97,7 +97,7 @@ tool means you have left the orchestrator role — hand the work to an agent.
 | `analyses/` | Long-form analysis + failure records | cross-fact synthesis lives here, not in facts/ |
 | `hypotheses/` | Assumption layer (H-*.md, competing candidates) | terminal states (refuted/superseded) never reopen |
 | `blockers/` | Unresolvable env/tooling gaps | closes only when the root cause is resolved and recorded |
-| `runs/` | Machine channel: status, heartbeat, logs (runs/logs), ledger | machines write here; human notes belong in notes/ |
+| `runs/` | Machine channel: status, event-loop registry, logs (runs/logs), ledger | machines write here; human notes belong in notes/ |
 | `scratch/` | Free zone for non-contract artifacts | nothing here may carry gate or convergence weight |
 | `tools/ + scripts/` | Registered tools (tools/_INDEX.yaml) + reusable CLIs | check the registry before writing anything new |
 

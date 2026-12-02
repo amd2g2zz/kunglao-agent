@@ -45,6 +45,8 @@ def _stderr(capsys) -> str:
 # ---------------------------------------------------------------------------
 
 def _min_paths(ws: Path) -> dict:
+    import event_loop
+    event_loop.register_listener(ws, session="integ")  # the gate face
     """Minimal pre_check paths dict — other gates fail-open on it."""
     ws.mkdir(parents=True, exist_ok=True)
     return {
@@ -73,7 +75,7 @@ def _dispatch_prompt() -> str:
     _without_plan uses)."""
     return ('{"kunglao_dispatch": {"version": 1, "claim": "C-001", '
             '"tier": 1, "tools": ["grep"], "agent": "w-test", '
-            '"method_family": "static-decompile"}}\n'
+            '"method_family": "static-decompile", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}}\n'
             'facts-snapshot: 1 facts')
 
 
