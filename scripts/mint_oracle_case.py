@@ -152,6 +152,14 @@ def mint(ws, doc, *, actor: str = "orchestrator") -> dict:
         print(f"[kunglao-agent] mint_oracle_case WARN (fail-open): "
               f"arming event emit failed ({type(exc).__name__}: {exc})",
               file=sys.stderr)
+    try:  # the loop's growth-loop bookkeeping event (the case is armed)
+        import event_loop
+        event_loop._emit_quiet(ws, "mint.oracle", {"case": cid},
+                               log_actor="event_loop", log_action="info")
+    except Exception as exc:  # noqa: BLE001 — observability never gates
+        print(f"[kunglao-agent] mint_oracle_case WARN (fail-open): "
+              f"mint.oracle emit failed ({type(exc).__name__}: {exc})",
+              file=sys.stderr)
     return {"armed": True, "path": str(target)}
 
 

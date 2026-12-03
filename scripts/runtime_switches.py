@@ -174,6 +174,13 @@ _ENTRIES: tuple[tuple, ...] = (
      "scripts/event_loop.py",
      "A14 worker-status silence tolerance (minutes) before the reap"
      "-window probe flags a worker"),
+    ("KUNGLAO_EXPLORE_FLOOR", "bool", True, "protection", "operator",
+     "scripts/event_loop.py",
+     "the authorized-stall exploration floor: after a monitor.stale the "
+     "policy guarantees draws of the least-tried legal arm (the "
+     "suppression recovery trigger; silence must not default OFF or a "
+     "suppressed family would have no re-sampling channel at all), "
+     "exact 0 disables"),
     ("KUNGLAO_SDK_PLUGIN_DIR", "str", "", "ops", "operator",
      "scripts/eval_sdk_session.py", "SDK session plugin root"),
     ("KUNGLAO_SDK_BUDGET_USD", "str", "", "ops", "operator",

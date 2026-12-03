@@ -88,6 +88,12 @@ REG_REL = Path("runs") / ".event-loop.json"
 LOCK_REL = Path("runs") / ".event-loop.lock"
 EVENT_CAP = 200
 LISTENER_GONE_KIND = "loop.listener-gone"
+#: kind constants for the emit sites (the actor-literal anchor scans
+#: emit-call argument positions — named constants keep event kinds out
+#: of that position, the same posture the taxonomy rows themselves use)
+REAP_WINDOW_KIND = "worker.reap-window"
+HANDLER_TIMEOUT_KIND = "handler.timeout"
+SPINE_DEAD_KIND = "loop.spine-dead"
 
 # ---------------------------------------------------------------------------
 # 1. THE FORMAL EVENT TAXONOMY — defined FIRST, then the loop listens.
@@ -210,6 +216,47 @@ EVENTS: dict[str, dict] = {
         "severity": "info", "payload_schema": ["case"],
         "producer": "scripts/mint_oracle_case.py",
         "description": "an oracle case minted and armed",
+    },
+    # -- chain closure (the rollout-chain faces; the planner trigger) ---------
+    "chain.terminal": {
+        "severity": "warn", "payload_schema": ["chain", "terminal"],
+        "producer": "scripts/rlvr/rollout_chain.py",
+        "description": "a rollout chain closed with its derived terminal "
+                       "(solved/failed/censored) — the planner handler's "
+                       "response trigger",
+    },
+    "negative.recorded": {
+        "severity": "warn", "payload_schema": ["family"],
+        "producer": "scripts/rlvr/crystallize.py",
+        "description": "a class-level dead end recorded from a negative "
+                       "settlement (the pools the sampler reads)",
+    },
+    # -- the A-grid detector alarms (the planner response face) ---------------
+    "loop.spine-dead": {
+        "severity": "critical", "payload_schema": ["zeros"],
+        "producer": "scripts/event_loop.py",
+        "description": "the spine-liveness assertion failed: dispatch / "
+                       "banked-credit / consumed-stale / mechanism zeros "
+                       "(the dead-spine measurement reject)",
+    },
+    "loop.repeat-signature": {
+        "severity": "warn", "payload_schema": ["signature", "count"],
+        "producer": "scripts/planner_handler.py",
+        "description": "a dispatch signature repeated past its window cap "
+                       "(the walking-in-circles alarm)",
+    },
+    "loop.spend-yield": {
+        "severity": "warn", "payload_schema": ["spend_delta", "yield_delta"],
+        "producer": "scripts/planner_handler.py",
+        "description": "spend grew across the window horizon while the "
+                       "verified/settled yield stayed flat (the generalized "
+                       "stall alarm)",
+    },
+    "loop.stale-plan": {
+        "severity": "warn", "payload_schema": ["plan", "evidence"],
+        "producer": "scripts/planner_handler.py",
+        "description": "new evidence invalidated the standing plan (the "
+                       "re-derivation alarm routed to the planner)",
     },
     # -- monitors (the old watchdog reasons become proper event kinds) --------
     "monitor.stale": {
@@ -360,6 +407,25 @@ def resolve_handler(handler_fn: str):
     if not callable(obj):
         raise TypeError(f"handler {handler_fn!r} is not callable")
     return obj
+
+
+# the planner response face (chain.terminal / monitor.stale / the A-grid
+# alarms all route here — offloaded slow faces under a per-handler
+# budget; the reasoning body writes the plan, mints candidate arms, and
+# NEVER touches the sampler posterior surface)
+_PLANNER_MODULE = "scripts/planner_handler.py"
+_PLANNER_BUDGET_S = 60.0
+declare_handler("chain.terminal", "planner_handler:handle_chain_terminal",
+                _PLANNER_MODULE, level="offloaded",
+                budget_s=_PLANNER_BUDGET_S)
+declare_handler("monitor.stale", "planner_handler:handle_monitor_stale",
+                _PLANNER_MODULE, level="offloaded",
+                budget_s=_PLANNER_BUDGET_S)
+for _alarm_kind in ("loop.spine-dead", "loop.repeat-signature",
+                    "loop.spend-yield", "loop.stale-plan"):
+    declare_handler(_alarm_kind, "planner_handler:handle_planner_alarm",
+                    _PLANNER_MODULE, level="offloaded",
+                    budget_s=_PLANNER_BUDGET_S)
 
 
 def validate_actions(actions: dict | None = None) -> list[str]:
@@ -740,6 +806,32 @@ def smoke_three_zero_plus_artifacts(ws: Path | str) -> dict:
             "mechanism_artifacts": mechanism_artifacts}
 
 
+def spine_liveness_assert(ws: Path | str, *,
+                          mechanism: bool = True) -> None:
+    """THE A8 face: any zero = fail-loud. Asserts dispatch > 0 AND
+    banked credit > 0 AND a consumed monitor.stale (plus the fourth
+    zero — a mechanism artifact — unless ``mechanism`` is False). On
+    any zero: one ``loop.spine-dead`` critical event lands FIRST (the
+    cockpit alarm), then RuntimeError names the zeros — the smoke
+    reject the dead-spine measurement incident demands. A clean spine
+    returns silently."""
+    face = smoke_three_zero_plus_artifacts(ws)
+    zeros = [k for k, v in face.items() if not v]
+    if not mechanism:
+        zeros = [k for k in zeros if k != "mechanism_artifacts"]
+    if zeros:
+        try:
+            emit(ws, SPINE_DEAD_KIND, {"zeros": zeros})
+        except Exception as exc:  # noqa: BLE001 — alarm first, raise next
+            print(f"[event_loop] spine alarm emit FAILED ({exc})",
+                  file=sys.stderr)
+        raise RuntimeError(
+            f"spine-liveness assertion FAILED: {zeros} — dispatch, "
+            f"banked credit, consumed stale and mechanism artifacts "
+            f"must all be non-zero (any zero is a dead measurement "
+            f"spine, never a slow one)")
+
+
 def loop_stalled(ws: Path | str) -> bool:
     """The absorbed external_kicker capability (#43 drift branch): the
     loop is ALIVE but stuck — a persistent frozen ledger signature (no
@@ -1077,6 +1169,9 @@ class LoopState:
         self.exhausted = False     # run.exhausted landed
         self.dispatchable = 0      # ledger projection (open claims)
         self.workers_active = 0    # ledger projection (live workers)
+        #: the A-grid dedupe box (in-process only, never persisted): a
+        #: finding alarms ONCE per signature until it clears
+        self.detector_findings: dict[str, set] = {}
 
     # -- events (the only flag writers) --------------------------------------
     def update(self, event: dict) -> tuple[str, float] | None:
@@ -1181,6 +1276,26 @@ class ThompsonPolicy:
         self.alpha: dict[str, float] = {a: 1.0 for a in ACTION_SPACE}
         self.beta: dict[str, float] = {a: 1.0 for a in ACTION_SPACE}
         self.observations = 0
+        #: the authorized-stall exploration floor (draws still owed).
+        #: Armed ONLY by the stall event (the authorized-reset flavor);
+        #: sampling an owed draw guarantees the least-tried legal arm —
+        #: suppressed families keep a re-sampling channel without any
+        #: posterior injection (α/β never move from here).
+        self.floor_draws = 0
+
+    def arm_explore_floor(self, draws: int = 1) -> None:
+        """The authorized-stall floor arm (mechanical): the NEXT
+        ``draws`` policy steps are guaranteed the least-tried legal arm.
+        α/β never move — this biases the DRAW, never the posterior."""
+        self.floor_draws = min(self.floor_draws + max(0, int(draws)),
+                               len(ACTION_SPACE))
+
+    def _floor_sample(self, legal: list[str]) -> str:
+        """One owed floor draw: the least-tried legal arm (posterior
+        mass α+β; ties break in ACTION_SPACE order — deterministic)."""
+        best = min(legal, key=lambda a: (self.alpha[a] + self.beta[a],
+                                         ACTION_SPACE.index(a)))
+        return best
 
     def observe(self, arm: str, credit: float) -> None:
         """A mechanically-settled credit observation moves the posterior
@@ -1210,9 +1325,16 @@ class ThompsonPolicy:
 
     def sample(self, state: dict) -> str:
         """One Thompson step: draw a posterior sample per legal arm and
-        pick the argmax (deterministic for a given seed + state)."""
+        pick the argmax (deterministic for a given seed + state). An
+        armed exploration floor overrides the argmax for the owed draws
+        (the guaranteed least-tried legal arm — the suppression recovery
+        trigger; the posterior itself is untouched)."""
         legal = self.legal(state)
         best, best_theta = None, -1.0
+        if self.floor_draws > 0 and legal:
+            best = self._floor_sample(legal)
+            self.floor_draws -= 1
+            return best
         for arm in legal:
             theta = self.rng.betavariate(self.alpha[arm], self.beta[arm])
             if theta > best_theta:
@@ -1364,7 +1486,7 @@ class EventEmitter:
         budget = float(spec.get("budget_s") or 30.0)
         failures = self._offload_failures.get(kind, 0)
         if failures >= self.DEADLETTER_AFTER:
-            emit(self.ws, "handler.timeout",
+            emit(self.ws, HANDLER_TIMEOUT_KIND,
                  {"event_kind": kind,
                   "handler": spec.get("handler_fn") or "",
                   "budget_s": budget,
@@ -1378,7 +1500,7 @@ class EventEmitter:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
             self._offload_failures[kind] = failures + 1
-            emit(self.ws, "handler.timeout",
+            emit(self.ws, HANDLER_TIMEOUT_KIND,
                  {"event_kind": kind,
                   "handler": spec.get("handler_fn") or "",
                   "budget_s": budget})
@@ -1409,7 +1531,7 @@ def _fire_due_timer(ws: Path | str) -> None:
             str(wake.get("deadline_ts")).replace("Z", "+00:00"))
     except (OSError, ValueError):
         return
-    emit(ws, "worker.reap-window",
+    emit(ws, REAP_WINDOW_KIND,
          {"window": f"rollout:{wake.get('rollout_id')} deadline reached"})
     os.replace(p_wake, p_wake.with_name(p_wake.name + ".fired"))
 
@@ -1478,6 +1600,28 @@ async def _feeder(ws: Path | str, queue: asyncio.Queue,
         backoff = min(1.0, backoff * 2)
 
 
+def _settle_beat_faces(ws: Path | str, state) -> None:
+    """The worker/settle beat faces (event-driven, never a timer): the
+    revival self-check, the reap probe, the A-grid detector pass and
+    the growth mint pass (the planner response faces)."""
+    import kunglao_log
+    self_check(ws)
+    for silent in worker_reap_scan(ws):
+        emit(ws, REAP_WINDOW_KIND,
+             {"window": f"{silent['worker']}:"
+              f"{silent['silent_minutes']}min silent"})
+    try:
+        import planner_handler
+        planner_handler.detector_pass(ws, state.detector_findings)
+        planner_handler.growth_mint_pass(ws)
+    except ImportError as exc:
+        print(f"[event_loop] planner faces UNAVAILABLE ({exc})",
+              file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001 — loud, never dead loop
+        kunglao_log.warn("event_loop.planner_beat",
+                         f"{type(exc).__name__}: {exc}")
+
+
 async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
                     executors) -> str | None:
     """One MDP transition for a consumed event: state update -> learning
@@ -1497,14 +1641,19 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
         task_id = str((event.get("detail") or {}).get("task") or "dispatch")
         dispatch_deadline_arm(ws, task_id)
         _arm_timer_from_file(ws)
+    if event.get("kind") == "monitor.stale":
+        # the authorized-stall exploration floor (sampler-side,
+        # mechanically triggered by the stall event itself; α/β never
+        # move — the DRAW is guaranteed, the posterior is not). GATED by
+        # the protection switch (exact 0 disables; silence defaults ON —
+        # a suppressed family without a re-sampling channel would have
+        # no recovery trigger at all).
+        import runtime_switches
+        if runtime_switches.get_bool("KUNGLAO_EXPLORE_FLOOR"):
+            policy.arm_explore_floor(1)
     if event.get("kind") in ("worker.completed", "settle.appended"):
-        # the revival self-check + the A14 reap probe ride worker/settle
-        # beats (event-driven, never a timer)
-        self_check(ws)
-        for silent in worker_reap_scan(ws):
-            emit(ws, "worker.reap-window",
-                 {"window": f"{silent['worker']}:"
-                  f"{silent['silent_minutes']}min silent"})
+        # the beat faces ride worker/settle (event-driven, never a timer)
+        _settle_beat_faces(ws, state)
         # A16: the registry-driven mechanism pass rides the same beat —
         # GATED by KUNGLAO_MECH_PASS_ON_BEAT (default OFF: subprocess
         # runners wall-clock double the beat; CI never pays the tax,
@@ -1544,10 +1693,10 @@ def _poll_faces(ws: Path | str) -> None:
     A12 arming / worker-settle beats) run the same faces inline."""
     wake = timer_wake_due(ws)
     if wake is not None:
-        emit(ws, "worker.reap-window",
+        emit(ws, REAP_WINDOW_KIND,
              {"window": f"rollout:{wake.get('rollout_id')} deadline reached"})
     for silent in worker_reap_scan(ws):
-        emit(ws, "worker.reap-window",
+        emit(ws, REAP_WINDOW_KIND,
              {"window": f"{silent['worker']}:"
               f"{silent['silent_minutes']}min silent"})
     self_check(ws)
@@ -1573,6 +1722,8 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
     executors = _resolve_action_executors(actions or ACTIONS)
     emitter = EventEmitter(ws, handlers=handlers)
     register_listener(ws, session=session)
+    import planner_handler  # the manifest resolved it already — bind ws
+    planner_handler.bind_workspace(ws)
     state = LoopState(ws)
     policy = ThompsonPolicy(seed=seed)
     queue: asyncio.Queue = asyncio.Queue()

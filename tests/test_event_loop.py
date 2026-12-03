@@ -642,6 +642,10 @@ def test_a16_mechanism_pass_runs_on_settle_beat(tmp_path, monkeypatch):
 
     monkeypatch.setattr(_ms, "run_due", fake_run_due)
     monkeypatch.setenv("KUNGLAO_MECH_PASS_ON_BEAT", "true")
+    # a terminal event on the queue gives the loop its only exit (refs
+    # are non-empty here — the exhausted verdict is the stop condition;
+    # without it the loop spins forever and the test deadlocks)
+    event_loop.emit(ws, "run.exhausted", {"task": "t-on"})
     asyncio.run(event_loop.run_loop(ws, session="a16", seed=1))
     assert calls, "switch ON: the beat must invoke run_due"
     assert (ws / "runs" / ".mechanisms-state.json").is_file()

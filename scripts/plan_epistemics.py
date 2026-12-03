@@ -710,6 +710,17 @@ def _mint_unknowns(ws: Path, target_class: str | None,
                         for c in minted],
              "seeded": report},
             ensure_ascii=False, sort_keys=True))
+        try:  # the loop's growth-loop bookkeeping event (per minted claim)
+            import event_loop
+            for c in minted:
+                event_loop._emit_quiet(ws, "mint.claim",
+                                       {"pq_id": str(
+                                           c.get("answers_question")
+                                           or "")},
+                                       log_actor="event_loop",
+                                       log_action="info")
+        except Exception as exc:  # noqa: BLE001 — telemetry, loud
+            warn(f"mint.claim emit failed: {type(exc).__name__}: {exc}")
     return {"target_class": target_class, "minted": minted, "report": report}
 
 
