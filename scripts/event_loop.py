@@ -1506,23 +1506,24 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
                  {"window": f"{silent['worker']}:"
                   f"{silent['silent_minutes']}min silent"})
         # A16: the registry-driven mechanism pass rides the same beat —
-        # run_due is intact (single-pass budget / cheap-first / trigger
-        # filtering / subprocess runner) and had no driver since the tick
-        # host retired. to_thread: subprocess runners must not block the
-        # loop. Fail-open: a broken mechanism pass never blocks the beat.
-        try:
-            from mechanism_scheduler import run_due as _run_due
-            mech = await asyncio.to_thread(_run_due, ws, budget_s=90.0)
-            kunglao_log.emit(
-                ws, actor="event_loop", action="mech_run",
-                detail=f"A16 beat: ran={mech.get('ran')} "
-                       f"skipped={mech.get('skipped')} "
-                       f"dropped={mech.get('dropped')}")
-        except Exception as exc:  # noqa: BLE001 — the beat never blocks
-            kunglao_log.emit(
-                ws, actor="event_loop", action="mech_reject",
-                detail=f"A16 mechanism pass failed: "
-                       f"{type(exc).__name__}: {exc}")
+        # GATED by KUNGLAO_MECH_PASS_ON_BEAT (default OFF: subprocess
+        # runners wall-clock double the beat; CI never pays the tax,
+        # real deployments opt in explicitly via the switch)
+        import runtime_switches
+        if runtime_switches.get_bool("KUNGLAO_MECH_PASS_ON_BEAT"):
+            try:
+                from mechanism_scheduler import run_due as _run_due
+                mech = await asyncio.to_thread(_run_due, ws, budget_s=90.0)
+                kunglao_log.emit(
+                    ws, actor="event_loop", action="mech_run",
+                    detail=f"A16 beat: ran={mech.get('ran')} "
+                           f"skipped={mech.get('skipped')} "
+                           f"dropped={mech.get('dropped')}")
+            except Exception as exc:  # noqa: BLE001 — the beat never blocks
+                kunglao_log.emit(
+                    ws, actor="event_loop", action="mech_reject",
+                    detail=f"A16 mechanism pass failed: "
+                           f"{type(exc).__name__}: {exc}")
     action = policy.sample(state.snapshot())
     kunglao_log.emit(ws, actor="event_loop", action="policy_action",
                      detail=f"policy arm: {action}")
@@ -1535,6 +1536,21 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
     if state.refs_empty() and not _pending_sources(ws):
         return "refs-empty"
     return None
+
+
+def _poll_faces(ws: Path | str) -> None:
+    """The P1 poll phase (runs when the 1s queue wait expires): due timer
+    -> cadence probe -> self_check, in order. Event-driven callers (the
+    A12 arming / worker-settle beats) run the same faces inline."""
+    wake = timer_wake_due(ws)
+    if wake is not None:
+        emit(ws, "worker.reap-window",
+             {"window": f"rollout:{wake.get('rollout_id')} deadline reached"})
+    for silent in worker_reap_scan(ws):
+        emit(ws, "worker.reap-window",
+             {"window": f"{silent['worker']}:"
+              f"{silent['silent_minutes']}min silent"})
+    self_check(ws)
 
 
 async def run_loop(ws: Path | str, handlers: dict | None = None,
@@ -1574,7 +1590,16 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
         if state.refs_empty() and not _pending_sources(ws):
             return reason
         while True:
-            event = await asyncio.wait_for(queue.get(), timeout=1.0)
+            try:
+                event = await asyncio.wait_for(queue.get(), timeout=1.0)
+            except asyncio.TimeoutError:
+                # the 1s wait expiry IS the poll beat (libuv timers
+                # equivalence): service the faces, then re-check the exit
+                _poll_faces(ws)
+                if state.refs_empty() and not _pending_sources(ws):
+                    reason = "refs-empty"
+                    break
+                continue
             step = await _mdp_step(ws, event, state, policy, emitter,
                                    executors)
             if step:

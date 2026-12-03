@@ -615,20 +615,51 @@ def test_fire_once_rename_keeps_rearm_honest(tmp_path):
     assert n_events == 1, "a fired timer never re-fires"
 
 
-def test_a16_mechanism_pass_runs_on_settle_beat(tmp_path):
+def test_a16_mechanism_pass_runs_on_settle_beat(tmp_path, monkeypatch):
     """A16: the registry-driven mechanism pass rides the worker/settle
-    beat via to_thread — run_due had no driver since the tick host
-    retired; the beat is its driver now (fail-open, mech_run logged)."""
+    beat via to_thread (GATED by KUNGLAO_MECH_PASS_ON_BEAT, default OFF).
+    Pin: switch ON -> the beat invokes run_due (the durable receipt is
+    the mechanisms state file); switch OFF (default) -> no pass, no
+    state file — CI never pays the subprocess tax."""
+    import json as _json
+    import mechanism_scheduler as _ms
     ws = _ws(tmp_path, claims=1)
     event_loop.register_listener(ws, session="a16")
     event_loop.emit(ws, "settle.appended", {"row": {"claim": "C-001",
                                                     "credit": 1.0}})
-    # the settle beat drives the registry pass via to_thread; the state
-    # file is the durable receipt of the pass
-    reason = asyncio.run(event_loop.run_loop(ws, session="a16", seed=1))
-    state_file = ws / "runs" / ".mechanisms-state.json"
-    assert state_file.is_file(), (
-        "the A16 beat must leave a mechanism pass state behind")
+
+    calls = []
+
+    def fake_run_due(ws_, *, budget_s=None, runner=None, now=None,
+                     zero_llm=False):
+        calls.append(ws_)
+        state = ws_ / "runs" / ".mechanisms-state.json"
+        state.parent.mkdir(parents=True, exist_ok=True)
+        state.write_text(_json.dumps({"mechanisms": {
+            "env_probe": {"last_run": "2020-01-01T00:00:00Z"}}}),
+            encoding="utf-8")
+        return {"ran": 1, "skipped": 0, "dropped": 0, "error": None}
+
+    monkeypatch.setattr(_ms, "run_due", fake_run_due)
+    monkeypatch.setenv("KUNGLAO_MECH_PASS_ON_BEAT", "true")
+    asyncio.run(event_loop.run_loop(ws, session="a16", seed=1))
+    assert calls, "switch ON: the beat must invoke run_due"
+    assert (ws / "runs" / ".mechanisms-state.json").is_file()
+
+    # switch OFF (default): no pass, no state file, no subprocess tax
+    ws2 = _ws(tmp_path / "off", claims=1)
+    event_loop.register_listener(ws2, session="a16-off")
+    event_loop.emit(ws2, "settle.appended", {"row": {"claim": "C-001",
+                                                     "credit": 1.0}})
+    calls.clear()
+    monkeypatch.setenv("KUNGLAO_MECH_PASS_ON_BEAT", "false")
+    # a terminal event on the queue gives the loop its only exit (refs
+    # are non-empty here — the exhausted verdict is the stop condition)
+    event_loop.emit(ws2, "run.exhausted", {"task": "t-off"})
+    asyncio.run(event_loop.run_loop(ws2, session="a16-off", seed=1))
+    assert not (ws2 / "runs" / ".mechanisms-state.json").is_file(), (
+        "switch OFF must not run the pass")
+    assert not calls, "switch OFF: run_due must not be invoked"
 
 
 def test_a16a_smoke_four_zero_face(tmp_path):

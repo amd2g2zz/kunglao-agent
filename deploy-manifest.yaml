@@ -555,7 +555,7 @@ files:
   - src: scripts/event_loop.py
     dest: .claude/scripts/event_loop.py
     kind: scaffold
-    sha256: 0c7da304a16a9dd4216365b96dbdb1d2f1650cd797ec2d2e7d357acfb6ca212c
+    sha256: 521bbffada104fde756c94349d8a58541cb20fda3fd40cb2b56e57886872d291
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
@@ -1123,7 +1123,7 @@ files:
   - src: scripts/runtime_switches.py
     dest: .claude/scripts/runtime_switches.py
     kind: scaffold
-    sha256: 92d18e1b1313dbca01a7853afa4da8f18646bb2ec7f4fcfb8012e5ca9f7f1fba
+    sha256: f7907279ae7d540437023f59fb3dd78b661eab6d959e3e8d0a46d538d874ad99
   - src: scripts/scalar_settlement.py
     dest: .claude/scripts/scalar_settlement.py
     kind: scaffold
