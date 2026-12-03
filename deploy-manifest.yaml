@@ -1727,7 +1727,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: ca39fcc6c9e979d36372d3b6fe78f92e4ac482ead43351e438eb86e564dee47f
+    sha256: 3d6a10727a19a22619db490b10022f0143c54c9508707e1446d98d27e9645a4b
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold

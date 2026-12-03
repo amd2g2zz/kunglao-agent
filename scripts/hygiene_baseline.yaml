@@ -1,3 +1,8 @@
+schema: comment-hygiene-baseline/1
+unit: per-file count of flagged comment lines and docstrings
+policy: 'ratchet only shrinks: a count above the ledger fails; an entry whose counts
+  reach zero is deleted; a partially cleared entry is tightened in the same change;
+  an entry whose file is gone is stale and fails; new debt without an entry fails'
 files:
   scripts/_entry.py:
     r1: 2
@@ -1880,7 +1885,7 @@ files:
   tests/test_upgrade_iron_log_764.py:
     r1: 1
   tests/test_upgrade_safety_753.py:
-    r1: 7
+    r1: 6
   tests/test_upgrade_slash_command_746.py:
     r1: 4
     r2: 1
@@ -2023,8 +2028,3 @@ files:
     r1: 1
   tests/test_zero_output_fingerprint.py:
     r1: 1
-policy: 'ratchet only shrinks: a count above the ledger fails; an entry whose counts
-  reach zero is deleted; a partially cleared entry is tightened in the same change;
-  an entry whose file is gone is stale and fails; new debt without an entry fails'
-schema: comment-hygiene-baseline/1
-unit: per-file count of flagged comment lines and docstrings
