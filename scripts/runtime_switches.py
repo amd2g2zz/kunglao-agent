@@ -165,6 +165,10 @@ _ENTRIES: tuple[tuple, ...] = (
     ("KUNGLAO_DISPATCH_SLOTS", "int", 1, "ops", "operator",
      "scripts/event_loop.py",
      "explicit dispatch-slot parameter (1..5) gating the dispatch arm"),
+    ("KUNGLAO_WORKER_REAP_TOLERANCE_MIN", "int", 150, "ops", "operator",
+     "scripts/event_loop.py",
+     "A14 worker-status silence tolerance (minutes) before the reap"
+     "-window probe flags a worker"),
     ("KUNGLAO_SDK_PLUGIN_DIR", "str", "", "ops", "operator",
      "scripts/eval_sdk_session.py", "SDK session plugin root"),
     ("KUNGLAO_SDK_BUDGET_USD", "str", "", "ops", "operator",

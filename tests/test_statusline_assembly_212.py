@@ -642,7 +642,9 @@ class TestInitBaselines:
         import statusline_snapshot as sls
         snap = sls.build_snapshot(ws)
         assert snap["state"] != "analyzing"
-        assert snap["state"] == "idle"
+        # the loop not listening reads "down" (the armed/listening flip
+        # retired the idle naming) — never a live-analysis state
+        assert snap["state"] == "down"
 
     def test_upgrade_does_not_reopen_seeds(self, tmp_path, fake_home):
         ws = tmp_path / "ws"

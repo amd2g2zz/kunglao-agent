@@ -673,8 +673,9 @@ def worker_reap_scan(ws: Path | str, *,
     worker/settle beats, never a timer."""
     import datetime as _dt
     if tolerance_min is None:
-        tolerance_min = int(os.environ.get(
-            "KUNGLAO_WORKER_REAP_TOLERANCE_MIN", "150"))
+        import runtime_switches
+        tolerance_min = runtime_switches.get_int(
+            "KUNGLAO_WORKER_REAP_TOLERANCE_MIN")
     from _hooks_path import load_hooks_lib
     mod = load_hooks_lib()
     now = _dt.datetime.now(_dt.timezone.utc)
@@ -698,6 +699,45 @@ def worker_reap_scan(ws: Path | str, *,
             out.append({"worker": p_file.stem, "silent_minutes":
                         int((now - mtime).total_seconds() // 60)})
     return out
+
+
+def smoke_three_zero_plus_artifacts(ws: Path | str) -> dict:
+    """A16a (the smoke acceptance face): the demolition ruling's three-zero
+    check gains the FOURTH zero — a dark cognitive layer that dispatched
+    but produced no mechanism artifact is fail-loud. Returns the face:
+    {dispatch_gt_0, credit_banked_gt_0, monitor_stale_consumed,
+    mechanism_artifacts} — a smoke script asserts all four True (the
+    fourth = the mechanisms state shows at least one ran with a new
+    last_run stamp)."""
+    state_path = Path(ws) / "runs" / ".mechanisms-state.json"
+    mechanism_artifacts = False
+    try:
+        doc = json.loads(state_path.read_text(encoding="utf-8"))
+        mechs = doc.get("mechanisms") or {}
+        mechanism_artifacts = any(
+            str(m.get("last_run") or "").strip() for m in mechs.values()
+            if isinstance(m, dict))
+    except (OSError, ValueError):
+        mechanism_artifacts = False
+    dispatch_gt_0 = False
+    credit_banked_gt_0 = False
+    monitor_stale_consumed = False
+    reg = Path(ws) / REG_REL
+    try:
+        for row in json.loads(reg.read_text(encoding="utf-8")).get(
+                "events", []):
+            if row.get("kind") == "dispatch.launched":
+                dispatch_gt_0 = True
+            if row.get("kind") == "credit.banked":
+                credit_banked_gt_0 = True
+            if row.get("kind") == "monitor.stale" and row.get("consumed_by"):
+                monitor_stale_consumed = True
+    except (OSError, ValueError):
+        pass
+    return {"dispatch_gt_0": dispatch_gt_0,
+            "credit_banked_gt_0": credit_banked_gt_0,
+            "monitor_stale_consumed": monitor_stale_consumed,
+            "mechanism_artifacts": mechanism_artifacts}
 
 
 def loop_stalled(ws: Path | str) -> bool:
@@ -1465,6 +1505,24 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
             emit(ws, "worker.reap-window",
                  {"window": f"{silent['worker']}:"
                   f"{silent['silent_minutes']}min silent"})
+        # A16: the registry-driven mechanism pass rides the same beat —
+        # run_due is intact (single-pass budget / cheap-first / trigger
+        # filtering / subprocess runner) and had no driver since the tick
+        # host retired. to_thread: subprocess runners must not block the
+        # loop. Fail-open: a broken mechanism pass never blocks the beat.
+        try:
+            from mechanism_scheduler import run_due as _run_due
+            mech = await asyncio.to_thread(_run_due, ws, budget_s=90.0)
+            kunglao_log.emit(
+                ws, actor="event_loop", action="mech_run",
+                detail=f"A16 beat: ran={mech.get('ran')} "
+                       f"skipped={mech.get('skipped')} "
+                       f"dropped={mech.get('dropped')}")
+        except Exception as exc:  # noqa: BLE001 — the beat never blocks
+            kunglao_log.emit(
+                ws, actor="event_loop", action="mech_reject",
+                detail=f"A16 mechanism pass failed: "
+                       f"{type(exc).__name__}: {exc}")
     action = policy.sample(state.snapshot())
     kunglao_log.emit(ws, actor="event_loop", action="policy_action",
                      detail=f"policy arm: {action}")

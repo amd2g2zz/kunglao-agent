@@ -614,3 +614,30 @@ def test_fire_once_rename_keeps_rearm_honest(tmp_path):
                     if e["kind"] == "worker.reap-window"])
     assert n_events == 1, "a fired timer never re-fires"
 
+
+def test_a16_mechanism_pass_runs_on_settle_beat(tmp_path):
+    """A16: the registry-driven mechanism pass rides the worker/settle
+    beat via to_thread — run_due had no driver since the tick host
+    retired; the beat is its driver now (fail-open, mech_run logged)."""
+    ws = _ws(tmp_path, claims=1)
+    event_loop.register_listener(ws, session="a16")
+    event_loop.emit(ws, "settle.appended", {"row": {"claim": "C-001",
+                                                    "credit": 1.0}})
+    # the settle beat drives the registry pass via to_thread; the state
+    # file is the durable receipt of the pass
+    reason = asyncio.run(event_loop.run_loop(ws, session="a16", seed=1))
+    state_file = ws / "runs" / ".mechanisms-state.json"
+    assert state_file.is_file(), (
+        "the A16 beat must leave a mechanism pass state behind")
+
+
+def test_a16a_smoke_four_zero_face(tmp_path):
+    """A16a: the three-zero smoke check gains the fourth zero — a dark
+    cognitive layer (dispatched but no mechanism artifact) is fail-loud.
+    The face reads the mechanisms state + the loop's own event stream."""
+    ws = _ws(tmp_path, claims=0)
+    face = event_loop.smoke_three_zero_plus_artifacts(ws)
+    assert set(face) == {"dispatch_gt_0", "credit_banked_gt_0",
+                         "monitor_stale_consumed", "mechanism_artifacts"}
+    assert face["mechanism_artifacts"] is False  # dark: no pass ran here
+
