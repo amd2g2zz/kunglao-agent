@@ -349,11 +349,7 @@ jobs:
           # toolchains — deselect it there (CircleCI portable-subset parity)
           DESELECT="--deselect tests/test_eval_native_332.py"
         fi
-        # -n 2 (not auto): the hosted runner (2-core) lost communication
-        # twice under -n auto xdist + full coverage tracing (runner lost
-        # comms = CPU/Memory starvation class) — halving workers keeps
-        # the footprint inside the hosted envelope.
-        uv run python -m pytest -m "not fast" -n 2 --dist loadgroup -q \
+        uv run python -m pytest -m "not fast" -n auto --dist loadgroup -q \
           $DESELECT --junitxml=.pytest-result.xml \
           --cov=scripts --cov=hooks \
           --cov-report=json:coverage.json \
