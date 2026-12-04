@@ -50,6 +50,13 @@ jobs:
           command: |
             curl -fLSs https://raw.githubusercontent.com/CircleCI-Public/circleci-cli/main/install.sh | sudo bash
 
+      - restore_cache:
+          keys:
+            # lockfile-exact key + manual version prefix (the cache-optimization
+            # reference shape): uv hardlinks .venv from this cache, so a warm
+            # hit turns uv sync into seconds; bump v1 -> v2 to invalidate
+            - v1-uv-{{ checksum "uv.lock" }}
+
       - run:
           name: CI YAML selfcheck (issue #147 — same gate as Actions)
           command: uv run python scripts/release_check_selfcheck.py
@@ -66,6 +73,11 @@ jobs:
           # raw JUnit XML copy — the debugging face for test-metadata issues
           # (the uploaded copy rides store-test-results: true)
           path: test-reports
+
+      - save_cache:
+          key: v1-uv-{{ checksum "uv.lock" }}
+          paths:
+            - ~/.cache/uv
 
 workflows:
   release-check-circle:
