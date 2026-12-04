@@ -45,17 +45,11 @@ jobs:
             curl -LsSf https://astral.sh/uv/install.sh | sh
             echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
 
-      - run:
-          name: Install circleci CLI (the testsuite runner)
-          command: |
-            curl -fLSs https://raw.githubusercontent.com/CircleCI-Public/circleci-cli/main/install.sh | sudo bash
-
-      - run:
-          # the CLI ships without extensions (observed in CI run 55afbd9a:
-          # 4/4 nodes exited 6 at the suite step — "extension testsuite is
-          # not installed"); the registry download is SHA-256-verified
-          name: Install the testsuite extension
-          command: circleci extension install testsuite
+      # NOTE: no circleci CLI install here — CircleCI containers PRE-INSTALL
+      # the CLI with the CI testsuite extension (test splitting lives there).
+      # Installing the local CLI via install.sh SHADOWS it (run 55afbd9a:
+      # "extension testsuite is not installed") and a local extension install
+      # is refused outright (run bd239bb5: "Local Plugin Not Supported").
 
       - restore_cache:
           keys:
