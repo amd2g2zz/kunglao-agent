@@ -1509,6 +1509,31 @@ def decide_chain(ws: Path | str, state: LoopState,
     return True
 
 
+def _decision_step(ws: Path | str, state: LoopState, policy: ThompsonPolicy,
+                   executors: dict) -> str | None:
+    """One decision turn: a chain plan when a new chain may open (the
+    decision product is the rollout chain, conditioned on prior chains);
+    the step-action policy otherwise (in-chain work). Returns the loop
+    exit reason, or None to continue."""
+    import kunglao_log
+    if terminal("wait", state):
+        reason = "terminal" if not state.refs_empty() else "refs-empty"
+        kunglao_log.emit(ws, actor="event_loop", action="converge",
+                         detail=f"loop exit: {reason}")
+        return reason
+    if not _has_open_chain(ws) and decide_chain(ws, state, executors):
+        if state.refs_empty() and not _pending_sources(ws):
+            return "refs-empty"
+        return None
+    action = policy.sample(state.snapshot())
+    kunglao_log.emit(ws, actor="event_loop", action="policy_action",
+                     detail=f"policy arm: {action}")
+    execute(ws, action, state, executors)
+    if state.refs_empty() and not _pending_sources(ws):
+        return "refs-empty"
+    return None
+
+
 class HandlerContext:
     """The read-only consumption context handed to event handlers.
 
@@ -1827,22 +1852,7 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
     # The DECISION step: a chain plan when a new chain may open (the
     # decision product is the rollout chain, conditioned on prior
     # chains); the step-action policy otherwise (in-chain work).
-    if terminal("wait", state):
-        reason = "terminal" if not state.refs_empty() else "refs-empty"
-        kunglao_log.emit(ws, actor="event_loop", action="converge",
-                         detail=f"loop exit: {reason}")
-        return reason
-    if not _has_open_chain(ws) and decide_chain(ws, state, executors):
-        if state.refs_empty() and not _pending_sources(ws):
-            return "refs-empty"
-        return None
-    action = policy.sample(state.snapshot())
-    kunglao_log.emit(ws, actor="event_loop", action="policy_action",
-                     detail=f"policy arm: {action}")
-    execute(ws, action, state, executors)
-    if state.refs_empty() and not _pending_sources(ws):
-        return "refs-empty"
-    return None
+    return _decision_step(ws, state, policy, executors)
 
 
 def _poll_faces(ws: Path | str) -> None:
