@@ -1557,15 +1557,21 @@ def _mark_consumed(ws: Path | str, row: dict) -> None:
     consumption mark must land back on the FILE or the feeder re-fills
     the queue with the same rows forever)."""
     p_reg = Path(ws) / REG_REL
-    try:
-        doc = json.loads(p_reg.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return
-    for r in doc.get("events", []):
-        if r.get("ts") == row.get("ts") and r.get("kind") == row.get("kind") \
-                and not r.get("consumed_by"):
-            r["consumed_by"] = f"pid:{os.getpid()}"
-            break
+    with _locked(ws):
+        try:
+            doc = json.loads(p_reg.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        marked = False
+        for r in doc.get("events", []):
+            if r.get("ts") == row.get("ts") \
+                    and r.get("kind") == row.get("kind") \
+                    and not r.get("consumed_by"):
+                r["consumed_by"] = f"pid:{os.getpid()}"
+                marked = True
+                break
+        if marked:
+            _write(ws, doc)
 
 
 def _feed_pending(ws: Path | str, queue: asyncio.Queue) -> int:

@@ -188,6 +188,21 @@ def test_emit_and_consume_via_wake_queue(tmp_path):
                if e["kind"] in ("gate.passed", "run.launched"))
 
 
+def test_mdp_consumption_mark_persists_to_file(tmp_path):
+    """The loop-body consumption path must land consumed_by on the FILE.
+
+    The feeder re-reads pending rows from the file; a mark that only
+    mutates the in-memory copy keeps the row pending forever and spins
+    the listener at 100% CPU re-delivering the same events."""
+    ws = _ws(tmp_path)
+    event_loop.emit(ws, "gate.passed", {"gate": "TICK_GATE"})
+    row = event_loop.iter_pending(ws)[0]
+    event_loop._mark_consumed(ws, row)
+    assert event_loop.iter_pending(ws) == []
+    doc = json.loads((ws / "runs" / ".event-loop.json").read_text())
+    assert doc["events"][0]["consumed_by"].startswith("pid:")
+
+
 def test_event_cap_prunes_oldest(tmp_path):
     ws = _ws(tmp_path)
     for i in range(event_loop.EVENT_CAP + 30):
