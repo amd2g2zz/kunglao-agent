@@ -749,6 +749,5 @@ def test_chain_contract_block_is_a_mandatory_prompt_section():
                         "verification_method": "reproduction"},
             "workspace_scaffold": {"files": [], "candidate_contract": "c"}}
     prompt = lr.build_loop_prompt(
-        Path("."), task, "runs/deliverables/x",
-        include_t1_direct=False, chain_contract=True)
+        Path("."), task, "runs/deliverables/x", include_t1_direct=False)
     assert "CHAIN_CONTRACT (MANDATORY" in prompt

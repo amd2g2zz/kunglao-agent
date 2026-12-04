@@ -503,7 +503,7 @@ files:
   - src: scripts/eval_loop_runner.py
     dest: .claude/scripts/eval_loop_runner.py
     kind: scaffold
-    sha256: 568dae420c1d8a146731aff32d16a5df22db1e7e0ab1e3e662c9d8854704cae1
+    sha256: fc1cad655a8b82cd31a04997940723f71e052a2d94d121ccc846f180e5cc48fb
   - src: scripts/eval_matrix_report.py
     dest: .claude/scripts/eval_matrix_report.py
     kind: scaffold
@@ -1127,7 +1127,7 @@ files:
   - src: scripts/runtime_switches.py
     dest: .claude/scripts/runtime_switches.py
     kind: scaffold
-    sha256: 909c24dfe8da92541b779cae2ea88fee4c0e2eba076930351ceb45cc8a7a1345
+    sha256: 90a9ddfc5dd6dc2ee7f7aa2bed248cc34ad4f69d458ac1fd4e7db4b87020a131
   - src: scripts/scalar_settlement.py
     dest: .claude/scripts/scalar_settlement.py
     kind: scaffold
