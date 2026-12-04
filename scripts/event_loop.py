@@ -1187,6 +1187,10 @@ class LoopState:
         #: the A-grid dedupe box (in-process only, never persisted): a
         #: finding alarms ONCE per signature until it clears
         self.detector_findings: dict[str, set] = {}
+        #: event-delivery dedupe (in-process only): the feeder may queue
+        #: one file row several times before its consumption mark lands;
+        #: the row has ONE identity, so a duplicate delivery is a no-op
+        self.processed_events: dict[tuple, int] = {}
 
     # -- events (the only flag writers) --------------------------------------
     def update(self, event: dict) -> tuple[str, float] | None:
@@ -1773,6 +1777,12 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
     import kunglao_log
 
     _mark_consumed(ws, event)
+    key = (str(event.get("ts") or ""), str(event.get("kind") or ""))
+    if key in state.processed_events:
+        return None  # a duplicate delivery of the SAME file row
+    state.processed_events[key] = 1
+    if len(state.processed_events) > 1024:
+        state.processed_events.pop(next(iter(state.processed_events)))
     obs = state.update(event)
     if obs is not None:
         await asyncio.to_thread(policy.observe, *obs)

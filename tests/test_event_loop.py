@@ -516,7 +516,15 @@ def test_mdp_step_produces_a_chain_decision(tmp_path):
              "ts": "2026-12-04T00:00:00Z", "origin": "external"}
     assert asyncio.run(event_loop._mdp_step(
         ws, event, st, policy, emitter, executors)) is None
+    # a duplicate delivery of the same file row is a no-op
+    assert asyncio.run(event_loop._mdp_step(
+        ws, event, st, policy, emitter, executors)) is None
     assert calls == ["dispatch"]
+    rows = []
+    for p in (ws / "runs" / "logs").glob("kunglao-*.jsonl"):
+        rows += [json.loads(ln) for ln in p.read_text().splitlines()
+                 if '"chain_decision"' in ln]
+    assert len(rows) == 1
 
 
 # ------------------------------------------------------- the tick gate
