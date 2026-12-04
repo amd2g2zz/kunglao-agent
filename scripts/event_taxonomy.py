@@ -178,6 +178,7 @@ EMIT_ACTIONS = [
     "bridge_lint_findings",  # issue 252 hypothesis-bridge cold-start lint findings (digest face)
     "candidate_landed",   # online distillation: a distilled candidate landed in the run-local tool shelf (tools-local, with provenance manifest)
     "capability_dormant",  # #600 one-time dormant WARN face: the capability tooth is a no-op while no claim carries obstacle_for
+    "chain_decision",     # the event-loop chain-level decision: one rollout-chain plan (claim + family + prior chains), recorded by decide_chain
     "capability_gate_error",  # owner ruling 2026-09-28: _capability_guard gate ERROR -> durable fail-closed REJECT
     "capability_probe_fail_open",  # #812: the probe consultation itself failed (infra) — fail-open trace, never gates
     "capability_probe_reject",  # #812: dispatch-gate capability probe FAIL — the family's required fact is down, dispatch refused with an alternative arm
