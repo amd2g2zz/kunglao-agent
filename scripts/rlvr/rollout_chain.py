@@ -53,6 +53,7 @@ raise into the dispatch/stop/settle callers.
 from __future__ import annotations
 
 from kunglao_log import warn  # canonical warn: ONE implementation
+from pathlib import Path
 
 from rlvr import consolidated_ledger as _cl
 
@@ -399,6 +400,21 @@ def terminal_for(status, route) -> str | None:
     return None
 
 
+def _worker_in_flight(ws, claim: str) -> bool:
+    """A live worker whose status file names this claim (the dispatch is
+    still running, so its chain must not close before the stop step)."""
+    import _hooks_path
+    lib = _hooks_path.load_hooks_lib()
+    for s in lib.iter_worker_states(ws):
+        status = s.get("status")
+        if status in lib.TERMINAL_WORKER_STATUSES \
+                or status == lib.WAITING_WORKER_STATUS:
+            continue
+        if claim and claim in str(getattr(s.get("file"), "name", "")):
+            return True
+    return False
+
+
 def close_face(ws, claim, status, route, *, learned_ref=None) -> bool:
     """The settle wire: close every open chain of one terminal claim
     with its derived terminal (shared fate — every dispatch chain of the
@@ -411,13 +427,19 @@ def close_face(ws, claim, status, route, *, learned_ref=None) -> bool:
         target = _clean(claim, "claim")
         if not target:
             return False
+        claim_active = _worker_in_flight(ws, target)
         ok = True
         acted = False
-        for row in _open_rows(ws):
-            if str(row.get("claim") or "") != target:
+        for view in chains(Path(ws), status="open"):
+            if str(view.get("claim") or "") != target:
                 continue
             acted = True
-            if not close(ws, row.get("chain_id"), terminal,
+            if not (view.get("steps") or []) and claim_active:
+                # the dispatched worker is still in flight: the chain
+                # closes on a later pass, after the SubagentStop step
+                # joins (closing now would lose the step line forever)
+                continue
+            if not close(ws, view.get("chain_id"), terminal,
                          learned_ref=learned_ref):
                 ok = False
         return ok if acted else False

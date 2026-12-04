@@ -726,6 +726,39 @@ class TestFailOpen:
 
 # ------------------------------------------------------- chain contract
 
+def test_close_face_defers_a_stepless_chain_while_a_worker_runs(tmp_path):
+    """The settle pass must not close a chain whose worker is still in
+    flight (no step yet): closing now loses the SubagentStop line."""
+    ws = _bare_ws(tmp_path)
+    rc.open(ws, claim="C-001", method_family="aes-kdf",
+            action="dispatch", params=None, dispatch_id="d-1",
+            agent="kunglao-worker")
+    (ws / "runs" / "worker-status-C-001.md").write_text(
+        "status: in-progress\n", encoding="utf-8")
+    assert rc.close_face(ws, "C-001", "PROVEN", None) is True
+    assert rc.chains(ws)[0]["status"] == "open"
+    (ws / "runs" / "worker-status-C-001.md").write_text(
+        "status: done\n", encoding="utf-8")
+    assert rc.append_step(ws, "rl-1", {"step_id": "st-1"}) is True
+    assert rc.close_face(ws, "C-001", "PROVEN", None) is True
+    assert rc.chains(ws)[0]["status"] == "solved"
+
+
+def test_settle_stop_blocks_an_unexecuted_chain_even_when_ineligible(
+        tmp_path):
+    """The chain requirement fires before the terminal-evidence
+    eligibility gate, so a decision without an executed chain blocks."""
+    from rlvr import production_terminal as pt
+    ws = _bare_ws(tmp_path)
+    logs = ws / "runs" / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / "kunglao-x.jsonl").write_text(
+        '{"action":"chain_decision"}\n', encoding="utf-8")
+    out = pt.settle_stop(ws)
+    assert out["status"] == "retry"
+    assert "CHAIN_UNEXECUTED" in (out.get("reason") or "")
+
+
 def test_production_terminal_requires_an_executed_chain(tmp_path):
     """The Stop gate blocks completion when a chain decision is recorded
     but no complete rollout chain exists; a complete+settled chain

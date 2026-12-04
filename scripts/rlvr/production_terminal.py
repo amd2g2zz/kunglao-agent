@@ -188,6 +188,10 @@ def settle_stop(ws) -> dict:
     runs = ws / "runs"
     runs.mkdir(exist_ok=True)
     with _exclusive(runs / ".production-terminal.lock"):
+        try:
+            _require_chain_contract(ws)
+        except SettlementIncomplete as exc:
+            return {"status": "retry", "reason": str(exc)}
         bound = evidence(ws)
         if bound is None:
             return {"status": "ineligible"}
@@ -213,7 +217,6 @@ def settle_stop(ws) -> dict:
                 ws, credit.get("case_revocations_unavailable"))
             _require_learning_seals(ws, bound)
             _require_dispatch_credit(ws, bound)
-            _require_chain_contract(ws)
             if ledger.pending_settlement(ws):
                 raise RuntimeError("rollout settlement remains pending")
             episode = episode_pool.episode_path(ws, bound["mission"])

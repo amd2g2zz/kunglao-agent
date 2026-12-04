@@ -1595,7 +1595,7 @@ files:
   - src: scripts/rlvr/production_terminal.py
     dest: .claude/scripts/rlvr/production_terminal.py
     kind: scaffold
-    sha256: b181601f6e7cae02febf849f712e3c99ae0deb56a5230b48f2dd04dd0b0aea42
+    sha256: 42afd4d76f531eb9fe97d359ac7c722613febaabf75c5e28cee0565a8d38f79b
   - src: scripts/rlvr/prompt_templates.py
     dest: .claude/scripts/rlvr/prompt_templates.py
     kind: scaffold
@@ -1627,7 +1627,7 @@ files:
   - src: scripts/rlvr/rollout_chain.py
     dest: .claude/scripts/rlvr/rollout_chain.py
     kind: scaffold
-    sha256: aef7be36304645db2d25a6b2622268708f9d0bf7a0777570d0ad79b3281e0843
+    sha256: 3b2bcaaf7ee99fe16cdb819cfbf5516a2b5311d4d757ea217d34fe75412ff7b9
   - src: scripts/rlvr/rollout_timer.py
     dest: .claude/scripts/rlvr/rollout_timer.py
     kind: scaffold
