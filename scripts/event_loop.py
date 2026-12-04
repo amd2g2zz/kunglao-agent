@@ -1435,19 +1435,37 @@ def _prior_chain_evidence(ws: Path | str) -> list[dict]:
     return out
 
 
+def _cold_start_receipt(ws: Path | str,
+                        state_fp: str) -> dict | None:
+    """The cold-start draw: with no declared candidate support, sample
+    over the registered method-family vocabulary under the wide
+    Beta(1,1) — exploration is the prior, never a fabricated score.
+    None only when the vocabulary is empty."""
+    import method_families
+    from rlvr import q_cells
+    registered = sorted(method_families.registered_tokens(ws))
+    if not registered:
+        return None
+    rng, _round = q_cells.q_cells_seed_state(ws)
+    return q_cells.sample_method_family(
+        state_fp, {f: 1.0 for f in registered},
+        q_cells.InMemoryStore(), rng=rng)
+
+
 def chain_decision(ws: Path | str, state: LoopState) -> dict | None:
     """The loop's chain-level decision: bind the next rollout chain.
 
     The method family is drawn by the experience store's sampler — the
     same face the dispatch gate reconciles against — which is conditioned
-    on settled credit, i.e. the terminal rows of PRIOR chains. The draw
-    binds to the first dispatchable claim; the returned receipt is the
-    plan the loop records and executes (dispatch is the chain's first
-    step, not the decision itself).
+    on settled credit, i.e. the terminal rows of PRIOR chains. With no
+    declared candidate support the draw falls back to the registered
+    vocabulary (cold-start exploration, marked ``prior_source:
+    cold_registry``). The draw binds to the first dispatchable claim; the
+    returned receipt is the plan the loop records and executes (dispatch
+    is the chain's first step, not the decision itself).
 
-    None = nothing to decide (no dispatchable claim, or the store has no
-    candidate support at this state) — the caller keeps the step-action
-    path for in-chain work.
+    None = nothing to decide (no dispatchable claim, or no candidate at
+    all) — the caller keeps the step-action path for in-chain work.
     """
     if int(state.dispatchable or 0) <= 0:
         return None
@@ -1456,8 +1474,12 @@ def chain_decision(ws: Path | str, state: LoopState) -> dict | None:
         return None
     from rlvr.state import signature_hash, snapshot
     from rlvr.strategy_store import PosteriorStrategyStore
-    receipt = PosteriorStrategyStore(Path(ws)).method_sample(
-        signature_hash(snapshot(ws)))
+    state_fp = signature_hash(snapshot(ws))
+    receipt = PosteriorStrategyStore(Path(ws)).method_sample(state_fp)
+    if receipt is None:
+        receipt = _cold_start_receipt(ws, state_fp)
+        if receipt is not None:
+            receipt["prior_source"] = "cold_registry"
     if receipt is None:
         return None
     return {"schema": CHAIN_DECISION_SCHEMA, "claim": claim,

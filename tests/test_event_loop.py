@@ -472,11 +472,17 @@ def test_chain_decision_none_without_a_claim(tmp_path):
     assert event_loop.chain_decision(ws, st) is None
 
 
-def test_chain_decision_none_without_candidate_support(tmp_path):
+def test_chain_decision_cold_start_samples_the_registry(tmp_path):
+    """With no declared candidate support the decision still produces a
+    chain plan from the registered vocabulary (wide cold-start draw)."""
     ws = _ws(tmp_path, claims=1)  # no task_spec / intake prior
     st = event_loop.LoopState(ws)
     st.dispatchable = 1
-    assert event_loop.chain_decision(ws, st) is None
+    plan = event_loop.chain_decision(ws, st)
+    assert plan is not None
+    import method_families
+    assert plan["family"] in method_families.registered_tokens(ws)
+    assert plan["receipt"]["prior_source"] == "cold_registry"
 
 
 def test_decide_chain_records_and_executes_the_dispatch_step(
