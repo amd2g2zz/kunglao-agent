@@ -95,6 +95,9 @@ def test_workspace_env_pyproject_matches_the_skill_dependencies(tmp_path):
     root = _toml_load(ROOT / "pyproject.toml")
     assert generated["project"]["dependencies"] == root["project"]["dependencies"]
     assert generated["project"]["requires-python"] == root["project"]["requires-python"]
+    # the deployed env manifest IS the workspace's version authority: a
+    # 0.0.0 stub shadows the learning build stamp and refuses every row
+    assert generated["project"]["version"] == root["project"]["version"]
     # uv must not try to build/install a package that is not deployed
     assert generated["tool"]["uv"]["package"] is False
 

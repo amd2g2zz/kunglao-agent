@@ -387,7 +387,7 @@ files:
   - src: scripts/deploy_manifest.py
     dest: .claude/scripts/deploy_manifest.py
     kind: scaffold
-    sha256: bbca11b382b30037686d6a2aa54ee29cd9173e50895ef578ad6628379119b530
+    sha256: 96c78fd8fff296dba00e503047e526b465b594ac6e5bcc4d43983918a9d8af6d
   - src: scripts/deploy_shim.py
     dest: .claude/scripts/deploy_shim.py
     kind: scaffold
