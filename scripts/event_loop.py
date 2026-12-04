@@ -1385,6 +1385,104 @@ def execute(ws: Path | str, action: str, state: LoopState,
                         "executors are sync faces run on the loop thread")
 
 
+# ----------------------------------------------------- the chain decision
+#: The loop's DECISION product: one rollout chain plan. The unit of
+#: decision is the chain (claim + method family), never a bare action;
+#: dispatch is the chain's first step, not the decision itself.
+CHAIN_DECISION_SCHEMA = "chain-decision/1"
+
+#: claim statuses a NEW chain may bind to (the ref semantics' open set).
+_CLAIM_OPEN_STATUSES = frozenset({"OPEN", "IN_PROGRESS"})
+
+
+def _has_open_chain(ws: Path | str) -> bool:
+    """One live chain at a time: while a chain is open the loop works
+    INSIDE it (step actions); a new chain decision waits for terminal."""
+    from rlvr import rollout_chain
+    return bool(rollout_chain.chains(Path(ws), status="open"))
+
+
+def _next_dispatchable_claim(ws: Path | str) -> str | None:
+    """The first dispatchable claim in register order (deterministic).
+    Terminal rows never surface; an empty register has no claim."""
+    import yaml
+    data = yaml.safe_load((Path(ws) / "claim-register.yaml")
+                          .read_text(encoding="utf-8")) or []
+    rows = data if isinstance(data, list) else data.get("claims") or []
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        if str(r.get("status") or "OPEN").upper() in _CLAIM_OPEN_STATUSES:
+            cid = str(r.get("id") or "")
+            if cid:
+                return cid
+    return None
+
+
+def _prior_chain_evidence(ws: Path | str) -> list[dict]:
+    """The TERMINAL chains that condition the next decision (the chains
+    read face is itself fail-open over a dirty ledger)."""
+    from rlvr import rollout_chain
+    out = []
+    for c in rollout_chain.chains(Path(ws)):
+        if str(c.get("status") or "") == "open":
+            continue
+        terminal = c.get("terminal") or {}
+        out.append({"chain_id": str(c.get("chain_id") or ""),
+                    "family": str(c.get("family") or ""),
+                    "status": str(c.get("status") or ""),
+                    "credit_units": terminal.get("credit_units")})
+    return out
+
+
+def chain_decision(ws: Path | str, state: LoopState) -> dict | None:
+    """The loop's chain-level decision: bind the next rollout chain.
+
+    The method family is drawn by the experience store's sampler — the
+    same face the dispatch gate reconciles against — which is conditioned
+    on settled credit, i.e. the terminal rows of PRIOR chains. The draw
+    binds to the first dispatchable claim; the returned receipt is the
+    plan the loop records and executes (dispatch is the chain's first
+    step, not the decision itself).
+
+    None = nothing to decide (no dispatchable claim, or the store has no
+    candidate support at this state) — the caller keeps the step-action
+    path for in-chain work.
+    """
+    if int(state.dispatchable or 0) <= 0:
+        return None
+    claim = _next_dispatchable_claim(ws)
+    if not claim:
+        return None
+    from rlvr.state import signature_hash, snapshot
+    from rlvr.strategy_store import PosteriorStrategyStore
+    receipt = PosteriorStrategyStore(Path(ws)).method_sample(
+        signature_hash(snapshot(ws)))
+    if receipt is None:
+        return None
+    return {"schema": CHAIN_DECISION_SCHEMA, "claim": claim,
+            "family": str(receipt.get("family") or ""),
+            "prior_chains": _prior_chain_evidence(ws),
+            "receipt": receipt}
+
+
+def decide_chain(ws: Path | str, state: LoopState,
+                 executors: dict) -> bool:
+    """Record and execute one chain decision. Returns True when a chain
+    plan was produced (the dispatch step was executed); False keeps the
+    step-action path."""
+    plan = chain_decision(ws, state)
+    if plan is None:
+        return False
+    import kunglao_log
+    kunglao_log.emit(Path(ws), actor="event_loop",
+                     action="chain_decision",
+                     detail=json.dumps(plan, ensure_ascii=False,
+                                       default=str)[:1200])
+    execute(ws, "dispatch", state, executors)
+    return True
+
+
 class HandlerContext:
     """The read-only consumption context handed to event handlers.
 
@@ -1694,14 +1792,21 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
                     ws, actor="event_loop", action="mech_reject",
                     detail=f"A16 mechanism pass failed: "
                            f"{type(exc).__name__}: {exc}")
-    action = policy.sample(state.snapshot())
-    kunglao_log.emit(ws, actor="event_loop", action="policy_action",
-                     detail=f"policy arm: {action}")
-    if terminal(action, state):
+    # The DECISION step: a chain plan when a new chain may open (the
+    # decision product is the rollout chain, conditioned on prior
+    # chains); the step-action policy otherwise (in-chain work).
+    if terminal("wait", state):
         reason = "terminal" if not state.refs_empty() else "refs-empty"
         kunglao_log.emit(ws, actor="event_loop", action="converge",
                          detail=f"loop exit: {reason}")
         return reason
+    if not _has_open_chain(ws) and decide_chain(ws, state, executors):
+        if state.refs_empty() and not _pending_sources(ws):
+            return "refs-empty"
+        return None
+    action = policy.sample(state.snapshot())
+    kunglao_log.emit(ws, actor="event_loop", action="policy_action",
+                     detail=f"policy arm: {action}")
     execute(ws, action, state, executors)
     if state.refs_empty() and not _pending_sources(ws):
         return "refs-empty"

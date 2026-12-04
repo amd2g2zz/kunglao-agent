@@ -415,6 +415,104 @@ def test_default_executors_resolve():
     assert all(callable(f) for f in resolved.values())
 
 
+# ------------------------------------------------------- chain decision
+
+def _decision_ws(tmp_path: Path) -> Path:
+    """A workspace whose decision faces are live: candidate support from
+    intake plus one dispatchable claim (terminal rows never surface)."""
+    ws = tmp_path / "wsd"
+    (ws / "runs").mkdir(parents=True)
+    (ws / "task_spec.yaml").write_text(
+        "family: native-signature\nlane: binary\n"
+        "verification_method: replay-evidence\n"
+        "constraints:\n  dynamic_re: allowed\n"
+        "primary_questions:\n  - id: PQ1\n    q: derive the result\n"
+        "    candidates: [static-decompile, dynamic-trace]\n",
+        encoding="utf-8")
+    (ws / "claim-register.yaml").write_text(
+        yaml.safe_dump({"claims": [
+            {"id": "C-001", "status": "PROVEN"},
+            {"id": "C-002", "status": "OPEN", "answers_question": "PQ1"},
+        ]}), encoding="utf-8")
+    from rlvr import priors
+    assert priors.seed_intake_prior(
+        ws, families=["static-decompile", "dynamic-trace"])
+    return ws
+
+
+def test_chain_decision_binds_the_next_claim_and_family(tmp_path, monkeypatch):
+    ws = _decision_ws(tmp_path)
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+    plan = event_loop.chain_decision(ws, st)
+    assert plan is not None and plan["schema"] == "chain-decision/1"
+    assert plan["claim"] == "C-002"  # the terminal claim never surfaces
+    assert plan["family"] in ("static-decompile", "dynamic-trace")
+    assert plan["prior_chains"] == []
+
+
+def test_chain_decision_reads_prior_chains(tmp_path, monkeypatch):
+    ws = _decision_ws(tmp_path)
+    from rlvr import rollout_chain as rc
+    rc.open(ws, claim="C-001", method_family="static-decompile",
+            action="dispatch", params=None, dispatch_id="d-0", agent="w")
+    cid = rc.chains(ws)[0]["chain_id"]
+    assert rc.close(ws, cid, "failed")
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+    plan = event_loop.chain_decision(ws, st)
+    assert plan["prior_chains"] == [{
+        "chain_id": cid, "family": "static-decompile",
+        "status": "failed", "credit_units": None}]
+
+
+def test_chain_decision_none_without_a_claim(tmp_path):
+    ws = _ws(tmp_path, claims=0)
+    st = event_loop.LoopState(ws)
+    assert event_loop.chain_decision(ws, st) is None
+
+
+def test_chain_decision_none_without_candidate_support(tmp_path):
+    ws = _ws(tmp_path, claims=1)  # no task_spec / intake prior
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+    assert event_loop.chain_decision(ws, st) is None
+
+
+def test_decide_chain_records_and_executes_the_dispatch_step(
+        tmp_path, monkeypatch):
+    ws = _decision_ws(tmp_path)
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+    calls: list[str] = []
+    executors = {"dispatch": lambda w, a, s: calls.append(a)}
+    assert event_loop.decide_chain(ws, st, executors) is True
+    assert calls == ["dispatch"]
+    rows = []
+    for p in (ws / "runs" / "logs").glob("kunglao-*.jsonl"):
+        rows += [json.loads(ln) for ln in p.read_text().splitlines()
+                 if '"chain_decision"' in ln]
+    assert rows and rows[-1]["action"] == "chain_decision"
+
+
+def test_mdp_step_produces_a_chain_decision(tmp_path):
+    """The loop's decision step records a rollout-chain plan and
+    executes dispatch as the chain's first step."""
+    ws = _decision_ws(tmp_path)
+    st = event_loop.LoopState(ws)
+    policy = event_loop.ThompsonPolicy(seed=1)
+    emitter = event_loop.EventEmitter(ws)
+    calls: list[str] = []
+    executors = {a: (lambda w, a, s: None)
+                 for a in event_loop.ACTION_SPACE}
+    executors["dispatch"] = lambda w, a, s: calls.append(a)
+    event = {"kind": "gate.passed", "detail": {"gate": "TICK_GATE"},
+             "ts": "2026-12-04T00:00:00Z", "origin": "external"}
+    assert asyncio.run(event_loop._mdp_step(
+        ws, event, st, policy, emitter, executors)) is None
+    assert calls == ["dispatch"]
+
+
 # ------------------------------------------------------- the tick gate
 
 def test_tick_gate_armed_passes(tmp_path):
