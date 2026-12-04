@@ -726,9 +726,10 @@ class TestFailOpen:
 
 # ------------------------------------------------------- chain contract
 
-def test_enforce_chain_contract_fails_without_a_chain(tmp_path):
-    """The verdict guard: a solo run with zero chains is a FAIL even when
-    the deliverable checker passed."""
+def test_enforce_chain_contract_requires_a_complete_chain(tmp_path):
+    """No chain, an open chain, or a stepless/unsettled chain is a FAIL
+    even when the deliverable checker passed; a terminal chain with a
+    step and settled credit passes."""
     import eval_loop_runner as lr
     ws = _bare_ws(tmp_path)
     res = lr.enforce_chain_contract({"verdict": "PASS", "failures": []}, ws)
@@ -737,6 +738,21 @@ def test_enforce_chain_contract_fails_without_a_chain(tmp_path):
     rc.open(ws, claim="C-001", method_family="aes-kdf",
             action="dispatch", params=None, dispatch_id="d-1",
             agent="kunglao-worker")
+    assert lr.enforce_chain_contract(
+        {"verdict": "PASS", "failures": []}, ws)["verdict"] == "FAIL"
+    assert rc.append_step(ws, "rl-1", {"step_id": "st-1"}) is True
+    rl.record(ws, kind="round_credit", anchor="C-001", signals=[
+        {"type": "round_credit_signal", "source": "scalar_settlement",
+         "value": {"credited": 0, "demoted": 0, "waste": 0.0},
+         "ts": "2026-12-01T00:00:00Z"}])
+    rl.settle(ws, "round_credit/C-001", {
+        "reward": 2.01, "band": "SETTLED_GREEN",
+        "rule_id": "ladder-test",
+        "reward_rail": rl.REWARD_RAIL_PROVENANCE,
+        "credit_units": 2.01,
+        "evidence_refs": ["creator:C-001"], "credited": [],
+        "demoted": [], "waste": 0.0, "round": 1, "untraced": []})
+    assert rc.close(ws, "rl-1", "solved") is True
     assert lr.enforce_chain_contract(
         {"verdict": "PASS", "failures": []}, ws)["verdict"] == "PASS"
 

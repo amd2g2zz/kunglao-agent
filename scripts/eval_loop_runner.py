@@ -961,26 +961,39 @@ def chain_contract_block() -> str:
 
 
 def enforce_chain_contract(res: dict, ws: Path) -> dict:
-    """The verdict guard behind the prompt contract: no rollout chain in
-    the workspace means the loop decision was never executed — the row
-    is a FAIL regardless of the deliverable checker."""
+    """The verdict guard behind the prompt contract: a rollout chain must
+    exist AND be complete — terminal (not open), carrying at least one
+    executed step, and (solved/failed) a settled credit reference. An
+    open or stepless chain means the loop decision was not faithfully
+    executed; the row is a FAIL regardless of the deliverable checker."""
     from rlvr import rollout_chain
-    if rollout_chain.chains(Path(ws)):
+    chains = rollout_chain.chains(Path(ws))
+    complete = [
+        c for c in chains
+        if str(c.get("status") or "open") != "open"
+        and (c.get("steps") or [])
+        and (str(c.get("status")) == "censored"
+             or (c.get("terminal") or {}).get("credit_ref"))]
+    if complete:
         return res
     out = dict(res)
     out["verdict"] = "FAIL"
+    detail = ("no rollout chain" if not chains
+              else "rollout chain not complete (open / no step / unsettled)")
     out["failures"] = list(res.get("failures") or []) + [{
-        "code": "CHAIN_CONTRACT",
-        "detail": "no rollout chain — the loop chain decision was not executed"}]
+        "code": "CHAIN_CONTRACT", "detail": detail}]
     return out
 
 
 def _chain_contract_guard(res: dict, ws: Path, arm: str) -> dict:
-    """Apply the chain-contract verdict on the loop arm (the cc arms have
-    no loop by design; one call site keeps run_loop_task's complexity
-    flat)."""
+    """The loop arm runs ONE final settle pass (closing every terminal
+    claim's chain with its credit) and then applies the chain-contract
+    verdict. The cc arms have no loop by design; one call site keeps
+    run_loop_task's complexity flat."""
     if arm != ARM:
         return res
+    from settle_round_credit import run as _settle
+    _settle(Path(ws))
     return enforce_chain_contract(res, ws)
 
 
