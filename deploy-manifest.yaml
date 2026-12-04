@@ -1595,7 +1595,7 @@ files:
   - src: scripts/rlvr/production_terminal.py
     dest: .claude/scripts/rlvr/production_terminal.py
     kind: scaffold
-    sha256: d242d16533a21805751ebaf183d86291476f81b95a5a9f7e9409dab057f6b7cd
+    sha256: b181601f6e7cae02febf849f712e3c99ae0deb56a5230b48f2dd04dd0b0aea42
   - src: scripts/rlvr/prompt_templates.py
     dest: .claude/scripts/rlvr/prompt_templates.py
     kind: scaffold

@@ -726,6 +726,39 @@ class TestFailOpen:
 
 # ------------------------------------------------------- chain contract
 
+def test_production_terminal_requires_an_executed_chain(tmp_path):
+    """The Stop gate blocks completion when a chain decision is recorded
+    but no complete rollout chain exists; a complete+settled chain
+    clears it."""
+    from rlvr import production_terminal as pt
+    ws = _bare_ws(tmp_path)
+    pt._require_chain_contract(ws)  # no decision row -> no requirement
+    logs = ws / "runs" / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / "kunglao-2026-12-05.jsonl").write_text(
+        '{"action":"chain_decision","actor":"event_loop","detail":"{}"}\n',
+        encoding="utf-8")
+    with pytest.raises(pt.SettlementIncomplete):
+        pt._require_chain_contract(ws)
+    rc.open(ws, claim="C-001", method_family="aes-kdf",
+            action="dispatch", params=None, dispatch_id="d-1",
+            agent="kunglao-worker")
+    assert rc.append_step(ws, "rl-1", {"step_id": "st-1"}) is True
+    rl.record(ws, kind="round_credit", anchor="C-001", signals=[
+        {"type": "round_credit_signal", "source": "scalar_settlement",
+         "value": {"credited": 0, "demoted": 0, "waste": 0.0},
+         "ts": "2026-12-01T00:00:00Z"}])
+    rl.settle(ws, "round_credit/C-001", {
+        "reward": 2.01, "band": "SETTLED_GREEN",
+        "rule_id": "ladder-test",
+        "reward_rail": rl.REWARD_RAIL_PROVENANCE,
+        "credit_units": 2.01,
+        "evidence_refs": ["creator:C-001"], "credited": [],
+        "demoted": [], "waste": 0.0, "round": 1, "untraced": []})
+    assert rc.close(ws, "rl-1", "solved") is True
+    pt._require_chain_contract(ws)  # complete chain -> no raise
+
+
 def test_enforce_chain_contract_requires_a_complete_chain(tmp_path):
     """No chain, an open chain, or a stepless/unsettled chain is a FAIL
     even when the deliverable checker passed; a terminal chain with a

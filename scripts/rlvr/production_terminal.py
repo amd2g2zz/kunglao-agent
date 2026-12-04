@@ -144,6 +144,44 @@ def _exclusive(path: Path):
             raise OSError("production terminal: unsupported process lock platform")
 
 
+def _has_chain_decision(ws: Path) -> bool:
+    """A recorded loop chain decision (the decision product). An
+    unreadable ledger reads as no decision — never a fabricated block."""
+    logs = Path(ws) / "runs" / "logs"
+    try:
+        for p in sorted(logs.glob("kunglao-*.jsonl")):
+            if '"chain_decision"' in p.read_text(encoding="utf-8",
+                                                 errors="replace"):
+                return True
+    except OSError:
+        return False
+    return False
+
+
+def _require_chain_contract(ws: Path) -> None:
+    """The rollout chain is the unit of work: a recorded chain decision
+    must have been EXECUTED. Completion requires at least one complete
+    chain — terminal (not open), at least one executed step, and (for
+    solved/failed) a settled round_credit row in the consolidated
+    ledger. No recorded decision = no requirement."""
+    if not _has_chain_decision(ws):
+        return
+    from rlvr import rollout_chain
+    chains = rollout_chain.chains(Path(ws))
+    complete = [
+        c for c in chains
+        if str(c.get("status") or "open") != "open"
+        and (c.get("steps") or [])
+        and (str(c.get("status")) == "censored"
+             or rollout_chain._settled_credit(
+                 Path(ws), str(c.get("claim") or "")) is not None)]
+    if not complete:
+        raise SettlementIncomplete(
+            "CHAIN_UNEXECUTED: a chain_decision is recorded but no rollout "
+            "chain is complete — dispatch the decision's claim+family, let "
+            "the chain reach terminal, then settle")
+
+
 def settle_stop(ws) -> dict:
     """Called only after every Stop gate passed; replay any unfinished intent."""
     ws = Path(ws)
@@ -175,6 +213,7 @@ def settle_stop(ws) -> dict:
                 ws, credit.get("case_revocations_unavailable"))
             _require_learning_seals(ws, bound)
             _require_dispatch_credit(ws, bound)
+            _require_chain_contract(ws)
             if ledger.pending_settlement(ws):
                 raise RuntimeError("rollout settlement remains pending")
             episode = episode_pool.episode_path(ws, bound["mission"])
