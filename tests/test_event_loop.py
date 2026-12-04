@@ -744,10 +744,10 @@ def test_fire_once_rename_keeps_rearm_honest(tmp_path):
 
 def test_a16_mechanism_pass_runs_on_settle_beat(tmp_path, monkeypatch):
     """A16: the registry-driven mechanism pass rides the worker/settle
-    beat via to_thread (GATED by KUNGLAO_MECH_PASS_ON_BEAT, default OFF).
+    beat via to_thread (KUNGLAO_MECH_PASS_ON_BEAT, default ON).
     Pin: switch ON -> the beat invokes run_due (the durable receipt is
-    the mechanisms state file); switch OFF (default) -> no pass, no
-    state file — CI never pays the subprocess tax."""
+    the mechanisms state file); an explicit OFF opts out -> no pass, no
+    state file (a harness may skip the subprocess tax)."""
     import json as _json
     import mechanism_scheduler as _ms
     ws = _ws(tmp_path, claims=1)
@@ -777,7 +777,7 @@ def test_a16_mechanism_pass_runs_on_settle_beat(tmp_path, monkeypatch):
     assert calls, "switch ON: the beat must invoke run_due"
     assert (ws / "runs" / ".mechanisms-state.json").is_file()
 
-    # switch OFF (default): no pass, no state file, no subprocess tax
+    # explicit OFF: no pass, no state file, no subprocess tax
     ws2 = _ws(tmp_path / "off", claims=1)
     event_loop.register_listener(ws2, session="a16-off")
     event_loop.emit(ws2, "settle.appended", {"row": {"claim": "C-001",

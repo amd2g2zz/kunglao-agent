@@ -1831,9 +1831,10 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
         # the beat faces ride worker/settle (event-driven, never a timer)
         _settle_beat_faces(ws, state)
         # A16: the registry-driven mechanism pass rides the same beat —
-        # GATED by KUNGLAO_MECH_PASS_ON_BEAT (default OFF: subprocess
-        # runners wall-clock double the beat; CI never pays the tax,
-        # real deployments opt in explicitly via the switch)
+        # default ON: the registered mechanisms ARE production behavior.
+        # Subprocess runners wall-clock double the beat, so a harness may
+        # set an exact 0 where that cost is prohibitive (explicit opt-out,
+        # never the shipped default).
         import runtime_switches
         if runtime_switches.get_bool("KUNGLAO_MECH_PASS_ON_BEAT"):
             try:
