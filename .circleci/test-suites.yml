@@ -1,0 +1,28 @@
+# Smarter Testing suite (onboarded per the circleci-smarter-testing-onboarding
+# skill): atoms = test FILES under tests/ (the splitter's currency; pytest.ini
+# testpaths=tests pins the dir — this repo keeps tests/ flat).
+#
+# The fast tier (tests/_tiers.py FAST_MODULES) is excluded at discovery:
+# those files yield zero tests under this leg's `-m "not fast"` gate, and a
+# timing-split node holding only fast files would exit pytest-5 as a false
+# red. tests/_tiers.py is the single source of truth — no registry duplicated
+# here. The 4 slow-tier files stay in: the integration leg never skips them.
+#
+# Free features this unlocks: timing-based static splitting (with job
+# parallelism), rerun-failed-only, and test uploads (store-test-results —
+# in place of a store_test_results step; never both).
+---
+name: integration
+discover: uv run python -c "import sys,pathlib; sys.path.insert(0,'tests'); from _tiers import FAST_MODULES; print('\n'.join(str(p) for p in sorted(pathlib.Path('tests').glob('test_*.py')) if p.stem not in FAST_MODULES))"
+# The Actions integration leg's portable subset, mirrored (see
+# .github/workflows/release-check.yml integration step): marker gate, xdist
+# within the node, the host-toolchain module (tests/test_eval_native_332.py)
+# stays on the self-hosted leg. junit_family=legacy keeps per-case `file`
+# attributes — the tests tab and timing data read them. No --cov here: this
+# leg's coverage was never uploaded anywhere (observation-only per #463 and
+# the floor gate lives on the Actions leg).
+run: uv run pytest --disable-pytest-warnings --no-header --quiet --tb=short --override-ini=junit_family=legacy -m "not fast" -n auto --dist loadgroup --deselect tests/test_eval_native_332.py --junit-xml="<< outputs.junit >>" << test.atoms >>
+outputs:
+  junit: test-reports/junit.xml
+options:
+  store-test-results: true
