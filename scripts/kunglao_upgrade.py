@@ -862,6 +862,76 @@ def migrate_to_0_1_6(ws: Path, dry: bool) -> list[str]:
     ]
 
 
+def _item_heartbeat_retire_report(ws: Path, dry: bool) -> str:
+    """0.1.6-rc4: loud retirement report for the demolished heartbeat
+    topology (#1130/#1129 — event-wakeup is the only monitoring face).
+
+    REPORT-ONLY by design: every face it inspects is either an
+    iron-rule dir (runs/) or host state outside the workspace
+    (crontab), neither of which a migration may mutate. The deployed
+    script copies themselves (heartbeat_tick.py, loop_scheduler.py,
+    the cron wrapper) are removed by the deployed-refresh orphan prune
+    — manifest-unknown after the demolition.
+    """
+    if dry:
+        return "heartbeat_retire_report(dry)"
+    notes: list[str] = []
+    for name in (".heartbeat.json", ".cadence-advice.json"):
+        f = ws / "runs" / name
+        if f.exists():
+            notes.append(f"{name} frozen (legacy read; the topology that "
+                         "wrote it is retired)")
+    import subprocess  # noqa: PLC0415 — lazy leaf import
+    try:
+        crontab = subprocess.run(["crontab", "-l"], capture_output=True,
+                                 text=True, timeout=10)
+        hits = [ln for ln in crontab.stdout.splitlines()
+                if "heartbeat_tick" in ln or "loop_scheduler" in ln]
+    except (OSError, subprocess.SubprocessError):
+        hits = []
+    for ln in hits:
+        notes.append(f"host cron still armed: {ln.strip()[:120]}")
+    if notes:
+        _warn("kunglao-upgrade: heartbeat topology retired — action "
+              "needed on these faces (upgrade never touches them)",
+              "; ".join(notes), "heartbeat_retire", ws)
+        return f"heartbeat_retire_report({len(notes)} findings — loud)"
+    return "heartbeat_retire_report(clean)"
+
+
+def migrate_to_0_1_6_rc4(ws: Path, dry: bool) -> list[str]:
+    """0.1.6-rc3 -> 0.1.6-rc4: the heartbeat-topology retirement sweep.
+
+    The #1129/#1130 wave demolished the heartbeat topology — the
+    MDP-step event loop replaces it; event-wakeup is the only
+    monitoring face. An rc3 workspace carries three faces of the old
+    topology this sweep retires:
+
+      - deployed heartbeat-chain scripts — removed by the
+        deployed-refresh orphan prune (manifest-unknown now)
+      - frozen runtime state under runs/ — DETECTED AND REPORTED, never
+        deleted (runs/ is an iron-rule dir)
+      - a possibly-live host cron pointing at the deleted wrapper —
+        crontab-scanned and reported loud
+
+    Plus the standard refresh set (hooks rewire to the event-wakeup
+    wiring, manifest-driven deploy copy, agents, metadata, ledger,
+    toolchain, venv, staleness). rc3 -> rc4 is therefore NOT a pure
+    re-stamp: workspace-facing runtime surfaces changed this cycle.
+    """
+    return [
+        _item_heartbeat_retire_report(ws, dry),  # loud retire report
+        _item_hooks_rewire(ws, dry),
+        _item_deployed_refresh(ws, dry),         # prunes the dead scripts
+        _item_agents_refresh(ws, dry),
+        _item_agent_metadata_seed(ws, dry),
+        _item_env_manifest_refresh(ws, dry),
+        _item_toolchain_manifest(ws, dry),
+        _item_uv_sync(ws, dry),
+        _item_skill_staleness_check(ws, dry),
+    ]
+
+
 # Linear registry: version-SPECIFIC repairs only. The frame/stamp carry
 # (G3 merge + G4-gated quiet stamp) used to be a per-release boilerplate
 # entry; it is now the planner's universal terminal step (see
@@ -873,6 +943,7 @@ def migrate_to_0_1_6(ws: Path, dry: bool) -> list[str]:
 MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("0.1.3", migrate_to_0_1_3),
     ("0.1.4", migrate_to_0_1_4),   # #755 deploy-surface completion (T6)
+    ("0.1.6-rc4", migrate_to_0_1_6_rc4),  # heartbeat-topology retirement
     ("0.1.6", migrate_to_0_1_6),   # 0.1.6 release sweep (deploy refresh)
 ]
 
@@ -897,8 +968,10 @@ def _plan_migrations(origin_key: tuple[int, ...],
     carry tail — no registry entry required for that, at any release."""
     origin_rank = _release_rank(origin_key)
     plan = [(v, fn) for v, fn in MIGRATIONS if _vkey(v) > origin_rank]
-    # the carry tail gates on the STRICT key: an rc bump (0.1.6-rc1 ->
-    # 0.1.6-rc2, or rc -> final) is a pure re-stamp, no steps replay.
+    # the carry tail gates on the STRICT key. An rc bump is a pure
+    # re-stamp ONLY while no registry entry sits between the ranks —
+    # 0.1.6-rc4 registered a repair (heartbeat-topology retirement), so
+    # rc3 -> rc4 replays it; rc4 -> 0.1.6 final is then the pure re-stamp.
     if _vkey(target) > origin_key:
         plan.append((target, _carry_tail))
     return plan

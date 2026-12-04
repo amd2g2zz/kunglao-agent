@@ -6,6 +6,91 @@ versioning follows PEP 440. The internal iteration markers (v1.9.0–v1.9.38)
 used before v0.1 are development-era labels, folded into the v0.1 first
 release (see the mapping table at the end).
 
+## [0.1.6-rc4] - 2026-12-04
+
+Release candidate four: the event-loop rebuild — the heartbeat topology
+demolished and replaced by the MDP-step loop, the chain-boundary
+planner, the growth loop on the digest line, the unified wake chain,
+the rollout wave, and the consolidated ledger. The known-issues list
+ships in the GitHub Release notes.
+
+### Added
+
+- **The event loop v3 (#1130)**: the loop body is an MDP step — events
+  only update state, dispatch flows solely from the Thompson policy
+  step, terminal is the only stop; the chain-boundary planner handler
+  closes the detect-announce-act gap; the A8-A11 deviation detector
+  lattice (spine-liveness three-zero assertion, repeat signature,
+  spend-vs-yield, plan drift) fails loud on drift.
+- **Recoverable negative knowledge (#1130)**: N1-N5 suppression —
+  context-conditional negative pools, 30-day decay, the exploration
+  floor, and positive-evidence restoration; a suppressed path is a
+  reversible bet, not a permanent block.
+- **The growth loop (#1106)**: `mint.claim` / `mint.oracle` /
+  `negative.recorded` events land in the loop stream and render on the
+  RL digest line's growth segment; the oracle client producer and the
+  mock-layer chain smoke (chain.terminal → planner → mint → digest).
+- **The unified wake chain (#1086)**: the wake gate registered as a
+  gate (not a prompt), the OS-cron wrapper, every BUS B kind mapped
+  onto a BUS A wake class, and cheap mechanisms running in the
+  zero-LLM gate pass.
+- **The rollout wave (#1005)**: the rollout chain (one subagent
+  session, one chain id), the learnable per-family rollout sub-skill,
+  rollout prompt templates, the mock round harness as the release
+  gate's instrument, the judge capped bonus (extra credit only for
+  new, directed progress), and the HUD statusline + TUI chain
+  dashboard.
+- **The consolidated ledger (#1004)**: the settlement, telemetry, and
+  knowledge families moved onto the consolidated registry; the #420
+  adapter shims retired with the legacy surfaces.
+- **Session-scope receipts (#1094)**: `bench_tokens` folds the whole
+  session; the per-tick summary row joins the causal chain.
+- **Loop gauges (#1074)**: the signal-arrival report — a read-only
+  gauge of the learning loop; one capability report per eval sample;
+  loop-arm multi-rollout with consumed (unit, round) seed anchors and
+  `KUNGLAO_SCHEDULER=uniform` wired into production sampling (#1005).
+- **The GC harvesters (#1091)**: gc-harness relocated under `devkit/`,
+  keep-alive witness sets binding per symbol to the dispatch face, and
+  the Gate 7 portability sub-check on the two unguarded axes.
+- **The dev standard (#1082)**: the serial handoff chain spec and the
+  chain-state reader reconciling closeout acceptance (#1083).
+- **Project-scoped deployment (#1002)**: skill deployment scoped to
+  the project with the workspace runtime root.
+
+### Changed
+
+- **SUPERSEDES the heartbeat topology (#1130)**: the 2026-11 cron
+  heartbeat ruling is superseded by the event-wakeup topology as the
+  only monitoring face — the MDP-step loop replaces heartbeat-driven
+  polling; the mechanism pass rides settle beats gated behind
+  `KUNGLAO_MECH_PASS_ON_BEAT` (default off, budget pending).
+- **The third capacity tier (#1133)**: CircleCI Smarter Testing —
+  `circleci testsuite run` replaces the raw integration step with
+  4-node timing-based splitting, failed-only reruns, test uploads, and
+  the uv wheel cache; release-check routes to GitHub-hosted runners
+  only.
+- **Unwired surfaces removed (#989)**: the distill stack that never
+  wired is retired; dead switches and stale facades swept.
+
+### Fixed
+
+- Terminal claims settle and sweep without a live session (#1104): the
+  real failure path settles in task/oracle-red (#1103); RL trajectory
+  surfaces frozen behind explicit refusals (#1105); the sweep no longer
+  needs the session (#1109) and oracle-red settles its own dead ends
+  (#1107).
+- Production terminal settlement authenticated (#1043): credit
+  recovered, and evidence-backed method pivots retained across
+  dispatch rounds (#1044).
+- Claim-keyed transitions admitted and the sampler calibrated (#1034):
+  ties reported, SNIPS rewards aligned with insufficient bootstrap
+  evidence reported (#1048), downstream use credit bound to checker
+  completion (#1072).
+- Learning stores kept inside their own workspaces (#1005): the
+  learning seal provisioned at init, concurrent posterior and knowledge
+  updates preserved, the case amendment made transactional with
+  revocation retries.
+
 ## [0.1.6-rc3] - 2026-11-05
 
 Release candidate three: the post-rc2 development wave — the RL v2/v3
