@@ -741,6 +741,12 @@ def test_enforce_chain_contract_requires_a_complete_chain(tmp_path):
     assert lr.enforce_chain_contract(
         {"verdict": "PASS", "failures": []}, ws)["verdict"] == "FAIL"
     assert rc.append_step(ws, "rl-1", {"step_id": "st-1"}) is True
+    # the chain closes BEFORE the settle row lands: the close row carries
+    # no credit reference yet — the guard must read the ledgers, not the
+    # close row, and still refuse the unsettled state
+    assert rc.close(ws, "rl-1", "solved") is True
+    assert lr.enforce_chain_contract(
+        {"verdict": "PASS", "failures": []}, ws)["verdict"] == "FAIL"
     rl.record(ws, kind="round_credit", anchor="C-001", signals=[
         {"type": "round_credit_signal", "source": "scalar_settlement",
          "value": {"credited": 0, "demoted": 0, "waste": 0.0},
@@ -752,7 +758,6 @@ def test_enforce_chain_contract_requires_a_complete_chain(tmp_path):
         "credit_units": 2.01,
         "evidence_refs": ["creator:C-001"], "credited": [],
         "demoted": [], "waste": 0.0, "round": 1, "untraced": []})
-    assert rc.close(ws, "rl-1", "solved") is True
     assert lr.enforce_chain_contract(
         {"verdict": "PASS", "failures": []}, ws)["verdict"] == "PASS"
 

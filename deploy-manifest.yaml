@@ -503,7 +503,7 @@ files:
   - src: scripts/eval_loop_runner.py
     dest: .claude/scripts/eval_loop_runner.py
     kind: scaffold
-    sha256: 29b7dce191ed43d00b2aebfa80e229773cebab545a1d870f4de32bfd2b9cd518
+    sha256: d60ddcf70ba9e0032f3bf4f6b274022ca342256a7d4182c52ef3361e16a90c3c
   - src: scripts/eval_matrix_report.py
     dest: .claude/scripts/eval_matrix_report.py
     kind: scaffold

@@ -963,17 +963,25 @@ def chain_contract_block() -> str:
 def enforce_chain_contract(res: dict, ws: Path) -> dict:
     """The verdict guard behind the prompt contract: a rollout chain must
     exist AND be complete — terminal (not open), carrying at least one
-    executed step, and (solved/failed) a settled credit reference. An
-    open or stepless chain means the loop decision was not faithfully
-    executed; the row is a FAIL regardless of the deliverable checker."""
+    executed step, and (solved/failed) SETTLED. Settlement is read from
+    the ledger (the claim's settled round_credit row), not from the
+    close row's embedded reference: the settle pass may land after the
+    close, and the ledger is the truth. An open or stepless chain means
+    the loop decision was not faithfully executed; the row is a FAIL
+    regardless of the deliverable checker."""
     from rlvr import rollout_chain
     chains = rollout_chain.chains(Path(ws))
-    complete = [
-        c for c in chains
-        if str(c.get("status") or "open") != "open"
-        and (c.get("steps") or [])
-        and (str(c.get("status")) == "censored"
-             or (c.get("terminal") or {}).get("credit_ref"))]
+
+    def _settled(chain: dict) -> bool:
+        if str(chain.get("status")) == "censored":
+            return True  # a censored terminal is a legitimate settle
+        claim = str(chain.get("claim") or "")
+        return bool(claim) and rollout_chain._settled_credit(
+            Path(ws), claim) is not None
+
+    complete = [c for c in chains
+                if str(c.get("status") or "open") != "open"
+                and (c.get("steps") or []) and _settled(c)]
     if complete:
         return res
     out = dict(res)
