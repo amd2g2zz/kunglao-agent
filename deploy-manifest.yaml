@@ -555,7 +555,7 @@ files:
   - src: scripts/event_loop.py
     dest: .claude/scripts/event_loop.py
     kind: scaffold
-    sha256: 9a16b955aa88d11b618010a43b28a5158da15579fbd0e816fdaf83f99c72cf33
+    sha256: 8f19541e9130f59d35c4563a236aa136d52112c347142caedd87a92c86d822ca
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
@@ -1743,7 +1743,7 @@ files:
   - src: scripts/silent_except_baseline.yaml
     dest: .claude/scripts/silent_except_baseline.yaml
     kind: scaffold
-    sha256: d847edee1d36a426d6e9b04eb35ea513246492bc1d3049f54a347a86e278c872
+    sha256: c07a50bb6c42e13458c31426aef2ffe41a061f206a80d620ea881aceee882877
   - src: scripts/tool_tiers.yaml
     dest: .claude/scripts/tool_tiers.yaml
     kind: scaffold

@@ -738,6 +738,9 @@ def worker_reap_scan(ws: Path | str, *,
     token, zero LLM judgment. Event-driven: run_loop calls this on
     worker/settle beats, never a timer."""
     import datetime as _dt
+    from _scriptlib import make_warn
+
+    warn = make_warn("event_loop")
     if tolerance_min is None:
         import runtime_switches
         tolerance_min = runtime_switches.get_int(
@@ -755,7 +758,11 @@ def worker_reap_scan(ws: Path | str, *,
         try:
             status = parse(p_file.read_text(encoding="utf-8",
                                             errors="replace"))
-        except Exception:  # noqa: BLE001 — unreadable = skip this file
+        except Exception as exc:  # loud skip: an unreadable status file is
+            # an anomaly the cockpit must see, never a silent omission
+            warn("reap_scan",
+                 f"unreadable worker status {p_file.name}: "
+                 f"{type(exc).__name__}: {exc}")
             continue
         if status != "in-progress":
             continue
@@ -799,7 +806,11 @@ def smoke_three_zero_plus_artifacts(ws: Path | str) -> dict:
             if row.get("kind") == "monitor.stale" and row.get("consumed_by"):
                 monitor_stale_consumed = True
     except (OSError, ValueError):
-        pass
+        # loud: an unreadable registry reads as all-zero -> the spine-dead
+        # raise below is the failure; the cause is never swallowed
+        from _scriptlib import make_warn
+        make_warn("event_loop")("spine_liveness",
+                                "registry unreadable: treating all-zero")
     return {"dispatch_gt_0": dispatch_gt_0,
             "credit_banked_gt_0": credit_banked_gt_0,
             "monitor_stale_consumed": monitor_stale_consumed,
@@ -1120,6 +1131,10 @@ def _experience_rows(ws: Path) -> list[dict]:
         try:
             obj = json.loads(ln)
         except ValueError:
+            # loud: a torn ledger line is an anomaly, never a silent drop
+            from _scriptlib import make_warn
+            make_warn("event_loop")("experience_rows",
+                                    f"torn ledger line skipped: {ln[:60]}")
             continue
         if isinstance(obj, dict):
             rows.append(obj)
