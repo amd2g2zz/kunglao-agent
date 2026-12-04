@@ -966,9 +966,14 @@ def enforce_chain_contract(res: dict, ws: Path) -> dict:
     executed step, and (solved/failed) SETTLED. Settlement is read from
     the ledger (the claim's settled round_credit row), not from the
     close row's embedded reference: the settle pass may land after the
-    close, and the ledger is the truth. An open or stepless chain means
+    close, and the ledger is the truth. Harness SKIP/REFUSED rows are
+    not measurements and stand untouched (a sandbox/init failure is a
+    harness class, never a chain-contract failure). An open or stepless
+    chain means
     the loop decision was not faithfully executed; the row is a FAIL
     regardless of the deliverable checker."""
+    if str(res.get("verdict") or "") not in ("PASS", "FAIL"):
+        return res
     from rlvr import rollout_chain
     chains = rollout_chain.chains(Path(ws))
 

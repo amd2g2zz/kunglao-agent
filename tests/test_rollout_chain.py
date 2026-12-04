@@ -792,6 +792,17 @@ def test_production_terminal_requires_an_executed_chain(tmp_path):
     pt._require_chain_contract(ws)  # complete chain -> no raise
 
 
+def test_enforce_chain_contract_leaves_harness_skips_alone(tmp_path):
+    """A harness SKIP (sandbox/init refusal) is not a measurement; the
+    chain contract must not rewrite it into FAIL."""
+    import eval_loop_runner as lr
+    ws = _bare_ws(tmp_path)
+    res = lr.enforce_chain_contract(
+        {"verdict": "SKIP", "failures": [{"code": "TICK_GATE"}]}, ws)
+    assert res["verdict"] == "SKIP"
+    assert res["failures"] == [{"code": "TICK_GATE"}]
+
+
 def test_enforce_chain_contract_requires_a_complete_chain(tmp_path):
     """No chain, an open chain, or a stepless/unsettled chain is a FAIL
     even when the deliverable checker passed; a terminal chain with a
