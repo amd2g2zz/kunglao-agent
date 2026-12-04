@@ -783,7 +783,7 @@ files:
   - src: scripts/kunglao_upgrade.py
     dest: .claude/scripts/kunglao_upgrade.py
     kind: scaffold
-    sha256: cef4fbdaa831f1e7391f747acab5800c7d2cad0a63298bc122ae4bf3abab3886
+    sha256: 14ff0f3721cbbd20baf76b3ab5f7117c5ccc06b67bd9f8b25d580a9f9652ffe8
   - src: scripts/kunglao_verify.py
     dest: .claude/scripts/kunglao_verify.py
     kind: scaffold

@@ -863,15 +863,17 @@ def migrate_to_0_1_6(ws: Path, dry: bool) -> list[str]:
 
 
 def _item_heartbeat_retire_report(ws: Path, dry: bool) -> str:
-    """0.1.6-rc4: loud retirement report for the demolished heartbeat
-    topology (#1130/#1129 — event-wakeup is the only monitoring face).
+    """The heartbeat-topology retirement report (#1130/#1129 — event-
+    wakeup is the only monitoring face). Rides the universal carry tail:
+    rc3-era workspaces upgrading past rc4 carry frozen heartbeat state
+    and possibly an armed host cron; post-rc4 workspaces report clean.
 
     REPORT-ONLY by design: every face it inspects is either an
     iron-rule dir (runs/) or host state outside the workspace
     (crontab), neither of which a migration may mutate. The deployed
     script copies themselves (heartbeat_tick.py, loop_scheduler.py,
-    the cron wrapper) are removed by the deployed-refresh orphan prune
-    — manifest-unknown after the demolition.
+    the cron wrapper) are pruned by the session-boot deploy refresh —
+    manifest-unknown after the demolition.
     """
     if dry:
         return "heartbeat_retire_report(dry)"
@@ -899,39 +901,6 @@ def _item_heartbeat_retire_report(ws: Path, dry: bool) -> str:
     return "heartbeat_retire_report(clean)"
 
 
-def migrate_to_0_1_6_rc4(ws: Path, dry: bool) -> list[str]:
-    """0.1.6-rc3 -> 0.1.6-rc4: the heartbeat-topology retirement sweep.
-
-    The #1129/#1130 wave demolished the heartbeat topology — the
-    MDP-step event loop replaces it; event-wakeup is the only
-    monitoring face. An rc3 workspace carries three faces of the old
-    topology this sweep retires:
-
-      - deployed heartbeat-chain scripts — removed by the
-        deployed-refresh orphan prune (manifest-unknown now)
-      - frozen runtime state under runs/ — DETECTED AND REPORTED, never
-        deleted (runs/ is an iron-rule dir)
-      - a possibly-live host cron pointing at the deleted wrapper —
-        crontab-scanned and reported loud
-
-    Plus the standard refresh set (hooks rewire to the event-wakeup
-    wiring, manifest-driven deploy copy, agents, metadata, ledger,
-    toolchain, venv, staleness). rc3 -> rc4 is therefore NOT a pure
-    re-stamp: workspace-facing runtime surfaces changed this cycle.
-    """
-    return [
-        _item_heartbeat_retire_report(ws, dry),  # loud retire report
-        _item_hooks_rewire(ws, dry),
-        _item_deployed_refresh(ws, dry),         # prunes the dead scripts
-        _item_agents_refresh(ws, dry),
-        _item_agent_metadata_seed(ws, dry),
-        _item_env_manifest_refresh(ws, dry),
-        _item_toolchain_manifest(ws, dry),
-        _item_uv_sync(ws, dry),
-        _item_skill_staleness_check(ws, dry),
-    ]
-
-
 # Linear registry: version-SPECIFIC repairs only. The frame/stamp carry
 # (G3 merge + G4-gated quiet stamp) used to be a per-release boilerplate
 # entry; it is now the planner's universal terminal step (see
@@ -940,22 +909,34 @@ def migrate_to_0_1_6_rc4(ws: Path, dry: bool) -> list[str]:
 # planner ported from the release lineage — at 0.1.5.post1 the
 # previous-release workspace equals the last registry entry, so a
 # registry-only plan could no longer carry the stamp face.)
+# rc bumps register NO entries: an rc workspace ranks to its base
+# (MIGRATIONS ids are release-lineage step names), so an rc-keyed entry
+# would skip the very rc origins it targets — the rc4 heartbeat-retire
+# report rides the universal carry tail instead.
 MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("0.1.3", migrate_to_0_1_3),
     ("0.1.4", migrate_to_0_1_4),   # #755 deploy-surface completion (T6)
-    ("0.1.6-rc4", migrate_to_0_1_6_rc4),  # heartbeat-topology retirement
     ("0.1.6", migrate_to_0_1_6),   # 0.1.6 release sweep (deploy refresh)
 ]
 
 
 def _carry_tail(ws: Path, dry: bool) -> list[str]:
-    """The universal terminal carry: frame-currency (G3 merge;
-    refuses-and-warns on a stale body) followed by the G4-gated quiet
-    stamp. Planned as the tail for ANY behind workspace, so the stamp face
-    always rides the plan — the G4 tail gate trusts it."""
+    """The universal terminal carry, planned for ANY behind workspace:
+
+      - the heartbeat-topology retire report (#1130/#1129 demolition —
+        rc3-era workspaces carry frozen runs/.heartbeat.json state and
+        possibly an armed host cron; REPORT-ONLY: runs/ is an iron-rule
+        dir, the crontab is host state — neither is ever mutated. The
+        deployed script copies self-refresh at session boot via
+        hook_activation, so no deploy item belongs here.)
+      - frame-currency (G3 merge; refuses-and-warns on a stale body)
+      - the G4-gated quiet stamp.
+
+    The stamp face always rides the plan — the G4 tail gate trusts it."""
     return [
-        _item_claudemd_merge(ws, dry),                 # G3/T2/A3 carry
-        _item_template_stamp_refresh_quiet(ws, dry),   # G4-gated carry
+        _item_heartbeat_retire_report(ws, dry),   # standing retire report
+        _item_claudemd_merge(ws, dry),            # G3/T2/A3 carry
+        _item_template_stamp_refresh_quiet(ws, dry),  # G4-gated carry
     ]
 
 
@@ -968,10 +949,10 @@ def _plan_migrations(origin_key: tuple[int, ...],
     carry tail — no registry entry required for that, at any release."""
     origin_rank = _release_rank(origin_key)
     plan = [(v, fn) for v, fn in MIGRATIONS if _vkey(v) > origin_rank]
-    # the carry tail gates on the STRICT key. An rc bump is a pure
-    # re-stamp ONLY while no registry entry sits between the ranks —
-    # 0.1.6-rc4 registered a repair (heartbeat-topology retirement), so
-    # rc3 -> rc4 replays it; rc4 -> 0.1.6 final is then the pure re-stamp.
+    # the carry tail gates on the STRICT key: rc bumps carry no registry
+    # steps (rc origins rank to base — the ids are release-lineage step
+    # names), so an rc bump is a pure registry re-stamp; the tail itself
+    # carries the standing faces (retire report + frame + stamp).
     if _vkey(target) > origin_key:
         plan.append((target, _carry_tail))
     return plan

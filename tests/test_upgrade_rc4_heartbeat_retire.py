@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""tests/test_upgrade_rc4_heartbeat_retire.py — the 0.1.6-rc4 migration.
+"""tests/test_upgrade_rc4_heartbeat_retire.py — the rc4 retire report.
 
-Pins the heartbeat-topology retirement sweep (owner catch 2026-12-04:
+Pins the heartbeat-topology retirement face (owner catch 2026-12-04:
 the #1129/#1130 demolition changed workspace-facing runtime surfaces,
-so rc3 -> rc4 is NOT a pure re-stamp and the upgrade script must carry
-a version-specific repair):
+so an rc3 workspace upgrading past rc4 must be told about the retired
+faces):
 
-  1. the MIGRATIONS registry carries ("0.1.6-rc4", ...) ranked between
-     0.1.4 and 0.1.6 (rcN keys sort below the plain release);
-  2. an rc3-origin plan replays the rc4 entry — not just the carry tail;
-  3. the retire item is REPORT-ONLY on the runs/ faces: a frozen
-     runs/.heartbeat.json is detected and warned, never deleted (the
-     iron-rule dir is byte-invariant under this item);
+  1. the retire report rides the UNIVERSAL CARRY TAIL (not a registry
+     entry — rc origins rank to base, so an rc-keyed entry would skip
+     the very rc origins it targets; first CI run of PR #1134 caught
+     exactly that shape);
+  2. an rc3 -> rc4 plan is carry-tail-only and the tail's head IS the
+     retire report;
+  3. REPORT-ONLY on the runs/ faces: a frozen runs/.heartbeat.json is
+     detected and warned, never deleted (iron-rule dir byte-invariant);
   4. a clean workspace reports clean; an unreadable crontab never
      crashes the item.
 """
@@ -55,22 +57,30 @@ def up():
     return _load_upgrade()
 
 
-class TestRegistry:
-    def test_rc4_entry_sits_between_014_and_016(self, up):
+class TestRegistryAndTail:
+    def test_registry_carries_no_rc_entries(self, up):
         names = [v for v, _fn in up.MIGRATIONS]
-        assert "0.1.6-rc4" in names
-        assert names.index("0.1.4") < names.index("0.1.6-rc4") \
-            < names.index("0.1.6"), names
+        assert names == ["0.1.3", "0.1.4", "0.1.6"], names
 
-    def test_rc4_rank_sorts_below_the_plain_release(self, up):
-        assert up._vkey("0.1.6-rc4") < up._vkey("0.1.6")
-        assert up._vkey("0.1.4") < up._vkey("0.1.6-rc4")
+    def test_carry_tails_head_is_the_retire_report(self, up, tmp_path):
+        tail = up._carry_tail(tmp_path, dry=True)
+        assert tail[0] == "heartbeat_retire_report(dry)", tail
+        assert any(i.startswith("template_stamp_refresh")
+                   for i in tail), tail
 
-    def test_rc3_origin_replays_the_rc4_entry(self, up, tmp_path):
+    def test_rc3_to_rc4_plan_is_carry_only_and_reports(self, up,
+                                                       tmp_path):
         plan = up._plan_migrations(up._vkey("0.1.6-rc3"), "0.1.6-rc4")
-        planned = [v for v, _fn in plan]
-        assert "0.1.6-rc4" in planned, planned
-        assert "0.1.6-rc4" == planned[-1], planned  # carry tail after it
+        assert len(plan) == 1, plan  # the registry contributes nothing
+        version, fn = plan[0]
+        assert version == "0.1.6-rc4"
+        items = fn(tmp_path, dry=True)
+        assert items[0] == "heartbeat_retire_report(dry)", items
+
+    def test_pre_rc4_origin_also_gets_the_report(self, up, tmp_path):
+        plan = up._plan_migrations(up._vkey("0.1.5"), "0.1.6-rc4")
+        versions = [v for v, _fn in plan]
+        assert versions == ["0.1.6", "0.1.6-rc4"], versions
 
 
 class TestRetireReport:
@@ -111,9 +121,3 @@ class TestRetireReport:
         ws.mkdir()
         line = up._item_heartbeat_retire_report(ws, dry=False)
         assert line == "heartbeat_retire_report(clean)", line
-
-    def test_migration_list_leads_with_the_retire_report(self, up,
-                                                         tmp_path):
-        items = up.migrate_to_0_1_6_rc4(tmp_path, dry=True)
-        assert items[0] == "heartbeat_retire_report(dry)", items
-        assert len(items) >= 8, items
