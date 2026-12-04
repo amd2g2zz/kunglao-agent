@@ -722,3 +722,33 @@ class TestFailOpen:
         assert rc.close(ws, "rl-x", None) is False
         assert rc.chains(ws, status=None) == []
         assert rc.chains(None) == []
+
+
+# ------------------------------------------------------- chain contract
+
+def test_enforce_chain_contract_fails_without_a_chain(tmp_path):
+    """The verdict guard: a solo run with zero chains is a FAIL even when
+    the deliverable checker passed."""
+    import eval_loop_runner as lr
+    ws = _bare_ws(tmp_path)
+    res = lr.enforce_chain_contract({"verdict": "PASS", "failures": []}, ws)
+    assert res["verdict"] == "FAIL"
+    assert res["failures"][-1]["code"] == "CHAIN_CONTRACT"
+    rc.open(ws, claim="C-001", method_family="aes-kdf",
+            action="dispatch", params=None, dispatch_id="d-1",
+            agent="kunglao-worker")
+    assert lr.enforce_chain_contract(
+        {"verdict": "PASS", "failures": []}, ws)["verdict"] == "PASS"
+
+
+def test_chain_contract_block_is_a_mandatory_prompt_section():
+    import eval_loop_runner as lr
+    assert "CHAIN_CONTRACT (MANDATORY" in lr.CHAIN_CONTRACT_BLOCK
+    assert "chain_decision" in lr.CHAIN_CONTRACT_BLOCK
+    task = {"anchors": {"goal_verbatim": "g", "success_criterion": "s",
+                        "verification_method": "reproduction"},
+            "workspace_scaffold": {"files": [], "candidate_contract": "c"}}
+    prompt = lr.build_loop_prompt(
+        Path("."), task, "runs/deliverables/x",
+        include_t1_direct=False, chain_contract=True)
+    assert "CHAIN_CONTRACT (MANDATORY" in prompt

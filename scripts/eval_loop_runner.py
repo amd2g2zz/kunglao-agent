@@ -936,6 +936,58 @@ def run_session_guarded(workspace: Path, prompt: str, out: Path,
     return rec, drifted, restored
 
 
+# -------------------------------------------------------- chain contract
+#: The chain-contract switch: the loop's decision product is a rollout
+#: chain; when ON, the prompt mandates executing it and the verdict
+#: refuses a solo run with zero chains.
+CHAIN_CONTRACT_ENV = "KUNGLAO_CHAIN_CONTRACT"
+
+CHAIN_CONTRACT_BLOCK = (
+    "CHAIN_CONTRACT (MANDATORY — the rollout chain is the unit of work):\n"
+    "- The loop records ONE `chain_decision` row in this workspace's\n"
+    "  runs/logs/kunglao-*.jsonl (claim + method_family). That row IS your\n"
+    "  next task: dispatch that claim with that method_family through the\n"
+    "  kunglao dispatch envelope first, so runs/rollout-chains.jsonl gains\n"
+    "  an open chain.\n"
+    "- The chain must reach terminal: the dispatched session appends its\n"
+    "  step (SubagentStop) and the settle pass closes it (solved / failed /\n"
+    "  censored) with its credit.\n"
+    "- A deliverable written with zero rollout chains is recorded as a\n"
+    "  chain-contract failure: solo-only completion does not count.")
+
+
+def chain_contract_block() -> str:
+    return CHAIN_CONTRACT_BLOCK
+
+
+def _chain_contract_on() -> bool:
+    import runtime_switches
+    return runtime_switches.get_bool(CHAIN_CONTRACT_ENV)
+
+
+def enforce_chain_contract(res: dict, ws: Path) -> dict:
+    """The verdict guard behind the prompt contract: no rollout chain in
+    the workspace means the loop decision was never executed — the row
+    is a FAIL regardless of the deliverable checker."""
+    from rlvr import rollout_chain
+    if rollout_chain.chains(Path(ws)):
+        return res
+    out = dict(res)
+    out["verdict"] = "FAIL"
+    out["failures"] = list(res.get("failures") or []) + [{
+        "code": "CHAIN_CONTRACT",
+        "detail": "no rollout chain — the loop chain decision was not executed"}]
+    return out
+
+
+def _chain_contract_guard(res: dict, ws: Path, arm: str) -> dict:
+    """Apply the chain-contract verdict only on the loop arm with the
+    switch armed (one call site keeps run_loop_task's complexity flat)."""
+    if arm != ARM or not _chain_contract_on():
+        return res
+    return enforce_chain_contract(res, ws)
+
+
 # ---------------------------------------------------------- wall partition
 def wall_partition_block(wall_cap_s: float,
                          solo_fraction: float | None = None
@@ -1769,7 +1821,8 @@ def build_loop_prompt(task_dir: Path, task: dict, deliverable_rel: str,
                       include_t1_direct: bool = True,
                       probe_block: str = "",
                       playbook_block: str = "",
-                      plan_block: str | None = None) -> str:
+                      plan_block: str | None = None,
+                      chain_contract: bool = False) -> str:
     """The loop brief: the anchors verbatim + the candidate contract + the
     mandated deliverable path, plus the injected contract blocks.
 
@@ -1813,6 +1866,8 @@ def build_loop_prompt(task_dir: Path, task: dict, deliverable_rel: str,
         extras.append(playbook_block)
     if plan_block:
         extras.append(plan_block)
+    if chain_contract:
+        extras.append(chain_contract_block())
     if include_t1_direct:
         extras.append(T1_DIRECT_LINE)
     opening = (
@@ -2447,7 +2502,8 @@ def _init_task_face(tdir: Path, task: dict, out: Path, *, arm: str,
                                        solo_fraction=solo_fraction,
                                        layer_paths=layer_paths,
                                        probe_block=probe_block,
-                                       playbook_block=playbook_block)
+                                       playbook_block=playbook_block,
+                                       chain_contract=_chain_contract_on())
         return ws, prompt, None
     except RuntimeError as exc:
         # structured SKIP row, never a tier-wide crash: one unit's init
@@ -2612,6 +2668,8 @@ def run_loop_task(task_ref: str, out: Path, *, budget_usd: float
         # a redo that lands no gradeable candidate leaves the original
         # FAIL standing: SKIP must stay harness-only per the accounting
         # ruling, and the attempt still ended on a failing deliverable
+
+    res = _chain_contract_guard(res, ws, arm)
 
     _record_experience(ws, "terminal")  # 396 recording (fail-open)
 
