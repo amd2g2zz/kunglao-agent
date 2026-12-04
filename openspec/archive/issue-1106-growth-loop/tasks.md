@@ -38,4 +38,12 @@
       baseline-existing on clean dev, all 22 NEW triaged and closed
       (vocabulary registration, silent handlers, index regen, fixture
       adaptations); zero NEW failures vs the clean dev baseline
-- [ ] Reviewer gate + CI green (relay pipeline)
+- [x] Reviewer gate + CI green (relay pipeline): PR #1129 merged to dev
+      (merge 09019e43); the dev post-merge release-check run passed green.
+- [x] Closeout: the acceptance's "growth events visible in the RL
+      digest line" landed — `rl_digest` renders the growth segment
+      (`mint.claim` / `mint.oracle` / `negative.recorded` counts off
+      the loop registry) and re-arms on new growth events; the
+      mock-layer round demo lives in
+      `tests/test_growth_digest_smoke_1106.py` (the real chain-unit
+      smoke rides the rc4 smoke budget)
