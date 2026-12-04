@@ -50,6 +50,13 @@ jobs:
           command: |
             curl -fLSs https://raw.githubusercontent.com/CircleCI-Public/circleci-cli/main/install.sh | sudo bash
 
+      - run:
+          # the CLI ships without extensions (observed in CI run 55afbd9a:
+          # 4/4 nodes exited 6 at the suite step — "extension testsuite is
+          # not installed"); the registry download is SHA-256-verified
+          name: Install the testsuite extension
+          command: circleci extension install testsuite
+
       - restore_cache:
           keys:
             # lockfile-exact key + manual version prefix (the cache-optimization
