@@ -263,22 +263,3 @@ def test_stable_stamp_no_change(tmp_path):
 # 4: tick wiring — the watch has a mechanical caller
 # ---------------------------------------------------------------------------
 
-def test_tick_report_carries_verify_watch(tmp_path, monkeypatch):
-    import heartbeat_tick
-    ws = _ws(tmp_path)
-    _note(ws, "N-4.md", "passes")
-    calls = {}
-
-    def fake_run(script: str, ws_, *extra):
-        calls[script] = True
-        return {"rc": 0, "stdout": "{}", "stderr": ""}
-
-    monkeypatch.setattr(heartbeat_tick, "run", fake_run)
-    monkeypatch.setattr(sys, "argv", ["heartbeat_tick.py", str(ws)])
-    rc = heartbeat_tick.main()
-    assert rc == 0
-    assert "verify_status_watch.py" in calls, (
-        "the tick must invoke the watch — its only mechanical caller")
-    report = json.loads((ws / "runs" / ".heartbeat-tick.json").read_text(
-        encoding="utf-8"))
-    assert "verify_watch" in report

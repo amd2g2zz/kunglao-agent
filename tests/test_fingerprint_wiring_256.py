@@ -76,7 +76,9 @@ def _dispatch_payload(claim: str = "C-001", tools: str = "grep") -> dict:
     JSON brace once in this file's history."""
     envelope = json.dumps({"kunglao_dispatch": {
         "version": 1, "claim": claim, "tier": 1, "tools": [tools],
-        "agent": "w-test", "method_family": "static-decompile"}})
+        "agent": "w-test", "method_family": "static-decompile",
+        "action_type": "static_re", "context_recipe": "facts_snapshot",
+        "verification_mode": "replay", "control": "orchestrator"}})
     return {"tool_input": {
         "name": "w-test",
         "description": "",
@@ -109,6 +111,8 @@ def _completion_payload() -> dict:
 
 
 def _paths(ws: Path) -> dict:
+    import event_loop
+    event_loop.register_listener(ws, session="256-t")  # the gate face
     return {
         "workspace": str(ws),
         "state": ws / "analysis_state.txt",

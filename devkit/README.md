@@ -18,11 +18,13 @@ devkit/
 ├── pass_rate_metric.py       ← CI metric 提取
 ├── install_git_hooks.py      ← 把 githooks/ 部署到 .git/hooks/
 ├── chain_acceptance.py       ← #1079 链状态读侧校验器(closeout accepted 必带 merge_sha;触发点=下一链启动与每段「接」,非常驻)
-├── gc/                       ← 产物生命周期回收器(dev-only;四个 leg + _common.py + config.yaml,报告级默认)
-│   ├── config.yaml           ← 见证集与阈值(liveness_surfaces=派遣面,declaration_surfaces=登记面)
-│   ├── code_gc.py            ← 代码腐化扫描(模块级活性 + 符号级保活,ruff/GitNexus 作第三观察者)
-│   ├── spec_gc.py            ← openspec 变更生命周期
+├── gc/                       ← 产物生命周期回收器(dev-only;五个 leg + harvest 伞 + _common.py + config.yaml,报告级默认)
+│   ├── config.yaml           ← 见证集与阈值(liveness_surfaces=派遣面,declaration_surfaces=登记面,dead_seeds=拆除裁定种子)
+│   ├── code_gc.py            ← 代码腐化扫描(模块级活性 + 符号级保活 + dead_seeds 种子面,ruff/GitNexus 作第三观察者)
+│   ├── spec_gc.py            ← openspec 变更生命周期(Rule 4=landed 未归档判定)
 │   ├── test_gc.py            ← 测试生命周期(隔离区 + 过期回收)
+│   ├── doc_gc.py             ← 文档腐化扫描(git 历史机械导出已删面 token,扫 references/docs/根级/skills 的残留引用)
+│   ├── harvest.py            ← 伞入口(一条命令五 leg 聚合 JSON,--apply 分面授权)
 │   ├── worktree_gc.py        ← 工作树生命周期
 │   └── _common.py            ← 共享配置/注册表/日期助手
 ├── githooks/                 ← hook 模板(devkit 根路径由 __KUNGLAO_DEVKIT_ROOT__ 占位符或安装期 `# devkit-installed:` 标记解析,模板里不许硬编码路径)
@@ -119,9 +121,11 @@ uv run python devkit/quality_gates.py 1 2
 # 静默
 uv run python devkit/quality_gates.py --quiet
 
-# gc  legs(报告级,只出候选,不改仓库)
+# gc  legs(报告级,只出候选,不改仓库;伞入口一条命令聚合五 leg)
+uv run python devkit/gc/harvest.py --out runs/gc-harvest.json
 uv run python devkit/gc/code_gc.py scan
 uv run python devkit/gc/spec_gc.py scan
+uv run python devkit/gc/doc_gc.py
 
 # devkit 自己的测试
 uv run python -m pytest tests/test_devkit_*.py

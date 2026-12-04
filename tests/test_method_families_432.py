@@ -53,6 +53,8 @@ def _stderr(capsys) -> str:
 def _min_paths(ws: Path) -> dict:
     """Minimal pre_check paths dict — other gates fail-open on it."""
     ws.mkdir(parents=True, exist_ok=True)
+    import event_loop
+    event_loop.register_listener(ws, session="432-t")  # the gate face
     return {
         'workspace': str(ws),
         'state': ws / 'analysis_state.txt',
@@ -70,7 +72,9 @@ def _dispatch_payload(prompt: str) -> dict:
 def _envelope(family: str | None = None, claim: str = 'C-001') -> str:
     """v1 protocol envelope; method_family included unless None."""
     env = {'version': 1, 'claim': claim, 'tier': 1,
-           'tools': ['grep'], 'agent': 'w-test'}
+           'tools': ['grep'], 'agent': 'w-test',
+           'action_type': 'static_re', 'context_recipe': 'facts_snapshot',
+           'verification_mode': 'replay', 'control': 'orchestrator'}
     if family is not None:
         env['method_family'] = family
     return json.dumps({'kunglao_dispatch': env})

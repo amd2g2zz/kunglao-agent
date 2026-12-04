@@ -58,6 +58,8 @@ _FAM = "static-decompile"           # a closed-vocabulary family
 # ---------------------------------------------------------------------------
 
 def _min_paths(ws: Path) -> dict:
+    import event_loop
+    event_loop.register_listener(ws, session="integ")  # the gate face
     ws.mkdir(parents=True, exist_ok=True)
     return {
         'workspace': str(ws),

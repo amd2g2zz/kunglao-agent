@@ -17,8 +17,6 @@ These tests pin, per file:
 """
 from __future__ import annotations
 
-import importlib.util
-import json
 import sys
 from pathlib import Path
 
@@ -33,19 +31,17 @@ for p in (str(ROOT), str(SCRIPTS)):
 
 import silent_except_lint as sel  # noqa: E402
 import convergence_check as ct  # noqa: E402
-import heartbeat_tick as ht  # noqa: E402
 import statusline_snapshot as sls  # noqa: E402
 import backtrack_loop as bl  # noqa: E402
 
 # The batch-2 targets: file -> the ledger count this batch must clear.
 TOP4 = {
     "scripts/convergence_check.py": 10,
-    "scripts/heartbeat_tick.py": 9,
     "scripts/statusline_snapshot.py": 10,
     "scripts/backtrack_loop.py": 9,
 }
 
-_MODULES = (ct, ht, sls, bl)
+_MODULES = (ct, sls, bl)
 
 
 @pytest.fixture
@@ -74,13 +70,6 @@ def test_every_module_has_the_rate_limited_warn_helper(quiet_warn):
         assert callable(getattr(mod, "warn", None)), mod.__name__
 
 
-def test_warn_line_shape_names_module_op_reason(capsys, quiet_warn):
-    ht.warn("op_x", "ValueError: boom")
-    err = capsys.readouterr().err
-    assert ("[kunglao-agent] heartbeat_tick WARN (fail-open): "
-            "op_x: ValueError: boom") in err
-
-
 def test_warn_rate_limits_per_op_until_reason_changes(capsys, quiet_warn):
     ct.warn("op", "r1")
     ct.warn("op", "r1")   # same op + reason -> suppressed
@@ -90,59 +79,6 @@ def test_warn_rate_limits_per_op_until_reason_changes(capsys, quiet_warn):
              if "WARN (fail-open)" in ln]
     assert len(lines) == 3
 
-
-# -------------------------------------------------------- heartbeat_tick
-
-def test_module_import_emits_nothing_and_no_degradation(capsys,
-                                                        quiet_warn):
-    """#413 fix: the #534 module-level emit could never resolve `ws` — it
-    poisoned every tick report with degraded.module_emit: NameError. The
-    import is now SIDE-EFFECT-FREE (no emit, no degradation); the
-    "module wired" row lands in main() with the resolved ws."""
-    spec = importlib.util.spec_from_file_location(
-        "kunglao_275_tick_fresh", SCRIPTS / "heartbeat_tick.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    err = capsys.readouterr().err
-    assert err == "", "import-time degradation must stay off stderr"
-    assert "module_emit" not in mod._DEGRADED, (
-        "the import-time NameError face is gone (#413)")
-
-
-def test_module_emit_sidecar_drains_into_tick_report(quiet_warn, tmp_path,
-                                                     monkeypatch):
-    """main() is the sidecar's consumer: the degraded face lands in
-    runs/.heartbeat-tick.json. Uses a tick-less drain probe: the report
-    dict is built before the heavy steps, so assert the drain logic by
-    calling main against a workspace where the first subprocess step
-    records the failure but the report still carries the sidecar."""
-    ws = tmp_path / "ws"
-    (ws / "runs").mkdir(parents=True)
-    (ws / "claim-register.yaml").write_text("claims: []\n", encoding="utf-8")
-    monkeypatch.setattr(ht, "_DEGRADED",
-                        {"module_emit": "NameError: name 'ws' is not defined"})
-    rc = ht.main([str(ws)])
-    report = json.loads(
-        (ws / "runs" / ".heartbeat-tick.json").read_text(encoding="utf-8"))
-    assert rc in (0, 1)
-    assert report.get("degraded") == {
-        "module_emit": "NameError: name 'ws' is not defined"}
-
-
-def test_noop_breaker_write_failure_warns_once_and_keeps_state(capsys,
-                                                               quiet_warn,
-                                                               tmp_path):
-    """State write fails (path is a directory): the breaker state machine
-    returns the SAME verdict shape as pre-change, and the WARN fires once."""
-    ws = tmp_path / "ws"
-    (ws / "runs").mkdir(parents=True)
-    (ws / "runs" / ".heartbeat-noop.json").mkdir()  # unwritable seam
-    first = ht.noop_breaker(ws, "h1")
-    second = ht.noop_breaker(ws, "h1")
-    err = capsys.readouterr().err
-    assert first == {"tripped": False, "consecutive_noop": 1, "threshold": 6}
-    assert second == first, "repeat call must behave identically"
-    assert err.count("WARN (fail-open): noop_breaker_state_write:") == 1
 
 
 # ------------------------------------------------------- convergence_check

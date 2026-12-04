@@ -451,6 +451,34 @@ def _head(root: Path) -> str:
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
+def _seed_candidates(root: Path, cfg: dict) -> list[dict]:
+    """The demolition ruling's seed face (config code.dead_seeds): each
+    seed reports its OWN witness edges as evidence — liveness here reads
+    as "the edge list to cut", never as a keep-alive."""
+    code_cfg = cfg.get("code") if isinstance(cfg.get("code"), dict) else {}
+    seeds = [s for s in (code_cfg.get("dead_seeds") or [])
+             if isinstance(s, str) and (root / s).is_file()]
+    out: list[dict] = []
+    for seed_rel in seeds:
+        edges: list[str] = []
+        seed_stem = Path(seed_rel).stem
+        for caller_rel in _iter_py(root, CALLER_SUBDIRS):
+            try:
+                text = (root / caller_rel).read_text(
+                    encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if re.search(rf"\b{re.escape(seed_stem)}\b", text):
+                edges.append(caller_rel)
+        out.append({
+            "class": "seed", "tier": "RULED",
+            "path": seed_rel, "line": None, "symbol": seed_stem,
+            "evidence": "demotion ruling (dead_seeds); live edges: "
+                        + (", ".join(sorted(set(edges))[:6]) or "none"),
+        })
+    return out
+
+
 def scan(root: Path, as_json: bool) -> int:
     cfg = C.load_config(root)
     liveness_pats = _surface_key(cfg, "liveness_surfaces",
@@ -469,6 +497,12 @@ def scan(root: Path, as_json: bool) -> int:
     facts = _module_facts(root, sorted(set(inventory) | set(callers)))
 
     notes: list[str] = []
+    # SEED candidates (the demolition ruling's config table): a path the
+    # ruling demoted is reported with its OWN witness edges as evidence —
+    # the edges that keep it alive are themselves demolition candidates,
+    # so liveness here reads as "the edge list to cut", never as a
+    # keep-alive. Mechanical: seeds come from config code.dead_seeds.
+    seed_candidates = _seed_candidates(root, cfg)
     confirmed, notes_b = class_b(root)
     notes.extend(notes_b)
 
@@ -478,8 +512,9 @@ def scan(root: Path, as_json: bool) -> int:
         root, live, facts, liveness_tokens)
     notes.extend(notes_a)
 
-    candidates = confirmed + suspects_c + suspects_a
-    counts = {"confirmed": len(confirmed),
+    candidates = seed_candidates + confirmed + suspects_c + suspects_a
+    counts = {"seed": len(seed_candidates),
+              "confirmed": len(confirmed),
               "suspect": len(suspects_c) + len(suspects_a),
               "total": len(candidates)}
     faces_total = sum(len(facts[rel]["symbols"]) for rel in inventory)

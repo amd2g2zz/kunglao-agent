@@ -75,7 +75,7 @@ EXPECTED_RC: dict[str, frozenset[int]] = {
     # C4 kunglao check-stale
     "C4-entry": frozenset({0}),
     # C5 second tick then `kunglao analysis`
-    "C5-second-tick": frozenset({0}),
+    "C5-listener": frozenset({0}),
     "C5-analysis": frozenset({0}),
     # C6 pre: goal-op validate / env_check / decide DISPATCH / rank
     "C6-goal-op": frozenset({0}),

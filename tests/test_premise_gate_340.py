@@ -79,6 +79,8 @@ def _write_env_state(ws: Path, per_capability: dict,
 
 
 def _paths(ws: Path) -> dict:
+    import event_loop
+    event_loop.register_listener(ws, session="integ")  # the gate face
     """Mirror of test_env_drift_475's paths dict (pre_check needs the
     register/state keys even though this seam check only reads workspace)."""
     return {
@@ -206,7 +208,7 @@ class TestPremiseReconciliation:
             "prompt": '{"kunglao_dispatch": {"version": 1, '
                       '"claim": "C-001", "tier": 2, '
                       '"tools": ["vmr-shell"], '
-                      '"method_family": "dynamic-trace"}}\n'
+                      '"method_family": "dynamic-trace", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}}\n'
                       "detonate "
                       "facts-snapshot: 0 facts at 2026-09-22T00:00Z"}}
         rc = pre_check(payload, _paths(ws))

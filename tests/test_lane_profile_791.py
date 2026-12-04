@@ -14,7 +14,6 @@ The 51job replay pins (owner logs-panel amendment, 2026-10-23):
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 

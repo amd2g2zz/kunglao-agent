@@ -218,13 +218,10 @@ REJECT_FIXES: dict[str, dict[str, str]] = {
         'additionalContext': (
             'heartbeat NOT registered / STALE - dispatching without monitoring '
             'is the #1 recurring failure. Fix BEFORE dispatching: run '
-            'uv run --project <skill> <skill>/scripts/hook_activation.py <ws> --heartbeat-on, '
-            'then register the wake GATE first: heartbeat_wake_gate.py <ws> '
-            '--print-registration emits the OS-cron line to install (carries '
-            '--wake-gate: QUIET injects nothing, WAKE injects the /loop prompt '
-            'once), and keep the durable /loop watchdog (CronCreate */5 * * * * '
-            'with the heartbeat loop prompt, or /loop 5m) so monitoring ticks '
-            'before the worker starts.'
+            'uv run --project <skill> <skill>/scripts/event_loop.py <ws> register '
+            '--session <id> (a LIVE listener process is the monitoring '
+            'credential; liveness = process liveness + refs, no cron) so '
+            'monitoring is verifiably alive before the worker starts.'
         ),
     },
     'drift': {
@@ -386,10 +383,10 @@ REJECT_FIXES: dict[str, dict[str, str]] = {
         'additionalContext': (
             'environment drift (v1.9.39, #475): a capability this dispatch '
             'needs is FAILED or STALE in runs/env-state.json (written by '
-            'heartbeat_tick step 9). Fix in order: (1) L1 deterministic '
+            'the env probe). Fix in order: (1) L1 deterministic '
             'repair: uv run --project <skill> <skill>/scripts/env_repair_l1.py '
             '<ws> --all (idempotent; safe no-op without the device); (2) if '
-            'STALE: run one heartbeat_tick to refresh the snapshot, then '
+            'STALE: re-run the env probe to refresh the snapshot, then '
             're-dispatch; (3) if L1 cannot repair (VM lease gone), fix the '
             'root cause (re-lease the VM / re-attach the device) and re-init.'
         ),
@@ -464,14 +461,17 @@ def _record_reject(name: str, msg: str, paths: dict,
     except Exception as exc:  # noqa: BLE001 — the row never breaks enforcement
         warn('reject_row', f'{type(exc).__name__}: {exc}')
         wake_claim = claim_token
-    try:
-        from _path_hygiene import scripts_on_path
-        with scripts_on_path():
-            import scheduler_events as _se
-        _se.append(ws, _se.KIND_GATE_REJECT, claim=wake_claim,
-                   reason=f'worker_budget.{name}')
-    except Exception as exc:  # noqa: BLE001 — wake telemetry, never the row
-        warn('reject_wake', f'{type(exc).__name__}: {exc}')
+    # the scheduler-events stream seam is retired with the stream (the
+    # durable dispatch-reject ledger row above stays the wake truth)
+    try:  # the wake topology's event face: a refusal is an event too
+        from _path_hygiene import ensure_scripts_path
+        ensure_scripts_path()
+        import event_loop as _el
+        _el._emit_quiet(ws, 'dispatch.rejected',
+                        {'task': wake_claim or 'unparsed',
+                         'reason': f'worker_budget.{name}'})
+    except Exception as exc:  # noqa: BLE001 — the emit never breaks enforcement
+        warn('reject_event_loop_emit', f'{type(exc).__name__}: {exc}')
 
 
 def _reject(name: str, msg: str, paths: dict,
@@ -529,74 +529,26 @@ def _reject(name: str, msg: str, paths: dict,
 # ---------- hook entry ----------
 
 def check_heartbeat_alive(state_path: Path) -> tuple[bool, str]:
-    """v1.9.28: a dispatch REQUIRES a live heartbeat (mechanical gate).
-
-    The #1 recurring failure (2026-08-03/04, third recurrence across
-    v1.9.12/13/18/25/26): orchestrator dispatches a worker/verifier but
-    forgets to register the /loop heartbeat cron -> monitoring never starts
-    -> 'slots empty, no monitoring' user report. Every prior fix was a SOFT
-    constraint ('orchestrator should self-schedule', 'Phase 0 generates the
-    prompt') — soft constraints lose to context-forgetting every time (new
-    session / CONVERGED / closeout phase). This is the MECHANICAL gate: a
-    dispatch with no live .heartbeat.json is REJECTED, forcing the
-    orchestrator to register monitoring BEFORE dispatch. Closes the
-    soft-constraint gap that prior versions could not.
-
-    #754 E2: 'alive' is now CONTINUITY-based via the shared evaluator
-    (scripts/heartbeat.py::evaluate_tick_continuity): >= 2 ticks, adjacent
-    gaps <= 2x interval_min, newest <= 35 min. The live-run incident (#754)
-    proved single-tick liveness blind: last_tick_ts == started_ts for the
-    whole session life with no cron behind it still passed inside the
-    window. #533 F-H2 semantics kept: TICK data only — activity_ts stays
-    the kicker's signal; and no cross-workspace masking beyond the original
-    cwd-side -> skill-install-dir probe (F-H3 posture).
-    """
-    from _path_hygiene import ensure_scripts_path  # #671 sys.path authority
-    ensure_scripts_path()
-    from heartbeat import evaluate_tick_continuity  # noqa: E402
-
-    if not state_path.exists():
-        return True, 'no kunglao-agent workspace - heartbeat gate skipped'
-    hb = state_path.parent / 'runs' / '.heartbeat.json'
-    hb_skill = Path(__file__).resolve().parents[1] / 'runs' / '.heartbeat.json'
-
-    def _load(hb_path: Path):
-        try:
-            return json.loads(hb_path.read_text(encoding='utf-8'))
-        except Exception:
-            return None
-
-    data = _load(hb) if hb.exists() else None
-    ws_log = hb.parent / '.heartbeat.log'
-    ws_alive, ws_detail = (evaluate_tick_continuity(data, log_path=ws_log)
-                           if data else (False, ''))
-    if ws_alive:
-        return (True, f'heartbeat alive ({ws_detail})')
-    if hb_skill.exists():
-        sk_data = _load(hb_skill)
-        if sk_data:
-            sk_alive, sk_detail = evaluate_tick_continuity(
-                sk_data, log_path=hb_skill.parent / '.heartbeat.log')
-            if sk_alive:
-                return (True, f'heartbeat alive ({sk_detail})')
-            ws_detail = ws_detail or sk_detail
-        elif ws_detail == '':
-            ws_detail = f'skill-side {hb_skill.name} unreadable'
-    if data is None and not hb.exists() and not hb_skill.exists():
-        return (False,
-                'heartbeat NOT registered. BEFORE dispatching, run:\n'
-                '  uv run --project <skill> <skill>/scripts/hook_activation.py <ws> --heartbeat-on\n'
-                '  register the wake GATE: heartbeat_wake_gate.py <ws> '
-                '--print-registration -> install that OS-cron line '
-                '(--wake-gate: QUIET injects nothing, WAKE injects the /loop prompt)\n'
-                '  CronCreate */5 * * * * <heartbeat_loop_prompt.py output>\n'
-                '#754: register it DURABLE (<ws>/.claude/scheduled_tasks.json via '
-                '/kunglao-agent:init or loop_scheduler.py) - session-only crons '
-                'die with the process.')
-    detail = ws_detail or ('heartbeat file unreadable / no parseable timestamps - '
-                           're-register with hook_activation.py <ws> --heartbeat-on')
-    return (False, f'#754 continuous-tick liveness REJECT - {detail}')
-
+    """v1.9.28 lineage, the event-loop face: a dispatch REQUIRES the wake
+    loop to be verifiably alive. armed = a LIVE listener process
+    registered AND refs non-empty (pending workers / open claims) —
+    process liveness; no cron, no tick continuity (the retired
+    continuous-tick standard died with the cron face)."""
+    try:
+        ws = Path(state_path).resolve().parent  # analysis_state.txt -> ws
+        import event_loop
+        ok = bool(event_loop.listening(ws))
+    except Exception as exc:  # noqa: BLE001 — the gate must answer, never crash
+        return (False, f'event-loop probe unavailable ({exc}) - register: '
+                       'event_loop.py <ws> register --session <id>')
+    if ok:
+        return (True, 'event loop listening (live listener process)')
+    return (False,
+            'event loop NOT LISTENING - monitoring is not verifiably alive. '
+            'BEFORE dispatching, run:\n'
+            '  uv run --project <skill> <skill>/scripts/event_loop.py <ws> '
+            'register --session <id>\n'
+            'liveness = process liveness (a live listener) + refs; no cron.')
 
 # module-level timedelta for the gate (datetime itself stays local-import,
 # same convention as check_heartbeat_alive)
@@ -634,7 +586,7 @@ def check_env_fresh(paths: dict, tier: int = 0, tools: list[str] | None = None) 
     new; pre-existing workspaces must not start failing). Explicit FAIL on a
     capability this dispatch needs -> REJECT with L1 repair guidance. Any
     needed entry older than 2x TTL -> REJECT with the self-heal hint (run
-    one heartbeat_tick — step 9 refreshes the snapshot by construction).
+    the env probe refreshes the snapshot by construction).
     """
     ws = paths.get('workspace')
     if not ws:
@@ -643,7 +595,7 @@ def check_env_fresh(paths: dict, tier: int = 0, tools: list[str] | None = None) 
     p = Path(ws) / ENV_STATE_FILE
     if not p.exists():
         return True, ('no runs/env-state.json — env freshness unverified; '
-                      'one heartbeat_tick (step 9) writes it, or re-init')
+                      'the env probe writes it, or re-init')
     try:
         data = json.loads(p.read_text(encoding='utf-8'))
         # #475 review HIGH-1: valid JSON of the WRONG SHAPE (list top-level,
@@ -654,7 +606,7 @@ def check_env_fresh(paths: dict, tier: int = 0, tools: list[str] | None = None) 
         if not isinstance(per, dict):
             raise ValueError('per_capability is not an object')
     except (OSError, ValueError, json.JSONDecodeError):
-        return True, 'env-state.json unreadable/malformed — fail open (run a heartbeat_tick to rewrite)'
+        return True, 'env-state.json unreadable/malformed — fail open (re-run the env probe to rewrite)'
     needed = _env_caps_needed(tier, tools or [])
     if not needed:
         return True, ''
@@ -676,7 +628,7 @@ def check_env_fresh(paths: dict, tier: int = 0, tools: list[str] | None = None) 
         if age > stale_line:
             return (False,
                     f'env-state STALE: {cap} last probe {int(age.total_seconds()//60)} min ago '
-                    f'(> {ENV_STATE_TTL_MINUTES * 2}) - run one heartbeat_tick to refresh, then re-dispatch')
+                    f'(> {ENV_STATE_TTL_MINUTES * 2}) - re-run the env probe to refresh, then re-dispatch')
     return True, ''
 
 

@@ -134,7 +134,7 @@ def test_keyed_local_read_never_pools_the_bare_family_cell():
 
 def test_declared_family_envelope_field_is_the_only_face():
     assert q_cells.declared_family(
-        {"method_family": "static-symbolic"}, "junk") == "static-symbolic"
+        {"method_family": "static-symbolic", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}, "junk") == "static-symbolic"
 
 
 def test_declared_family_prose_marker_is_no_longer_a_declaration():
@@ -258,14 +258,14 @@ def test_bare_import_posteriors_is_unambiguous():
 # prior_source) ride the dispatch observation row additively; the read
 # faces project it; the old usage write face closes.)
 
-_V1_DECL = '{"kunglao_dispatch": {"method_family": "static-symbolic"}}'
+_V1_DECL = '{"kunglao_dispatch": {"method_family": "static-symbolic", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}}'
 _USAGE_COLS = ("tier", "tools", "propensity", "sampled_family",
                "prior_source")
 
 
 def _record_usage_merged(ws, **kw):
     out = q_cells.record_dispatch_observation(
-        ws, _V1_DECL, envelope_meta={"method_family": "static-symbolic"},
+        ws, _V1_DECL, envelope_meta={"method_family": "static-symbolic", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"},
         claim="C-804", agent="w-test", **kw)
     assert out["appended"] is True, out
     return q_cells.JSONLQStore(ws).observations()[-1]
@@ -337,6 +337,8 @@ def test_allow_threads_the_usage_view_into_the_dispatch_row(
         sys.path.pop(0)
     ws = tmp_path / "ws"
     ws.mkdir()
+    import event_loop
+    event_loop.register_listener(ws, session="804-t2")  # the gate face
     paths = {"workspace": str(ws), "state": ws / "analysis_state.txt",
              "register": ws / "claim-register.yaml",
              "deps": ws / "claim_deps.yaml",
@@ -349,7 +351,7 @@ def test_allow_threads_the_usage_view_into_the_dispatch_row(
                                "deviates": False})
     prompt = (_json.dumps({"kunglao_dispatch": {
         "version": 1, "claim": "C-804", "tier": 1, "tools": ["grep"],
-        "agent": "w-test", "method_family": "static-decompile"}})
+        "agent": "w-test", "method_family": "static-decompile", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}})
         + "\nfacts-snapshot: 1 facts")
     rc = sinks.pre_check(
         {"tool_input": {"name": "w-test", "description": "",
@@ -462,6 +464,8 @@ def test_usage_writer_face_is_gone():
 
 
 def _r3_paths(ws):
+    import event_loop
+    event_loop.register_listener(ws, session="804-t")  # the gate face
     return {"workspace": str(ws), "state": ws / "analysis_state.txt",
             "register": ws / "claim-register.yaml",
             "deps": ws / "claim_deps.yaml",
@@ -472,7 +476,9 @@ def _r3_prompt(family):
     import json as _json
     return (_json.dumps({"kunglao_dispatch": {
         "version": 1, "claim": "C-804", "tier": 1, "tools": ["grep"],
-        "agent": "w-test", "method_family": family}})
+        "agent": "w-test", "method_family": family,
+        "action_type": "static_re", "context_recipe": "facts_snapshot",
+        "verification_mode": "replay", "control": "orchestrator"}})
         + "\nfacts-snapshot: 1 facts")
 
 
@@ -520,7 +526,9 @@ def test_prose_only_declaration_is_the_undeclared_gap(tmp_path, capsys):
     ws = tmp_path / "ws"
     ws.mkdir()
     prompt = ('{"kunglao_dispatch": {"version": 1, "claim": "C-804", '
-              '"tier": 1, "tools": ["grep"], "agent": "w-test"}}\n'
+              '"tier": 1, "tools": ["grep"], "agent": "w-test", '
+              '"action_type": "static_re", "context_recipe": "facts_snapshot", '
+              '"verification_mode": "replay", "control": "orchestrator"}}\n'
               'facts-snapshot: 1 facts\n'
               'method-family: static-decompile')
     rc = sinks.pre_check(

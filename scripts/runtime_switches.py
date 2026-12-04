@@ -102,7 +102,7 @@ _ENTRIES: tuple[tuple, ...] = (
      "scripts/premise_gate.py",
      "premise expiry sweep horizon, ticks"),
     ("KUNGLAO_NOOP_BREAKER_N", "int", 6, "protection", "operator",
-     "scripts/heartbeat_tick.py",
+     "scripts/mechanism_scheduler.py",
      "consecutive noop ticks before the heartbeat breaker trips"),
     ("KUNGLAO_CRASHED_STOP_N", "int", 3, "protection", "operator",
      "scripts/e2e/checkpoints.py",
@@ -162,6 +162,25 @@ _ENTRIES: tuple[tuple, ...] = (
      "frida server port (validated by the call-site defensive parser)"),
     ("KUNGLAO_MECH_BUDGET_S", "float", 90.0, "ops", "operator",
      "scripts/mechanism_scheduler.py", "mechanism scheduler budget seconds"),
+    ("KUNGLAO_DISPATCH_SLOTS", "int", 1, "ops", "operator",
+     "scripts/event_loop.py",
+     "explicit dispatch-slot parameter (1..5) gating the dispatch arm"),
+    ("KUNGLAO_MECH_PASS_ON_BEAT", "bool", False, "ops", "operator",
+     "scripts/event_loop.py",
+     "A16: run the registry mechanism pass (run_due) on worker/settle "
+     "beats — default OFF (subprocess runners wall-clock cost); real "
+     "deployments opt in explicitly"),
+    ("KUNGLAO_WORKER_REAP_TOLERANCE_MIN", "int", 150, "ops", "operator",
+     "scripts/event_loop.py",
+     "A14 worker-status silence tolerance (minutes) before the reap"
+     "-window probe flags a worker"),
+    ("KUNGLAO_EXPLORE_FLOOR", "bool", True, "protection", "operator",
+     "scripts/event_loop.py",
+     "the authorized-stall exploration floor: after a monitor.stale the "
+     "policy guarantees draws of the least-tried legal arm (the "
+     "suppression recovery trigger; silence must not default OFF or a "
+     "suppressed family would have no re-sampling channel at all), "
+     "exact 0 disables"),
     ("KUNGLAO_SDK_PLUGIN_DIR", "str", "", "ops", "operator",
      "scripts/eval_sdk_session.py", "SDK session plugin root"),
     ("KUNGLAO_SDK_BUDGET_USD", "str", "", "ops", "operator",

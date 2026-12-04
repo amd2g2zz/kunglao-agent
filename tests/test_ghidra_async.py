@@ -44,7 +44,6 @@ def run_cli(*args, env=None, timeout=60):
     # Decode UTF-8 explicitly: ghidra_job.py emits UTF-8 (#317 stdout guard at
     # module level); a locale/GBK decode crashes the capture reader thread on
     # the argparse help's em-dash and leaves stdout=None (#457 triage #2-#5).
-    # Mirrors _tick in tests/test_heartbeat_tick.py.
     return subprocess.run(
         [sys.executable, str(CLI), *args],
         capture_output=True, text=True, timeout=timeout, env=e,

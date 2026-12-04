@@ -8,7 +8,7 @@ signal straight through; everything else needs a redteam verify first) ->
 check_stale (still NEW after 3 heartbeat ticks -> alarm, so the loop does not
 sit on an unanswered challenge forever).
 
-heartbeat_tick.py integration lands with #237 — this module is standalone;
+this module is standalone;
 tests exercise the functions + the CLI against synthetic workspaces.
 """
 import sys

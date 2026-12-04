@@ -674,7 +674,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sweep-terminal", dest="sweep_terminal",
                         action="store_true",
                         help="roll up EVERY pending terminal claim in "
-                             "the register (heartbeat_tick mechanical trigger)")
+                             "the register (the loop's mechanical trigger)")
     parser.add_argument("--library", default=None,
                         help="global lessons library dir (default: failure_analysis_gate default)")
     parser.add_argument("--reflect-queue", default=None,

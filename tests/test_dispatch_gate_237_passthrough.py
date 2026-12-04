@@ -227,6 +227,8 @@ class TestCorroborationLoop:
 
     def _loop_ws(self, tmp_path: Path) -> Path:
         ws = _mk_ws(tmp_path)
+        import event_loop
+        event_loop.register_listener(ws, session='dg-t')  # armed for the gate
         ids = ["C-001", "C-002", "C-003"]
         _write_register(ws, [{"id": c, "status": "PROVEN"} for c in ids])
         _write_plan(ws, ids)

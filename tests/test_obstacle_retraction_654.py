@@ -30,7 +30,6 @@ SCRIPTS = ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-import kunglao_log  # noqa: E402
 from rlvr import obstacles  # noqa: E402
 
 PROBE_ARTIFACT = ("$ adb shell dumpsys package com.target\n"

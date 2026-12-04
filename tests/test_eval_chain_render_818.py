@@ -108,7 +108,6 @@ def test_payloads_are_ascii_only_by_contract() -> None:
 def _load_rendered(tmp_path, src: str):
     """Load a rendered payload as a REAL module via the import
     machinery (no manual code-run indirection)."""
-    import sys
     p = tmp_path / "rendered_payload.py"
     p.write_text(src, encoding="utf-8")
     spec = importlib.util.spec_from_file_location("rendered_payload", p)

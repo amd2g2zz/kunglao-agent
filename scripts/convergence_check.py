@@ -763,7 +763,7 @@ def _load_oracle_status(workspace: Path) -> dict:
 
 # #147 declared oracle coverage: the Phase-0 declaration files. The
 # goal-operationalization.yaml `generalization` bit (#128) is the coverage
-# contract; task-oracle.yaml (#473, the verbatim task heartbeat_tick marks
+# contract; task-oracle.yaml (#473, the verbatim task the gate marks
 # registered) is the marker that a workspace OWES that contract — a
 # workspace carrying neither predates it entirely (true legacy) and keeps
 # the pre-#147 untouched behavior.
@@ -2561,23 +2561,6 @@ def decide(workspace: Path, *, emit_snapshot: bool = True) -> dict:
             _orphan_resolver.resolve(workspace, _ir_orphans)
         except Exception as exc:  # noqa: BLE001 — fail-open per issue-275 WARN policy
             warn("orphan_launch_sweep", f"{type(exc).__name__}: {exc}")
-    # #618: dead-window alarm off the durable heartbeat sidecar (#830
-    # substrate). Annotation + event only — never mutates the verdict
-    # (unattended dead-window must be VISIBLE, and P3's value ordering
-    # consumes the signal). alarm=None (no sidecar) stays silent — absence
-    # of a heartbeat face is a registration-check verdict, not deadness.
-    try:
-        from heartbeat import gap_alarm as _gap_alarm
-        gap = _gap_alarm(Path(workspace))
-    except Exception:  # noqa: BLE001 — fail-open: telemetry side channel (advisory alarm, never deadlocks decide)
-        gap = None
-    if gap is not None and gap.get("alarm") is True:
-        decision["heartbeat_gap"] = gap
-        if emit_snapshot:
-            from kunglao_log import emit as _emit_gap
-            _emit_gap(workspace, actor="convergence_check",
-                      action="heartbeat_gap",
-                      detail=json.dumps(gap, ensure_ascii=False))
     # the settler dispatch face: parked blind-settlement inputs the
     # settler has NOT ruled on yet. Conditional key (byte-frozen anchors
     # stay identical when nothing is parked — the conditional-key
@@ -2864,6 +2847,85 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(_human(d))
     return d["exit_code"]
+
+
+
+
+# ------------------------------------------------------- session constitution
+# The once-per-session CONSTITUTION (static decision semantics) moved here
+# from the retired /loop prompt face: convergence_check owns the decision
+# semantics, so the human-language rendering rides it. The SessionStart
+# hook injects it; deterministic for a given workspace.
+
+def _difficulty_guidance(ws: str) -> str:
+    """the difficulty-aware red-team rigor line ("" below hard).
+
+    Guidance-only surface: the difficulty_thresholds policy decides whether
+    the tier carries associated_task_consistency; a below-hard tier (and any
+    resolution failure) keeps the prompt unchanged — guidance must never
+    complexify simple samples."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from difficulty_thresholds import guidance_line
+        line = guidance_line(ws)
+    except Exception:  # guidance must never break the prompt build
+        return ""
+    return f"\n   → {line}" if line else ""
+
+
+def constitution(ws: str) -> str:
+    """(a) The once-per-session CONSTITUTION — the static decision
+    semantics carried out of the cron body. Injected by the SessionStart
+    hook; deterministic for a given workspace so sessions are comparable.
+    """
+    skill_dir = Path(__file__).resolve().parent.parent  # kunglao-agent/
+    cc = str(skill_dir / "scripts" / "convergence_check.py")
+    go = str(skill_dir / "scripts" / "goal_operationalization.py")
+    orr = str(skill_dir / "scripts" / "oracle_runner.py")
+    diff_line = _difficulty_guidance(ws)
+    return f"""[kunglao-agent CONSTITUTION — injected once per session; the cron heartbeat no longer repeats it]
+Decision semantics (run `python {cc} {ws} --json`, read `decision`, then act — every decision MUST produce a convergence-advancing action; no action = idle fault):
+   DISPATCH   -> dispatch priority_ratio.py top action, no idling
+   DISPATCH_VERIFIER -> dispatch the verifier the decision names
+   BLOCKED    -> self-recover (resolve / stale_blocker_prune) or reactivate the failed claim
+                 worker death: any runs/.worker-death-*.json surfaced by the decision/stuck report ->
+                 dispatch a RESUME claim per record: read its artifacts list FIRST, verify + absorb
+                 the existing products, continue from where the worker died — do NOT redo from zero
+                 growth: a decision carrying mint_pending names the un-minted situational unknowns —
+                 propose each as pq_id + question + candidates (2+ real competitors) + promotion_gate
+                 and mint through plan_epistemics --mint-file (the machine validates and books entropy;
+                 a judgeable sub-goal with no instrument takes orchestration.mint_oracle: AUTHOR the
+                 case YAML yourself, mint_oracle_case.py --case-file validates and arms it)
+                 verification-undeclared BLOCKED (zero open claims, action names empty
+                 goal-operationalization.yaml fields) -> complete the PRE-DISPATCH CONTRACT; there
+                 is no claim to self-recover while the delivery contract is unaudited
+   DEFERRED   -> check whether reactivation is possible (e.g. VM reachable again -> restore the claim)
+   PARK       -> legal idle on external gates: record the wake_condition, then stop the heartbeat
+                 (revive via mission_stall.py when the wake condition is met); a tick rc=2 with
+                 idle_circuit_breaker is a MANDATORY stop — do not re-tick through it
+   SATURATED  -> poll all active workers (no idle waiting)
+   CONVERGED  -> run the closing checklist (blind_gate sign-off spot-check + kunglao-verify.py L1
+                 re-run) + handoff-check PASS first, then stop the heartbeat (no cleanup before
+                 convergence — deletion breaks dispatch)
+PRE-DISPATCH CONTRACT (do once, before the first dispatch — while it is unaudited EVERY decide is
+BLOCKED and CONVERGED is unreachable, no matter how good the deliverable is):
+   1. goal-operationalization.yaml passes `python {go} <ws>/goal-operationalization.yaml`
+      (draft: true = unaudited: fill deliverables/acceptance/not_done/diff_vs_verbatim/
+      probe_cases/constraint_witness (every not_done row needs a check: probe or a
+      none: reason), validate, then --stamp-dispatch — it is append-only after the
+      stamp).
+   2. The declared probe cases are ARMED (oracle/ case files + oracle/client.py) and green:
+      `python {orr} <ws> --json` — with generalization required|unknown, zero armed cases
+      keeps CONVERGED closed even after the operationalization passes.
+WRITE CONTRACTS (the guards refuse and the FIRST refusal burns wall — know them up front):
+   facts/F<NNN>.md MUST carry frontmatter id: F<NNN> + type: fact + title + status;
+   claim-register.yaml ONLY via scripts/ws_yaml.py set|del — direct Bash/Edits are refused (#516).
+Per-turn output contract: every loop turn lands ONE structured ledger action row
+(kunglao_log actor=event_loop action=policy_action) naming what the turn advanced
+(dispatched/probed/reanchored/waited); a turn with none = idle fault.
+Worker pings use SendMessage "[ping HH:MM] step? stuck? eta?" and append replies to
+runs/.ping-log.jsonl (isolation boundary: no agent teams; the orchestrator->worker ping is the
+sanctioned channel).{diff_line}"""
 
 
 if __name__ == "__main__":

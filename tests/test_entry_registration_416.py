@@ -52,7 +52,6 @@ EXPECTED_SCRIPTS = {
     "kunglao-init": "kunglao_agent_cli.kunglao_init_cli:main",
     "kunglao-verify": "kunglao_agent_cli.kunglao_verify_cli:main",
     "kunglao-upgrade": "kunglao_agent_cli.kunglao_upgrade_cli:main",
-    "heartbeat-tick": "kunglao_agent_cli.heartbeat_tick_cli:main",
     "convergence-check": "kunglao_agent_cli.convergence_check_cli:main",
 }
 
@@ -62,13 +61,12 @@ TARGET_FILES = {
     "kunglao_init_cli": "kunglao-init.py",
     "kunglao_verify_cli": "kunglao-verify.py",
     "kunglao_upgrade_cli": "kunglao_upgrade.py",
-    "heartbeat_tick_cli": "heartbeat_tick.py",
     "convergence_check_cli": "convergence_check.py",
 }
 
 # wrappers must mirror the target's own __main__ guard: these four targets
 # boot UTF-8 before main(); init/verify dispatch through _entry.run (no boot)
-UTF8_BOOT_WRAPPERS = {"kunglao", "kunglao-upgrade", "heartbeat-tick", "convergence-check"}
+UTF8_BOOT_WRAPPERS = {"kunglao", "kunglao-upgrade", "convergence-check"}
 NO_BOOT_WRAPPERS = {"kunglao-init", "kunglao-verify"}
 
 ADD_PARSER_RE = re.compile(
@@ -81,7 +79,7 @@ def _router_subcommands() -> set[str]:
     group members, not top-level UX — the lookbehind keeps the loose
     `sub.add_parser` prefix from matching `seal_sub.add_parser`)."""
     found = set(ADD_PARSER_RE.findall(ROUTER.read_text(encoding="utf-8")))
-    assert len(found) == 10, f"router subcommand anchor drifted: {sorted(found)}"
+    assert len(found) == 9, f"router subcommand anchor drifted: {sorted(found)}"
     return found
 
 
@@ -106,7 +104,7 @@ def test_router_has_ten_subcommands() -> None:
     plus the operator seal group (nested verb: `kunglao seal provision`
     — the learning-key provisioning face)."""
     assert _router_subcommands() == {
-        "decide", "tick", "verify", "record", "health",
+        "decide", "verify", "record", "health",
         "resume", "check-stale", "upgrade", "analysis",
         "seal",
     }
@@ -246,7 +244,7 @@ def test_help_skill_lists_cli_face() -> None:
     for name in sorted(_router_subcommands()):
         assert f"kunglao {name}" in section, name
     for dedicated in ("kunglao-init", "kunglao-verify", "kunglao-upgrade",
-                      "heartbeat-tick", "convergence-check"):
+                      "convergence-check"):
         assert dedicated in section, dedicated
 
 
@@ -264,7 +262,7 @@ def test_readme_documents_console_scripts() -> None:
     readme = README.read_text(encoding="utf-8")
     assert "kunglao --help" in readme, "README must teach the CLI discovery command"
     for dedicated in ("kunglao-init", "kunglao-verify", "kunglao-upgrade",
-                      "heartbeat-tick", "convergence-check"):
+                      "convergence-check"):
         assert dedicated in readme, dedicated
 
 

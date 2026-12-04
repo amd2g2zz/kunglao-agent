@@ -13,7 +13,7 @@ Adjudicated fix:
     (#444 single parse point — kills the `## Status`-only mirror).
  3. 闭环: _act_stuck_workers reopens stuck workers' IN_PROGRESS claims →
     OPEN (audit comment trail; never touches PROVEN/terminal).
- 4. Kicker pin: external_kicker.has_fresh_workers behavior UNCHANGED for
+ 4. Kicker pin: the worker-liveness has_fresh_workers behavior UNCHANGED for
     planning workers (semantic change provably isolated to scan_active_workers).
 """
 from __future__ import annotations
@@ -122,12 +122,12 @@ def test_backtrack_parse_backcompat_section():
 # ---------- 4. kicker behavior pin (unchanged) ----------
 
 def test_kicker_pin_planning_worker_does_not_block_kick(tmp_path):
-    import external_kicker
+    import kunglao_resume as kr
     ws = tmp_path / "ws"; ws.mkdir()
     _mk_worker(ws, "C105", "status: planning", age_min=1)
     # real signature: has_fresh_workers(runs_dir, fresh_minutes=...) — it has
-    # its OWN in-progress-only loop (L349), untouched by this PR (pin).
-    fresh = external_kicker.has_fresh_workers(ws / "runs", fresh_minutes=30)
+    # its OWN in-progress-only loop, untouched by this PR (pin).
+    fresh = kr.has_fresh_workers(ws / "runs", fresh_minutes=30)
     assert fresh is False, \
         "pin: planning workers do NOT block kicks (scan_active_workers " \
         "semantic change is isolated; converging the kicker loop is future work)"

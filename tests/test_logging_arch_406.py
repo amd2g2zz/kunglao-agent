@@ -53,7 +53,6 @@ WARN_DEF_ALLOWED = {
     "scripts/_boot.py",           # boot-scoped copy: dependency-free import
                                   # order rule (issue 292 guard blessing)
     "scripts/_scriptlib.py",      # make_warn factory (warn is nested)
-    "scripts/heartbeat_tick.py",  # parallel maker owns (init/tick batch)
     "scripts/kunglao-init.py",    # parallel maker owns
     "scripts/kunglao_upgrade.py",  # parallel maker owns
     "scripts/toolchain_install.py",  # parallel maker owns

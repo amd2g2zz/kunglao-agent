@@ -575,21 +575,28 @@ def _audit_actions(ctx) -> list[str]:
             if line.strip()]
 
 
-def test_idle_breaker_stop_is_refused_without_external_evidence(tmp_path):
+def test_idle_breaker_stop_is_refused_without_external_evidence(
+        tmp_path, monkeypatch):
     from e2e import checkpoints
 
+    # the breaker is IN-PROCESS now (the tick subprocess is retired): one
+    # unchanged output fingerprint trips it at the env-pinned threshold
+    monkeypatch.setenv("KUNGLAO_NOOP_BREAKER_N", "1")
     ctx = _loop_ctx(tmp_path, tick_rc=2)
     detail = {"ticks": 1}
-    terminal, out_tick, _ms = checkpoints._tick_prelude(ctx, detail, 0)
+    terminal, breaker, _ms = checkpoints._tick_prelude(ctx, detail, 0)
 
     assert terminal is None, "a stagnation surrogate must not terminate"
-    assert out_tick.rc == 2
+    assert isinstance(breaker, dict) and breaker["tripped"] is True, breaker
+    assert breaker["consecutive_noop"] >= 1
     assert "stop_refused" in _audit_actions(ctx)
 
 
-def test_idle_breaker_stop_is_allowed_by_complete_route_ledger(tmp_path):
+def test_idle_breaker_stop_is_allowed_by_complete_route_ledger(
+        tmp_path, monkeypatch):
     from e2e import checkpoints, model
 
+    monkeypatch.setenv("KUNGLAO_NOOP_BREAKER_N", "1")
     ctx = _loop_ctx(tmp_path, tick_rc=2)
     artifact = _write_artifact(ctx.ws, "runs/rt-tests/C-004/attempt-1.txt",
                                b"4d5a\n")

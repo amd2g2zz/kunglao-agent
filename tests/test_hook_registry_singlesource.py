@@ -15,7 +15,6 @@ the single-source contract:
 
 Issue #381 extends the contract to the two DELIBERATE narrow subsets that
 survive #372 — hooks_selfcheck.KONG_HOOK_FILES (4-hook liveness chain) and
-external_kicker.KUNGLAO_HOOK_ENTRIES (5-entry dead-session bootstrap). A
 subset cannot be the registry by identity, so each pins its FILE SET to the
 registry via wire_up_settings.derive_hook_subset, which raises on any
 registry rename/growth at import — a hardcoded mirror would drift silently
@@ -36,7 +35,6 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import env_check  # noqa: E402
-import external_kicker  # noqa: E402
 import hooks_selfcheck  # noqa: E402
 import wire_up_settings  # noqa: E402
 
@@ -118,7 +116,7 @@ def test_wire_up_settings_exports_hook_deployment_targets() -> None:
     assert isinstance(targets, tuple), "deployment targets must be an immutable tuple"
     assert len(targets) == 2, (
         "exactly two project-level targets: <ws>/.claude/settings.json (#258) "
-        "and <ws-parent>/.claude/settings.json (external_kicker D2, #410)")
+        "and <ws-parent>/.claude/settings.json")
     assert all(callable(fn) for fn in targets), \
         "each target must be a resolver callable (ws -> Path)"
 
@@ -143,17 +141,6 @@ def test_hook_deployment_targets_helper_matches_registry() -> None:
         Path("ws").resolve().parent / ".claude" / "settings.json",
     )
 
-
-def test_external_kicker_default_settings_path_derives_from_registry() -> None:
-    """#410: the external_kicker's default project settings path must derive
-    from the wire_up_settings target registry, not a hand-written literal —
-    deployment target and check location must share one source (the #410
-    self-contradiction: external_kicker read <ws-parent>, env_check checked
-    <ws>)."""
-    ws = Path("ws")
-    assert external_kicker.default_settings_path(ws) == (
-        wire_up_settings.hook_deployment_targets(ws)[1]), (
-        "kicker default must match the registry's workspace-parent target (#410)")
 
 
 def test_check_hooks_scans_stop_section(tmp_path: Path) -> None:
@@ -216,9 +203,6 @@ KONG_SKIP = {"env_check_gate.py", "recall_inject.py",
              # dead-session liveness chain (env_check's full scan covers
              # them once the full wire-up restores them).
              "step_record_capture.py", "cost_input_capture.py"}
-KICKER_FILES = {"worker_budget.py", "dispatch_gate.py",
-                "heartbeat_touch.py", "worker_pulse.py"}
-
 
 def test_kong_hook_files_exact_liveness_subset() -> None:
     """KONG_HOOK_FILES is exactly the 4-hook liveness chain, and its chain +
@@ -230,24 +214,6 @@ def test_kong_hook_files_exact_liveness_subset() -> None:
         "chain + skip tables must partition the registry — a registry file "
         "in no table drifts silently (#381)")
 
-
-def test_kicker_entries_exact_five_with_matchers() -> None:
-    """The kicker's 5-entry table is semantic (worker_budget fires Pre+Post,
-    heartbeat_touch is Bash-scoped) — pin it exactly so a change to the
-    deliberate subset is a conscious edit, and its files must sit inside the
-    registry."""
-    assert external_kicker.KUNGLAO_HOOK_ENTRIES == [
-        ("PreToolUse", "Agent", "worker_budget.py"),
-        ("PreToolUse", "Agent", "dispatch_gate.py"),
-        ("PreToolUse", "Bash", "heartbeat_touch.py"),
-        ("PostToolUse", "Agent", "worker_budget.py"),
-        ("PostToolUse", "Agent", "worker_pulse.py"),
-    ]
-    files = {f for _, _, f in external_kicker.KUNGLAO_HOOK_ENTRIES}
-    assert files == KICKER_FILES
-    assert files <= wire_up_settings.WIRE_UP_HOOK_FILES
-    assert files | KONG_SKIP == set(wire_up_settings.WIRE_UP_HOOK_FILES), (
-        "kicker entry files + skip files must partition the registry (#381)")
 
 
 def test_derive_hook_subset_returns_include_when_tables_cover_registry() -> None:
@@ -319,17 +285,3 @@ def test_kong_module_import_raises_on_registry_growth(monkeypatch) -> None:
         sys.modules.pop("hooks_selfcheck", None)
 
 
-def test_kicker_module_import_raises_on_registry_growth(monkeypatch) -> None:
-    """Module-level derivation for the kicker: a grown registry must make
-    `import external_kicker` RAISE — the kicker must not silently keep
-    re-registering its stale 5-entry set while a new hook exists."""
-    grown = wire_up_settings.WIRE_UP_HOOK_FILES | {"another_hook.py"}
-    monkeypatch.setattr(wire_up_settings, "WIRE_UP_HOOK_FILES", grown)
-    sys.modules.pop("external_kicker", None)
-    try:
-        with pytest.raises(ValueError, match="another_hook.py"):
-            importlib.import_module("external_kicker")
-    finally:
-        # same as above: pop the half-import; the patch is still active, so
-        # the clean re-import happens on the NEXT import after teardown.
-        sys.modules.pop("external_kicker", None)

@@ -51,7 +51,6 @@ from . import key_freeze
 from . import l1_value
 from . import ledger
 from . import learning_seal
-from . import liveness
 from . import marl
 from . import meta_context
 from . import meta_policy
@@ -127,7 +126,13 @@ __all__ = [
     "distill_score",
     "episode_pool",
     "episode_schema",
-    "episode_settle", "production_terminal", "disposition_producer", "pool_indexer",
+    "episode_settle", "production_terminal", "disposition_producer",
+    # pool_indexer lives OUT of __all__ by the facade external-consumer scan:
+    # its consumers are the submodule-path import
+    # (eval_loop_runner: "from rlvr.pool_indexer import value_table") and
+    # the in-package faces (episode_settle / playbook) — the facade test's
+    # external scan counts "from rlvr import X" forms only, so exporting
+    # it here reads as decorative. The module itself is ALIVE.
     "expansion",
     "face_spans",
     "family_playbook",

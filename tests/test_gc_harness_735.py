@@ -312,14 +312,19 @@ def test_json_report_shape(tmp_path: Path) -> None:
     assert payload["generated"]
     assert len(payload["head"]) == 40
     assert payload["scopes"] == ["scripts", "tools", "hooks", "devkit/gc"]
-    assert set(payload["counts"]) == {"confirmed", "suspect", "total"}
+    # seed rides the demolition ruling's config face (dead_seeds); an
+    # empty config -> zero seeds
+    assert set(payload["counts"]) == {"confirmed", "suspect", "seed",
+                                      "total"}
     counts = payload["counts"]
-    assert counts["confirmed"] + counts["suspect"] == counts["total"]
+    assert counts["confirmed"] + counts["suspect"] + counts["seed"] == \
+        counts["total"]
     assert counts["total"] == len(payload["candidates"])
     assert counts["confirmed"] >= 1
     for c in payload["candidates"]:
-        assert set(c) == {"class", "tier", "path", "line", "symbol", "evidence"}
-        assert c["tier"] in ("CONFIRMED", "SUSPECT")
+        assert set(c) == {"class", "tier", "path", "line", "symbol",
+                          "evidence"}
+        assert c["tier"] in ("CONFIRMED", "SUSPECT", "RULED")
         assert c["evidence"]
     planted = [c for c in payload["candidates"]
                if c["path"] == "scripts/calc_kit.py" and c["symbol"] == "leftover"]

@@ -582,7 +582,7 @@ flowchart TD
 | `harness_common.py` | harness_common.py — the ONE utc_now time-stamp source (#863 Family F). | utc_now(), utc_now_z(), utc_now_iso() | 89/2 |
 | `heartbeat.py` | heartbeat.py - heartbeat register/verify/stop as verifiable file state. | heartbeat_register(), mark_loop_registered(), heartbeat_check(), heartbeat_off() | 8/11 |
 | `heartbeat_loop_prompt.py` | heartbeat_loop_prompt.py — the /loop heartbeat prompt (event-wakeup | constitution(), build_prompt(), situation_brief(), verify_loop(), main() | 4/12 |
-| `heartbeat_tick.py` | v1.9.38 — heartbeat_tick.py: ONE-command heartbeat tick (mechanical part). | warn(), run(), noop_breaker(), state_fingerprint(), premise_digest() | 4/10 |
+| `the loop turn (event_loop.py).py` | v1.9.38 — the loop turn (event_loop.py).py: ONE-command heartbeat tick (mechanical part). | warn(), run(), noop_breaker(), state_fingerprint(), premise_digest() | 4/10 |
 | `heartbeat_touch.py ⚠同名双胞（import 边按名共享）: hooks/heartbeat_touch.py` | heartbeat_touch.py — lightweight heartbeat file updater (#534). | main() | 0/0 |
 | `hook_activation.py` | hook_activation.py - selective hook activation for kunglao-agent (core). | read_state(), write_state(), is_active_strict(), completeness_report(), update_state() | 19/29 |
 | `hook_exit_codes.py` | hook_exit_codes.py — shared exit-code definitions for all hooks. | ExitCode | 2/0 |
@@ -629,7 +629,6 @@ flowchart TD
 | `local_gate.py` | local_gate.py — 本地质量门统一入口（cwd 免疫）。 | main() | 0/0 |
 | `log_setup.py` | log_setup.py — stdlib logging dual-output facade (#454, #459). | setup() | 0/0 |
 | `loop_holds.py` | loop_holds.py - #635: explicit loop-hold directives (the brief's holds). | main() | 0/1 |
-| `loop_scheduler.py` | loop_scheduler.py — durable /loop registration writer (#754 E1, absorbs #616). | interval_to_cron(), scheduled_tasks_path(), find_loop_entry(), loop_entry_exists(), upsert_durable_loop() | 2/3 |
 | `loop_state.py` | loop_state.py — M0 state-layer reconciliation prototype (Phase 2 E2.1/E2.2). | scan_temp_agents(), reconcile(), main() | 1/0 |
 | `loop_watchdog.py` | loop_watchdog.py — the cron heartbeat's TRUE watchdog predicate | last_activity(), evaluate() | 1/1 |
 | `mcp_probe.py` | mcp_probe.py — MCP supply probe (#316; scope redesigned by #408). | MCPItem, MCPCheck, plugin_root(), plugin_declared_servers(), registered_names() | 8/10 |

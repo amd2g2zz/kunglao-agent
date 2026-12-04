@@ -37,7 +37,6 @@ import json
 import sys
 from pathlib import Path
 
-import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -402,7 +401,6 @@ class TestRouterWebLane:
         assert "static:disasm" not in text
 
     def test_abstention_emits_telemetry(self, tmp_path) -> None:
-        import kunglao_log
         from route_capability import route
         ws = tmp_path / "ws"
         (ws / "runs" / "logs").mkdir(parents=True)

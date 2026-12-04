@@ -354,7 +354,7 @@ def token_faces(usage: dict | None, source: str | None,
 
 def cockpit_face(ws: Path | None) -> dict:
     """The harness-vs-analysis ratio the capture hook persists, read as the
-    writer left it (the same face ``scripts/heartbeat_tick.py`` rides into the
+    writer left it (the same face ``scripts/statusline_snapshot.py`` rides into the
     tick report). Absent when the hook never sampled this workspace."""
     if ws is None:
         return {"ratio": None, "source": None,

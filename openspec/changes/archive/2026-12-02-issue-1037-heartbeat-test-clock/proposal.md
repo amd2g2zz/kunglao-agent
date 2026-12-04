@@ -1,3 +1,6 @@
+> SUPERSEDED (demolition ruling, 2026-12-02): the heartbeat/cron wake chain this
+> change wired is retired — the event loop (scripts/event_loop.py) replaces it.
+
 # issue-1037-heartbeat-test-clock
 
 ## Why

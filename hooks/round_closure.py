@@ -305,30 +305,6 @@ def _distill_trigger_face(ws: Path) -> None:
         warn("round_closure_distill", f"{type(exc).__name__}: {exc}")
 
 
-def emit_settle_event(ws: Path, receipt) -> bool:
-    """The scheduler-events producer seam for the settle path: the
-    settle receipt is already in hand, so the settle-completed event is
-    ONE derived append into the wake stream (runs/scheduler/
-    events.jsonl) — the event-driven wake path sees the round close
-    without polling. A receipt-less round (nothing pending) is quiet:
-    no synthetic row. Fail-open: a broken stream degrades to False +
-    one canonical warn — never the stop path."""
-    if not isinstance(receipt, dict) \
-            or not str(receipt.get("claim") or "").strip():
-        return False
-    try:
-        with scripts_on_path():
-            import scheduler_events
-        return scheduler_events.append(
-            Path(ws), scheduler_events.KIND_SETTLE_COMPLETED,
-            claim=receipt.get("claim"),
-            outcome=receipt.get("outcome"),
-            wall_s=receipt.get("wall_s"))
-    except Exception as exc:  # noqa: BLE001 — never blocks the stop path
-        warn("round_closure_scheduler_event", f"{type(exc).__name__}: {exc}")
-        return False
-
-
 def _chain_step_face(ws: Path, dispatch_hint: str | None,
                      receipt: dict | None) -> None:
     """The rollout chain's step line at the stop boundary (one subagent
@@ -393,6 +369,24 @@ def _terminal_bus_faces(ws: Path) -> None:
     except Exception as exc:  # noqa: BLE001 — settlement bookkeeping
         # never disturbs the subagent's own stop path
         warn("round_closure_credit_settle", f"{type(exc).__name__}: {exc}")
+
+
+def emit_loop_events(ws: Path, receipt, session_id: str) -> None:
+    """The event-loop producer seam: settle.appended carries the receipt
+    row (a receipt-less round is quiet — no synthetic row),
+    worker.completed carries the terminal session. Fail-open loud: an
+    emit failure prints one stderr line, never blocks the stop."""
+    try:
+        from _path_hygiene import ensure_scripts_path
+        ensure_scripts_path()
+        import event_loop as _el
+        if isinstance(receipt, dict) \
+                and str(receipt.get("claim") or "").strip():
+            _el._emit_quiet(ws, "settle.appended", {"row": receipt})
+        if str(session_id or "").strip():
+            _el._emit_quiet(ws, "worker.completed", {"worker": session_id})
+    except Exception as exc:  # noqa: BLE001 — the emit never blocks the stop
+        warn("round_closure_event_loop_emit", f"{type(exc).__name__}: {exc}")
 
 
 def _kernel_faces(ws: Path, session_id: str = "",
@@ -528,7 +522,10 @@ def _kernel_faces(ws: Path, session_id: str = "",
     # path sees the round close. The face is fully caged (a broken
     # stream degrades to False + one canonical warn); a receipt-less
     # round is quiet — no synthetic row.
-    emit_settle_event(ws, receipt)
+    # the event-loop producer seam (the wake topology's stream): the
+    # settled round and the worker terminal are events. Caged like every
+    # face here (fail-open, loud on failure).
+    emit_loop_events(ws, receipt, session_id)
     # the terminal-trigger-bus stop faces (orphan sweep + scalar
     # settlement credit) — hosted in _terminal_bus_faces (the
     # fail-open cages and their full rationale live there), run right

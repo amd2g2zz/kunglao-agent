@@ -800,40 +800,46 @@ def _harness_drift_event(out: Path, task: str, drifted: list[str],
 
 
 # ------------------------------------------------------- tick-arming gate
-# P6 guards card: the orchestrator can stall silently when the tick loop was never
-# armed (live incident: 19 minutes of orchestrator silence while a worker
-# ran). The launch path therefore verifies the workspace heartbeat's cron
+# P6 guards card: the orchestrator can stall silently when the wake loop was
+# never armed (live incident: 19 minutes of orchestrator silence while a
+# worker ran). The launch path therefore verifies the workspace's event-loop
 # registration BEFORE spawning a LOOP-arm session. The verdict is the ONE
-# canonical check (heartbeat_loop_prompt.verify_loop — the HARD
-# registration-acceptance face), reused, never re-implemented. The refusal is loud and
+# canonical check (event_loop.armed — the process-liveness acceptance face),
+# reused, never re-implemented: armed = a LIVE listener process is
+# registered (Node semantics — the loop dies with its process; no timers,
+# no OS cron, no tick continuity). The refusal is loud and
 # structured: a harness-events row + stderr + a structured SKIP row, and
 # NO session launch. cc-default / cc-warm-context arms are never gated
-# (neutral workspaces carry no kunglao heartbeat), and the session-cmd
+# (neutral workspaces carry no kunglao event loop), and the session-cmd
 # seam is never gated (the documented test/operator channel — the stub
-# harness cannot carry a live cron by construction; the production face
+# harness cannot carry a live listener by construction; the production face
 # is the real claude argv this seam replaces).
 TICK_GATE_CODE = "TICK_GATE"
 TICK_GATE_REFUSED_ACTION = "tick_gate_refused"  # event_taxonomy.EMIT_ACTIONS
 
+_TICK_GATE_REMEDY = (
+    "arm the loop first: python scripts/event_loop.py <ws> register "
+    "--session <orchestrator-session> (liveness = a LIVE listener process "
+    "— the loop dies with its process; no cron, no timers), then re-run")
+
 
 def tick_arm_gate(ws: Path) -> tuple[bool, str]:
     """The tick-arming verdict: (armed, message). Armed = the reused
-    verify_loop face returns 0 (loop_registered=true AND the continuous-
-    tick standard); anything else carries that face's own stderr guidance
-    (registration repair, not a gate invention)."""
-    import contextlib
-    import io
+    event_loop.armed face reports a LIVE listener process registered;
+    anything else carries that face's own remediation (registration
+    repair, not a gate invention). Import/registry failure REFUSES —
+    no fail-open lifeline: an unprovable loop is an unarmed loop."""
     try:
-        import heartbeat_loop_prompt as _hlp
-    except Exception as exc:  # noqa: BLE001 — partial-deploy lifeline
-        _warn_fail_open("tick_gate_import", exc)
-        return (True, "heartbeat_loop_prompt unavailable — tick gate "
-                      "fail-open (partial deploy)")
-    err = io.StringIO()
-    with contextlib.redirect_stderr(err), \
-            contextlib.redirect_stdout(io.StringIO()):
-        rc = _hlp.verify_loop(str(ws))
-    return (rc == 0, err.getvalue().strip())
+        import event_loop
+    except Exception as exc:  # noqa: BLE001 — refusal carries the cause
+        return (False, f"event_loop unavailable — tick gate REFUSES "
+                       f"(partial deploy): {type(exc).__name__}: {exc}")
+    try:
+        ok = bool(event_loop.armed(str(ws)))
+    except Exception as exc:  # noqa: BLE001 — refusal carries the cause
+        return (False, f"event_loop.armed failed — tick gate REFUSES: "
+                       f"{type(exc).__name__}: {exc}")
+    return (ok, "" if ok else _TICK_GATE_REMEDY)
 
 
 def _tick_gate_skip_row(ws: Path, task: dict, tdir: Path, out: Path, *,
@@ -844,6 +850,15 @@ def _tick_gate_skip_row(ws: Path, task: dict, tdir: Path, out: Path, *,
     if arm != ARM or session_cmd is not None:
         return None
     ok, why = tick_arm_gate(ws)
+    try:  # the verdict is an event too (fail-open emit, loud on failure)
+        import event_loop as _el
+        payload = {"gate": TICK_GATE_CODE}
+        if not ok:
+            payload["reason"] = (why or "unarmed")[-300:]
+        _el.emit(str(ws), "gate.passed" if ok else "gate.refused", payload)
+    except Exception as exc:  # noqa: BLE001 — loud, never silent
+        print(f"[kunglao-agent] tick-gate event emit FAILED "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
     if ok:
         return None
     out = Path(out)
@@ -855,23 +870,17 @@ def _tick_gate_skip_row(ws: Path, task: dict, tdir: Path, out: Path, *,
         "action": TICK_GATE_REFUSED_ACTION,
         "arm": arm,
         "detail": why[-800:],
-        "remedy": "arm the loop first: heartbeat_wake_gate.py <ws> "
-                  "--print-registration -> install the emitted OS-cron line "
-                  "(--wake-gate: QUIET injects nothing, WAKE injects the /loop "
-                  "prompt); then heartbeat_loop_prompt.py <ws> -> "
-                  "CronCreate (or /loop 5m) as the durable watchdog — the "
-                  "loop's first action marks "
-                  "loop_registered=true — then re-run",
+        "remedy": _TICK_GATE_REMEDY,
     }
     with (out / "harness-events.jsonl").open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(event) + "\n")
-    print(f"TICK_GATE task={tdir.name} REFUSED ({arm}): no verified "
-          f"armed loop — no session launched", file=sys.stderr)
+    print(f"TICK_GATE task={tdir.name} REFUSED ({arm}): no live "
+          f"event-loop listener — no session launched", file=sys.stderr)
     print(f"[kunglao-agent] eval_loop: {tdir.name} REFUSED by the tick "
           f"gate: {why.splitlines()[-1] if why else 'unarmed'}",
           file=sys.stderr)
     print(f"VERDICT {tdir.name} SKIP ({arm}: {TICK_GATE_CODE} — no "
-          f"verified armed loop; no session launched)")
+          f"live event-loop listener; no session launched)")
     row = ds.results_row(
         task_id=tdir.name, family=task["family"],
         checker_kind=task["checker"]["kind"],
@@ -1152,7 +1161,7 @@ def settle_factor_sample(workspace: Path) -> bool:
     end — THROUGH THE SHARED CADENCE GATE (issue 380 P3-7: this used to call
     mission_ledger.value_m() directly, an un-gated second sampler
     distorting the d_slope windows; it now calls mission_ledger.settle(),
-    the same gate the heartbeat cockpit's _mission_history_due uses).
+    the shared mission_ledger.history_due gate).
 
     Diagnosis (exp4, all 7 units): dispatch signals landed in
     runs/signals.jsonl (3-10 rows) but the mission-ledger history's last

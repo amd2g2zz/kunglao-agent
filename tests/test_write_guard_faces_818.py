@@ -14,10 +14,8 @@ everything sleeps when no worker is live.
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
-import pytest
 
 import write_guard as wg  # noqa: E402  (hooks/ on pytest path)
 

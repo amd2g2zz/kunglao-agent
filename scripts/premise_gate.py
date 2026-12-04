@@ -39,7 +39,7 @@ rejects them on touch; this sweep skips them.
 
 Tick accounting: runs/.premise-expiry.json carries a monotonic tick
 counter (incremented once per sweep pass — the mechanism runs once per
-heartbeat_tick) and, per blocker stem, the sha256 of the probe_evidence
+the env probe) and, per blocker stem, the sha256 of the probe_evidence
 value last seen. A changed probe_evidence value IS a re-verification:
 its clock restarts.
 

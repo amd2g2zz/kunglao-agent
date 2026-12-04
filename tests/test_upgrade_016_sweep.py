@@ -38,7 +38,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import template_version as tv  # noqa: E402
-from _factories import stamp_current, write_hook_state  # noqa: E402
+from _factories import write_hook_state  # noqa: E402
 
 UPGRADE_PATH = SCRIPTS / "kunglao_upgrade.py"
 
@@ -448,14 +448,12 @@ def test_init_resume_proceeds_on_exact_match(tmp_path):
     assert proc.returncode != 9, f"{proc.stdout}{proc.stderr}"
 
 
-def test_loop_prompt_refuses_mismatched_stamp(tmp_path):
-    ws = _decision_ws(tmp_path, OLDER, tag="loopws")
-    proc = _run_cli(SCRIPTS / "heartbeat_loop_prompt.py", str(ws))
-    assert proc.returncode == 9, f"{proc.stdout}{proc.stderr}"
+def test_analysis_entry_gate_refuses_mismatched_stamp(tmp_path):
+    """The same stamp gate now rides the kept CLI face."""
+    ws = _decision_ws(tmp_path, OLDER, tag="gatews")
+    proc = _run_cli(SCRIPTS / "kunglao.py", "analysis", str(ws))
+    assert proc.returncode != 0, f"{proc.stdout}{proc.stderr}"
     assert "upgrade" in (proc.stdout + proc.stderr).lower()
-    cur_ws = _decision_ws(tmp_path, CUR, tag="loopcur")
-    ok = _run_cli(SCRIPTS / "heartbeat_loop_prompt.py", str(cur_ws))
-    assert ok.returncode == 0, f"{ok.stdout}{ok.stderr}"
 
 
 def test_check_stale_refuses_newer_stamp(tmp_path):
@@ -549,13 +547,8 @@ def test_prescan_obligation_is_lane_aware(tmp_path):
 
 def test_user_visible_output_free_of_dev_era_versions(tmp_path):
     """51job live-run defect: internal dev-era labels (v1.9.x) leaked into
-    user-visible init/loop output. Docstrings/comments may keep them;
-    print faces and the loop prompt body must not."""
-    import heartbeat_loop_prompt as hlp
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    body = hlp.build_prompt(str(ws), "5m")
-    assert "v1.9." not in body, "loop prompt body leaked a dev-era label"
+    user-visible init output. Docstrings/comments may keep them; print
+    faces must not."""
     init_src = (SCRIPTS / "kunglao-init.py").read_text(encoding="utf-8")
     offenders = [ln for ln in init_src.splitlines()
                  if "print(" in ln and "v1.9." in ln
@@ -563,135 +556,13 @@ def test_user_visible_output_free_of_dev_era_versions(tmp_path):
     assert not offenders, f"init print faces leak dev-era labels: {offenders}"
 
 
-def test_tick_module_wired_row_lands_with_resolved_ws(tmp_path):
-    """#413: the #534 "module wired" emit moved from import time (where `ws`
-    was undefined — degraded.module_emit poisoned every tick report) into
-    main() after ws resolution. Pin: a healthy tick carries NO
-    module_emit degradation and the ledger DOES carry the module-wired
-    row with the resolved workspace."""
-    import heartbeat_tick as hbt
-    ws = tmp_path / "ws"
-    (ws / "runs").mkdir(parents=True)
-    stamp_current(ws)
-    (ws / "claim-register.yaml").write_text("claims: []\n",
-                                            encoding="utf-8")
-    (ws / "task_spec.yaml").write_text("primary_questions: []\n",
-                                       encoding="utf-8")
-    rc = hbt.main([str(ws)])
-    assert rc in (0, 1)
-    report = json.loads((ws / "runs" / ".heartbeat-tick.json")
-                        .read_text(encoding="utf-8"))
-    degraded = report.get("degraded") or {}
-    assert "module_emit" not in degraded, degraded
-    rows = []
-    for log in (ws / "runs" / "logs").glob("kunglao-*.jsonl"):
-        for line in log.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                rows.append(json.loads(line))
-    wired = [r for r in rows
-             if r.get("actor") == "heartbeat_tick"
-             and r.get("detail") == "module wired"]
-    assert wired, "the module-wired row must land with the resolved ws"
 
 
-# --------------------------------------------------------------------------
-# 5. #415 tick-continuity + #6 hook env + #413 already above
-# --------------------------------------------------------------------------
-
-def test_continuity_counts_real_ticks_not_hook_pulses(tmp_path):
-    """#415: the durable sidecar is a shared substrate — hook-event rows
-    (actor="hook") and registration markers (actor="register") are NOT
-    ticks. Deploy-day quiet gaps must not read as dead crons; real tick
-    rows (actor="tick") DO count."""
-    import heartbeat
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    log = ws / "runs" / ".heartbeat.log"
-    log.parent.mkdir(parents=True)
-    import json as _json
-    from datetime import datetime, timedelta, timezone
-    now = datetime.now(timezone.utc)
-    rows = []
-    # deployment day: a register marker, then only hook pulses for 40 min
-    rows.append({"ts": (now - timedelta(minutes=40)).isoformat()
-                 .replace("+00:00", "Z"), "actor": "register"})
-    for m in (38, 32, 25, 18, 12, 6, 1):
-        rows.append({"ts": (now - timedelta(minutes=m)).isoformat()
-                     .replace("+00:00", "Z"), "actor": "hook"})
-    log.write_text("".join(_json.dumps(r) + "\n" for r in rows),
-                   encoding="utf-8")
-    state = {"interval_min": 5, "tick_history": []}
-    alive, detail = heartbeat.evaluate_tick_continuity(
-        state, stale_minutes=35, log_path=log)
-    assert alive is False, "hook pulses are not ticks: <2 real ticks rejects"
-    assert "single tick only" in detail or "no tick_history" in detail \
-        or "tick" in detail, detail
-    # REAL tick rows count: two ticks 5 min apart => alive cadence
-    rows2 = [{"ts": (now - timedelta(minutes=10)).isoformat()
-              .replace("+00:00", "Z"), "actor": "tick"},
-             {"ts": (now - timedelta(minutes=5)).isoformat()
-              .replace("+00:00", "Z"), "actor": "tick"},
-             {"ts": (now - timedelta(minutes=40)).isoformat()
-              .replace("+00:00", "Z"), "actor": "hook"}]
-    log.write_text("".join(_json.dumps(r) + "\n" for r in rows2),
-                   encoding="utf-8")
-    alive2, detail2 = heartbeat.evaluate_tick_continuity(
-        state, stale_minutes=35, log_path=log)
-    assert alive2 is True, detail2
-    # a real cadence GAP between tick rows still rejects (hook rows cannot
-    # paper over a dead cron)
-    rows3 = [{"ts": (now - timedelta(minutes=60)).isoformat()
-              .replace("+00:00", "Z"), "actor": "tick"},
-             {"ts": (now - timedelta(minutes=1)).isoformat()
-              .replace("+00:00", "Z"), "actor": "tick"},
-             {"ts": (now - timedelta(minutes=30)).isoformat()
-              .replace("+00:00", "Z"), "actor": "hook"}]
-    log.write_text("".join(_json.dumps(r) + "\n" for r in rows3),
-                   encoding="utf-8")
-    alive3, _ = heartbeat.evaluate_tick_continuity(
-        state, stale_minutes=90, log_path=log)
-    assert alive3 is False, "a 59-min gap between real ticks is a stall"
-
-
-def test_continuity_baseline_reset_gating(tmp_path):
-    """#415.3: the fresh-deploy reset is fail-closed — refused when real
-    tick rows exist (a real stall needs the re-arm chain, not a reset)
-    or the state is old; a fresh hook-only sidecar resets and rebuilds."""
-    import heartbeat
-    ws = tmp_path / "ws"
-    (ws / "runs").mkdir(parents=True)
-    log = ws / "runs" / ".heartbeat.log"
-    log.write_text(json.dumps(
-        {"ts": "2026-09-27T00:00:00Z", "actor": "hook"}) + "\n",
-        encoding="utf-8")
-    (ws / "runs" / ".heartbeat.json").write_text(json.dumps(
-        {"interval_min": 5, "tick_history": []}), encoding="utf-8")
-    got = heartbeat.reset_continuity_baseline(ws)
-    assert got["status"] == "reset", got
-    assert (ws / "runs" / ".heartbeat.json").read_text().count("tick_history")
-    # now with a REAL tick row: refused (fail-closed)
-    ws2 = tmp_path / "ws2"
-    (ws2 / "runs").mkdir(parents=True)
-    (ws2 / "runs" / ".heartbeat.log").write_text(json.dumps(
-        {"ts": "2026-09-27T00:00:00Z", "actor": "tick"}) + "\n",
-        encoding="utf-8")
-    (ws2 / "runs" / ".heartbeat.json").write_text(json.dumps(
-        {"interval_min": 5, "tick_history": []}), encoding="utf-8")
-    got2 = heartbeat.reset_continuity_baseline(ws2)
-    assert got2["status"] == "refused", got2
-    assert "real tick" in got2["reason"]
-
-
-def test_mid_session_cron_warning_present(tmp_path):
-    """#415.2: deploy-day reality — a durable cron registered mid-session
-    only fires after the next session start; both output faces must say
-    so (the quiet gap is deploy-day shape, not a dead cron)."""
-    import heartbeat_loop_prompt as hlp
-    body = hlp.build_prompt(str(tmp_path), "5m")
-    assert "#415" in body and "MID-SESSION" in body.upper()
+def test_init_handoff_names_the_event_loop(tmp_path):
+    """The wake topology moved to the event loop: the init handoff prints
+    the event-loop registration command."""
     init_src = (SCRIPTS / "kunglao-init.py").read_text(encoding="utf-8")
-    assert "durable cron takes effect from the" in init_src
-    assert "--reset-continuity" in init_src
+    assert "event_loop.py" in init_src
 
 
 def test_hook_wiring_runs_in_framework_env(up, tmp_path):

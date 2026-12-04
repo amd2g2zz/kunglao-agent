@@ -118,6 +118,17 @@ def crystallize_claim_terminal(ws, claim: str, status: str) -> dict:
             ws, method_family=family,
             tool_chain=method.get("tools") or None,
             claim_ref=str(claim), step_ref=CLAIM_TERMINAL_STEP_REF)
+        if rec.get("appended"):
+            try:  # the dead-end event face (the loop's bookkeeping sees it)
+                import event_loop
+                event_loop._emit_quiet(ws, "negative.recorded",
+                                       {"family": str(family),
+                                        "claim": str(claim)},
+                                       log_actor="event_loop",
+                                       log_action="info")
+            except Exception as exc:  # noqa: BLE001 — telemetry, loud
+                warn("crystallize.negative_emit",
+                     f"{type(exc).__name__}: {exc}")
         return dict(out, negative=bool(rec.get("appended")),
                     reason=None if rec.get("appended") else "write-failed")
     except Exception as exc:  # noqa: BLE001 — never the settlement

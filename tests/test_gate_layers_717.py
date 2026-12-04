@@ -241,59 +241,6 @@ def test_e2e_incident_shape_end_to_end_blocks(capsys, tmp_path):
 # heartbeat_off dual criterion (#717 criterion 2)
 # ---------------------------------------------------------------------------
 
-def test_heartbeat_off_refuses_open_oracle(tmp_path, monkeypatch):
-    """Teardown needs BOTH convergence AND a closed oracle. Convergence is
-    stubbed to PASS; the oracle still has open items → refuse."""
-    import heartbeat as hb
-    (tmp_path / "runs").mkdir()
-    (tmp_path / "runs" / ".heartbeat.json").write_text("{}")
-    monkeypatch.setattr(hb.subprocess, "run",
-                        lambda *a, **k: __import__("types").SimpleNamespace(
-                            returncode=0))
-    (tmp_path / "task-oracle.yaml").write_text(
-        "task_text: 'x'\nopen_items:\n  - 'OC-1 still open'\n",
-        encoding="utf-8")
-    rc = hb.heartbeat_off(tmp_path)
-    assert rc == 1, "open oracle must refuse teardown"
-    assert (tmp_path / "runs" / ".heartbeat.json").exists()
 
 
-def test_heartbeat_off_refuses_missing_oracle(tmp_path, monkeypatch):
-    import heartbeat as hb
-    (tmp_path / "runs").mkdir()
-    (tmp_path / "runs" / ".heartbeat.json").write_text("{}")
-    monkeypatch.setattr(hb.subprocess, "run",
-                        lambda *a, **k: __import__("types").SimpleNamespace(
-                            returncode=0))
-    rc = hb.heartbeat_off(tmp_path)  # no task-oracle.yaml at all
-    assert rc == 1
-    assert (tmp_path / "runs" / ".heartbeat.json").exists()
 
-
-def test_heartbeat_off_allows_closed_oracle(tmp_path, monkeypatch):
-    import heartbeat as hb
-    (tmp_path / "runs").mkdir()
-    (tmp_path / "runs" / ".heartbeat.json").write_text("{}")
-    monkeypatch.setattr(hb.subprocess, "run",
-                        lambda *a, **k: __import__("types").SimpleNamespace(
-                            returncode=0))
-    # Pinned citation protocol: the closed item cites terminal claim F-100 from the
-    # workspace register (fail-closed citation protocol).
-    (tmp_path / "claim-register.yaml").write_text(
-        "claims:\n  - id: F-100\n    status: PROVEN\n", encoding="utf-8")
-    (tmp_path / "task-oracle.yaml").write_text(
-        f'task_text: "x"\nworkspace_path: "{tmp_path}"\n'
-        "open_items:\n  - id: OC-1\n    closed_by: F-100\n",
-        encoding="utf-8")
-    rc = hb.heartbeat_off(tmp_path)
-    assert rc == 0
-    assert not (tmp_path / "runs" / ".heartbeat.json").exists()
-
-
-def test_heartbeat_off_force_bypasses_oracle(tmp_path, monkeypatch):
-    """--force stays the explicit operator override for both criteria."""
-    import heartbeat as hb
-    (tmp_path / "runs").mkdir()
-    (tmp_path / "runs" / ".heartbeat.json").write_text("{}")
-    rc = hb.heartbeat_off(tmp_path, force=True)  # no oracle, not converged
-    assert rc == 0

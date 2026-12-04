@@ -125,7 +125,6 @@ files:
   scripts/exogenous.py: 7
   scripts/experience_triples.py: 2
   scripts/experiments/rc1_econ_replay.py: 5
-  scripts/external_kicker.py: 41
   scripts/failure_analysis_gate.py: 58
   scripts/feature_mining.py: 5
   scripts/feedback.py: 3
@@ -136,11 +135,6 @@ files:
   scripts/goal_operationalization.py: 2
   scripts/guardian_kpi.py: 5
   scripts/harness_common.py: 2
-  scripts/heartbeat.py: 23
-  scripts/heartbeat_loop_prompt.py: 17
-  scripts/heartbeat_tick.py: 70
-  scripts/heartbeat_touch.py: 10
-  scripts/heartbeat_wake_gate.py: 13
   scripts/hook_activation.py: 137
   scripts/hook_exit_codes.py: 10
   scripts/hooks_selfcheck.py: 62
@@ -168,7 +162,7 @@ files:
   scripts/kunglao_export.py: 6
   scripts/kunglao_log.py: 74
   scripts/kunglao_record.py: 10
-  scripts/kunglao_resume.py: 24
+  scripts/kunglao_resume.py: 28
   scripts/kunglao_status.py: 10
   scripts/kunglao_upgrade.py: 142
   scripts/kunglao_verify.py: 30
@@ -180,7 +174,6 @@ files:
   scripts/local_gate.py: 1
   scripts/log_setup.py: 4
   scripts/loop_holds.py: 1
-  scripts/loop_scheduler.py: 17
   scripts/loop_state.py: 5
   scripts/loop_watchdog.py: 5
   scripts/mcp_probe.py: 43
@@ -253,7 +246,6 @@ files:
   scripts/rlvr/l1_value.py: 9
   scripts/rlvr/learning_seal.py: 12
   scripts/rlvr/ledger.py: 3
-  scripts/rlvr/liveness.py: 40
   scripts/rlvr/marl.py: 2
   scripts/rlvr/meta_arms.py: 7
   scripts/rlvr/meta_context.py: 3
@@ -291,7 +283,6 @@ files:
   scripts/route_capability.py: 21
   scripts/runtime_facts.py: 3
   scripts/scalar_settlement.py: 2
-  scripts/scheduler_events.py: 3
   scripts/script_harvest.py: 5
   scripts/settle_round_credit.py: 5
   scripts/shell_defaults.py: 4

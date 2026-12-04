@@ -204,7 +204,7 @@ def test_dormant_warn_one_time(tmp_path, capsys):
     """The #600 sentinel shape: the WARN prints ONCE + leaves a sentinel;
     the next observation is quiet even though the detector is still
     dormant. Fail-open when runs/ is unwritable is the caller's contract
-    (heartbeat_tick wraps it)."""
+    (advisory WARN face)."""
     from detector_liveness import DORMANT_SENTINEL, dormant_warn
     ws = _mk_ws(tmp_path)
     log_dir = ws / "runs" / "logs"

@@ -14,7 +14,7 @@ Three consumers make the wait state operationally real:
     delivered-but-alive — it re-arms on the next dispatch and is NOT a
     zombie, so the TASKSTOP delivery reminder must skip it (other final
     states keep the reminder).
-  - scripts/heartbeat_tick.py noop_breaker: a stable state fingerprint is
+  - mechanism_scheduler.py noop_breaker: a stable state fingerprint is
     HEALTHY when zero workers are active and at least one is waiting —
     idle spin-down, not a stuck loop; the breaker must report
     ``{"tripped": False, "reason": "all-workers-waiting"}`` instead of
@@ -190,7 +190,7 @@ class TestPulseSkipsWaiting:
 
 # ---------- heartbeat noop breaker: all-waiting is healthy idle ----------
 
-from heartbeat_tick import noop_breaker  # noqa: E402  (scripts import root)
+from mechanism_scheduler import noop_breaker  # noqa: E402  (scripts import root)
 
 
 class TestNoopBreakerWaitingExemption:

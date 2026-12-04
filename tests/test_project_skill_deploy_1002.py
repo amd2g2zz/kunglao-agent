@@ -145,30 +145,6 @@ def test_generated_hook_commands_are_workspace_rooted(tmp_path):
         assert "/.claude/skills/" not in c, f"global skill path leaked: {c}"
 
 
-def test_scheduled_task_prompt_is_workspace_rooted(tmp_path):
-    """The durable cron body is a runtime carrier too: in a
-    deployed workspace it must resolve the workspace scripts under the
-    workspace env, never the global install."""
-    import heartbeat_loop_prompt as hlp
-
-    ws = tmp_path
-    scripts = ws / ".claude" / "scripts"
-    scripts.mkdir(parents=True)
-    for name in ("hook_activation.py", "heartbeat_tick.py",
-                 "convergence_check.py", "heartbeat_loop_prompt.py"):
-        (scripts / name).write_text("# deployed\n", encoding="utf-8")
-    (ws / ".claude" / "pyproject.toml").write_text(
-        "[project]\nname = \"x\"\nversion = \"0.0.0\"\n", encoding="utf-8")
-
-    prompt = hlp.build_prompt(str(ws))
-    env_root = (ws / ".claude").resolve().as_posix()
-    scripts_root = (ws / ".claude" / "scripts").resolve().as_posix()
-    assert f"uv run --project {env_root} python {scripts_root}/heartbeat_tick.py" in prompt
-    assert f"uv run --project {env_root} python {scripts_root}/hook_activation.py" in prompt
-    assert "plugins/cache" not in prompt
-    assert "/.claude/skills/" not in prompt
-
-
 def test_deep_install_refs_map_to_the_runtime_surface(tmp_path):
     """HIGH-1: a deep install ref must land on the DEPLOYED surface by
     subpath — <install>/scripts/... -> <ws>/.claude/scripts/... (the skill

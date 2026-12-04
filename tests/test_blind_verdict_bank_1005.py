@@ -365,7 +365,9 @@ def test_interrupted_trajectory_can_settle_the_completed_action(
     assert priors.seed_intake_prior(ws, families=[FAM])
     dispatch_ids = {}
     for cid in steps[:2]:
-        envelope = {"version": 1, "claim": cid, "tier": 1}
+        envelope = {"version": 1, "claim": cid, "tier": 1,
+                    "action_type": "static_re", "context_recipe": "facts_snapshot",
+                    "verification_mode": "replay", "control": "orchestrator"}
         if declared:
             envelope["method_family"] = FAM
         prompt = json.dumps({"kunglao_dispatch": envelope})

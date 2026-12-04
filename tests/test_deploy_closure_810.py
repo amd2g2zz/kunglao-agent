@@ -28,7 +28,7 @@ def test_live_run_sample_15_missing_scripts_now_deployed():
     """豆包现场量化缺失的 15 个 scripts 名单全部进部署面。"""
     missing15 = [
         "backtrack_gate", "convergence_check", "convergence_health",
-        "env_state_probe", "feedback", "heartbeat_tick", "hooks_selfcheck",
+        "env_state_probe", "feedback", "hooks_selfcheck",
         "kunglao-init", "kunglao-monitor", "kunglao_upgrade",
         "plan_drift_detector", "references_recall", "rollup", "think_seat",
         "verify_status_watch",

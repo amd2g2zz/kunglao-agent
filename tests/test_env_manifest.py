@@ -535,8 +535,7 @@ def test_convergence_resolve_ws_custom_layout(tmp_path, monkeypatch):
 
 _QUIET_WS_MODULES = ("convergence_check", "failure_analysis_gate",
                      "route_capability")
-_STRICT_WS_MODULES = ("heartbeat_tick", "hooks_selfcheck", "heartbeat_touch",
-                      "statusline_snapshot")
+_STRICT_WS_MODULES = ("hooks_selfcheck", "statusline_snapshot")
 
 
 def _import_ws_module(name):

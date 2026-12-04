@@ -126,7 +126,7 @@ def _claims(n: int) -> list[dict]:
 def build_workspace(tmp_path: Path, *, seed: int = 0,
                     n_claims: int = 7) -> Path:
     """A ready-to-dispatch workspace (no init run): stamped, anchored,
-    claims OPEN, heartbeat fresh."""
+    claims OPEN, loop armed (a LIVE listener in this process)."""
     ws = tmp_path / f"ws-resume-{seed}"
     (ws / "runs").mkdir(parents=True)
     (ws / "evidence").mkdir()
@@ -135,7 +135,7 @@ def build_workspace(tmp_path: Path, *, seed: int = 0,
     _seed_task_spec(ws)
     stamp_current(ws)
     write_claims_register(ws, _claims(n_claims))
-    _write_heartbeat(ws)
+    _arm_loop(ws)
     _write_activation(ws)
     return ws
 
@@ -162,12 +162,22 @@ def init_workspace(tmp_path: Path, *, seed: int = 0,
             f"init failed rc={proc.returncode}\n{proc.stdout[-2000:]}\n"
             f"{proc.stderr[-2000:]}")
     write_claims_register(ws, _claims(n_claims))
-    _write_heartbeat(ws)
+    _arm_loop(ws)
     _write_activation(ws)
     return ws
 
 
+def _arm_loop(ws: Path) -> None:
+    """The liveness face: a LIVE listener (this process) — process
+    liveness, no cron. The dead-file heartbeat write died with the
+    credential face."""
+    import event_loop
+    event_loop.register_listener(ws, session=f"rl-e2e-{ws.name}")
+
+
 def _write_heartbeat(ws: Path, *, age_minutes: float = 0) -> None:
+    """The stale shape (age_minutes > 0) = NOT armed: the aged heartbeat
+    file is written for timeline fixtures, the listener is absent."""
     ts = _utc(datetime.now(timezone.utc) - timedelta(minutes=age_minutes))
     p = ws / "runs" / ".heartbeat.json"
     p.parent.mkdir(parents=True, exist_ok=True)

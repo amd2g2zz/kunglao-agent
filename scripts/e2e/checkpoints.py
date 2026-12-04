@@ -376,48 +376,39 @@ def checkpoint_c2(ctx: RunContext) -> model.CheckpointResult:
 def checkpoint_c3(ctx: RunContext) -> model.CheckpointResult:
     total_ms = 0
     outs: list[tuple[str, model.CmdOutcome]] = []
-    for args in (("--heartbeat-on",),
-                 ("--heartbeat-on", "--loop-registered",)):
-        out, ms = ctx.py("hook_activation.py", str(ctx.ws), *args)
-        total_ms += ms
-        outs.append((args[-1], out))
-        if model.adjudicate("C3-heartbeat", out.rc) != model.PASS:
-            return _record(ctx, "C3", "heartbeat", model.FAIL, out.rc, out,
-                           total_ms, {"failed_step": args[-1]})
-    out_tick, ms = ctx.py("heartbeat_tick.py", str(ctx.ws))
+    out_el, ms = ctx.py("event_loop.py", str(ctx.ws), "register",
+                        "--session", "e2e")
     total_ms += ms
-    degraded = [e for e in ("module_emit", "NameError")
-                if e in out_tick.stderr]
-    hb_file = ctx.ws / "runs" / ".heartbeat.json"
-    # #450: a FIRST tick legitimately returns rc=1 with the
-    # waiting-for-second-tick continuity reason (#415 semantics: entry
-    # needs >=2 ticks; continuity is adjudicated at C5 after the second
-    # tick). The reason lives in the TICK REPORT ARTIFACT
-    # (ws/runs/.heartbeat-tick.json -> heartbeat.stderr), NOT the tick
-    # process's own stderr (the child's stderr is captured into the
-    # report, never forwarded — reviewer-450-1's decisive finding).
-    waiting_second = False
-    tick_report = ctx.ws / "runs" / ".heartbeat-tick.json"
-    if out_tick.rc == 1 and tick_report.is_file():
+    outs.append(("register", out_el))
+    degraded = [e for e in ("module_emit", "NameError") if e in out_el.stderr]
+    el_file = ctx.ws / "runs" / ".event-loop.json"
+    # the event-loop acceptance is PROCESS liveness and the armed verdict
+    # must MATCH process reality (never vouch from the file alone): a
+    # registry whose listener rows are dead/empty reads unarmed even when
+    # the file exists; a live listener process reads armed. C3 passes when
+    # the row lands AND the verdict is truthful.
+    try:
+        doc = json.loads(el_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        doc = {}
+    live = False
+    for row in doc.get("listeners") or []:
         try:
-            import json as _json
-            _hb = _json.loads(
-                tick_report.read_text(encoding="utf-8")).get("heartbeat", {})
-            waiting_second = (
-                _hb.get("rc") == 1
-                and "wait for the SECOND tick" in (_hb.get("stderr") or ""))
-        except (OSError, ValueError):
-            waiting_second = False
-    ok = ((model.adjudicate("C3-heartbeat", out_tick.rc) == model.PASS
-           or waiting_second)
-          and not degraded and hb_file.is_file())
+            os.kill(int(row.get("pid") or 0), 0)
+            live = True
+        except (ProcessLookupError, PermissionError, OSError, ValueError):
+            continue
+    armed_rc = ctx.py("event_loop.py", str(ctx.ws), "armed")[0]
+    expected_armed_rc = 0 if live else 1
+    ok = (model.adjudicate("C3-heartbeat", out_el.rc) == model.PASS
+          and armed_rc.rc == expected_armed_rc and el_file.is_file())
     return _record(ctx, "C3", "heartbeat",
-                   model.PASS if ok else model.FAIL, out_tick.rc, out_tick,
+                   model.PASS if ok else model.FAIL, out_el.rc, out_el,
                    total_ms,
                    {"degraded_markers": degraded,
-                    "waiting_second_tick": waiting_second,
-                    "heartbeat_state": str(hb_file),
-                    "heartbeat_state_exists": hb_file.is_file(),
+                    "armed_verdict_truthful": armed_rc.rc == expected_armed_rc,
+                    "live_listener": live,
+                    "event_loop_state_exists": el_file.is_file(),
                     "steps": [a for a, _ in outs]})
 
 
@@ -432,21 +423,23 @@ def checkpoint_c4(ctx: RunContext) -> model.CheckpointResult:
 
 
 def checkpoint_c5(ctx: RunContext) -> model.CheckpointResult:
-    # honest 5m wait ONCE for the second tick (no script-side override
-    # hook exists in liveness_policy — see TICK_WAIT_SECONDS_DEFAULT)
-    ctx.sleep_fn(ctx.state.tick_wait_seconds)
-    out_tick, ms = ctx.py("heartbeat_tick.py", str(ctx.ws))
-    tick_status = model.adjudicate("C5-second-tick", out_tick.rc)
-    if tick_status != model.PASS:
-        return _record(ctx, "C5", "analysis", model.FAIL, out_tick.rc,
-                       out_tick, ms, {"failed_step": "second-tick"})
+    # the retired standard waited 5m ONCE for a second tick; the
+    # event-loop acceptance is PROCESS liveness — no wait, no tick
+    # continuity. The checkpoint re-arms the listener (the loop face
+    # lives with the session) and runs the analysis entry gate.
+    out_el, ms = ctx.py("event_loop.py", str(ctx.ws), "register",
+                        "--session", "e2e")
+    el_status = model.adjudicate("C5-listener", out_el.rc)
+    if el_status != model.PASS:
+        return _record(ctx, "C5", "analysis", model.FAIL, out_el.rc,
+                       out_el, ms, {"failed_step": "listener-register"})
     out, ms2 = ctx.console("analysis")
     status = model.adjudicate("C5-analysis", out.rc)
     stop = model.classify_analysis_rc(out.rc)
     return _record(ctx, "C5", "analysis", status, out.rc, out, ms + ms2,
                    {"stop_class": stop or ("none" if status == model.PASS
                                            else "unexpected-rc"),
-                    "second_tick_rc": out_tick.rc})
+                    "listener_rc": out_el.rc})
 
 
 def checkpoint_c6_pre(ctx: RunContext) -> model.CheckpointResult:
@@ -2136,26 +2129,31 @@ def _external_stop_record(ctx: RunContext) -> dict:
 
 
 def _tick_prelude(ctx: RunContext, detail: dict, total_ms: int):
-    """Budget guard + heartbeat tick + adjudication; returns
-    (terminal_or_None, tick_outcome, total_ms)."""
+    """Budget guard + the noop-breaker pass + adjudication; returns
+    (terminal_or_None, breaker_verdict, total_ms). The retired cron
+    tick's stagnation surrogate (rc 2 idle breaker) is preserved: the
+    breaker state machine now lives in mechanism_scheduler, and the
+    externally-checkable stop checker still gates its stop."""
     if not _guard_budget(ctx):
         return (_record(ctx, "C6", "loop", model.BLOCKED, None,
                         None, total_ms,
                         {**detail, "stop_class": "budget-exhausted"}),
                 None, total_ms)
-    out_tick, ms = ctx.py("heartbeat_tick.py", str(ctx.ws))
-    total_ms += ms
-    if out_tick.rc == 2:
+    import mechanism_scheduler as _ms
+    fp = _ms.state_fingerprint(ctx.ws)
+    br = _ms.noop_breaker(ctx.ws, fp,
+                          premise_hash=_ms.premise_digest(ctx.ws))
+    if br["tripped"]:
         # the idle circuit breaker is a STAGNATION surrogate — it
         # may only terminate the loop when the externally checkable stop
         # checker agrees (route-ledger exhaustion / corroborated wall /
-        # spent budget). A refusal is recorded and the tick proceeds; the
+        # spent budget). A refusal is recorded and the pass proceeds; the
         # declared budget and the tick cap remain the hard bounds.
         from rlvr import stopping as _stopping  # noqa: PLC0415 — lazy
         stop_record = _external_stop_record(ctx)
         if _stopping.may_terminate(stop_record):
             return (_record(ctx, "C6", "loop", model.BLOCKED, 2,
-                            out_tick, total_ms,
+                            None, total_ms,
                             {**detail, "stop_class": "idle-circuit-breaker",
                              "stop_reasons": list(
                                  _stopping.stop_reasons(stop_record))}),
@@ -2165,12 +2163,8 @@ def _tick_prelude(ctx: RunContext, detail: dict, total_ms: int):
                            "tick": detail.get("ticks"),
                            "reasons": list(
                                _stopping.stop_reasons(stop_record))})
-        return None, out_tick, total_ms
-    if model.adjudicate("C6-loop", out_tick.rc) != model.PASS:
-        return (_record(ctx, "C6", "loop", model.FAIL,
-                        out_tick.rc, out_tick, total_ms,
-                        {**detail, "failed_step": "tick"}), None, total_ms)
-    return None, out_tick, total_ms
+        return None, br, total_ms
+    return None, br, total_ms
 
 
 def _no_open_claims(ctx: RunContext) -> bool:

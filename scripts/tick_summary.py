@@ -31,9 +31,9 @@ for consumers reading detail alone.
 Join window: rows written AFTER the previous tick_summary row in the
 unified stream (its ts is the cursor; no previous row = everything
 durable joins into the first summary — honest for a cold start). The
-row carries host=<decide|round_closure|heartbeat_tick> so the three
+row carries host=<decide|round_closure> so the live
 tick hosts stay greppable apart, with a host-appropriate strict actor
-(orchestrator / hook:round_closure / hook:heartbeat_tick).
+(orchestrator / hook:round_closure; the retired tick host's historical rows keep their label).
 
 Fail-open: every read degrades to an empty join face; a fault inside
 the emit is one rate-limited warn and never gates the tick (the caller
@@ -53,13 +53,12 @@ SUMMARY_ACTION = "tick_summary"
 
 #: the three tick hosts (validated at the boundary — a typo'd host is a
 #: schema lie, not a free-text field)
-HOSTS = ("decide", "round_closure", "heartbeat_tick")
+HOSTS = ("decide", "round_closure")
 
 #: the actor per host (strict ACTOR_RE shapes — new emitters are strict)
 HOST_ACTOR: dict[str, str] = {
     "decide": "orchestrator",
     "round_closure": "hook:round_closure",
-    "heartbeat_tick": "hook:heartbeat_tick",
 }
 
 # ---- the join sources (durable rows; the summary is never the record) ----

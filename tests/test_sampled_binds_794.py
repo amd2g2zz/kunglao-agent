@@ -38,6 +38,8 @@ _SEED_SIG = "abcdabcdabcd"
 
 def _min_paths(ws: Path) -> dict:
     ws.mkdir(parents=True, exist_ok=True)
+    import event_loop
+    event_loop.register_listener(ws, session='794-t')  # the gate face
     return {
         'workspace': str(ws),
         'state': ws / 'analysis_state.txt',
@@ -55,7 +57,7 @@ def _dispatch_payload(prompt: str) -> dict:
 def _full_prompt(family: str, extra: str = '') -> str:
     env = {'version': 1, 'claim': 'C-001', 'tier': 1,
            'tools': ['grep'], 'agent': 'w-test',
-           'method_family': family}
+           'method_family': family, "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}
     prompt = json.dumps({'kunglao_dispatch': env}) + '\nfacts-snapshot: 1 facts'
     return f'{prompt}\n{extra}' if extra else prompt
 
@@ -63,7 +65,7 @@ def _full_prompt(family: str, extra: str = '') -> str:
 def _undeclared_prompt(extra: str = '') -> str:
     """The envelope declares no method_family — the undeclared face."""
     env = {'version': 1, 'claim': 'C-001', 'tier': 1,
-           'tools': ['grep'], 'agent': 'w-test'}
+           'tools': ['grep'], 'agent': 'w-test', "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}
     prompt = json.dumps({'kunglao_dispatch': env}) + '\nfacts-snapshot: 1 facts'
     return f'{prompt}\n{extra}' if extra else prompt
 

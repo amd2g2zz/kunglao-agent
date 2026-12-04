@@ -23,7 +23,7 @@ nobody gave it a replacement). This script gives the wait a SEAT:
     At STALL_TICKS_FOR_SEARCH the artifact gains a `## suggested_searches`
     section with mechanically-seeded retrieval queries (#759 H3: #711 E3's
     "not searching is a deterministic loss" countermeasure);
-  - prints ONE LINE of JSON so heartbeat_tick can consume it (a waiting seat
+  - prints ONE LINE of JSON for the loop host to consume it (a waiting seat
     becomes the tick's action_taken). Advisory by construction: handled
     inputs exit 0; the caller treats unparseable stdout as seat-unavailable.
 

@@ -63,7 +63,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from _common import scripts_bootstrap
@@ -73,7 +73,6 @@ SCRIPT_DIR = scripts_bootstrap()
 import claim_expiry
 import convergence_check as cc
 import digest_build
-import external_kicker as kicker
 import hook_activation
 import kunglao_log
 import progress_timeline  # issue-282: render-then-read (main) + render_note (brief)
@@ -96,16 +95,12 @@ RC_ERROR = 1
 # worker_budget.check_heartbeat_alive v1.9.28): max(last_tick_ts,
 # activity_ts) older than 35 min = dead. Resume predicts whether the NEXT
 # dispatch would pass that gate, so it reuses the same predicate via
-# external_kicker.session_is_dead (#39 D1 — the single dead-session
-# definition). The issue comment's "2x heartbeat period" (10 min) is kept
-# as data-age DISPLAY only: a 10-min rc line would false-STALE every
-# legitimate quick restart (design D3).
 # legitimate quick restart (design D3). #597: minutes constants
 # single-sourced in liveness_policy (values unchanged).
-from liveness_policy import HEARTBEAT_STALE_MINUTES  # noqa: E402
 # Worker-status freshness: kicker D3 constant — an in-progress file older
 # than this is a dead session's stale worker, surfaced for reconcile.
-from liveness_policy import FRESH_WORKER_MINUTES as WORKER_FRESH_MINUTES  # noqa: E402,F401
+from liveness_policy import (FRESH_WORKER_MINUTES,  # noqa: E402
+                             FRESH_WORKER_MINUTES as WORKER_FRESH_MINUTES)  # noqa: E402
 # Claim-class staleness: claim_expiry's own line (24 h without activity).
 CLAIM_STALE_HOURS = 24
 # Plan freshness: issue #466 comment — a plan mtime ≥ 2 days old is drift
@@ -122,7 +117,8 @@ MANUAL_DECISIONS = frozenset({"BLOCKED", "INVALID"})
 HEARTBEAT_PATH = Path("runs") / ".heartbeat.json"
 # POSIX-literal row/timeline label (Path str is backslashed on Windows)
 HEARTBEAT_ROW = "runs/.heartbeat.json"
-LEDGER_NAME = kicker.RESUME_LEDGER_NAME  # .convergence_ledger.jsonl
+RESUME_LEDGER_NAME = ".convergence_ledger.jsonl"
+LEDGER_NAME = RESUME_LEDGER_NAME  # .convergence_ledger.jsonl
 
 # Next-step lookup — the convergence-loop rule §3 decision table, verbatim
 # semantics. Lookup ONLY: the decision itself always comes from cc.decide().
@@ -149,17 +145,13 @@ UNKNOWN_DECISION_STEP = ("decision not in the resume lookup table — rerun "
                          "convergence_check.py for the authoritative action")
 
 REARM_ADVICE = (
-    "re-arm before continuing (the #461 bootstrap chain — this CLI "
+    "re-arm before continuing (the event-loop wake face — this CLI "
     "writes nothing):\n"
     "  uv run --project <skill> <skill>/scripts/hook_activation.py <ws> --wire-up\n"
-    "  uv run --project <skill> <skill>/scripts/hook_activation.py <ws> --heartbeat-on\n"
-    "  register the wake GATE: uv run --project <skill> "
-    "<skill>/scripts/heartbeat_wake_gate.py <ws> --print-registration,\n"
-    "  install that OS-cron line (--wake-gate: QUIET injects nothing, WAKE "
-    "injects the /loop prompt — #1086),\n"
-    "  and keep the durable /loop watchdog: CronCreate */5 * * * * "
-    "(heartbeat_loop_prompt.py output) — accept it "
-    "with heartbeat_loop_prompt.py --verify"
+    "  register a LIVE listener: uv run --project <skill> "
+    "<skill>/scripts/event_loop.py <ws> register --session <id>\n"
+    "  (liveness = process liveness — the loop dies with its process; "
+    "no cron, no timers)"
 )
 
 # SEAM (issue #370 family): decide is injected under a private name so
@@ -170,6 +162,8 @@ _decide = partial(cc.decide, emit_snapshot=False)  # #466 read-only contract: re
 
 
 from harness_common import utc_now as _utc_now  # #863 Family F: single source (was a local def)
+from _hooks_path import load_hooks_lib  # noqa: E402 — the worker-protocol loader
+from kunglao_log import warn  # noqa: E402 — the blocker_ids fail-open face
 
 
 def _parse_ts(value) -> datetime | None:
@@ -194,27 +188,143 @@ def _age_minutes(dt: datetime | None, now: datetime) -> float | None:
 
 # ---------- D2 rc inputs: health ----------
 
-def _heartbeat_health(ws: Path, now: datetime) -> dict:
-    """Liveness from runs/.heartbeat.json via the #39 dead-session
-    predicate at the 35-min gate line (design D3)."""
-    p = ws / HEARTBEAT_PATH
-    hb = None
-    if p.exists():
+
+# absorbed from the retired external_kicker (the resume-only readers;
+# the OS-cadence kick face was demolished with the cron family)
+
+def has_fresh_workers(runs_dir: Path, fresh_minutes: int = FRESH_WORKER_MINUTES) -> bool:
+    """D3: True when a worker status file is in-progress AND freshly written.
+
+    Parsing comes from the canonical worker-liveness protocol
+    (hooks/lib_kunglao.parse_worker_status, #444 — last `status:` token wins
+    over both line shapes). The single runs_dir scan target is this caller's
+    semantics (dead-session recovery inspects ONE session's runs dir, not the
+    .wt-* worktree fan-out). Only files younger than `fresh_minutes` count —
+    a live session is mid-dispatch; a dead session's stale in-progress files
+    must NOT block recovery.
+    """
+    if not runs_dir.exists():
+        return False
+    parse_status = _worker_protocol().parse_worker_status
+    now = datetime.now(tz=timezone.utc)
+    try:
+        for p in runs_dir.glob("worker-status-*.md"):
+            try:
+                last_status = parse_status(p.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                continue
+            if last_status != "in-progress":
+                continue
+            mtime = datetime.fromtimestamp(p.stat().st_mtime, tz=timezone.utc)
+            if (now - mtime) <= timedelta(minutes=fresh_minutes):
+                return True
+    except OSError as exc:
+        warn("has_fresh_workers", f"{type(exc).__name__}: {exc}")
+    return False
+
+
+def _worker_protocol():
+    """hooks/lib_kunglao.py — THE worker-liveness protocol owner (#444).
+    #863 Family B: the by-path prologue collapsed into the canonical loader
+    (hooks/_path_hygiene.load_hooks_lib, via scripts/_hooks_path)."""
+    return load_hooks_lib()
+
+
+def _ledger_last_snapshot(ws: Path) -> tuple[dict | None, int]:
+    """Return (last SNAPSHOT row, snapshot count) from the convergence ledger.
+
+    OUTCOME rows (status_defs.LedgerLineType contract) are events, never
+    snapshots; unparseable lines are skipped (recovery bias — proceed with
+    what parses). Missing/corrupt ledger -> (None, 0); the prompt still
+    builds from the remaining sources.
+    """
+    try:
+        from status_defs import LedgerLineType, ledger_line_type
+    except ImportError:
+        LedgerLineType, ledger_line_type = None, None
+
+    def _is_snapshot(row: dict) -> bool:
+        if LedgerLineType is None:
+            return row.get("type") != "outcome"
+        return ledger_line_type(row) == LedgerLineType.SNAPSHOT
+
+    p = ws / RESUME_LEDGER_NAME
+    if not p.exists():
+        return None, 0
+    try:
+        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None, 0
+    last, round_n = None, 0
+    for row in iter_jsonl(lines):
+        if not isinstance(row, dict) or not _is_snapshot(row):
+            continue
+        round_n += 1
+        last = row
+    return last, round_n
+
+
+def _in_progress_workers(ws: Path) -> list[str]:
+    """Worker ids from runs/worker-status-*.md whose LAST status token is in-progress.
+
+    Same protocol parse as has_fresh_workers (hooks/lib_kunglao, #444); mtime
+    is NOT a filter — the recovery prompt must surface the dead session's
+    stale in-progress workers so the fresh session can reconcile them.
+    """
+    runs = ws / "runs"
+    if not runs.exists():
+        return []
+    try:
+        files = sorted(runs.glob("worker-status-*.md"))
+    except OSError:
+        return []
+    parse_status = _worker_protocol().parse_worker_status
+    out = []
+    for p in files:
         try:
-            hb = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            hb = None  # corrupt -> recovery bias: treat as dead
-    if hb is None and not p.exists():
-        status = "MISSING"
-    elif hb is None:
-        status = "STALE"  # unreadable file: counts as dead (kicker D1)
-    else:
-        status = "STALE" if kicker.session_is_dead(
-            hb, now, stale_minutes=HEARTBEAT_STALE_MINUTES) else "ALIVE"
+            last_status = parse_status(p.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+        if last_status == "in-progress":
+            out.append(p.stem.replace("worker-status-", ""))
+    return out
+
+
+def _blocker_ids(ws: Path, snapshot: dict | None) -> list[str]:
+    """Ledger blockers; when the snapshot lacks the key, scan blockers/*.md
+    (excluding INVALIDATED — mirrors convergence_check._active_blockers)."""
+    if snapshot is not None and "blockers" in snapshot:
+        return [str(b) for b in (snapshot.get("blockers") or []) if str(b).strip()]
+    bdir = ws / "blockers"
+    if not bdir.exists():
+        return []
+    out = []
+    try:
+        for p in bdir.glob("*.md"):
+            try:
+                text = p.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if "INVALIDATED" in text.upper():
+                continue
+            out.append(p.stem)
+    except OSError as exc:
+        warn("_blocker_ids", f"{type(exc).__name__}: {exc}")
+    return sorted(out)
+
+
+def _heartbeat_health(ws: Path, now: datetime) -> dict:
+    """Liveness, the event-loop face: armed = a LIVE listener process
+    registered + refs non-empty (process liveness — no cron, no clock)."""
+    try:
+        import event_loop
+        armed = bool(event_loop.armed(ws))
+    except Exception:  # noqa: BLE001 — unprovable liveness reads as dead
+        armed = False
     return {
-        "status": status,
-        "last_tick_ts": (hb or {}).get("last_tick_ts"),
-        "activity_ts": (hb or {}).get("activity_ts"),
+        "status": "ALIVE" if armed else "STALE",
+        "armed": armed,
+        "event_loop_registry": str(ws / "runs" / ".event-loop.json"),
     }
 
 
@@ -274,7 +384,7 @@ def _stale_workers(ws: Path, now: datetime) -> list[dict]:
     """In-progress worker-status files older than the kicker D3 fresh line
     (parse via the #444 protocol through kicker's reader)."""
     out = []
-    for wid in kicker._in_progress_workers(ws):  # noqa: SLF001 — fired-predicate reader
+    for wid in _in_progress_workers(ws):
         p = ws / "runs" / f"worker-status-{wid}.md"
         age = _age_minutes(_mtime(p), now)
         if age is not None and age > WORKER_FRESH_MINUTES:
@@ -412,9 +522,9 @@ def _data_age_rows(ws: Path, now: datetime) -> list[dict]:
         row("blockers/", "blockers", blockers.exists() and any(blockers.iterdir()),
             _age_minutes(_mtime(blockers), now),
             "ok" if blockers.exists() and any(blockers.iterdir()) else "missing"),
-        row(HEARTBEAT_ROW, "liveness", (ws / HEARTBEAT_PATH).exists(),
-            _age_minutes(max(filter(None, [_parse_ts(hb["last_tick_ts"]),
-                                           _parse_ts(hb["activity_ts"])]), default=None), now),
+        row("runs/.event-loop.json", "liveness",
+            (ws / "runs" / ".event-loop.json").exists(),
+            None,  # process liveness — no clock
             hb_flag),
         row(".hook_state.json", "activation", bool(hook_activation.read_state(ws)),
             _age_minutes(_parse_ts(act["expires_at"]), now), act_flag),
@@ -447,19 +557,10 @@ def _timeline(ws: Path, now: datetime) -> list[dict]:
         if dt is not None:
             entries.append((dt, source, note))
 
-    snap, _rounds = kicker._ledger_last_snapshot(ws)  # noqa: SLF001 — fired-predicate reader
+    snap, _rounds = _ledger_last_snapshot(ws)
     if snap is not None:
         add(snap.get("ts"), LEDGER_NAME,
             f"last snapshot: decision={snap.get('decision')}")
-    hb = None
-    if (ws / HEARTBEAT_PATH).exists():
-        try:
-            hb = json.loads((ws / HEARTBEAT_PATH).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            hb = None  # corrupt file -> recovery bias: no timeline entry
-    if isinstance(hb, dict):
-        add(hb.get("activity_ts"), HEARTBEAT_ROW, "last tool activity")
-        add(hb.get("last_tick_ts"), HEARTBEAT_ROW, "last loop tick")
     ev = _last_structured_event(ws)
     if ev:
         add(ev.get("ts"), "runs/logs/kunglao-*.jsonl",
@@ -506,7 +607,7 @@ def build_brief(ws) -> dict:
     heartbeat = _heartbeat_health(ws, now)
     activation = _activation_health(ws, now)
     plan = _plan_health(ws, now)
-    blockers = kicker._blocker_ids(ws, None)  # noqa: SLF001 — fired-predicate reader
+    blockers = _blocker_ids(ws, None)
 
     decision = _decide(ws) if (has_state and register.exists()) else None
     manual_reasons: list[str] = []
@@ -516,8 +617,8 @@ def build_brief(ws) -> dict:
             "counts untrustworthy, decision withheld")
     if has_state and heartbeat["status"] != "ALIVE":
         manual_reasons.append(
-            f"heartbeat {heartbeat['status']} — liveness dead (> "
-            f"{HEARTBEAT_STALE_MINUTES} min line), the loop cannot dispatch")
+            f"heartbeat {heartbeat['status']} — liveness dead (no live "
+            "listener / refs empty), the loop cannot dispatch")
     if decision is not None and decision.get("decision") in MANUAL_DECISIONS:
         manual_reasons.append(
             f"convergence decision {decision['decision']} (exit "
@@ -621,8 +722,8 @@ def render_text(brief: dict) -> str:
     L.append("")
     L.append("## health")
     L.append(f"claim-register: {b['health']['claim_register']}")
-    L.append(f"heartbeat: {hb['status']} (last_tick={hb['last_tick_ts']}, "
-             f"activity={hb['activity_ts']})")
+    L.append(f"heartbeat: {hb['status']} "
+             f"(registry={hb.get('event_loop_registry')})")
     L.append(f"activation: {act['status']} (expires_at={act['expires_at']}, "
              f"{len(act['active_hooks'])} active hook(s))")
     L.append(f"blockers: {len(b['health']['blockers'])} "

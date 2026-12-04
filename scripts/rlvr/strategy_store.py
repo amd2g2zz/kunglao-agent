@@ -827,7 +827,11 @@ class PosteriorStrategyStore:
         kwargs: dict = {}
         kwargs.update(self._feature_prior_kwargs())
         kwargs.update(self._warm_pool_kwargs(prior.keys()))
-        kwargs.update(self._negative_pool_kwargs(prior.keys()))
+        agent = None
+        if isinstance(arm_context, dict) and arm_context.get("agent_type"):
+            agent = str(arm_context["agent_type"])
+        kwargs.update(self._negative_pool_kwargs(
+            prior.keys(), context={"agent_type": agent} if agent else None))
         kwargs.update(self._termination_kwargs(prior.keys()))
         if arm_context is not None:
             kwargs["arm_context"] = arm_context
@@ -975,17 +979,21 @@ class PosteriorStrategyStore:
                  f"{type(exc).__name__}: {exc}")
             return {}
 
-    def _negative_pool_kwargs(self, families=None) -> dict:
+    def _negative_pool_kwargs(self, families=None, *, context=None) -> dict:
         """#705 wiring (class-level negative knowledge): thread this
         workspace's CLASS dead ends into call site 2 — without this the
         transfer protocol would be write-only (recorded, never consulted
-        at planning entry). Fail-open: any failure yields {} (the sampler
-        stays negative-knowledge-blind, the pre-change draw)."""
+        at planning entry). ``context`` is the CURRENT attempt's slots
+        ({agent_type, tool_chain} — the arm context carries the agent):
+        a slot match suppresses at full mass, a mismatch degrades to the
+        weak share (the suppression is a recoverable bet, not a ban).
+        Fail-open: any failure yields {} (the sampler stays negative-
+        knowledge-blind, the pre-change draw)."""
         try:
             fams = families if families is not None \
                 else self._proposal_prior().keys()
             from rlvr import marl as _marl  # noqa: PLC0415 — lazy
-            pools = _marl.negative_pools(self.ws, fams)
+            pools = _marl.negative_pools(self.ws, fams, context=context)
             return {"negative_pools": pools} if pools else {}
         except Exception as exc:  # noqa: BLE001 — fail-open at the seam
             warn("strategy_store.negative_pools",

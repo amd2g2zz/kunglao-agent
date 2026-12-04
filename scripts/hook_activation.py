@@ -51,14 +51,13 @@ is the ONLY escape hatch, explicit opt-in with a stderr warning.
 
 Issue #410 (2026-08-17): hooks may live in EITHER project-level target —
 <workspace>/.claude/settings.json (the --wire-up deployment target) or the
-workspace-parent <workspace-parent>/.claude/settings.json (the external_kicker
 D2 dead-session-recovery read/write target). env_check accepts both; the
 target set derives from wire_up_settings.hook_deployment_targets (single
 source). --wire-up still writes the workspace-level file (#258).
 
 Issue #445 (2026-08-18): this module is THE canonical hook REGISTRATION
 entry (register_hooks / --wire-up). The pre-#445 layout had three
-independent writers (wire_up_settings.wire_up_settings, external_kicker.
+independent writers (wire_up_settings.wire_up_settings
 ensure_project_hooks, kunglao-init deploy_hooks), each hand-rolling entry
 construction and none self-checking — a write landing on a layer that does
 not fire failed silently (the T1 zombie class). Now: wire_up_settings's
@@ -343,23 +342,6 @@ def renew(workspace: Path, ttl_minutes: int = DEFAULT_TTL_MINUTES) -> dict:
     state["expires_at"] = (datetime.now(tz=timezone.utc) + timedelta(minutes=ttl_minutes)).isoformat(timespec="seconds").replace("+00:00", "Z")
     write_state(workspace, state)
     _emit_surface_incident(workspace)  # #810: renew face — same completeness guard
-    # heartbeat liveness = renew ticks (only if registered)
-    hb = workspace / "runs" / ".heartbeat.json"
-    if hb.exists():
-        try:
-            import json as _json
-            from heartbeat import append_tick, append_tick_log  # noqa: E402 (#754 shared writer)
-            hstate = _json.loads(hb.read_text(encoding="utf-8"))
-            # #754 E2: a renew IS a tick — appending keeps the continuous-tick
-            # history fed from the same place last_tick_ts is refreshed (cron
-            # ticks via heartbeat_tick step 6 and dispatch auto-renews alike).
-            hstate["last_tick_ts"] = utc_now()
-            hstate = append_tick(hstate)
-            hb.write_text(_json.dumps(hstate, indent=2), encoding="utf-8")
-            # #830: a renew tick lands in the durable sidecar as well.
-            append_tick_log(workspace, "renew")
-        except Exception as exc:
-            warn("renew_2", f"{type(exc).__name__}: {exc}")
     return state
 
 
@@ -466,8 +448,7 @@ DEPRECATED_ALIASES: tuple = ()
 DECLARED_SUBORDINATE_WRITERS = (
     # dead-session bootstrap subset, workspace-parent target — see
     # external_kicker.REGISTRATION_RELATION for the full contract.
-    "external_kicker.ensure_project_hooks",
-)
+    )
 
 
 class HookWiringSelfcheckError(RuntimeError):
@@ -1481,36 +1462,8 @@ def main() -> int:
                              "files in every .wt-*/ worktree (last status line == in-progress). Removes "
                              "zombie entries that accumulate when PostToolUse remove_worker never fires "
                              "(hooks not wired). Call at Phase 0 and every heartbeat tick.")
-    parser.add_argument("--heartbeat-on", action="store_true",
-                        help="REGISTER the heartbeat as a verifiable state — writes "
-                             "<ws>/runs/.heartbeat.json {started_ts, interval_min, cron_id} so "
-                             "'monitoring is running' is a checked file state, not a self-claim. "
-                             "Call at Phase 0 right after the /loop cron is created.")
-    parser.add_argument("--loop-registered", action="store_true",
-                        help="mark the cron loop registration "
-                             "(loop_registered=true in <ws>/runs/.heartbeat.json). "
-                             "Passed by the heartbeat loop prompt's FIRST action — "
-                             "the prompt body executing is the proof CronCreate "
-                             "accepted it. Combine with --heartbeat-on (register + "
-                             "mark in one call); alone it marks an existing file. "
-                             "heartbeat_loop_prompt.py --verify HARD-fails while the "
-                             "marker is false (silent cron-registration failure is "
-                             "forbidden).")
-    parser.add_argument("--heartbeat-check", action="store_true",
-                        help="VERIFY the heartbeat is actually registered — exit 0 if "
-                             "<ws>/runs/.heartbeat.json exists and is < 35 min old (cron tick should "
-                             "have refreshed it); exit 1 if missing/stale = monitoring is NOT running. "
-                             "Call every heartbeat tick and before declaring CONVERGED.")
-    parser.add_argument("--heartbeat-off", action="store_true",
-                        help="STOP the heartbeat (converged teardown dual-constraint) — "
-                             "deletes <ws>/runs/.heartbeat.json ONLY when convergence_check.py returns "
-                             "CONVERGED (exit 0), else rejects with guidance. Cleaning up early breaks "
-                             "dispatch gating (check_heartbeat_alive); cleaning up late burns tokens on "
-                             "idle cron wakes. --force bypasses the guard (explicit override).")
     parser.add_argument("--force", action="store_true",
-                        help="bypass --heartbeat-off preconditions (explicit operator override; "
-                             "only used when the orchestrator has a mechanical reason to stop "
-                             "an unconverged heartbeat)")
+                        help="generic override flag (kept for operator scripts)")
     args = parser.parse_args()
 
     workspace = Path(args.workspace)
@@ -1540,26 +1493,6 @@ def main() -> int:
               f"{DEFAULT_TTL_MINUTES}-min TTL renewed by --renew; "
               f"no .hook_state.json -> hooks sleep")
         return 0
-
-    if args.heartbeat_on:
-        from heartbeat import heartbeat_register, mark_loop_registered
-        rc = heartbeat_register(workspace,
-                                loop_registered=args.loop_registered)
-        if rc == 0 and args.loop_registered:
-            rc = mark_loop_registered(workspace)
-        return rc
-
-    if args.loop_registered:
-        from heartbeat import mark_loop_registered
-        return mark_loop_registered(workspace)
-
-    if args.heartbeat_check:
-        from heartbeat import heartbeat_check
-        return heartbeat_check(workspace)
-
-    if args.heartbeat_off:
-        from heartbeat import heartbeat_off
-        return heartbeat_off(workspace, force=args.force)
 
     if args.reconcile:
         from reconcile_workers import reconcile_workers

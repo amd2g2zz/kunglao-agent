@@ -41,6 +41,8 @@ def _min_paths(ws: Path) -> dict:
     The register seeds ONE OPEN claim: the approval point's dispatch
     transaction must commit for real (a rolled-back commit leaves no
     anchor for the plan-provenance gate to cite)."""
+    import event_loop
+    event_loop.register_listener(ws, session="239-t")  # the gate face
     ws.mkdir(parents=True, exist_ok=True)
     from _factories import write_claims_register
     write_claims_register(ws, [{"id": "C-001", "status": "OPEN",
@@ -65,7 +67,9 @@ def _payload(prompt: str) -> dict:
 def _dispatch_prompt(tier: int = 1) -> str:
     return ('{"kunglao_dispatch": {"version": 1, "claim": "C-001", '
             f'"tier": {tier}, "tools": ["grep"], "agent": "w-test", '
-            '"method_family": "static-decompile"}}\n'
+            '"method_family": "static-decompile", '
+            '"action_type": "static_re", "context_recipe": "facts_snapshot", '
+            '"verification_mode": "replay", "control": "orchestrator"}}\n'
             'facts-snapshot: 1 facts')
 
 

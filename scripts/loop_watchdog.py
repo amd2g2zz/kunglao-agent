@@ -44,7 +44,7 @@ from pathlib import Path
 
 from kunglao_log import warn  # canonical warn: ONE implementation
 
-#: Sources whose failure is a missed maintenance event (heartbeat_tick
+#: Sources whose failure is a missed maintenance event (the loop face
 #: rc summary weights the same three).
 WATCHED_STEPS = ("selfcheck", "renew", "heartbeat")
 

@@ -51,6 +51,8 @@ _K = 40                             # settlement passes per side (test 4)
 # ---------------------------------------------------------------------------
 
 def _min_paths(ws: Path) -> dict:
+    import event_loop
+    event_loop.register_listener(ws, session="integ")  # the gate face
     ws.mkdir(parents=True, exist_ok=True)
     return {
         'workspace': str(ws),

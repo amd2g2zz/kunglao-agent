@@ -35,15 +35,17 @@ mechanical state — never from the dying session's narrative. The brief is
 produced by `scripts/kunglao_resume.py` (also `uv run --project <SKILL_DIR> python scripts/kunglao.py
 resume <workspace> [--json]`) and covers:
 
-- **health** — claim-register presence, heartbeat liveness
-  (`runs/.heartbeat.json`), activation TTL (`.hook_state.json`), blockers
+- **health** — claim-register presence, loop-armed liveness
+  (`runs/.event-loop.json` listener rows + refs; the legacy
+  `runs/.heartbeat.json` credential where the dispatch gate still
+  reads it), activation TTL (`.hook_state.json`), blockers
 - **state summary** — open claims / PARTIAL facts / in-flight workers /
   last ledger snapshot; the decision comes VERBATIM from
   `convergence_check.decide` (the state machine — resume never
   recomputes it)
 - **data age** — every state source with a per-class STALE rule
-  (heartbeat 35-min gate line, worker 20 min, claim 24 h via
-  claim_expiry, plan 2 days)
+  (worker 20 min, claim 24 h via claim_expiry, plan 2 days; the
+  loop-armed verdict is process liveness + refs, not a clock)
 - **breakpoint timeline** — oldest datable signal → newest, the newest
   labelled the crash point
 - **next step** — a lookup of the decision (dispatch / verify / poll /
@@ -53,22 +55,22 @@ resume <workspace> [--json]`) and covers:
 
 | rc | verdict | meaning |
 |---|---|---|
-| 0 | RESUMABLE | state coherent, heartbeat alive — the COMMAND follows through after the safe preconditions (see Handoff contract); the CLI itself only reads |
-| 1 | NEEDS-MANUAL | a manual step first: dead heartbeat (re-arm), missing claim-register, or BLOCKED/INVALID decision |
+| 0 | RESUMABLE | state coherent, loop armed (live listener + refs non-empty) — the COMMAND follows through after the safe preconditions (see Handoff contract); the CLI itself only reads |
+| 1 | NEEDS-MANUAL | a manual step first: loop not armed (register a listener: `event_loop.py <ws> register --session <id>`), missing claim-register, or BLOCKED/INVALID decision |
 | 2 | NO-STATE | nothing to resume — initialize with `/kunglao-agent:init` |
 
 ## Handoff contract — read-only CLI, follow-through command
 
 Two faces, one contract:
 
-- **The CLI** (`scripts/kunglao_resume.py`) is READ-ONLY: it starts no
-  heartbeat, renews no TTL, dispatches nothing, and writes no file. The
+- **The CLI** (`scripts/kunglao_resume.py`) is READ-ONLY: it registers
+  no listener, renews no TTL, dispatches nothing, and writes no file. The
   brief is diagnosis; the CLI never follows through on the decision.
 - **The command** (`/kunglao-agent:resume`) owns the follow-through. On
   rc 0 it applies the safe preconditions IN ORDER:
   1. activation TTL expired (`.hook_state.json` `expires_at` in the past)
      → run `hook_activation.py <ws> --renew` first, then continue;
-  2. dead heartbeat, stale-workspace gate (rc 5), or rc 1/2 → STOP and
+  2. loop not armed, stale-workspace gate (rc 5), or rc 1/2 → STOP and
      surface the documented manual path; never auto-dispatch;
   3. otherwise execute the decision's next step from the brief:
      `DISPATCH_VERIFIER` → dispatch an independent verifier for the named

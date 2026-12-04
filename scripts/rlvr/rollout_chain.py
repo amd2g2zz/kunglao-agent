@@ -234,7 +234,19 @@ def close(ws, chain_id, terminal, *, learned_ref=None, ts=None) -> bool:
         learned = _clean(learned_ref, "learned_ref")
         if learned:
             row["learned_ref"] = learned
-        return _cl.append(ws, FAMILY, row)
+        ok = _cl.append(ws, FAMILY, row)
+        if ok:
+            try:  # the planner response face consumes this event
+                import event_loop
+                event_loop._emit_quiet(ws, "chain.terminal",
+                                       {"chain": cid, "terminal": status,
+                                        "claim": row.get("claim") or ""},
+                                       log_actor="event_loop",
+                                       log_action="info")
+            except Exception as exc:  # noqa: BLE001 — telemetry, loud
+                warn("rlvr.rollout_chain.chain_terminal_emit",
+                     f"{type(exc).__name__}: {exc}")
+        return ok
     except Exception as exc:  # noqa: BLE001 — fail-open telemetry
         warn("rlvr.rollout_chain.close", f"{type(exc).__name__}: {exc}")
         return False

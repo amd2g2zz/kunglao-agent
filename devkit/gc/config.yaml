@@ -19,7 +19,17 @@ worktree:
 # — reported as "declared:" context on a finding, never a keep-alive. The
 # split mirrors scripts/relib_audit.py's seed/diagnostic faces.
 code:
+  # dead_seeds — the demolition ruling's seed table (the D1-D5 faces).
+  # A seed is reported with its OWN witness edges as evidence: liveness
+  # here reads as "the edge list to cut", never as a keep-alive.
+  dead_seeds:
+    - scripts/heartbeat.py
+    - scripts/rlvr/liveness.py
+    - scripts/scheduler_watch.py
+    - scripts/scheduler_events.py
+    - hooks/heartbeat_touch.py
   liveness_surfaces:
+    - scripts/event_loop.py
     - scripts/mechanisms.yaml
     - scripts/wire_up_settings.py
     - agents/*.md

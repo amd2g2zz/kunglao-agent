@@ -335,6 +335,8 @@ def test_cold_start_candidates_without_overlay_are_the_closed_set(
 
 
 def _min_paths(ws: Path) -> dict:
+    import event_loop
+    event_loop.register_listener(ws, session="integ")  # the gate face
     ws.mkdir(parents=True, exist_ok=True)
     return {"workspace": str(ws), "state": ws / "analysis_state.txt",
             "register": ws / "claim-register.yaml",
