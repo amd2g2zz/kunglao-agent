@@ -8,6 +8,7 @@ X / is leading with family Y". This module owns the rendering of ONE
 digest line over surfaces that already exist — no new stores:
 
     RL: lead=<method_lead|none>(<age>) last-settle=<anchor:band|none> round=<n>
+       [ growth=[mint.claim:n mint.oracle:n negative.recorded:n] ]
 
 Sources (both read-only):
   - the strategy object IN FORCE — the latest versioned tick file the
@@ -17,7 +18,15 @@ Sources (both read-only):
     standing in for a missing timestamp: an unreadable ts renders "?");
   - the settled-ledger tail (``rlvr.ledger.settled``): the newest folded
     settled row's ``anchor:band`` (the claim:outcome pair), or the
-    explicit ``none`` when the ledger holds no settlement yet.
+    explicit ``none`` when the ledger holds no settlement yet;
+  - the loop's event registry (``runs/.event-loop.json``): the
+    growth-loop event counts (``mint.claim`` / ``mint.oracle`` /
+    ``negative.recorded`` — the growth-loop card's "growth events visible
+    in the RL digest line" acceptance). The segment renders ONLY when at
+    least one growth event exists (no growth -> the line is
+    byte-identical to the pre-growth-loop template); kinds sort
+    alphabetically, counts are the registry-window totals (the 200-row
+    cap is the window).
 
 Determinism wall: the line is a pure template over those fields — no
 model call, no invented sentence. Same (strategy object, ledger tail) ->
@@ -74,6 +83,11 @@ TERMINAL_GLYPHS = {"solved": "✓", "failed": "✗", "censored": "✗",
 RATE_LIMIT_MINUTES = 30
 #: The user-visible line prefix every consumer/test pins on.
 LINE_PREFIX = "RL:"
+#: The growth-loop event kinds the digest line counts (the growth-loop
+#: card: mint/negative activity appears on the operator line, not only in
+#: ``runs/.event-loop.json``). Alphabetical order == the segment's
+#: render order.
+GROWTH_KINDS = ("mint.claim", "mint.oracle", "negative.recorded")
 
 
 def _now(now: datetime | None = None) -> datetime:
@@ -128,6 +142,36 @@ def _latest_strategy(ws: Path) -> dict | None:
     return None
 
 
+def _growth_counts(ws: Path) -> dict[str, int]:
+    """Growth-event counts off the loop's event registry (a read-only
+    JOIN over a store that already exists — the module charter: no new
+    stores). Fail-open, loud: an absent registry is the normal no-growth
+    face (zero counts, no warn); a corrupt registry is ONE warn then
+    the zero face — never an exception into the digest, never a silent
+    swallow (the house silent-handler rule)."""
+    try:
+        from event_loop import REG_REL  # noqa: PLC0415 — lazy sibling
+        path = Path(ws) / REG_REL
+    except ImportError as exc:  # pragma: no cover — packaging fault
+        warn("rl_digest.growth", f"import: {type(exc).__name__}: {exc}")
+        return {}
+    if not path.is_file():
+        return {}
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        warn("rl_digest.growth", f"{type(exc).__name__}: {exc}")
+        return {}
+    counts: dict[str, int] = {}
+    for row in doc.get("events") or []:
+        if not isinstance(row, dict):
+            continue
+        kind = str(row.get("kind") or "")
+        if kind in GROWTH_KINDS:
+            counts[kind] = counts.get(kind, 0) + 1
+    return counts
+
+
 def _last_settlement(ws: Path) -> str | None:
     """``anchor:band`` of the newest settled rollout, or None when the
     ledger carries no settlement yet. Fail-open: an unreadable ledger
@@ -152,10 +196,12 @@ def _last_settlement(ws: Path) -> str | None:
 def digest(ws, *, now: datetime | None = None) -> dict | None:
     """The digest document from the strategy object in force:
 
-        {"line", "lead", "round", "last_settle", "age_s"}
+        {"line", "lead", "round", "last_settle", "age_s", "growth"}
 
     None when no (readable, v1) strategy object is in force — the
-    clean silent face every consumer contracts on."""
+    clean silent face every consumer contracts on. ``growth`` is the
+    growth-loop event counts ({} when none — the segment is then absent
+    from the line, byte-identical to the pre-growth-loop template)."""
     ws = Path(ws)
     obj = _latest_strategy(ws)
     if obj is None:
@@ -171,10 +217,15 @@ def digest(ws, *, now: datetime | None = None) -> dict | None:
     age_s = (None if ts_epoch is None
              else round(max(0.0, _now(now).timestamp() - ts_epoch), 1))
     last_settle = _last_settlement(ws)
+    growth = _growth_counts(ws)
     line = (f"{LINE_PREFIX} lead={lead or 'none'}({_fmt_age(age_s)}) "
             f"last-settle={last_settle or 'none'} round={round_number}")
+    if growth:
+        line += (" growth=[" + " ".join(
+            f"{kind}:{count}" for kind, count in sorted(growth.items()))
+            + "]")
     return {"line": line, "lead": lead, "round": round_number,
-            "last_settle": last_settle, "age_s": age_s}
+            "last_settle": last_settle, "age_s": age_s, "growth": growth}
 
 
 def render(ws, *, now: datetime | None = None) -> str | None:
@@ -726,7 +777,8 @@ def _unchanged_recent(marker: dict | None, doc: dict,
         return False
     same = (marker.get("round") == doc["round"]
             and marker.get("lead") == doc["lead"]
-            and marker.get("last_settle") == doc["last_settle"])
+            and marker.get("last_settle") == doc["last_settle"]
+            and marker.get("growth") == doc["growth"])
     if not same:
         return False
     emitted = _epoch(marker.get("ts"))
@@ -737,10 +789,10 @@ def _unchanged_recent(marker: dict | None, doc: dict,
 
 def emit(ws, *, now: datetime | None = None) -> str | None:
     """The rate-limited emit face: the digest line when this decision is
-    NEW (round/lead/settlement moved) or the idle window elapsed, else
-    None. Records the emitted decision in the marker (best-effort: the
-    write never gates the line — visibility first, a failed marker only
-    re-arms the rate limit)."""
+    NEW (round/lead/settlement/growth moved) or the idle window elapsed,
+    else None. Records the emitted decision in the marker (best-effort:
+    the write never gates the line — visibility first, a failed marker
+    only re-arms the rate limit)."""
     ws = Path(ws)
     moment = _now(now)
     doc = digest(ws, now=moment)
@@ -753,7 +805,8 @@ def emit(ws, *, now: datetime | None = None) -> str | None:
                "ts": moment.astimezone(timezone.utc).isoformat(
                    timespec="seconds").replace("+00:00", "Z"),
                "round": doc["round"], "lead": doc["lead"],
-               "last_settle": doc["last_settle"], "line": doc["line"]}
+               "last_settle": doc["last_settle"],
+               "growth": doc["growth"], "line": doc["line"]}
     try:
         atomic_write_text(ws / MARKER_REL,
                           json.dumps(payload, ensure_ascii=False,

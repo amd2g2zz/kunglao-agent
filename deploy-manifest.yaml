@@ -1099,7 +1099,7 @@ files:
   - src: scripts/rl_digest.py
     dest: .claude/scripts/rl_digest.py
     kind: scaffold
-    sha256: 4cbb5817bc3ca85cf1a0bea4f79b400012e3a22354f0c03679db6693e9413d2d
+    sha256: b2029d5cd0ba6d2dbb1dfd4df22434c816a6276b0ec6d39d7e845392ca9d8afb
   - src: scripts/roi_settlement.py
     dest: .claude/scripts/roi_settlement.py
     kind: scaffold
