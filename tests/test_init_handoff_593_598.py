@@ -2,7 +2,6 @@
 """tests/test_init_handoff_593_598.py — #593+#598: init→runtime 机械交接.
 
 RED (adjudicated): init ended with prose-only guidance — the heartbeat prompt
-EMITTER existed (heartbeat_loop_prompt.build_prompt) but init never called it,
 and the activation commands were prose in a print, not machine-actionable
 output. Adjudicated fix (b) 保留红线: loop_registered stays false until the
 first real tick; hooks stay dormant until orchestrator Phase-0 — but init now
@@ -30,28 +29,31 @@ def _load_bootstrap():
 
 
 def test_handoff_block_prints_loop_prompt_and_verify(tmp_path, capsys):
+    """The handoff prints the mechanical next steps: hook arm + the
+    event-loop wake registration (a LIVE listener process IS the
+    liveness verdict)."""
     mod = _load_bootstrap()
     ws = tmp_path / "ws"; (ws / "runs").mkdir(parents=True)
     rc = mod.emit_activation_handoff(ws)
-    out = capsys.readouterr().out
     assert rc == 0
-    assert "--verify" in out, "the exact verify command must be printed"
-    assert "--heartbeat-on" in out or "/loop" in out, "loop prompt body or command present"
-    assert "--set-active" in out or "--tier" in out, "activation command present"
+    out = capsys.readouterr().out
+    assert "hook_activation.py" in out, "the hook arm command present"
+    assert "event_loop.py" in out, "the event-loop registration command present"
+    assert "register" in out, "the registration action present"
+
 
 
 def test_handoff_references_real_prompt_builder(tmp_path, monkeypatch):
-    """The handoff must call heartbeat_loop_prompt.build_prompt (the emitter),
-    not re-embed a drifting copy of the prompt text."""
+    """The handoff names the event-loop face (the wake registration
+    command points at the real script, never a re-embedded copy)."""
     mod = _load_bootstrap()
-    import heartbeat_loop_prompt as hlp
-    called = {}
-    real = hlp.build_prompt
-    monkeypatch.setattr(hlp, "build_prompt",
-                        lambda ws, interval="5m": called.setdefault("x", True) or real(ws, interval))
     ws = tmp_path / "ws"; (ws / "runs").mkdir(parents=True)
-    mod.emit_activation_handoff(ws)
-    assert called.get("x") is True, "build_prompt must be invoked"
+    import io, contextlib
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        mod.emit_activation_handoff(ws)
+    assert "event_loop.py" in buf.getvalue()
+
 
 
 def test_handoff_preserves_red_lines(tmp_path, capsys):

@@ -79,6 +79,7 @@ if __package__ in (None, ""):
 
 from kunglao_log import iter_jsonl, warn
 
+from rlvr import learning_seal as _seal
 from rlvr import state as ssig  # the canonical signature face
 
 
@@ -106,6 +107,18 @@ ROLLOUT_GAMMA = 1.0
 # ad-hoc string.
 ACTION_KINDS = ("dispatch", "park", "split", "verify", "reuse",
                 "distill")
+
+# #1105 (owner ruling 2026-11-28): the trajectory-credit layer is FROZEN
+# — this module is retired in the retirement-gate registry
+# (scripts/retirement_gate.py via devkit/governance_binding.py). The
+# frozen face is record_terminal_return (the rollout-return recording):
+# it refuses service with the face's own refuse structure
+# ({"recorded": False, "reason": "frozen"}). The read/fold faces stay
+# live for the selection layer: the value cells keep folding the
+# history that exists (the fold is the L1 planner's read, never a
+# credit producer). No new rollout-return rows are ever produced; live
+# callers of the frozen face are a Gate 8 violation.
+DEPRECATED = True
 
 
 class L1Store(Protocol):
@@ -234,6 +247,29 @@ def record_terminal_return(ws, claim, terminal_credit, *, signature=None,
     No dispatch-time signature = the honest gap: no row, ONE warn (a
     post-terminal state would key the wrong cell). Fail-open telemetry:
     a broken chain or store is a warn, never a settlement break."""
+
+    """FROZEN (#1105, owner ruling 2026-11-28): the rollout-return
+    recording is part of the trajectory-credit layer and REFUSES
+    SERVICE — the face's own refuse structure, no observation row
+    banked. The production caller (scalar._bank_l1_rollout_return)
+    is cut; the fold reads the frozen history read-only.
+    """
+    from kunglao_log import warn  # noqa: PLC0415
+    warn("l1_value.record_terminal_return",
+         f"refused terminal return for {claim!r}: the rollout-"
+         f"return recording is FROZEN (issue #1105, owner ruling "
+         f"2026-11-28 — the training-free RL route) — no "
+         f"observation row banked")
+    return {"recorded": False, "reason": "frozen"}
+
+
+def _frozen_record_terminal_return(ws, claim, terminal_credit, *,
+                                   signature=None,
+                                   action_kind: str = "dispatch",
+                                   gamma: float = ROLLOUT_GAMMA) -> dict:
+    """FROZEN rollout-return body, kept verbatim (#1105 — cut power,
+    not delete code). Never called: the frozen face above refuses
+    service, so the recording semantics stay reviewable verbatim."""
     try:
         cid = str(claim or "")
         if not cid:
@@ -320,6 +356,7 @@ def record_observation(ws, state_signature, action_kind, ret, *,
         **({"steps": int(steps)} if steps is not None else {}),
         **({"components": dict(components)} if components else {}),
     }
+    row = _seal.sign_row(row)  # armed -> additive seal; unarmed unchanged
     appended = _append_row(Path(ws) / OBS_REL, row)
     return {"appended": appended,
             "reason": None if appended else "write-failed",
@@ -416,7 +453,11 @@ def fold(store: L1Store, gamma=None) -> ValueFold:
     observation (the do-nothing outcome cannot displace the prior).
     Rows without a numeric return are the honest gap: skipped."""
     schedule = _resolve_schedule(gamma)
-    rows = [r for r in store.observations()
+    # the learner read face: armed, ONLY seal-valid rows fold (a forged
+    # return row never moves a cell); unarmed the rows pass through
+    # untouched (the notice lives on the write face).
+    rows = [r for r in _seal.trusted_rows(store.observations(),
+                                          op="rlvr.l1_value.fold")
             if isinstance(r, dict) and _return_of(r) is not None]
     n = len(rows)
     gammas = [0.0] * n

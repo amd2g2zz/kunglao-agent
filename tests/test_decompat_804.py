@@ -134,7 +134,7 @@ def test_keyed_local_read_never_pools_the_bare_family_cell():
 
 def test_declared_family_envelope_field_is_the_only_face():
     assert q_cells.declared_family(
-        {"method_family": "static-symbolic"}, "junk") == "static-symbolic"
+        {"method_family": "static-symbolic", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}, "junk") == "static-symbolic"
 
 
 def test_declared_family_prose_marker_is_no_longer_a_declaration():
@@ -258,14 +258,14 @@ def test_bare_import_posteriors_is_unambiguous():
 # prior_source) ride the dispatch observation row additively; the read
 # faces project it; the old usage write face closes.)
 
-_V1_DECL = '{"kunglao_dispatch": {"method_family": "static-symbolic"}}'
+_V1_DECL = '{"kunglao_dispatch": {"method_family": "static-symbolic", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}}'
 _USAGE_COLS = ("tier", "tools", "propensity", "sampled_family",
                "prior_source")
 
 
 def _record_usage_merged(ws, **kw):
     out = q_cells.record_dispatch_observation(
-        ws, _V1_DECL, envelope_meta={"method_family": "static-symbolic"},
+        ws, _V1_DECL, envelope_meta={"method_family": "static-symbolic", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"},
         claim="C-804", agent="w-test", **kw)
     assert out["appended"] is True, out
     return q_cells.JSONLQStore(ws).observations()[-1]
@@ -274,14 +274,18 @@ def _record_usage_merged(ws, **kw):
 def test_dispatch_row_carries_the_usage_columns(tmp_path):
     """R1 (additive): the dispatch observation row carries the usage-
     ledger columns — one substrate per dispatch, not two parallel write
-    faces for the same event."""
+    faces for the same event. The draw is another family here, so the
+    reconciliation is an explicit override: the bare propensity stays
+    empty and the override's own share is labelled."""
     row = _record_usage_merged(
         tmp_path, tier=2, tools=["grep", "bash"],
         sampler_view={"sampled_family": "dynamic-trace", "propensity": 0.4,
                       "prior_source": "history"})
     assert row["tier"] == 2
     assert row["tools"] == ["grep", "bash"]
-    assert row["propensity"] == 0.4
+    assert row["propensity"] is None
+    assert row["family_override"] is True
+    assert row["override_propensity"] == 0.4
     assert row["sampled_family"] == "dynamic-trace"
     assert row["prior_source"] == "history"
 
@@ -333,19 +337,21 @@ def test_allow_threads_the_usage_view_into_the_dispatch_row(
         sys.path.pop(0)
     ws = tmp_path / "ws"
     ws.mkdir()
+    import event_loop
+    event_loop.register_listener(ws, session="804-t2")  # the gate face
     paths = {"workspace": str(ws), "state": ws / "analysis_state.txt",
              "register": ws / "claim-register.yaml",
              "deps": ws / "claim_deps.yaml",
              "task_spec": ws / "task_spec.yaml"}
     monkeypatch.setattr(
         sinks, "_sample_reconciliation",
-        lambda ws_, declared: {"sampled_family": "static-decompile",
+        lambda ws_, declared, arm_meta=None: {"sampled_family": "static-decompile",
                                "propensity": 0.75,
                                "prior_source": "history",
                                "deviates": False})
     prompt = (_json.dumps({"kunglao_dispatch": {
         "version": 1, "claim": "C-804", "tier": 1, "tools": ["grep"],
-        "agent": "w-test", "method_family": "static-decompile"}})
+        "agent": "w-test", "method_family": "static-decompile", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}})
         + "\nfacts-snapshot: 1 facts")
     rc = sinks.pre_check(
         {"tool_input": {"name": "w-test", "description": "",
@@ -458,6 +464,8 @@ def test_usage_writer_face_is_gone():
 
 
 def _r3_paths(ws):
+    import event_loop
+    event_loop.register_listener(ws, session="804-t")  # the gate face
     return {"workspace": str(ws), "state": ws / "analysis_state.txt",
             "register": ws / "claim-register.yaml",
             "deps": ws / "claim_deps.yaml",
@@ -468,7 +476,9 @@ def _r3_prompt(family):
     import json as _json
     return (_json.dumps({"kunglao_dispatch": {
         "version": 1, "claim": "C-804", "tier": 1, "tools": ["grep"],
-        "agent": "w-test", "method_family": family}})
+        "agent": "w-test", "method_family": family,
+        "action_type": "static_re", "context_recipe": "facts_snapshot",
+        "verification_mode": "replay", "control": "orchestrator"}})
         + "\nfacts-snapshot: 1 facts")
 
 
@@ -485,7 +495,7 @@ def test_allow_writes_no_usage_file(tmp_path, capsys, monkeypatch):
     ws.mkdir()
     monkeypatch.setattr(
         sinks, "_sample_reconciliation",
-        lambda ws_, declared: {"sampled_family": "static-decompile",
+        lambda ws_, declared, arm_meta=None: {"sampled_family": "static-decompile",
                                "propensity": 1.0,
                                "prior_source": "history",
                                "deviates": False})
@@ -504,9 +514,10 @@ def test_allow_writes_no_usage_file(tmp_path, capsys, monkeypatch):
 def test_prose_only_declaration_is_the_undeclared_gap(tmp_path, capsys):
     """The v0 prose marker is a replay-only marker (the #804 abolish
     list; wave-1 retired it in the recording face): a prose-only
-    declaration is the UNDECLARED loud gap — the gate REJECTS with the
-    sampled exit, never an ALLOW whose family record would vanish
-    (the dispatch observation row is envelope-only)."""
+    declaration is the UNDECLARED face. Record-only posture: the
+    undeclared dispatch passes on the honest gap, and the prose marker
+    is NOT adopted as a family — no observation row, no fabricated
+    family record."""
     sys.path.insert(0, str(ROOT / "hooks"))
     try:
         import worker_budget_sinks as sinks
@@ -515,15 +526,17 @@ def test_prose_only_declaration_is_the_undeclared_gap(tmp_path, capsys):
     ws = tmp_path / "ws"
     ws.mkdir()
     prompt = ('{"kunglao_dispatch": {"version": 1, "claim": "C-804", '
-              '"tier": 1, "tools": ["grep"], "agent": "w-test"}}\n'
+              '"tier": 1, "tools": ["grep"], "agent": "w-test", '
+              '"action_type": "static_re", "context_recipe": "facts_snapshot", '
+              '"verification_mode": "replay", "control": "orchestrator"}}\n'
               'facts-snapshot: 1 facts\n'
               'method-family: static-decompile')
     rc = sinks.pre_check(
         {"tool_input": {"name": "w-test", "description": "",
                         "prompt": prompt}}, _r3_paths(ws))
-    assert rc == 2, (
-        "a prose-only declaration must REJECT as undeclared "
-        f"(the loud gap), got rc={rc}")
+    assert rc == 0, (
+        "a prose-only declaration stays undeclared (record-only "
+        f"posture), got rc={rc}: {capsys.readouterr().err[-400:]}")
     rows = [r for r in q_cells.JSONLQStore(ws).observations()
             if r.get("claim") == "C-804"]
-    assert rows == [], "a rejected dispatch records no observation row"
+    assert rows == [], "the prose marker must not fabricate a family row"

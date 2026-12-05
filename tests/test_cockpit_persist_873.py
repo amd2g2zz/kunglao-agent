@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import tuition_curve as tc  # noqa: E402
 import rho_verifier as rv  # noqa: E402
+from rlvr import consolidated_ledger as _cl  # noqa: E402
 
 
 # ---------- 缺口0：cost writer ----------
@@ -53,7 +54,7 @@ def test_cost_warning_appends_event(tmp_path):
     rc = cap.process_event(_payload(
         ws, "... COST WARNING: session total ~$12.34 ..."))
     assert rc == 0
-    p = ws / "cost_events.jsonl"
+    p = ws / "runs" / "settlement.jsonl"
     assert p.exists()
     row = json.loads(p.read_text(encoding="utf-8").splitlines()[0])
     assert row["amount"] == 12.34
@@ -66,7 +67,7 @@ def test_cost_critical_also_matched(tmp_path):
     ws = _ws_with_runs(tmp_path)
     cap.process_event(_payload(
         ws, "COST CRITICAL: session total ~$666.58 (over $50)"))
-    row = json.loads((ws / "cost_events.jsonl")
+    row = json.loads((ws / "runs" / "settlement.jsonl")
                      .read_text(encoding="utf-8").splitlines()[0])
     assert row["amount"] == 666.58
 
@@ -76,7 +77,7 @@ def test_no_match_no_write(tmp_path):
     ws = _ws_with_runs(tmp_path)
     rc = cap.process_event(_payload(ws, "normal tool output, no cost here"))
     assert rc == 0
-    assert not (ws / "cost_events.jsonl").exists()
+    assert not (ws / "runs" / "settlement.jsonl").exists()
 
 
 def test_bad_amount_fail_open(tmp_path):
@@ -84,7 +85,7 @@ def test_bad_amount_fail_open(tmp_path):
     ws = _ws_with_runs(tmp_path)
     rc = cap.process_event(_payload(ws, "COST WARNING: session total ~$abc"))
     assert rc == 0
-    assert not (ws / "cost_events.jsonl").exists()
+    assert not (ws / "runs" / "settlement.jsonl").exists()
 
 
 def test_accumulate_appends(tmp_path):
@@ -92,7 +93,7 @@ def test_accumulate_appends(tmp_path):
     ws = _ws_with_runs(tmp_path)
     cap.process_event(_payload(ws, "COST WARNING: session total ~$10.00"))
     cap.process_event(_payload(ws, "COST CRITICAL: session total ~$20.00"))
-    lines = (ws / "cost_events.jsonl").read_text(
+    lines = (ws / "runs" / "settlement.jsonl").read_text(
         encoding="utf-8").splitlines()
     assert len(lines) == 2
 
@@ -109,9 +110,10 @@ def _mk_mission_ws(tmp_path, with_cost=True, with_mission=True):
                 "history": [{"v_m": 0.5}, {"v_m": 0.75}],
             }}), encoding="utf-8")
     if with_cost:
-        (ws / "cost_events.jsonl").write_text(
-            json.dumps({"ts": "2026-09-01T00:00:00Z", "amount": 12.5,
-                        "source": "Agent"}) + "\n", encoding="utf-8")
+        # the settlement family's cost-event row (the ONE cost face)
+        _cl.append(ws, "settlement", {"schema": "cost-event/1",
+                                      "ts": "2026-09-01T00:00:00Z",
+                                      "amount": 12.5, "source": "Agent"})
     return ws
 
 
@@ -129,39 +131,6 @@ def test_cockpit_summary_no_cost_events(tmp_path):
     assert cs["burn"] == {"spent": 0.0, "remaining": 50.0}
 
 
-def test_tick_emits_cockpit_sample_row(tmp_path):
-    ws = _mk_mission_ws(tmp_path)
-    r = __import__("subprocess").run(
-        [sys.executable, str(ROOT / "scripts" / "heartbeat_tick.py"),
-         str(ws)], capture_output=True, text=True,
-        encoding="utf-8", errors="replace", timeout=120)
-    rows = [json.loads(line)
-            for p in sorted((ws / "runs" / "logs").glob("kunglao-*.jsonl"))
-            for line in p.read_text(encoding="utf-8",
-                                    errors="replace").splitlines() if line]
-    samples = [r for r in rows if r.get("action") == "cockpit_sample"]
-    assert samples, "cockpit_sample row must land in ledger"
-    d = samples[-1]["detail"]
-    if isinstance(d, str):
-        d = json.loads(d)
-    assert d["v"] == 0.75
-    assert d["cost"] == 12.5
-    assert d["burn"] == {"spent": 12.5, "remaining": 37.5}
-    assert "eta_checkpoints" in d and "d_slope" in d
-
-
-def test_tick_skips_without_mission_ledger(tmp_path):
-    ws = _mk_mission_ws(tmp_path, with_mission=False)
-    (ws / "runs" / "logs").mkdir(parents=True, exist_ok=True)
-    __import__("subprocess").run(
-        [sys.executable, str(ROOT / "scripts" / "heartbeat_tick.py"),
-         str(ws)], capture_output=True, text=True,
-        encoding="utf-8", errors="replace", timeout=120)
-    rows = [json.loads(line)
-            for p in sorted((ws / "runs" / "logs").glob("kunglao-*.jsonl"))
-            for line in p.read_text(encoding="utf-8",
-                                    errors="replace").splitlines() if line]
-    assert not [r for r in rows if r.get("action") == "cockpit_sample"]
 
 
 # ---------- 缺口2：rho_pair cost + 学费真实 cost ----------
@@ -176,9 +145,10 @@ def _rho_ws(tmp_path):
     (ws / "facts").mkdir(exist_ok=True)
     (ws / "facts" / "F001.md").write_text(
         "handler 0x14002abcd allocates 0x150 size gate", encoding="utf-8")
-    (ws / "cost_events.jsonl").write_text(
-        json.dumps({"ts": "2026-09-01T00:00:00Z", "amount": 7.25,
-                    "source": "Agent"}) + "\n", encoding="utf-8")
+    # the settlement family's cost-event row (the ONE cost face)
+    _cl.append(ws, "settlement", {"schema": "cost-event/1",
+                                  "ts": "2026-09-01T00:00:00Z",
+                                  "amount": 7.25, "source": "Agent"})
     return ws
 
 

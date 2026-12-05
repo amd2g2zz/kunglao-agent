@@ -52,7 +52,7 @@ Three terminal outcomes:
 The gate runs in <50ms and produces a parseable contract — call it once at
 entry rather than reasoning about stamps yourself.
 
-## Heartbeat self-check (machine-checked)
+## Event-loop liveness self-check (machine-checked)
 
 After the stale gate passes — and before any dispatch — run:
 
@@ -60,18 +60,20 @@ After the stale gate passes — and before any dispatch — run:
 kunglao analysis <workspace>
 ```
 
-One command, three machine steps: the stale gate → durable `/loop`
-reconcile → continuous-tick verify. Exit contract (never proceed on failure):
+One command, two machine steps: the stale gate → the event-loop liveness
+verify. Exit contract (never proceed on failure):
 
-- `rc=0` — entry is clear: the durable schedule is registered in
-  `<workspace>/.claude/scheduled_tasks.json` and the heartbeat verifies with
-  the continuous-tick standard (>=2 consecutive ticks, gaps <= 2x interval,
-  last tick <= 35 min). Enter the loop.
+- `rc=0` — entry is clear: the event loop is ARMED — a LIVE listener
+  process is registered in `<workspace>/runs/.event-loop.json` AND the
+  ref set is non-empty (pending workers or open claims). Liveness is
+  process liveness: the loop dies with its process; there is no cron
+  and no tick continuity. Register the listener at every analysis
+  entry. Enter the loop.
 - `rc=5` — identical to check-stale refusal : stale or missing stamp.
-- `rc=6` + stderr `heartbeat verify failed — run /kunglao-agent:resume for
-  re-arm guidance` — monitoring is NOT verifiably alive (a lone registration
-  tick counts as dead). Direct to
-  `/kunglao-agent:resume`; do not hand-wave a dispatch through.
+- `rc=6` + stderr `event loop UNARMED — monitoring is not verifiably
+  alive` — the loop-armed acceptance failed (no live listener, or no
+  refs left to act on). Direct to `/kunglao-agent:resume`; do not
+  hand-wave a dispatch through.
 - `rc=7` + stderr `analysis entry refused - oracle anchors missing ...` —
   the required intake answers are not in `task_spec.yaml`
   (`goal_verbatim` / `success_criterion` / `verification_method`, the
@@ -81,11 +83,10 @@ reconcile → continuous-tick verify. Exit contract (never proceed on failure):
   phrasing help, point the user at the README section "How to state the
   task".
 
-The durable reconcile inside this command is idempotent: if Claude Code's
-7-day durable-schedule cap expired and removed the entry, it is re-created
-here automatically (`loop_registered` still only flips true when the loop
-prompt body really executes). Machine self-check replaces remembering — the
-user should never need to know what a heartbeat is to reach this fix.
+Machine self-check replaces remembering — the user should never need to
+know what a heartbeat is to reach this fix: registration is one command
+(`event_loop.py <workspace> register --session <id>`), and the gate
+re-run settles it.
 
 ## No arguments
 
@@ -110,8 +111,10 @@ positional argument, so there is no separate partial-argument flow.
    verify → completion transaction → delivery) and follow it exactly.
 3. **Convergence loop** — each tick is one mechanical decision (DISPATCH /
    DISPATCH_VERIFIER / SATURATED / BLOCKED / CONVERGED) driven by
-   `scripts/convergence_check.py`; run `scripts/convergence_health.py` every
-   3rd turn.
+   `scripts/convergence_check.py`; drain `pending_settlements` via
+   `kunglao-settler` (carry the `facts-snapshot:` marker; it counts toward
+   the ≤3 cap and needs a no-open-step window) before the worker dispatch;
+   run `scripts/convergence_health.py` every 3rd turn.
 4. **Delivery** — the loop exits 0 on CONVERGED and builds the report from
    `claim-register.yaml` + `facts/` + `evidence/_index.json`.
 

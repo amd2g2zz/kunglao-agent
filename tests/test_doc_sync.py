@@ -401,6 +401,185 @@ class TestExtIndexConsistency:
             "the shipped ext index must pass its own consistency gate")
 
 
+# ---- (e) declared-vs-consumed consumer truth (issue 989) --------------
+
+def _rlvr_tree(tmp_path: Path, *, declared: list[str] | None,
+               modules: dict[str, str] | None = None) -> Path:
+    """A fake repo carrying an rlvr facade; ``declared`` becomes the
+    ``__all__`` list (None omits the declaration entirely)."""
+    repo = tmp_path / "repo"
+    rlvr = repo / "scripts" / "rlvr"
+    rlvr.mkdir(parents=True)
+    lines = ['"""fake package."""', "from . import *  # noqa: F401,F403"]
+    if declared is not None:
+        lines.append("__all__ = [" + ", ".join(repr(n) for n in declared) + "]")
+    (rlvr / "__init__.py").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    for name in (modules or {}):
+        (rlvr / f"{name}.py").write_text(modules[name], encoding="utf-8")
+    return repo
+
+
+def _declared_check(repo: Path) -> list[str]:
+    ds.REPO_ROOT = repo
+    try:
+        return ds._check_declared_consumer_truth()
+    finally:
+        ds.REPO_ROOT = REPO_ROOT
+
+
+class TestDeclaredConsumerTruth:
+    """Sub-check (e), issue 989: a facade declaration is registration,
+    not liveness — every ``__all__`` module needs a consumer outside the
+    package, or an explicit allowlist reason."""
+
+    def _consumer(self, repo: Path, rel: str, text: str) -> None:
+        p = repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+
+    def test_declared_module_without_consumer_fails(self, tmp_path: Path) -> None:
+        repo = _rlvr_tree(tmp_path, declared=["alpha", "beta"],
+                          modules={"alpha": "", "beta": ""})
+        self._consumer(repo, "scripts/use_alpha.py",
+                       "from rlvr import alpha\n")
+        fails = _declared_check(repo)
+        assert len(fails) == 1
+        assert "rlvr.beta" in fails[0]
+        assert "registration alone" in fails[0]
+
+    def test_consumer_outside_the_package_passes(self, tmp_path: Path) -> None:
+        repo = _rlvr_tree(tmp_path, declared=["alpha"],
+                          modules={"alpha": ""})
+        self._consumer(repo, "hooks/use_alpha.py",
+                       "from rlvr.alpha import face\n")
+        assert _declared_check(repo) == []
+
+    def test_attribute_reference_counts(self, tmp_path: Path) -> None:
+        repo = _rlvr_tree(tmp_path, declared=["alpha"],
+                          modules={"alpha": ""})
+        self._consumer(repo, "tools/use_alpha.py",
+                       "import rlvr\nrlvr.alpha.face()\n")
+        assert _declared_check(repo) == []
+
+    def test_test_consumer_counts(self, tmp_path: Path) -> None:
+        repo = _rlvr_tree(tmp_path, declared=["alpha"],
+                          modules={"alpha": ""})
+        self._consumer(repo, "tests/test_alpha.py",
+                       "from rlvr import alpha\n")
+        assert _declared_check(repo) == []
+
+    def test_intra_package_import_is_not_a_consumer(self, tmp_path: Path) -> None:
+        """The facade imports every module by construction — package-side
+        references are the declaration site, never consumption."""
+        repo = _rlvr_tree(tmp_path, declared=["alpha"],
+                          modules={"alpha": ""})
+        self._consumer(repo, "scripts/rlvr/other.py",
+                       "from rlvr import alpha\n")
+        fails = _declared_check(repo)
+        assert len(fails) == 1 and "rlvr.alpha" in fails[0]
+
+    def test_allowlist_needs_a_reason(self, tmp_path: Path,
+                                      monkeypatch) -> None:
+        repo = _rlvr_tree(tmp_path, declared=["alpha"],
+                          modules={"alpha": ""})
+        monkeypatch.setattr(ds, "RLVR_CONSUMER_ALLOWLIST", {"alpha": ""})
+        assert len(_declared_check(repo)) == 1
+        monkeypatch.setattr(ds, "RLVR_CONSUMER_ALLOWLIST",
+                            {"alpha": "public facade, consumed by plugins"})
+        assert _declared_check(repo) == []
+
+    def test_missing_facade_is_na(self, tmp_path: Path) -> None:
+        empty = tmp_path / "empty"
+        empty.mkdir()
+        assert _declared_check(empty) == []
+
+    def test_malformed_facade_fails_closed(self, tmp_path: Path) -> None:
+        repo = tmp_path / "repo"
+        rlvr = repo / "scripts" / "rlvr"
+        rlvr.mkdir(parents=True)
+        (rlvr / "__init__.py").write_text("# no __all__ here\n",
+                                          encoding="utf-8")
+        fails = _declared_check(repo)
+        assert fails and "__all__" in fails[0]
+
+    def test_real_repo_declared_surface_is_consumed(self) -> None:
+        assert ds._check_declared_consumer_truth() == [], (
+            "a declared rlvr module has no consumer outside the package — "
+            "wire a caller, retire the module, or add an allowlist reason")
+
+
+# ---- (f) devkit portability ------------------------------------------------
+
+def _hygiene_check(root: Path) -> list[str]:
+    ds.REPO_ROOT = root
+    try:
+        return ds._check_devkit_portability()
+    finally:
+        ds.REPO_ROOT = REPO_ROOT
+
+
+class TestDevkitPortability:
+    """devkit/ declares cross-platform Python, so a POSIX machine path or a
+    POSIX-only call inside a devkit script silently kills that claim. The
+    guard is regression protection — zero hits are measured on the live face —
+    so a new hardcode fails the commit instead of being discovered on another
+    OS. Windows drive shapes are deliberately NOT restated here:
+    tests/test_hardcode_purge.py (whole tracked tree) and
+    tests/test_no_absolute_paths.py (tests/**.py) own them already."""
+
+    def test_flags_posix_machine_path_in_code(self, tmp_path: Path) -> None:
+        _make_face(tmp_path, "devkit/tools/x.py", 'ROOT = "/Users/dev/repo"\n')
+        fails = _hygiene_check(tmp_path)
+        assert fails and "devkit/tools/x.py:1" in fails[0], fails
+        _make_face(tmp_path, "devkit/home_y.py", 'KEY = "/home/dev/.key"\n')
+        assert any("home" in f for f in _hygiene_check(tmp_path))
+
+    def test_flags_posix_only_calls(self, tmp_path: Path) -> None:
+        _make_face(tmp_path, "devkit/z.py",
+                   "import fcntl\nimport os\n\n\ndef lock(fh):\n"
+                   "    fcntl.flock(fh, 1)\n    os.fork()\n")
+        fails = _hygiene_check(tmp_path)
+        assert len(fails) >= 3, fails
+
+    def test_flags_tmp_literal(self, tmp_path: Path) -> None:
+        _make_face(tmp_path, "devkit/w.py", 'LOCK = "/tmp/kl-pytest.lock"\n')
+        assert any("/tmp/" in f for f in _hygiene_check(tmp_path))
+
+    def test_prose_may_name_a_path_or_a_posix_call(self, tmp_path: Path) -> None:
+        """Docstrings and comments are documentation (the escape-explanation
+        shape), never a portability defect — and the shebang is a comment."""
+        _make_face(tmp_path, "devkit/v.py",
+                   'r"""Windows turns "/Users/x" into fcntl soup."""\n'
+                   "\n\ndef f():\n"
+                   '    """flock is unavailable here — see devkit/docs."""\n'
+                   "    return 1\n")
+        assert _hygiene_check(tmp_path) == []
+
+    def test_axis_faces_are_scoped_as_documented(self, tmp_path: Path) -> None:
+        """Machine paths bind every devkit script face (bash templates too);
+        the POSIX-only axis binds Python only — the hook template is declared
+        bash, and the product tree uses conditional fcntl locks on purpose."""
+        _make_face(tmp_path, "devkit/githooks/case",
+                   "#!/usr/bin/env bash\n"
+                   "# flock/fcntl are POSIX-only, never used here\n"
+                   'TMP="/var/tmp/x"\n'
+                   'HOME_DIR="/Users/dev/repo"\n')
+        fails = _hygiene_check(tmp_path)
+        bash = [f for f in fails if "devkit/githooks/case" in f]
+        assert len(bash) == 1, bash          # only the code line, never the comment
+        assert "/Users/" in bash[0] and bash[0].startswith(
+            "devkit/githooks/case:4:"), bash
+        _make_face(tmp_path, "scripts/out.py", 'X = "/Users/dev/repo"\n')
+        _make_face(tmp_path, "references/note.md", "/tmp/x and fcntl\n")
+        assert all(not f.startswith(("scripts/", "references/"))
+                   for f in _hygiene_check(tmp_path))
+
+    def test_real_repo_devkit_face_is_clean(self) -> None:
+        assert ds._check_devkit_portability() == [], (
+            "devkit/ carries a POSIX machine path or a POSIX-only call — "
+            "devkit/ is declared cross-platform")
+
+
 # ---- Gate 7 registration lockstep (registry-derived, never hardcoded) --
 
 class TestGate7Registration:

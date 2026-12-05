@@ -18,7 +18,7 @@ signal, not a discussion topic). The pipeline:
                      (35 min per tick, matching hook_activation's heartbeat
                      liveness window) -> alarm list, so an unanswered
                      challenge never sits in the inbox forever. Integration
-                     into heartbeat_tick.py lands with #237 — this module is
+                     the standalone dispatch face lands with #237 — this module is
                      standalone and unit-tested.
 
 Inbox file: <ws>/runs/feedback-inbox.yaml — a YAML list, append-only.

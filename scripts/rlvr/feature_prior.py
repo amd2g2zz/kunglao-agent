@@ -81,7 +81,6 @@ nothing).
 """
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Mapping
@@ -90,22 +89,43 @@ from typing import Iterable, Mapping
 # flag-on vs flag-off; default OFF — the inert-landing discipline)
 FLAG_ENV = "KUNGLAO_PREDICT_BEFORE_TRY"
 
-# where Part A's miner writes (and the A/B replay reads) the table
-FEATURE_TABLE_REL = Path("runs") / "feature-table.jsonl"
+# where Part A's miner wrote before the family move (issue-1004 R2c):
+# the live table is the knowledge family file (``default_table_path`` /
+# ``family_table_rows``); the pre-move rel retires with the R4 CLI
 
 
 def enabled() -> bool:
-    """Default ON since WS3 (#544): the cold-start anchor engages
-    whenever a mined table + live features exist; the explicit opt-out
-    is KUNGLAO_PREDICT_BEFORE_TRY == "0" (exact). Flag off, or flag on
-    without a table/features, is byte-identical to the pre-change
-    kernel — the determinism wall."""
-    return os.environ.get(FLAG_ENV, "") != "0"
+    """Learning face: OFF by default. An evaluation arm (or an operator)
+    declares it on; the exact opt-out is the declared value "0". Flag
+    off, or flag on without a table/features, is byte-identical to the
+    pre-change kernel — the determinism wall."""
+    import runtime_switches  # noqa: PLC0415 — leaf face, import-light
+    return runtime_switches.get_bool(FLAG_ENV)
 
 
 def default_table_path(ws) -> Path:
-    """The workspace's mined-table location (presence = Part A output)."""
-    return Path(ws) / FEATURE_TABLE_REL
+    """The mined-table location (presence = Part A output): the
+    knowledge family file under the WORKSPACE's own store root
+    (issue-1004 R2c; cross-project off — the table is workspace
+    data)."""
+    from rlvr import consolidated_ledger as _cl  # noqa: PLC0415 — lazy
+    return _cl.family_path(ws, "knowledge")
+
+
+def family_table_rows(ws) -> list[dict]:
+    """The feature-table read face over the knowledge family
+    (issue-1004 R2c): legacy rels first (chronology — the ws-scoped
+    pre-move tables), then the family rows; every row must pass
+    feature_mining.validate_row (the substrate contract — reuse, never
+    a second validator); foreign-schema and invalid rows are skipped,
+    never fatal."""
+    import feature_mining  # noqa: PLC0415 — lazy (import-chain cost)
+    from rlvr import consolidated_ledger as _cl  # noqa: PLC0415 — lazy
+
+    return [row for row in
+            _cl.read(ws, "knowledge", schema_prefix="feature-table")
+            if isinstance(row, dict)
+            and not feature_mining.validate_row(row)]
 
 
 def load_table(path) -> list[dict]:

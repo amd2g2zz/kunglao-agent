@@ -5,7 +5,7 @@ subagent completion.
 
 The measured defect: settlement fired only at claim-terminal / oracle-
 case-run, so a 4-hour claim moved no posterior and no sampling
-distribution until its very end, `runs/transitions.jsonl` stayed empty in
+distribution until its very end, the transition ledger stayed empty in
 production (append_transition had zero plugin-path callers), and
 promotion_attempts never accrued from dispatches. The grain fix, in three
 faces:
@@ -17,7 +17,8 @@ faces:
              from the dispatch-launch stash), closes the transition via
              ``incremental_reward.append_transition`` (the missing
              production caller), and prices a branch_budget.wall_s
-             overrun into runs/attributed-waste.jsonl. Since #712 the
+             overrun into the settlement family (runs/settlement.jsonl,
+             attributed-waste/1 rows). Since #712 the
              settle ALSO scores the evidence the step touched
              (rlvr.step_credit — cross-validated 1.0 / unverified 0.3 /
              refuted 0.0) and banks it into the Q-cell immediately, so
@@ -56,11 +57,26 @@ from _common import utc_now_z
 from kunglao_log import warn  # canonical warn: ONE implementation
 from liveness_policy import STEP_SETTLE_TTL_MINUTES  # the fail-open line
 
+from rlvr import consolidated_ledger as _cl
 from rlvr import incremental_reward as _ir
 from rlvr import step_ledger as _sl
 
 WASTE_SCHEMA = "attributed-waste/1"
-WASTE_LEDGER_REL = "runs/attributed-waste.jsonl"
+
+# #1105 (owner ruling 2026-11-28): the trajectory-credit layer is FROZEN
+# — this module is retired in the retirement-gate registry
+# (scripts/retirement_gate.py via devkit/governance_binding.py). The
+# frozen faces are settle_step's credit/transition settlement legs (the
+# step-credit scoring + Q-cell bank; the transition close). The
+# MECHANICAL step-record bookkeeping stays live and unaffected: the
+# step-record/2 aggregation with its claim_ref mapping, the
+# settle->update->decide sync barrier (pending_step / barrier_verdict),
+# the dispatch-launch stash lifecycle, the attributed-waste pricing,
+# the dispatch counters and cancel_step_open. The evidence window and
+# the derived belief/crystallize legs keep their eval-gate faces (their
+# credit input is the honest gap — crystallize handles None itself).
+# Live callers of the frozen legs are a Gate 8 violation.
+DEPRECATED = True
 
 _WASTE_KEYS = frozenset({
     "schema", "ts", "claim_ref", "step_id", "kind",
@@ -236,7 +252,9 @@ def record_attributed_waste(ws, *, claim_ref: str, step_id: str,
                             ts: str | None = None) -> dict | None:
     """One attributed-waste/1 row: spend beyond the branch act budget,
     attributed to the claim and the step that spent it. Hash-only
-    posture (refs + numbers only). Fail-open: None + ONE warn."""
+    posture (refs + numbers only). The row lands in the consolidated
+    settlement family file (runs/settlement.jsonl). Fail-open: None +
+    ONE warn."""
     row = {
         "schema": WASTE_SCHEMA,
         "ts": ts or utc_now_z(),
@@ -249,12 +267,10 @@ def record_attributed_waste(ws, *, claim_ref: str, step_id: str,
     }
     assert set(row) <= _WASTE_KEYS
     try:
-        p = Path(ws) / WASTE_LEDGER_REL
-        p.parent.mkdir(parents=True, exist_ok=True)
-        with p.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-        return row
-    except OSError as exc:
+        if _cl.append(ws, "settlement", row):
+            return row
+        return None
+    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
         warn("rlvr.step_grain.record_attributed_waste",
              f"{type(exc).__name__}: {exc}")
         return None
@@ -266,6 +282,14 @@ def settle_step(ws, session_id: str, outcome: str = "completed",
                 blind: bool = False) -> dict | None:
     """The step settlement (#690): the SubagentStop face.
 
+    ISSUE-#1105 FREEZE (owner ruling 2026-11-28): the credit/transition
+    settlement legs are FROZEN — no step credit is scored or banked
+    (the Q-cell step-credit observation is cut, eval face included) and
+    no transition row is closed (the append_transition production call
+    is cut; the mechanical face consumes the launch stash itself so the
+    sync barrier lifts at the settle exactly as before). The MECHANICAL
+    bookkeeping below is untouched.
+
     ISSUE-802 SHIPPING STATUS: the MECHANICAL bookkeeping (the step-record/2
     aggregate, the transition close, the attributed-waste pricing) is
     hash-only and stays at the stop boundary in every mode. The
@@ -273,12 +297,12 @@ def settle_step(ws, session_id: str, outcome: str = "completed",
     crystallization write-back, the belief row — read the producer's
     surfaces (facts/ frontmatter) and are the UNBLINDED settlement:
     they now run ONLY here, behind this signature's ``blind=False``
-    default (the explicit eval face) — the production stop face passes
+    default (the direct-call face) — the production stop face passes
     ``blind=True`` (hooks/round_closure) and the credit instead arrives
     through the blind settler (rlvr.settlement_wire.settle_parked, the
-    scalar.validate_verdict_doc stack + the claims_store mint). Eval
-    opt-in is the env gate KUNGLAO_EVAL_SETTLE (rlvr.settlement_wire.
-    eval_settle_enabled — the single source); blind=True skips the
+    scalar.validate_verdict_doc stack + the claims_store mint). The
+    caller declares the mode through the blind flag — production passes
+    blind=True (hooks/round_closure); blind=True skips the
     judgment legs entirely and reports ``step_credit=None`` /
     ``credit_banked=False`` / ``blind=True`` so a receipt can never be
     mistaken for a blind-mode credit.
@@ -324,11 +348,25 @@ def settle_step(ws, session_id: str, outcome: str = "completed",
         if _sl.record_step_grain(ws, step_row) is None:
             return None  # ledger unwritable — the transition stays open
         actual_s = _wall_s(pending["ts"], now_dt)
-        transition = _ir.append_transition(
-            ws, pending["claim"], outcome,
-            seconds=actual_s,
-            action_type=pending["action_type"],
-            attempt_id=pending["attempt_id"])
+        # #1105 FROZEN transition leg: the trajectory close refuses
+        # service (the append_transition production call is cut — no
+        # transition row is ever banked from here again). The MECHANICAL
+        # stash lifecycle stays the settle face's own: the consume was
+        # append_transition's side effect, and the settle->update->decide
+        # barrier must lift exactly when the settle ran, so the mechanical
+        # face consumes the dispatch-launch stash directly.
+        warn("rlvr.step_grain.settle_step.transition",
+             f"transition close refused for {pending['claim']!r}: the "
+             f"transition ledger is FROZEN (issue #1105, owner ruling "
+             f"2026-11-28 — the training-free RL route) — no transition "
+             f"row banked; the launch stash is consumed by the "
+             f"mechanical settle so the barrier lifts")
+        transition = None
+        try:
+            Path(pending["path"]).unlink(missing_ok=True)
+        except OSError as exc:  # mechanical lifecycle, never the stop
+            warn("rlvr.step_grain.settle_step.transition",
+                 f"{type(exc).__name__}: {exc} — stash consume failed")
         waste = None
         budget_s = _budget_float(pending.get("branch_budget"), "wall_s")
         if budget_s is not None and actual_s > budget_s:
@@ -346,29 +384,35 @@ def settle_step(ws, session_id: str, outcome: str = "completed",
         step_credit_value = None
         credit_banked = False
         evidence_items: list = []
-        # issue-802: blind mode is the production face — the unblinded
-        # judgment (producer-surface reads) stays eval-only, and the
-        # derived legs (crystallize / belief) ride the same gate: their
-        # inputs are the step credit and its evidence window. The env
-        # opt-back-in lives at the CALL SITE (round_closure picks the
-        # mode via rlvr.settlement_wire.eval_settle_enabled — the gate's
-        # single source); this signature's blind flag is the switch.
+        # blind mode is the production face — the unblinded judgment
+        # (producer-surface reads) has no production reader, and the
+        # derived legs (crystallize / belief) ride the same flag: their
+        # inputs are the step credit and its evidence window. The mode
+        # is the CALLER's declaration (hooks/round_closure passes
+        # blind=True); this signature's blind flag is the switch.
         if not blind:
+            # #1105 FROZEN credit leg: the step-credit scoring + Q-cell
+            # bank refuse service (the trajectory-credit layer is frozen;
+            # the production stop face never reached this leg since
+            # issue-802's blind default). The evidence window stays — the
+            # derived belief leg reads it — and the crystallize leg
+            # receives the honest gap (None) it already handles.
             try:
-                from rlvr import q_cells as _qc  # noqa: PLC0415
                 from rlvr import step_credit as _sc  # noqa: PLC0415
                 items = _sc.evidence_in_window(
                     ws, claim=str(pending["claim"]),
                     since_ts=since_ts, until=now_dt)
                 evidence_items = items
-                step_credit_value = _sc.step_credit(items)
-                bank = _qc.observe_step_credit(
-                    ws, pending["claim"], step_credit_value,
-                    step_ref=step_row["step_id"])
-                credit_banked = bool(bank.get("appended"))
-            except Exception as exc:  # noqa: BLE001 — credit face, never
+            except Exception as exc:  # noqa: BLE001 — window face, never
                 warn("rlvr.step_grain.settle_step.credit",
                      f"{type(exc).__name__}: {exc}")
+            warn("rlvr.step_grain.settle_step.credit",
+                 f"step credit refused for {pending['claim']!r}: the "
+                 f"step-credit leg is FROZEN (issue #1105, owner ruling "
+                 f"2026-11-28 — the training-free RL route) — no credit "
+                 f"scored, none banked")
+            step_credit_value = None
+            credit_banked = False
         # the crystallization write-back — the settled step is the
         # freshest view of (claim, method, outcome, credit), so the
         # derived discriminants (the class dead end / the method

@@ -55,8 +55,8 @@ claim-register.yaml AND task_spec.yaml, else the check hard-errors
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
-import os
 import re
 import sys
 from dataclasses import dataclass, field
@@ -363,15 +363,9 @@ _DATE_VALUE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 
 
 def _verify_stale_ticks() -> float:
-    """#342 threshold: env override at decision time (the
-    KUNGLAO_NOOP_BREAKER_N pattern), default from liveness_policy."""
-    raw = os.environ.get("KUNGLAO_VERIFY_STALE_TICKS")
-    if raw is None:
-        return float(_VERIFY_STALE_TICKS_DEFAULT)
-    try:
-        return float(raw)
-    except ValueError:  # a malformed env value keeps the conservative default
-        return float(_VERIFY_STALE_TICKS_DEFAULT)
+    """#342 threshold: the declared switch, default from liveness_policy."""
+    import runtime_switches  # noqa: PLC0415 — lazy leaf import
+    return runtime_switches.get_float("KUNGLAO_VERIFY_STALE_TICKS")
 
 
 def _effective_stale_ticks(workspace: Path) -> float:
@@ -514,13 +508,12 @@ def _active_blockers(workspace: Path):
 
 
 def _count_facts(workspace: Path) -> int:
-    """Total facts on disk (for churn detection — facts growing without claims closing).
+    """Total facts on disk (the churn input — facts growing while open claims
+    hold; convergence_health reports it as information, never as a verdict).
 
-    v1.9.8 fix: real workspaces name facts `F001-<slug>.md` (NO hyphen after F —
-    e.g. F001-chemistry-as-mapassign-literal.md), while test_workspace used
-    `F-001-*.md`. The old glob `F-*.md` matched only the test convention, so
-    facts_total was always 0 in production → the SPINNING churn branch
-    ("facts grew 5+ while open_count held") could never fire. Count BOTH."""
+    Real workspaces name facts `F001-<slug>.md` (NO hyphen after F — e.g.
+    F001-chemistry-as-mapassign-literal.md) while test workspaces use
+    `F-001-*.md`; both conventions are counted."""
     fdir = workspace / "facts"
     if not fdir.exists():
         return 0
@@ -712,6 +705,8 @@ def _load_task_spec(workspace: Path) -> dict:
 # appeared ZERO times in the judgment chain — the loop could mark every
 # claim PROVEN while the runner was all red.
 ORACLE_STATUS_REL = ("runs", "oracle-status.json")
+# where the runner reads its case files (oracle_runner.CASES_REL)
+ORACLE_CASES_REL = ("oracle", "cases")
 
 
 def _load_oracle_status(workspace: Path) -> dict:
@@ -768,7 +763,7 @@ def _load_oracle_status(workspace: Path) -> dict:
 
 # #147 declared oracle coverage: the Phase-0 declaration files. The
 # goal-operationalization.yaml `generalization` bit (#128) is the coverage
-# contract; task-oracle.yaml (#473, the verbatim task heartbeat_tick marks
+# contract; task-oracle.yaml (#473, the verbatim task the gate marks
 # registered) is the marker that a workspace OWES that contract — a
 # workspace carrying neither predates it entirely (true legacy) and keeps
 # the pre-#147 untouched behavior.
@@ -1150,6 +1145,22 @@ class Event(str, Enum):
     # #670 intake-level (NOT in DRAIN) - the REFUSE verdict aborts intake
     # BEFORE convergence_check starts; the name exists for observability.
     JADX_INFEASIBLE = "JADX_INFEASIBLE"
+    # issue-1005 S8 dispatch-reject feedback: the gate's rc=2 tail writes
+    # a dispatch-reject row (rlvr.dispatch_reject) and the machine reads
+    # it back — a verdict whose dispatch the gate keeps refusing must
+    # never repeat forever. Two gradations of one condition (the
+    # ladder-flavor precedent: probe-ordered events, static targets):
+    #   REJECT_SEEN     — a live claim is 1..MAX-1 same-reason
+    #                           rejects deep: PARK backoff (the loop has
+    #                           no actionable move; the wake condition is
+    #                           the gate's fix path / re-anchor)
+    #   REJECT_RETRY_EXHAUSTED — a live claim hit REJECT_RETRY_MAX (same
+    #                           claim, same reason): terminal BLOCKED
+    #                           whose action carries the disposition
+    #                           algebra's route-ledger word (consumed,
+    #                           never a new vocabulary entry)
+    REJECT_SEEN = "REJECT_SEEN"
+    REJECT_RETRY_EXHAUSTED = "REJECT_RETRY_EXHAUSTED"
 
 
 # Terminal state -> (decision, exit_code). Single binding point: a new
@@ -1200,6 +1211,8 @@ class _DecideInputs:
     _goal_op: dict | None = field(default=None, repr=False)
     _debt_face: dict | None = field(default=None, repr=False)
     _debt_module: object | None = field(default=None, repr=False)
+    _reject_face: dict | None = field(default=None, repr=False)
+    _reject_module: object | None = field(default=None, repr=False)
 
     def open_hypotheses(self) -> list:
         """#662 unadjudicated-hypothesis gate input (lazy + cached).
@@ -1426,6 +1439,31 @@ class _DecideInputs:
             self._debt_face = face
         return self._debt_face
 
+    def reject_face(self) -> dict:
+        """issue-1005 S8 dispatch-reject feedback face (lazy + cached).
+
+        Pure read over the experience family's dispatch-reject rows via
+        the rlvr leaf (``rlvr.dispatch_reject.feedback_face``) — the
+        machine reads rows, never hooks. Fail-open to the EMPTY face on
+        any layer error: a broken ledger must never manufacture feedback
+        or sink decide(); the leaf degrades loudly (one warn) inside
+        itself. The module handle rides along so the terminal action's
+        disposition word stays single-sourced with the leaf's derivation
+        (the algebra's route-ledger gate word)."""
+        if self._reject_face is None:
+            face = {"rows": 0, "by_claim": {}, "active": [], "exhausted": [],
+                    "retry_max": None}
+            try:
+                from rlvr import dispatch_reject as _dr
+                face = _dr.feedback_face(self.workspace)
+                self._reject_module = _dr
+            except _GATE_INPUT_EXC as exc:
+                warn("reject_face",
+                     f"{type(exc).__name__}: {exc} (reading the empty "
+                     f"reject face)")
+            self._reject_face = face
+        return self._reject_face
+
     def ladder_exhausted_ids(self) -> list:
         """#497 ladder-exhaustion marker (ask_for_direction_gate.
         find_ladder_exhaustion): promotion_attempts >= 3 with an empty
@@ -1635,6 +1673,48 @@ def _ladder_required_blocker(s: _DecideInputs) -> bool:
     return _all_open_blocked(s) and not s.ladder_exhausted_ids()
 
 
+def _reject_other_moves(s: _DecideInputs, bounced: set) -> list:
+    # issue-1005 S8, the no-other-move guard: the BOUNCED claims are
+    # subtracted from the dispatchable set before "another move exists"
+    # is decided — a rejected dispatch's journal undo rolls its claim
+    # back to OPEN, so the bounced claim itself sits in unblocked_open
+    # and would mask the stuck face forever (one reject row per tick,
+    # nothing terminates) for the first-dispatch bounce class.
+    return [c for c in s.unblocked_open
+            if str(c.get("id")) not in bounced]
+
+
+def _reject_retry_exhausted(s: _DecideInputs) -> bool:
+    # issue-1005 S8, the terminal flavor: a live claim whose dispatch
+    # the gate rejected REJECT_RETRY_MAX times for the same reason, and
+    # the loop has no OTHER actionable move (nothing dispatchable once
+    # the bounced claims are subtracted, nothing in flight). The face
+    # is INDEPENDENT of the partial surface — an at-max OPEN claim with
+    # zero partial facts is just as unable to act as the audited
+    # partial-only shape; requiring partials here would strand the
+    # at-max claim on the pre-reject verdicts (or the unexpected tail).
+    face = s.reject_face()
+    if s.active != 0 or not face["exhausted"]:
+        return False
+    return not _reject_other_moves(
+        s, set(face["exhausted"]) | set(face["active"]))
+
+
+def _dispatch_rejected(s: _DecideInputs) -> bool:
+    # issue-1005 S8, the backoff flavor: a live claim is 1..MAX-1
+    # same-reason rejects deep AND the loop has no other move (nothing
+    # dispatchable once the bounced claims are subtracted, nothing in
+    # flight) — park with the fix path instead of re-emitting the
+    # verdict whose dispatch just bounced. A busy or otherwise-
+    # dispatchable loop is not stuck: the feedback stays silent there
+    # and the pre-reject verdicts stand.
+    face = s.reject_face()
+    if s.active != 0 or not face["active"]:
+        return False
+    return not _reject_other_moves(
+        s, set(face["active"]) | set(face["exhausted"]))
+
+
 def _unexpected_state(s: _DecideInputs) -> bool:
     return True  # SCHEDULE catch-all (tail invariant, see tests)
 
@@ -1662,6 +1742,8 @@ _EVENT_PREDICATES = {
     Event.FAILURE_ARTIFACTS_DUE: _failure_artifacts_due,
     Event.LADDER_REQUIRED_BLOCKER: _ladder_required_blocker,
     Event.LADDER_EXHAUSTED_BLOCKER: _ladder_exhausted_blocker,
+    Event.REJECT_SEEN: _dispatch_rejected,
+    Event.REJECT_RETRY_EXHAUSTED: _reject_retry_exhausted,
     Event.UNEXPECTED_STATE: _unexpected_state,
 }
 
@@ -2063,6 +2145,47 @@ def _act_all_blocked(s: _DecideInputs) -> str:
             f"Resolve blockers: {s.blockers or 'none on disk'}.")
 
 
+def _act_reject_backoff(s: _DecideInputs) -> str:
+    # issue-1005 S8 backoff flavor: PARK's wake condition IS the gate's
+    # fix path — name the claim, the reason face, and the count so the
+    # orchestrator re-anchors instead of re-emitting the bounced verdict.
+    face = s.reject_face()
+    parts = []
+    for claim in face["active"]:
+        slot = face["by_claim"].get(claim, {})
+        parts.append(f"{claim} x{slot.get('count')} "
+                     f"({slot.get('reason')})")
+    return ("Dispatch reject backoff: the gate rejected the dispatch "
+            f"for {', '.join(parts)}. PARK the loop here — fix the gate "
+            f"reason (or re-anchor the dispatch) and re-decide; the loop "
+            f"wakes on the next allowed dispatch or a changed claim face. "
+            f"Do NOT repeat the same dispatch.")
+
+
+def _act_reject_exhausted(s: _DecideInputs) -> str:
+    # issue-1005 S8 terminal flavor: the disposition word is the leaf's
+    # derivation (the algebra's route-ledger gate word, single-sourced;
+    # the module handle is always set when this event fires — the face
+    # produced it). The stuck-guard facts ride so the terminal decision
+    # is auditable in one read.
+    face = s.reject_face()
+    word = getattr(s._reject_module, "EXHAUSTED_DISPOSITION",
+                   "ATTEMPTED_EXHAUSTED")
+    parts = []
+    for claim in face["exhausted"]:
+        slot = face["by_claim"].get(claim, {})
+        parts.append(f"{claim} x{slot.get('count')} "
+                     f"({slot.get('reason')})")
+    return (f"DISPOSITION {word}: the gate rejected the dispatch for "
+            f"{', '.join(parts)} — REJECT_RETRY_MAX "
+            f"(={face['retry_max']}) same-claim same-reason rejects with "
+            f"partial_count={len(s.partials)}, open_count={len(s.opens)}, "
+            f"active_workers={s.active}. The loop cannot act on this "
+            f"claim: settle it through the disposition producer "
+            f"(rlvr.disposition, route-ledger gate) or intervene on the "
+            f"gate reason. Do NOT re-dispatch until the reason changes.")
+
+
 def _act_unexpected(s: _DecideInputs) -> str:
     return "Unexpected state - investigate manually."
 
@@ -2105,7 +2228,16 @@ STAGE_PROBES = {
     # the seven-round starved-verifier failure mode is this slot's old
     # order). WORK_AND_FREE_SLOT follows; verification landing consumes
     # the partials so the next tick returns to DISPATCH.
-    State.SCHEDULE: [Event.VERIFY_STALE, Event.DEBT_GATE,
+    # issue-1005 S8: the dispatch-reject feedback pair now sits at the
+    # FRONT (pushing the indexes above down — the prepend precedent, the
+    # insert-before-saturation shape): the verdict whose dispatch
+    # the gate keeps refusing must never mask the feedback, so
+    # escalation (REJECT_RETRY_EXHAUSTED, terminal BLOCKED) precedes the
+    # backoff (REJECT_SEEN, PARK) and both precede the
+    # verify-forcing flavors. When the feedback is silent the probe list
+    # reads exactly as before.
+    State.SCHEDULE: [Event.REJECT_RETRY_EXHAUSTED, Event.REJECT_SEEN,
+                     Event.VERIFY_STALE, Event.DEBT_GATE,
                      Event.PARTIALS_AND_FREE_SLOT, Event.WORK_AND_FREE_SLOT,
                      Event.STUCK_WORKERS_PRESENT, Event.WORK_NO_FREE_SLOT,
                      Event.FAILURE_ARTIFACTS_DUE,
@@ -2144,6 +2276,13 @@ TRANSITIONS = {
     (State.SCHEDULE, Event.LADDER_REQUIRED_BLOCKER): (State.BLOCKED, _act_all_blocked),
     (State.SCHEDULE, Event.LADDER_EXHAUSTED_BLOCKER): (State.BLOCKED, _act_all_blocked),
     (State.SCHEDULE, Event.UNEXPECTED_STATE): (State.SATURATED, _act_unexpected),
+    # issue-1005 S8: the dispatch-reject feedback pair — the backoff
+    # PARKs (the legal-idle verdict face; the wake condition rides the
+    # action), the exhaustion goes terminal BLOCKED whose action names
+    # the disposition word (the algebra's route-ledger gate word; no new
+    # vocabulary entry). Rows, not branches — the STATE_TABLE pattern.
+    (State.SCHEDULE, Event.REJECT_RETRY_EXHAUSTED): (State.BLOCKED, _act_reject_exhausted),
+    (State.SCHEDULE, Event.REJECT_SEEN): (State.PARK, _act_reject_backoff),
 }
 
 # SCHEMA -> one stage -> verdict; the bound is a cycle guard, not a semantic.
@@ -2266,6 +2405,19 @@ def decide(workspace: Path, *, emit_snapshot: bool = True) -> dict:
     # for open_count in heartbeat reports). Without a verdict file the face
     # carries all-zero counts + an explicit absent marker.
     decision["oracle"] = snap.oracle_face()
+    # issue-1005 S8: the reject feedback face, attached ONLY when reject
+    # rows exist (the conditional-key precedent — the frozen anchor
+    # matrix has no reject-bearing case and stays byte-valid unchanged).
+    # The face rides every decision so consumers see the
+    # counts, the reason, and the exhausted set in one read.
+    _rej = snap.reject_face()
+    if _rej["by_claim"]:
+        decision["dispatch_rejects"] = {
+            "by_claim": _rej["by_claim"],
+            "active": _rej["active"],
+            "exhausted": _rej["exhausted"],
+            "retry_max": _rej["retry_max"],
+        }
     # #147: the declared-coverage face — the #128 generalization declaration
     # exactly as the gate read it. Attached ONLY when the workspace carries
     # a coverage contract (goal-operationalization.yaml or task-oracle.yaml);
@@ -2399,26 +2551,54 @@ def decide(workspace: Path, *, emit_snapshot: bool = True) -> dict:
         # anchors — the trace IS the artifact).
         try:
             from rlvr import incremental_reward as _ir_sweep
-            _ir_sweep.sweep_orphan_launches(workspace)
+            _ir_orphans = _ir_sweep.sweep_orphan_launches(workspace)
+            # issue-1005 S7: the sweep's return value is finally
+            # consumed — every orphan leaves ONE resolution row
+            # (settled or refused with a reason) and, unless refused,
+            # a quarantine move; fail-open, and the decide() dict
+            # stays untouched (byte-frozen anchors)
+            from rlvr import orphan_resolver as _orphan_resolver
+            _orphan_resolver.resolve(workspace, _ir_orphans)
         except Exception as exc:  # noqa: BLE001 — fail-open per issue-275 WARN policy
             warn("orphan_launch_sweep", f"{type(exc).__name__}: {exc}")
-    # #618: dead-window alarm off the durable heartbeat sidecar (#830
-    # substrate). Annotation + event only — never mutates the verdict
-    # (unattended dead-window must be VISIBLE, and P3's value ordering
-    # consumes the signal). alarm=None (no sidecar) stays silent — absence
-    # of a heartbeat face is a registration-check verdict, not deadness.
+    # the settler dispatch face: parked blind-settlement inputs the
+    # settler has NOT ruled on yet. Conditional key (byte-frozen anchors
+    # stay identical when nothing is parked — the conditional-key
+    # precedent above): the orchestrator drains these BEFORE the next
+    # worker dispatch, otherwise the loop runs but never settles (the live
+    # audit: zero settle events, dispatched_ids empty on every verifier
+    # decision).
     try:
-        from heartbeat import gap_alarm as _gap_alarm
-        gap = _gap_alarm(Path(workspace))
-    except Exception:  # noqa: BLE001 — fail-open: telemetry side channel (advisory alarm, never deadlocks decide)
-        gap = None
-    if gap is not None and gap.get("alarm") is True:
-        decision["heartbeat_gap"] = gap
-        if emit_snapshot:
-            from kunglao_log import emit as _emit_gap
-            _emit_gap(workspace, actor="convergence_check",
-                      action="heartbeat_gap",
-                      detail=json.dumps(gap, ensure_ascii=False))
+        from rlvr import settlement_wire as _wire
+        _pending = _wire.pending_settlements(workspace)
+        if _pending:
+            decision["pending_settlements"] = _pending
+    except Exception as exc:  # noqa: BLE001 — advisory read face, never the verdict
+        warn("pending_settlements", f"{type(exc).__name__}: {exc}")
+    # per-file oracle case problems. Conditional key (byte-frozen anchors
+    # stay identical when every case loads or no case directory exists):
+    # visibility only — a refused case never stops dispatching and is no
+    # blocker file, so the verdict machine is untouched. The reporter is a
+    # pure read; a failure inside it leaves one rate-limited warning.
+    try:
+        _case_errors = _oracle_case_errors(workspace)
+        if _case_errors:
+            decision["oracle_case_errors"] = _case_errors
+    except Exception as exc:  # noqa: BLE001 — advisory read face, never the verdict
+        warn("oracle_case_errors", f"{type(exc).__name__}: {exc}")
+    # the growth trigger surface (conditional key — the byte-frozen
+    # anchors rule): a BLOCKED decision with un-minted situational
+    # unknowns carries the mint-claim trigger rows; any other decision
+    # (or a clean pending set) leaves the key ABSENT. Visibility only —
+    # the mint action is the orchestrator's authored choice, the
+    # machine never mints on its own. A pure read; a failure inside it
+    # leaves one rate-limited warning.
+    try:
+        _mint_rows = mint_pending_surface(workspace)
+        if _mint_rows and decision["decision"] == "BLOCKED":
+            decision["mint_pending"] = _mint_rows
+    except Exception as exc:  # noqa: BLE001 — advisory read face, never the verdict
+        warn("mint_pending", f"{type(exc).__name__}: {exc}")
     # emit_snapshot=False (resume's #466 read-only contract) must quiesce
     # the #51 always-on recording too: signals are computed and attached
     # identically, but the value/rho persistence stays off (#51 regression:
@@ -2427,7 +2607,69 @@ def decide(workspace: Path, *, emit_snapshot: bool = True) -> dict:
                                            emit=emit_snapshot)
     if emit_snapshot:
         _emit_decision_snapshot(workspace, result)
+        _emit_oracle_case_error_events(workspace,
+                                       result.get("oracle_case_errors"))
+        # the per-tick audit join row (host=decide): the verdict face the
+        # loop just computed, joined with the round's durable rows. The
+        # read-only resume contract (emit_snapshot=False) suppresses the
+        # whole block, this row included. Fail-open: the row never gates
+        # the verdict.
+        try:
+            from tick_summary import emit_tick_summary
+            emit_tick_summary(
+                workspace, host="decide",
+                decision=str(result.get("decision") or "") or None,
+                targets=[str(c.get("id") or "") for c in
+                         (result.get("open_claims") or [])
+                         if isinstance(c, dict)])
+        except Exception as exc:  # noqa: BLE001 — observability never gates
+            warn("tick_summary", f"{type(exc).__name__}: {exc}")
     return result
+
+
+def mint_pending_surface(workspace: Path) -> list[dict]:
+    """The growth-loop trigger surface: the workspace's un-minted
+    situational unknowns (plan_epistemics.pending_mint — derived
+    MUST-MASTER unknowns no claim's answers_question covers). [] is the
+    clean no-growth verdict. A pure read; faults degrade to [] (the
+    surface never blocks the decision)."""
+    try:
+        import plan_epistemics
+        return plan_epistemics.pending_mint(Path(workspace))
+    except Exception as exc:  # noqa: BLE001 — advisory read face
+        warn("mint_pending_surface", f"{type(exc).__name__}: {exc}")
+        return []
+
+
+def _oracle_case_errors(workspace: Path) -> list[dict]:
+    """The oracle runner's per-file case problems for this workspace; []
+    when it carries no case directory, or one holding only link stubs
+    (id + target_pq documents nothing attempts to run). A pure read."""
+    cases_dir = Path(workspace).joinpath(*ORACLE_CASES_REL)
+    if not cases_dir.is_dir():
+        return []
+    import oracle_runner
+    if not oracle_runner.holds_runner_cases(cases_dir):
+        return []
+    return oracle_runner.case_errors(cases_dir)
+
+
+def _emit_oracle_case_error_events(ws, errors) -> None:
+    """One ``oracle_case_error`` event per distinct error fingerprint, ever
+    (kunglao_log.emit_once keeps the emitted keys, so repeated decisions
+    stay quiet). Fail-open: logging must never block the decision."""
+    try:
+        from kunglao_log import emit_once
+        for err in errors or ():
+            fingerprint = hashlib.sha256(json.dumps(
+                [err["file"], err["case"], err["field"], err["error"]],
+                ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+            emit_once(ws, "orchestrator", "oracle_case_error", fingerprint,
+                      artifact=f"oracle/cases/{err['file']}",
+                      detail=json.dumps({**err, "fingerprint": fingerprint},
+                                        ensure_ascii=False, sort_keys=True))
+    except Exception as exc:  # noqa: BLE001 — fail-open: event emission, never the verdict
+        warn("oracle_case_error_emit", f"{type(exc).__name__}: {exc}")
 
 
 def _emit_decision_snapshot(ws, d: dict) -> None:
@@ -2474,8 +2716,19 @@ def _human(d: dict) -> str:
         w15 = [f"{v['worker']} ({v['kind']}: {', '.join(v['missing']) or 'no files'})"
                for v in d["done_artifact_violations"]]
         lines.append(f"w15 (done without files): {'; '.join(w15)}")
+    pend = d.get("pending_settlements") or []
+    if pend:
+        first = pend[0]
+        lines.append(f"settler pending: {len(pend)} — dispatch kunglao-settler "
+                     f"for {first['claim']} ({first['path']})")
     if d["active_blockers"]:
         lines.append(f"blockers:       {d['active_blockers']}")
+    case_errors = d.get("oracle_case_errors") or []
+    if case_errors:
+        first = case_errors[0]
+        lines.append(f"oracle case errors: {len(case_errors)} — "
+                     f"{first['file']} (field {first['field'] or 'n/a'}): "
+                     f"{first['fix']}")
     o = d.get("oracle")  # #108: the honest progress face (always present)
     if o is not None:
         if o.get("absent"):
@@ -2594,6 +2847,85 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(_human(d))
     return d["exit_code"]
+
+
+
+
+# ------------------------------------------------------- session constitution
+# The once-per-session CONSTITUTION (static decision semantics) moved here
+# from the retired /loop prompt face: convergence_check owns the decision
+# semantics, so the human-language rendering rides it. The SessionStart
+# hook injects it; deterministic for a given workspace.
+
+def _difficulty_guidance(ws: str) -> str:
+    """the difficulty-aware red-team rigor line ("" below hard).
+
+    Guidance-only surface: the difficulty_thresholds policy decides whether
+    the tier carries associated_task_consistency; a below-hard tier (and any
+    resolution failure) keeps the prompt unchanged — guidance must never
+    complexify simple samples."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from difficulty_thresholds import guidance_line
+        line = guidance_line(ws)
+    except Exception:  # guidance must never break the prompt build
+        return ""
+    return f"\n   → {line}" if line else ""
+
+
+def constitution(ws: str) -> str:
+    """(a) The once-per-session CONSTITUTION — the static decision
+    semantics carried out of the cron body. Injected by the SessionStart
+    hook; deterministic for a given workspace so sessions are comparable.
+    """
+    skill_dir = Path(__file__).resolve().parent.parent  # kunglao-agent/
+    cc = str(skill_dir / "scripts" / "convergence_check.py")
+    go = str(skill_dir / "scripts" / "goal_operationalization.py")
+    orr = str(skill_dir / "scripts" / "oracle_runner.py")
+    diff_line = _difficulty_guidance(ws)
+    return f"""[kunglao-agent CONSTITUTION — injected once per session; the cron heartbeat no longer repeats it]
+Decision semantics (run `python {cc} {ws} --json`, read `decision`, then act — every decision MUST produce a convergence-advancing action; no action = idle fault):
+   DISPATCH   -> dispatch priority_ratio.py top action, no idling
+   DISPATCH_VERIFIER -> dispatch the verifier the decision names
+   BLOCKED    -> self-recover (resolve / stale_blocker_prune) or reactivate the failed claim
+                 worker death: any runs/.worker-death-*.json surfaced by the decision/stuck report ->
+                 dispatch a RESUME claim per record: read its artifacts list FIRST, verify + absorb
+                 the existing products, continue from where the worker died — do NOT redo from zero
+                 growth: a decision carrying mint_pending names the un-minted situational unknowns —
+                 propose each as pq_id + question + candidates (2+ real competitors) + promotion_gate
+                 and mint through plan_epistemics --mint-file (the machine validates and books entropy;
+                 a judgeable sub-goal with no instrument takes orchestration.mint_oracle: AUTHOR the
+                 case YAML yourself, mint_oracle_case.py --case-file validates and arms it)
+                 verification-undeclared BLOCKED (zero open claims, action names empty
+                 goal-operationalization.yaml fields) -> complete the PRE-DISPATCH CONTRACT; there
+                 is no claim to self-recover while the delivery contract is unaudited
+   DEFERRED   -> check whether reactivation is possible (e.g. VM reachable again -> restore the claim)
+   PARK       -> legal idle on external gates: record the wake_condition, then stop the heartbeat
+                 (revive via mission_stall.py when the wake condition is met); a tick rc=2 with
+                 idle_circuit_breaker is a MANDATORY stop — do not re-tick through it
+   SATURATED  -> poll all active workers (no idle waiting)
+   CONVERGED  -> run the closing checklist (blind_gate sign-off spot-check + kunglao-verify.py L1
+                 re-run) + handoff-check PASS first, then stop the heartbeat (no cleanup before
+                 convergence — deletion breaks dispatch)
+PRE-DISPATCH CONTRACT (do once, before the first dispatch — while it is unaudited EVERY decide is
+BLOCKED and CONVERGED is unreachable, no matter how good the deliverable is):
+   1. goal-operationalization.yaml passes `python {go} <ws>/goal-operationalization.yaml`
+      (draft: true = unaudited: fill deliverables/acceptance/not_done/diff_vs_verbatim/
+      probe_cases/constraint_witness (every not_done row needs a check: probe or a
+      none: reason), validate, then --stamp-dispatch — it is append-only after the
+      stamp).
+   2. The declared probe cases are ARMED (oracle/ case files + oracle/client.py) and green:
+      `python {orr} <ws> --json` — with generalization required|unknown, zero armed cases
+      keeps CONVERGED closed even after the operationalization passes.
+WRITE CONTRACTS (the guards refuse and the FIRST refusal burns wall — know them up front):
+   facts/F<NNN>.md MUST carry frontmatter id: F<NNN> + type: fact + title + status;
+   claim-register.yaml ONLY via scripts/ws_yaml.py set|del — direct Bash/Edits are refused (#516).
+Per-turn output contract: every loop turn lands ONE structured ledger action row
+(kunglao_log actor=event_loop action=policy_action) naming what the turn advanced
+(dispatched/probed/reanchored/waited); a turn with none = idle fault.
+Worker pings use SendMessage "[ping HH:MM] step? stuck? eta?" and append replies to
+runs/.ping-log.jsonl (isolation boundary: no agent teams; the orchestrator->worker ping is the
+sanctioned channel).{diff_line}"""
 
 
 if __name__ == "__main__":

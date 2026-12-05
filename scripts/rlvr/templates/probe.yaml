@@ -1,0 +1,23 @@
+# Rollout prompt template group — action kind: probe.
+# Card A of the rollout chain (the action-template architecture
+# ruling): the versioned artifact the dispatch envelope references via
+# its prompt_template block; rendering validates params through
+# rlvr.action_params and substitutes the {slot} tokens deterministically.
+# Slots must draw ONLY from the probe spec (portfolio/rank/arms/
+# potential_based/leader — rlvr.action_params); a slot the spec does not
+# know refuses at render time (fail-closed).
+version: 1
+nodes:
+  - node_id: s1_context
+    text: |
+      Rollout step context — this dispatch is the PROBE action of the
+      rollout chain: compare the potential-based ranking before the
+      next budget commitment.
+      Portfolio under comparison: {portfolio}
+      Leader arm: {leader}
+      Candidate rank to probe: {rank}
+  - node_id: s2_directive
+    text: |
+      Run the probe with arms={arms}, potential_based={potential_based}.
+      The comparison lands in the step artifact; arms are not switched
+      without showing the probe result.

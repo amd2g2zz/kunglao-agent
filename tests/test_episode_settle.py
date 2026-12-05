@@ -22,7 +22,6 @@ ledger rows, cost events):
 """
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
@@ -32,6 +31,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from rlvr import consolidated_ledger as cl  # noqa: E402
 from rlvr import episode_settle as es  # noqa: E402
 from rlvr import commit_semantics  # noqa: E402
 from rlvr import meta_policy  # noqa: E402
@@ -54,59 +54,88 @@ def _mk_ws(tmp_path: Path, *, terminal: bool = True) -> Path:
         yaml.safe_dump(claims), encoding="utf-8")
     runs = ws / "runs"
     runs.mkdir()
-    rows = [
-        {"schema": "rollout-ledger/1",
-         "rollout_id": "mainline_decision/t1", "kind": "mainline_decision",
-         "ts": "t1", "signals": [], "reward": None},
-        {"schema": "rollout-ledger/1",
-         "rollout_id": "mainline_decision/t2", "kind": "mainline_decision",
-         "ts": "t2", "signals": [], "reward": None},
-    ]
-    (runs / "rollout-ledger.jsonl").write_text(
-        "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
-    (ws / "cost_events.jsonl").write_text(
-        '{"amount": 0.4}\n{"amount": 0.25}\n', encoding="utf-8")
+    for rid, ts in (("mainline_decision/t1", "t1"),
+                    ("mainline_decision/t2", "t2")):
+        assert cl.append(ws, "settlement", {
+            "schema": "rollout-ledger/1", "rollout_id": rid,
+            "kind": "mainline_decision", "ts": ts, "signals": [],
+            "reward": None})
+    for amount in (0.4, 0.25):
+        assert cl.append(ws, "settlement",
+                         {"schema": "cost-event/1", "amount": amount})
     (ws / "task_spec.yaml").write_text(
         "primary_questions:\n- id: pq1\n  q: produce the trainer\n",
         encoding="utf-8")
     return ws
 
 
-class TestTerminalSettle:
-    def test_terminal_workspace_settles_one_rewarded_episode(self,
-                                                              tmp_path):
-        ws = _mk_ws(tmp_path)
-        out = es.settle_mission(ws)
-        assert out["episodes_written"] == 1
-        eps = list(es.episode_pool.list_episodes(ws))
-        assert len(eps) == 1, "one mission = one episode"
-        doc = yaml.safe_load(eps[0].read_text(encoding="utf-8"))
-        assert doc["outcome"]["status"] == "completed"
-        assert isinstance(doc["reward"], float)
-        assert doc["cost"]["spend_usd"] == pytest.approx(0.65)
+# ---- #1105 freeze: the mission-terminal settlement line is FROZEN ----
+# Owner ruling 2026-11-28: the trajectory-credit layer no longer
+# settles missions. settle_mission refuses service (MissionSettleFrozen)
+# before ANY workspace read — the old terminal/idempotency/refusal
+# pins below are updated to the freeze, and the tests whose SUBJECT is
+# a non-frozen face (the pool write gate, the value table, the reward
+# stamp, the spend-window booking math) drive those faces directly via
+# _land_mission_episode (the frozen orchestrator's landing steps,
+# rebuilt on the non-frozen pool/schema/reward faces).
 
-    def test_second_settle_is_idempotent(self, tmp_path):
-        ws = _mk_ws(tmp_path)
-        es.settle_mission(ws)
-        out2 = es.settle_mission(ws)
-        assert out2["episodes_written"] == 0
-        assert len(list(es.episode_pool.list_episodes(ws))) == 1
+def _land_mission_episode(ws, anchor: str = "C-001") -> dict:
+    """Landing fixture: the episode the frozen orchestrator would have
+    written, built through the NON-frozen faces (episode_settle's own
+    booking/math helpers + the pool's WRITE gate). Never calls the
+    frozen settle_mission. The steps mirror _frozen_settle_mission's
+    landing exactly: the register-projection trust mirrors (the pool's
+    trust gate resolves the outcome evidence against them — the gate
+    itself is NOT frozen), then build, reward, write, views."""
+    from rlvr import reward_signal  # noqa: PLC0415
+    reg_doc = yaml.safe_load((ws / "claim-register.yaml")
+                             .read_text(encoding="utf-8"))
+    claims = [c for c in (reg_doc.get("claims") or [])
+              if isinstance(c, dict)]
+    es._stamp_trust_mirrors(ws, claims)
+    doc = es._build_episode(ws, anchor, claims)
+    block = reward_signal.episode_reward(ws, doc)
+    doc["reward"] = float(block["r"])
+    doc["reward_block"] = block
+    es.episode_pool.write_episode(ws, doc, body="")
+    es.derived_views(ws)
+    return doc
 
-    def test_open_claims_refuse_loudly(self, tmp_path):
+
+class TestFrozenMissionSettle:
+    def test_terminal_workspace_refuses_the_settlement(self, tmp_path):
+        """#1105: the A1 settlement line is FROZEN — even a fully
+        terminal register gets the refusal and writes no episode."""
+        ws = _mk_ws(tmp_path)
+        with pytest.raises(es.MissionSettleFrozen):
+            es.settle_mission(ws)
+        assert list(es.episode_pool.list_episodes(ws)) == []
+
+    def test_refusal_is_unconditional_not_idempotent_marked(self, tmp_path):
+        """#1105: the refusal precedes every read (the old
+        idempotency mark never forms)."""
+        ws = _mk_ws(tmp_path)
+        for _ in range(2):
+            with pytest.raises(es.MissionSettleFrozen):
+                es.settle_mission(ws)
+        assert list(es.episode_pool.list_episodes(ws)) == []
+
+    def test_freeze_refusal_precedes_the_terminal_check(self, tmp_path):
+        """#1105: the refusal fires before the register read — an OPEN
+        register gets MissionSettleFrozen, never MissionNotTerminal."""
         ws = _mk_ws(tmp_path, terminal=False)
-        with pytest.raises(es.MissionNotTerminal):
+        with pytest.raises(es.MissionSettleFrozen):
             es.settle_mission(ws)
 
     def test_value_table_sees_the_episode(self, tmp_path):
         ws = _mk_ws(tmp_path)
-        es.settle_mission(ws)
+        _land_mission_episode(ws)
         vt = es.pool_indexer.value_table(ws)
         assert vt, "the derived value-table face must see the episode"
 
-
     def test_reward_is_stamped_not_placeholder(self, tmp_path):
         ws = _mk_ws(tmp_path)
-        es.settle_mission(ws)
+        _land_mission_episode(ws)
         ep = next(iter(es.episode_pool.list_episodes(ws)))
         doc = yaml.safe_load(ep.read_text(encoding="utf-8"))
         assert doc.get("reward") is not None
@@ -188,35 +217,48 @@ class TestTrustGateFix:
 
     def test_real_failing_record_blocks_the_mirror(self, tmp_path):
         """A real verdict at a later canonical position must NOT be
-        shadowed by a position-0 mirror (the decisive-order attack)."""
+        shadowed by a position-0 mirror (the decisive-order attack).
+        #1105: the mirror stamp is driven directly (the frozen
+        orchestrator no longer runs it)."""
         ws = _mk_ws(tmp_path)
         note = ws / "runs" / "C-003-verify-note.md"
         note.write_text("verdict: refuted\n", encoding="utf-8")
-        es.settle_mission(ws)
+        reg_doc = yaml.safe_load((ws / "claim-register.yaml")
+                                 .read_text(encoding="utf-8"))
+        es._stamp_trust_mirrors(ws, [c for c in reg_doc["claims"]
+                                     if isinstance(c, dict)])
         assert not (ws / "runs" / "verification-C-003.md").exists()
         from verifier_integrity import resolve_verification  # noqa: E402
         passed, word, _detail = resolve_verification(ws, "C-003", "")
         assert passed is False and word == "refuted"
 
     def test_failed_mission_settles_through_the_mirror(self, tmp_path):
+        """#1105: the mission settle is frozen (raises); the mirror
+        mechanics survive via the stamp face directly — the failing
+        claim rides the mirror and the failed episode lands through the
+        pool's WRITE gate."""
         ws = _mk_ws(tmp_path)
         reg = yaml.safe_load((ws / "claim-register.yaml")
                              .read_text(encoding="utf-8"))
         reg["claims"][2]["status"] = "NEGATIVE"
         (ws / "claim-register.yaml").write_text(
             yaml.safe_dump(reg), encoding="utf-8")
-        out = es.settle_mission(ws)
-        assert out["episodes_written"] == 1
-        eps = list(es.episode_pool.list_episodes(ws))
-        assert len(eps) == 1
+        with pytest.raises(es.MissionSettleFrozen):
+            es.settle_mission(ws)
+        claims = [c for c in reg["claims"] if isinstance(c, dict)]
+        stamped = es._stamp_trust_mirrors(ws, claims)
+        assert "C-003" in stamped
         mirror = ws / "runs" / "verification-C-003.md"
         assert mirror.is_file(), "the failing claim rides the mirror"
         assert "verdict: refuted" in mirror.read_text(encoding="utf-8")
-        doc, _body = es.episode_schema.read_episode_file(eps[0])
-        assert doc["outcome"]["status"] == "failed"
-        assert str(doc.get("claim")) == "C-003"
-        assert str(doc.get("attribution") or "").strip()
-        assert es.settle_mission(ws)["episodes_written"] == 0
+        doc = _failed_doc()
+        doc["claim"] = "C-003"
+        doc["id"] = "mission-C-003"
+        path = es.episode_pool.write_episode(ws, doc)
+        landed, _body = es.episode_schema.read_episode_file(path)
+        assert landed["outcome"]["status"] == "failed"
+        assert str(landed.get("claim")) == "C-003"
+        assert str(landed.get("attribution") or "").strip()
 
 
 class TestTimeoutTriage:
@@ -317,7 +359,7 @@ class TestFloatRewardConsumers:
         """The bare-float reward shape (RED-pinned) must not crash the
         pool's later consumers."""
         ws = _mk_ws(tmp_path)
-        es.settle_mission(ws)  # the float-reward mission episode lands
+        _land_mission_episode(ws)  # the float-reward mission episode
         _failing_record(ws, "C-777")
         other = _failed_doc()
         other["claim"] = "C-777"
@@ -335,7 +377,7 @@ class TestFloatRewardConsumers:
 
     def test_utility_chain_reads_the_float_reward(self, tmp_path):
         ws = _mk_ws(tmp_path)
-        es.settle_mission(ws)
+        _land_mission_episode(ws)
         doc, _body = es.episode_schema.read_episode_file(
             next(iter(es.episode_pool.list_episodes(ws))))
         out = meta_policy.utility_chain(doc)
@@ -351,26 +393,22 @@ class TestPerMissionSpendWindow:
         a1+b1+a2, any family whose missions spend >= $1 total saturated
         to reward <= 0 and could never master."""
         ws = _mk_ws(tmp_path)
-        (ws / "cost_events.jsonl").write_text('{"amount": 0.4}\n',
-                                              encoding="utf-8")
-        es.settle_mission(ws)
+        _land_mission_episode(ws)  # #1105: landing via the pool gate
         ep1, _b = es.episode_schema.read_episode_file(
             es.episode_pool.episode_path(ws, "C-001"))
-        assert ep1["cost"]["spend_usd"] == pytest.approx(0.4)
-        assert ep1["reward"] == pytest.approx(0.6), \
-            "reward computed from THIS episode's own spend"
+        assert ep1["cost"]["spend_usd"] == pytest.approx(0.65), \
+            "a first episode owns everything before it"
         # mission 2 in the same workspace: fresh register + fresh spend
         (ws / "claim-register.yaml").write_text(yaml.safe_dump(
             {"claims": [{"id": "C-101", "status": "PROVEN",
                          "title": "retry"}]}), encoding="utf-8")
-        with (ws / "cost_events.jsonl").open("a", encoding="utf-8") as fh:
-            fh.write('{"amount": 0.25}\n')
-        out = es.settle_mission(ws)
-        assert out["episodes_written"] == 1
+        assert cl.append(ws, "settlement",
+                         {"schema": "cost-event/1", "amount": 0.25})
+        _land_mission_episode(ws, anchor="C-101")
         ep2, _b = es.episode_schema.read_episode_file(
             es.episode_pool.episode_path(ws, "C-101"))
         assert ep2["cost"]["spend_usd"] == pytest.approx(0.25), \
-            "NOT the cumulative 0.65 — the window starts after the mark"
+            "NOT the cumulative 0.9 — the window starts after the mark"
         assert ep2["reward"] == pytest.approx(0.75), \
             "the reward reads the per-episode spend, not the history"
         assert ep2["reward_block"]["cost_term"] == pytest.approx(0.25)
@@ -379,7 +417,7 @@ class TestPerMissionSpendWindow:
         """No prior settle mark -> the whole cost face is this
         episode's window (the boundary's base case)."""
         ws = _mk_ws(tmp_path)
-        es.settle_mission(ws)
+        _land_mission_episode(ws)  # #1105: landing via the pool gate
         ep, _b = es.episode_schema.read_episode_file(
             es.episode_pool.episode_path(ws, "C-001"))
         assert ep["cost"]["spend_usd"] == pytest.approx(0.65)

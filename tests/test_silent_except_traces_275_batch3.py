@@ -60,7 +60,7 @@ def _load_hook_by_path():
 # The marker comment the mechanical conversion embedded in every converted
 # module; the set of files carrying it must equal the batch-3 inventory.
 B3_MARKER = "# issue " + "275 batch-3"
-B3_FILE_COUNT = 85  # #134: scripts/calibration_face.py; #341: scripts/rotation_induction.py joins the inventory; #886 prep: scripts/claims_view.py joins (verbatim transplant from priority_ratio)
+B3_FILE_COUNT = 84  # #134: scripts/calibration_face.py; #341: scripts/rotation_induction.py joins the inventory; #886 prep: scripts/claims_view.py joins (verbatim transplant from priority_ratio)
 
 
 def _batch3_files() -> list[Path]:
@@ -214,7 +214,7 @@ def test_import_time_lifeline_sidecars_and_keeps_stderr_empty(capsys):
     at import time; the fresh load must still succeed, keep stderr EMPTY
     (hook-embedded importers are token-zero surfaces) and record the
     swallowed NameError in the module's _IMPORT_DEGRADED sidecar — the
-    batch-2 heartbeat_tick precedent (previously a bare pass)."""
+    the batch-2 precedent (previously a bare pass)."""
     spec = importlib.util.spec_from_file_location(
         "completion_gate_275b3_fresh", SCRIPTS / "completion_gate.py")
     mod = importlib.util.module_from_spec(spec)

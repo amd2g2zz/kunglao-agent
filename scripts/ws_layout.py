@@ -5,7 +5,7 @@
 Nine scripts carried private ``_resolve_ws`` copies in 4 shapes (issue
 #863): one manifest-aware probe (convergence_check only), two silent
 hardcoded-sibling probes (claim-register vs the convergence ledger
-sentinel), and the #228 hard-error probe (heartbeat_tick / hooks_selfcheck /
+sentinel), and the #228 hard-error probe (the event loop / hooks_selfcheck /
 heartbeat_touch / statusline_snapshot). 8 of the 9 hardcoded the sibling
 directory name, silently ignoring a manifest ``layout.workspace_dir``
 override — latent bug B2 (the fix-first ruling folds the behavior fix into

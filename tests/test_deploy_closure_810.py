@@ -28,7 +28,7 @@ def test_live_run_sample_15_missing_scripts_now_deployed():
     """豆包现场量化缺失的 15 个 scripts 名单全部进部署面。"""
     missing15 = [
         "backtrack_gate", "convergence_check", "convergence_health",
-        "env_state_probe", "feedback", "heartbeat_tick", "hooks_selfcheck",
+        "env_state_probe", "feedback", "hooks_selfcheck",
         "kunglao-init", "kunglao-monitor", "kunglao_upgrade",
         "plan_drift_detector", "references_recall", "rollup", "think_seat",
         "verify_status_watch",
@@ -124,7 +124,7 @@ def test_deployed_writer_emits_canonical_shape(tmp_path, monkeypatch):
     # manifest-vs-imports gate against the resolved env root — pin it to
     # the repo so the test stays machine-independent.
     monkeypatch.setattr(ha, "_framework_project_root",
-                        lambda: Path(__file__).resolve().parents[1])
+                        lambda *a, **k: Path(__file__).resolve().parents[1])
     ws = tmp_path / "ws"
     assert ha.register_hooks_deployed(ws) == 0
     settings = json.loads(

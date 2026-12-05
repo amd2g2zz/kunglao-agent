@@ -22,7 +22,7 @@ file). The user-global ~/.claude/settings.json is NOT a deployment target anymor
 if it still carries kunglao hooks, this script prints a migration warning (remove
 them from global; they must live in the project settings) but never rewrites it.
 
-Wires in via heartbeat_loop_prompt.py (step 0 of every tick). Idempotent + fast (<50ms).
+Wires in at workspace bootstrap. Idempotent + fast (<50ms).
 """
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
@@ -337,7 +337,7 @@ def check_component_scheduler(ws: Path,
                 "remediation": {
                     "kind": "advisory",
                     "command": "uv run --project <skill_root> "
-                               "scripts/heartbeat_tick.py <ws>",
+                               "scripts/event_loop.py <ws> register --session <id>",
                     "file": str(hb),
                     "detail": "never green until a real tick lands",
                 },
@@ -369,7 +369,7 @@ def check_component_scheduler(ws: Path,
                 "remediation": {
                     "kind": "advisory",
                     "command": "uv run --project <skill_root> "
-                               "scripts/heartbeat_tick.py <ws>",
+                               "scripts/event_loop.py <ws> register --session <id>",
                     "file": str(hb),
                     "detail": "never green until a real tick lands",
                 },
@@ -461,15 +461,15 @@ def check_component_mcp(ws: Path, project_type: str | None = None) -> dict:
 
 
 def check_component_oracle(ws: Path) -> dict:
-    """oracle face: task-oracle.yaml registered (heartbeat_tick's
-    _oracle_registered single source, lazy import, fail-open).
+    """oracle face: task-oracle.yaml registered (oracle_anchors
+    .oracle_registered single source, lazy import, fail-open).
     Unregistered = the completion-gate chain is unpowered -> BLOCKER
     (#473)."""
     from harness_common import utc_now_z as utc_now  # family F single source
 
     try:
-        from heartbeat_tick import _oracle_registered
-        ok = bool(_oracle_registered(ws))
+        from oracle_anchors import oracle_registered
+        ok = bool(oracle_registered(ws))
     except Exception as exc:  # noqa: BLE001 — a face never crashes the check
         return {"ok": False, "state": "unregistered",
                 "detail": f"oracle face unavailable: {exc}",

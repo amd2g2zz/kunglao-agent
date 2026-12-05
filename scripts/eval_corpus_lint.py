@@ -37,7 +37,6 @@ stdlib + PyYAML only (house eval-script rule).
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
@@ -61,6 +60,7 @@ FAMILY_MATERIAL_CLASS: dict[str, str] = {
     "mod-crypto-js": "source-readable",
     "req-sign": "source-readable",
     "net-verify-license": "source-readable",
+    "net-verify-license-hard": "black-box",
     # release, native ladder — binary RE, never source
     "arm-native-kdf": "black-box",
     "win-pe-kdf": "source-readable",  # goal names target/sample_kdf.go
@@ -111,7 +111,8 @@ def corpus_roots(explicit: list[Path], repo: Path) -> list[Path]:
     blocked-path units when present."""
     if explicit:
         return explicit
-    override = os.environ.get("KUNGLAO_EVAL_ROOT", "")
+    import runtime_switches  # noqa: PLC0415 — lazy leaf import
+    override = runtime_switches.get_str("KUNGLAO_EVAL_ROOT")
     root = Path(override) if override else repo / "eval"
     roots = [root / "v1" / "tasks"]
     bp = repo / "experiments" / "blocked-path-units"

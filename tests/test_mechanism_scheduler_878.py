@@ -23,7 +23,7 @@ Sections (TDD order):
      the settlement lag is below N.
   5. faces: state file {last_run, next_eligible, drops}; --plan answers
      "what runs when" for every registry entry; --check rc contract; the
-     real heartbeat_tick carries report["mechanisms"] + all legacy report
+     the loop host carries the mechanisms section and all legacy report
      keys; the statusline snapshot carries the mechanisms health section +
      mechanism_health probe; mech_run / mech_reject are registered words.
 
@@ -33,7 +33,6 @@ are declarative-only (hooks 通道不迁移), no decision authority moves.
 """
 from __future__ import annotations
 
-import importlib.util
 import json
 import subprocess
 import sys
@@ -117,8 +116,8 @@ class TestRegistrySchemaGate:
         entries, errors = ms.load_registry()
         assert not errors, errors
         names = {e["name"] for e in entries}
-        for required in ("heartbeat_register", "loop_birth", "tick_host",
-                         "liveness_touch", "dead_session_kicker", "decide_cli",
+        for required in ("event_loop_host",
+                         "liveness_touch", "decide_cli",
                          "workspace_monitor", "verify_watch"):
             assert required in names, required
 
@@ -184,7 +183,7 @@ class TestRegistrySchemaGate:
 
     def test_host_channel_shape_cross_check(self, tmp_path):
         """host 通道必须 trigger.host=true；channel=host 必须 host 标记。"""
-        entry = _entry("tick_host", channel="host")
+        entry = _entry("event_loop_host", channel="host")
         entry["trigger"]["host"] = False
         out = ms.validate_registry(_write_bad(tmp_path, entry))
         assert not out["ok"] and any("host" in e for e in out["errors"])
@@ -440,8 +439,8 @@ class TestPlanFace:
         ws = _ws(tmp_path)
         plan = ms.plan_view(ws)
         names = {r["name"] for r in plan["mechanisms"]}
-        for required in ("heartbeat_register", "loop_birth", "tick_host",
-                         "liveness_touch", "dead_session_kicker", "decide_cli",
+        for required in ("event_loop_host",
+                         "liveness_touch", "decide_cli",
                          "workspace_monitor", "verify_watch", "env_probe",
                          "stale_feedback", "notes_rollup", "think_seat",
                          "policy_retro"):
@@ -456,9 +455,9 @@ class TestPlanFace:
         """--plan 对声明面机制现场评估门（session_dead 判死真读心跳）。"""
         ws = _ws(tmp_path)
         plan = ms.plan_view(ws)
-        kicker = next(r for r in plan["mechanisms"]
-                      if r["name"] == "dead_session_kicker")
-        assert kicker["gate_state"] in (True, False)
+        host = next(r for r in plan["mechanisms"]
+                    if r["name"] == "event_loop_host")
+        assert host["gate_state"] in (True, False)
 
 
 class TestCheckFace:
@@ -483,91 +482,6 @@ class TestCheckFace:
         assert r.returncode == 1
         assert "cost_class" in r.stdout + r.stderr
 
-
-class TestTickIntegration:
-    def _load_tick(self):
-        spec = importlib.util.spec_from_file_location(
-            "heartbeat_tick_878", SCRIPTS_DIR / "heartbeat_tick.py")
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod
-
-    def test_real_tick_carries_mechanisms_face_and_legacy_keys(self, tmp_path):
-        """真 tick：report["mechanisms"] 新面 + legacy key 全保留 + mech_run 落账。
-        H1: event-gated 机制（workspace_monitor/notes_rollup）无事件时落在
-        skipped，legacy key（monitor/rollup_sweep）仍回填（skipped 结果也进
-        results），tick 照常绿。"""
-        ws = _ws(tmp_path)
-        (ws / "task_spec.yaml").write_text("mission: mech-test\n",
-                                           encoding="utf-8")
-        ht = self._load_tick()
-        ht.main([str(ws)])  # rc is owned by the liveness core, not the scheduler
-        report = json.loads((ws / "runs" / ".heartbeat-tick.json")
-                            .read_text(encoding="utf-8"))
-        mech = report["mechanisms"]
-        assert isinstance(mech, dict) and "ran" in mech
-        for name in ("env_probe", "stale_feedback", "verify_watch",
-                     "think_seat"):
-            assert name in mech["ran"], (name, mech)
-        # H1: tick-cadence -> event-cadence flips (no ledger events here).
-        for name in ("workspace_monitor", "notes_rollup"):
-            assert name in mech["skipped"], (name, mech)
-        assert "policy_retro" in mech["skipped"], mech
-        for key in ("env_state", "monitor", "feedback", "verify_watch",
-                    "rollup_sweep", "think", "backtrack"):
-            assert key in report, key
-        actions = [json.loads(ln)["action"] for ln in
-                   (ws / "runs" / "logs").glob("kunglao-*.jsonl")
-                   for ln in ln.read_text(encoding="utf-8").splitlines()
-                   if ln.strip()]
-        assert "mech_run" in actions
-        # H1a: no events -> the forensics faces are omitted from the report.
-        for face in ("h_bits", "rank", "verify_backlog", "detector_dormant"):
-            assert face not in report, face
-
-    def test_event_rows_wake_event_gated_mechanisms_and_faces(self, tmp_path):
-        """H1: 一条 settlement 行 → 下一 pass 唤醒 events_seen 门机制，
-        且 heartbeat_tick 的 forensics 面（entropy/rank/verify_backlog）
-        随事件运行（事件驱动，非 tick 节拍）。"""
-        import kunglao_log
-        ws = _ws(tmp_path)
-        (ws / "task_spec.yaml").write_text("mission: mech-test\n",
-                                           encoding="utf-8")
-        ht = self._load_tick()
-        # first tick: consumes nothing (bus starts at the 64KB tail of an
-        # empty ledger), primes the offset
-        ht.main([str(ws)])
-        # semantic event lands AFTER the first pass
-        kunglao_log.emit(ws, "test", "claim_settled", detail="h1-wake")
-        ht.main([str(ws)])
-        report = json.loads((ws / "runs" / ".heartbeat-tick.json")
-                            .read_text(encoding="utf-8"))
-        mech = report["mechanisms"]
-        assert "settlement" in (mech.get("events_seen") or []), mech
-        for name in ("workspace_monitor", "notes_rollup"):
-            assert name in mech["ran"], (name, mech)
-        # faces run with the event
-        assert "verify_backlog" in report
-        # policy_retro's gate may or may not fire, but the bus saw the event
-        actions = [json.loads(ln)["action"] for ln in
-                   (ws / "runs" / "logs").glob("kunglao-*.jsonl")
-                   for ln in ln.read_text(encoding="utf-8").splitlines()
-                   if ln.strip()]
-        assert "mech_run" in actions
-
-    def test_scheduler_crash_never_fails_the_tick(self, monkeypatch, tmp_path):
-        """调度器本身崩溃 → tick 照常绿（fail-open，同 #883 快照挂法）。"""
-        ws = _ws(tmp_path)
-        ht = self._load_tick()
-
-        def _boom(ws_arg, **kw):
-            raise RuntimeError("scheduler down")
-
-        monkeypatch.setattr(ht, "_run_mechanisms", _boom)
-        ht.main([str(ws)])  # must not raise — advisory fail-open
-        report = json.loads((ws / "runs" / ".heartbeat-tick.json")
-                            .read_text(encoding="utf-8"))
-        assert "error" in report["mechanisms"]
 
 
 class TestStatuslineMechanismsSection:
@@ -663,15 +577,14 @@ class TestConstitutionalIsolation:
 
     def test_shipped_registry_channel_postures(self):
         """随仓注册表的通道姿态钉死：heartbeat_touch 留 hooks 通道；
-        kicker 留 os 通道；tick_host 是宿主；policy_retro 是唯一调度面的
-        expensive 机制。"""
+        event_loop_host 是宿主；policy_retro 是唯一调度面的 expensive
+        机制。（kicker 的 os 通道随其脚本退役。）"""
         entries, errors = ms.load_registry()
         assert not errors, errors
         by = {e["name"]: e for e in entries}
         assert by["liveness_touch"]["channel"] == "hooks"
-        assert by["dead_session_kicker"]["channel"] == "os"
-        assert by["tick_host"]["channel"] == "host"
-        assert by["tick_host"]["trigger"].get("host") is True
+        assert by["event_loop_host"]["channel"] == "host"
+        assert by["event_loop_host"]["trigger"].get("host") is True
         assert by["policy_retro"]["cost_class"] == "expensive"
         assert by["policy_retro"]["trigger"]["type"] == "settlement"
         assert set(by["policy_retro"]["trigger"].get("events") or []) == {

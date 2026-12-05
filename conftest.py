@@ -46,12 +46,11 @@ from _tiers import DOCS_MODULES, FAST_MODULES, SLOW_MODULES  # noqa: E402
 # run (tests are sequential) and across concurrent runs/worktrees.
 
 LOAD_SENSITIVE_MODULES = frozenset({
-    "test_drift_detection",       # tick-chain: mtime-based lock/worker windows
-    "test_external_kicker",       # tick-chain: 5s lock-freshness wall-clock window
+    "test_drift_detection",       # mtime-based lock/worker windows (loop_stalled face)
     "test_static_tools_1b",       # static-tools: per-test subprocess spawn storm
-    "test_env_check",             # tick-chain adjacent (issue #369 audited set)
+    "test_env_check",             # loop-arm adjacent (issue #369 audited set)
     "test_env_check_gate",        # real subprocess.run probes (timeout=60 each)
-    "test_env_ports_wiring",      # tick-chain adjacent (issue #369 audited set)
+    "test_env_ports_wiring",      # loop-arm adjacent (issue #369 audited set)
     "test_toolchain",             # android stub probes + fixed-port listeners
     "test_acceptance_689",        # nested smoke run wall-tripwire (load window)
     "test_acceptance",            # nested smoke run inside run_acceptance()

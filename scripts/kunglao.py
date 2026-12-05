@@ -15,7 +15,6 @@ E3.1 criteria: kunglao.py decide <ws> --json == convergence_check.py <ws> --json
 
 Subcommands (Phase 3, first wave):
   decide    <- convergence_check.decide (M1)
-  tick      <- heartbeat_tick chain (M5, E3.2)
   verify    <- kunglao_verify.main (M3)
   record    <- kunglao_record.main (M4)
   health    <- convergence_health (M5)
@@ -38,7 +37,6 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import convergence_check as cc
-import heartbeat_tick as hbt
 import template_version
 
 from _hooks_path import load_module_by_path  # #863 Family B: loader delegation (#671 authority)
@@ -79,15 +77,6 @@ def cmd_decide(args) -> int:
     return d["exit_code"]
 
 
-def cmd_tick(args) -> int:
-    """M5 tick: heartbeat_tick chain (selfcheck/reconcile/renew/heartbeat-check).
-    E3.2: output must match legacy heartbeat_tick.py chain."""
-    ws = Path(args.workspace).resolve()
-    # Explicit argv injection (issue #370): a bare hbt.main() read sys.argv[1],
-    # i.e. the router's subcommand token "tick", as the workspace path.
-    return hbt.main([str(ws)])
-
-
 def cmd_verify(args) -> int:
     """M3 VERIFY: delegate to kunglao_verify.main (L1 mechanical + L2 redteam)."""
     import kunglao_verify as kv
@@ -124,6 +113,10 @@ def cmd_health(args) -> int:
               file=sys.stderr)
         return ch.EXIT_NO_DATA
     r = ch.assess(ledger, ws=ws)  # ws -> #127 detector liveness telemetry
+    # the vocabulary block is an ON-DEMAND operator face: merged HERE,
+    # never inside assess() — the dispatch gate's per-hook subprocess
+    # call must not pay the usage scan.
+    r.update(ch.family_vocabulary(ws))
     print(ch._human(r))
     return r["exit_code"]
 
@@ -365,38 +358,27 @@ def _gate_stale_workspace(ws: Path) -> int:
 
 
 def _gate_heartbeat_rearm(ws: Path) -> int:
-    """#754 T3: the analysis-entry machine self-check (does not rely on the
-    orchestrator or the user remembering how heartbeats work):
+    """The analysis-entry liveness gate (the event-loop acceptance face;
+    same rc contract as the retired tick-continuity standard):
 
-      1. durable reconcile — upsert <ws>/.claude/scheduled_tasks.json with our
-         idempotent loop entry (aging rebuild: a deleted/expired Claude Code
-         durable schedule is re-created here BEFORE anyone enters the loop);
-      2. continuous-tick verify — heartbeat_loop_prompt.verify_loop() with the
-         SAME evaluate_tick_continuity standard as the dispatch gate /
-         --heartbeat-check (#754 E2): >=2 consecutive ticks, gaps <= 2x
-         interval_min, newest <= 35min.
+      armed = a LIVE listener process is registered in the workspace's
+      event-loop registry (Node semantics — the loop dies with its
+      process; no timers, no OS cron, no tick continuity).
 
-    Returns 0 when the entry is clear; RC_HEARTBEAT_VERIFY_FAIL (6) with an
-    explicit stderr hint otherwise. The reconcile is best-effort loud: a
-    scheduler-write failure warns but the VERIFY verdict stays authoritative.
-    """
-    try:
-        import loop_scheduler as ls
-        ls.upsert_durable_loop(ws)
-    except Exception as exc:  # noqa: BLE001 — advisory loud, verify decides
+    Returns 0 when the entry is clear; RC_HEARTBEAT_VERIFY_FAIL (6) with
+    an explicit stderr hint otherwise. NEVER a silent pass: a corrupt or
+    missing registry reads as unarmed (armed() fail-closed)."""
+    import event_loop
+    if not event_loop.armed(ws):
         print(
-            f"kunglao: durable /loop reconcile FAILED ({exc}) - register "
-            f"manually: uv run --project <skill> <skill>/scripts/"
-            f"loop_scheduler.py {ws}",
+            "event loop UNARMED — monitoring is not verifiably alive. "
+            "Register a listener: uv run --project <skill> <skill>/scripts/"
+            f"event_loop.py {ws} register --session <orchestrator-session>; "
+            "run /kunglao-agent:resume for re-arm guidance",
             file=sys.stderr)
-    import heartbeat_loop_prompt as hlp
-    if hlp.verify_loop(str(ws)) != 0:
-        print("heartbeat verify failed — run /kunglao-agent:resume for "
-              "re-arm guidance", file=sys.stderr)
         return RC_HEARTBEAT_VERIFY_FAIL
-    print("OK: analysis entry clear - stale gate PASS, durable /loop "
-          f"registered ({ws / '.claude' / 'scheduled_tasks.json'}), "
-          "heartbeat ticking continuously")
+    print("OK: analysis entry clear - event loop armed (a live listener "
+          f"process is registered; registry {ws / 'runs' / '.event-loop.json'})")
     return 0
 
 
@@ -426,8 +408,8 @@ def cmd_analysis(args) -> int:
 
       1. _gate_stale_workspace (#748, same mount-point pattern as resume);
       2. _gate_oracle_anchors (the required intake answers);
-      3. _gate_heartbeat_rearm (#754): durable-loop aging rebuild +
-         continuous-tick verify; rc=6 maps to the re-arm hint.
+      3. _gate_heartbeat_rearm: event-loop liveness verify (a LIVE
+         listener process registered); rc=6 maps to the re-arm hint.
 
     Pure gate/checker surface: entering the loop remains the orchestrator's
     job (this command decides READINESS mechanically, then exits).
@@ -456,6 +438,61 @@ def cmd_upgrade(args) -> int:
     return mod.main(argv)
 
 
+def cmd_seal(args) -> int:
+    """The learning-channel seal operator face: provision the HMAC key
+    (idempotent, never overwrites) and print the armed status. The key
+    material NEVER reaches output or logs — the status names the path
+    and a short sha256 id only. Exit 0 = the channel is armed; exit 1 =
+    it is not (a declared path is not the fixed key path, a short or
+    broken key file, or a failed mode hardening — the note names the
+    repair). The sealed-row count names the workspace it counted: an
+    explicit --workspace first, else the resolvable one — a wrong-tree
+    count prints its own tree instead of posing as the live number."""
+    import kunglao_log
+    from rlvr import learning_seal as seal
+    st = seal.provision(args.key_path)
+    print(f"learning seal: {'ARMED' if st['armed'] else 'UNARMED'}")
+    print(f"key path: {st['path']}")
+    if st.get("key_id"):
+        print(f"key id: sha256:{st['key_id']} (prefix only — the key "
+              f"material is never printed)")
+    note = st.get("note")
+    if note:
+        print(f"note: {note}")
+    ws = getattr(args, "workspace", None) or kunglao_log.warn_workspace()
+    count = seal.sealed_row_count(ws)
+    if ws is not None:
+        print(f"sealed rows: {count} (workspace: {ws})")
+    else:
+        print(f"sealed rows: {count} (no workspace resolved)")
+    return 0 if st["armed"] else 1
+
+
+def cmd_seal_verdict_write(args) -> int:
+    """The harness-written settlement verdict face: read the verdict doc
+    JSON on stdin, mint the channel seal over it, and land it at the
+    canonical verdict path. The ONLY sanctioned writer of
+    runs/settlement-verdict-<claim>.json — a ruling that bypasses this
+    face is refused at the settlement read face on an armed channel.
+    The receipt names the path and the sealed/unsealed mint state; the
+    doc never echoes back. Exit 0 = landed; exit 1 = refused (non-JSON
+    stdin or a landing-wall miss — the reason prints on stderr)."""
+    from rlvr import settlement_wire as wire
+    try:
+        doc = json.loads(sys.stdin.read() or "")
+    except ValueError as exc:
+        print(f"verdict-write: stdin is not JSON: {exc}", file=sys.stderr)
+        return 1
+    try:
+        out = wire.write_sealed_verdict(args.workspace, args.claim, doc)
+    except ValueError as exc:
+        print(f"verdict-write: refused: {exc}", file=sys.stderr)
+        return 1
+    print(f"verdict written: {out['path']} "
+          f"({'sealed' if out['sealed'] else 'unsealed (channel unarmed)'})")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         prog="kunglao.py",
@@ -480,10 +517,6 @@ def main() -> int:
     p_decide.add_argument("workspace", nargs="?", default=".")
     p_decide.add_argument("--json", action="store_true")
     p_decide.set_defaults(func=cmd_decide)
-
-    p_tick = sub.add_parser("tick", help="heartbeat tick chain (M5)")
-    p_tick.add_argument("workspace", nargs="?", default=".")
-    p_tick.set_defaults(func=cmd_tick)
 
     p_verify = sub.add_parser("verify", help="M3 VERIFY (L1 mechanical + L2 redteam)")
     p_verify.add_argument("workspace", nargs="?", default=".")
@@ -532,11 +565,41 @@ def main() -> int:
 
     p_analysis = sub.add_parser(
         "analysis",
-        help="analysis entry gate: stale gate -> durable /loop "
-             "reconcile -> continuous-tick verify; rc0=clear, 5=stale, "
-             "6=heartbeat verify failed")
+        help="analysis entry gate: stale gate -> event-loop liveness "
+             "verify; rc0=clear, 5=stale, "
+             "6=event-loop verify failed")
     p_analysis.add_argument("workspace", nargs="?", default=".")
     p_analysis.set_defaults(func=cmd_analysis)
+
+    p_seal = sub.add_parser(
+        "seal",
+        help="learning-channel seal operator face: provision the key, "
+             "report the armed status (key material never prints)")
+    seal_sub = p_seal.add_subparsers(dest="seal_cmd", required=True)
+    p_prov = seal_sub.add_parser(
+        "provision",
+        help="generate the learning key (idempotent: an existing valid "
+             "key is never overwritten) and report the armed status")
+    p_prov.add_argument(
+        "--key-path", default=None,
+        help="provision a declared path instead of the fixed learning-"
+             "key path (the live channel reads the fixed path — a "
+             "declared-path provisioning reports UNARMED honestly)")
+    p_prov.add_argument(
+        "--workspace", default=None,
+        help="scope the sealed-row count to an explicit workspace "
+             "(default: the resolvable one — its path is printed beside "
+             "the count either way)")
+    p_prov.set_defaults(func=cmd_seal)
+
+    p_vw = seal_sub.add_parser(
+        "verdict-write",
+        help="the sanctioned settlement-verdict writer: seal the doc on "
+             "stdin and land it at runs/settlement-verdict-<claim>.json "
+             "(the only writer the armed settlement face accepts)")
+    p_vw.add_argument("workspace", nargs="?", default=".")
+    p_vw.add_argument("claim")
+    p_vw.set_defaults(func=cmd_seal_verdict_write)
 
     args = ap.parse_args()
     return args.func(args)

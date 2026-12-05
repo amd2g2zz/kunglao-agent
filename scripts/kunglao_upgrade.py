@@ -99,7 +99,6 @@ def warn(op: str, reason: str) -> None:
           f"{op}: {reason}",
           file=sys.stderr)
 import argparse
-import os
 import hashlib
 import json
 import re
@@ -577,7 +576,13 @@ def _build_current_frame(ws: Path, old_text: str,
             carried.get("sample_sha256", sample_sha), lane,
             sample_type=carried.get("sample_type"),
             sample_path=carried.get("sample_path")),
-        "skill_dir": canonical_install_root().as_posix(),
+        # deployed workspaces render their own runtime root so the
+        # rendered loop commands resolve the deployed scripts, never the
+        # global install.
+        "skill_dir": (
+            (ws / ".claude").as_posix()
+            if (ws / ".claude" / "pyproject.toml").is_file()
+            else canonical_install_root().as_posix()),
         "venv_path": venv_path,
     }
     text = init.template_render.render_strict(
@@ -857,6 +862,45 @@ def migrate_to_0_1_6(ws: Path, dry: bool) -> list[str]:
     ]
 
 
+def _item_heartbeat_retire_report(ws: Path, dry: bool) -> str:
+    """The heartbeat-topology retirement report (#1130/#1129 — event-
+    wakeup is the only monitoring face). Rides the universal carry tail:
+    rc3-era workspaces upgrading past rc4 carry frozen heartbeat state
+    and possibly an armed host cron; post-rc4 workspaces report clean.
+
+    REPORT-ONLY by design: every face it inspects is either an
+    iron-rule dir (runs/) or host state outside the workspace
+    (crontab), neither of which a migration may mutate. The deployed
+    script copies themselves (heartbeat_tick.py, loop_scheduler.py,
+    the cron wrapper) are pruned by the session-boot deploy refresh —
+    manifest-unknown after the demolition.
+    """
+    if dry:
+        return "heartbeat_retire_report(dry)"
+    notes: list[str] = []
+    for name in (".heartbeat.json", ".cadence-advice.json"):
+        f = ws / "runs" / name
+        if f.exists():
+            notes.append(f"{name} frozen (legacy read; the topology that "
+                         "wrote it is retired)")
+    import subprocess  # noqa: PLC0415 — lazy leaf import
+    try:
+        crontab = subprocess.run(["crontab", "-l"], capture_output=True,
+                                 text=True, timeout=10)
+        hits = [ln for ln in crontab.stdout.splitlines()
+                if "heartbeat_tick" in ln or "loop_scheduler" in ln]
+    except (OSError, subprocess.SubprocessError):
+        hits = []
+    for ln in hits:
+        notes.append(f"host cron still armed: {ln.strip()[:120]}")
+    if notes:
+        _warn("kunglao-upgrade: heartbeat topology retired — action "
+              "needed on these faces (upgrade never touches them)",
+              "; ".join(notes), "heartbeat_retire", ws)
+        return f"heartbeat_retire_report({len(notes)} findings — loud)"
+    return "heartbeat_retire_report(clean)"
+
+
 # Linear registry: version-SPECIFIC repairs only. The frame/stamp carry
 # (G3 merge + G4-gated quiet stamp) used to be a per-release boilerplate
 # entry; it is now the planner's universal terminal step (see
@@ -865,6 +909,10 @@ def migrate_to_0_1_6(ws: Path, dry: bool) -> list[str]:
 # planner ported from the release lineage — at 0.1.5.post1 the
 # previous-release workspace equals the last registry entry, so a
 # registry-only plan could no longer carry the stamp face.)
+# rc bumps register NO entries: an rc workspace ranks to its base
+# (MIGRATIONS ids are release-lineage step names), so an rc-keyed entry
+# would skip the very rc origins it targets — the rc4 heartbeat-retire
+# report rides the universal carry tail instead.
 MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("0.1.3", migrate_to_0_1_3),
     ("0.1.4", migrate_to_0_1_4),   # #755 deploy-surface completion (T6)
@@ -873,13 +921,22 @@ MIGRATIONS: list[tuple[str, MigrationFn]] = [
 
 
 def _carry_tail(ws: Path, dry: bool) -> list[str]:
-    """The universal terminal carry: frame-currency (G3 merge;
-    refuses-and-warns on a stale body) followed by the G4-gated quiet
-    stamp. Planned as the tail for ANY behind workspace, so the stamp face
-    always rides the plan — the G4 tail gate trusts it."""
+    """The universal terminal carry, planned for ANY behind workspace:
+
+      - the heartbeat-topology retire report (#1130/#1129 demolition —
+        rc3-era workspaces carry frozen runs/.heartbeat.json state and
+        possibly an armed host cron; REPORT-ONLY: runs/ is an iron-rule
+        dir, the crontab is host state — neither is ever mutated. The
+        deployed script copies self-refresh at session boot via
+        hook_activation, so no deploy item belongs here.)
+      - frame-currency (G3 merge; refuses-and-warns on a stale body)
+      - the G4-gated quiet stamp.
+
+    The stamp face always rides the plan — the G4 tail gate trusts it."""
     return [
-        _item_claudemd_merge(ws, dry),                 # G3/T2/A3 carry
-        _item_template_stamp_refresh_quiet(ws, dry),   # G4-gated carry
+        _item_heartbeat_retire_report(ws, dry),   # standing retire report
+        _item_claudemd_merge(ws, dry),            # G3/T2/A3 carry
+        _item_template_stamp_refresh_quiet(ws, dry),  # G4-gated carry
     ]
 
 
@@ -892,8 +949,10 @@ def _plan_migrations(origin_key: tuple[int, ...],
     carry tail — no registry entry required for that, at any release."""
     origin_rank = _release_rank(origin_key)
     plan = [(v, fn) for v, fn in MIGRATIONS if _vkey(v) > origin_rank]
-    # the carry tail gates on the STRICT key: an rc bump (0.1.6-rc1 ->
-    # 0.1.6-rc2, or rc -> final) is a pure re-stamp, no steps replay.
+    # the carry tail gates on the STRICT key: rc bumps carry no registry
+    # steps (rc origins rank to base — the ids are release-lineage step
+    # names), so an rc bump is a pure registry re-stamp; the tail itself
+    # carries the standing faces (retire report + frame + stamp).
     if _vkey(target) > origin_key:
         plan.append((target, _carry_tail))
     return plan
@@ -1307,8 +1366,14 @@ def _identity_current_suffix(idst: dict) -> str:
 
 
 def _refuse_dirty(ws: Path, dirty_n: int) -> int:
-    """#753 B1 refusal face — shared by the main migration path and the
-    #783 early-exit refresh (identical output; guidance pinned by tests)."""
+    """#753 B1 refusal face — the early-exit refresh's dirty guard
+    (#783; identical output; guidance pinned by tests).
+
+    The MAIN migration path does not call this helper: it takes the
+    pre-migration snapshot first (`_snapshot_pre_migration` commits the
+    dirty state as the rollback anchor) and refuses only when that snapshot
+    cannot be taken. This helper guards the early-exit refresh, which
+    rewrites the deployed tree with no snapshot of its own."""
     _emit_event("gate-dirty", "fail", f"{dirty_n} uncommitted entries")
     print(f"kunglao-upgrade: REFUSED (RC_DIRTY_WORKSPACE=6) — {ws} has "
           f"{dirty_n} uncommitted change(s); migrating without a clean "
@@ -1690,13 +1755,48 @@ def _install_reference_sweep(ws: Path, apply: bool = True) -> dict:
     already-current fast path sweeps too: a workspace mis-wired by a
     pre-fix tool stamps CURRENT and would otherwise skip through the early
     return forever."""
-    root = canonical_install_root()
-    scan = install_reference.scan_workspace(ws, root)
-    if not scan:
+    # in a workspace that carries its own project skill copy, THAT
+    # copy is the active root — stale references are rewritten to the
+    # workspace path (absolute; the workspace need not live under HOME),
+    # never to the global install. Without a project copy the
+    # durable-install resolution stands.
+    project_skill = ws / ".claude" / "skills" / "kunglao-agent"
+    if project_skill.is_dir():
+        root = project_skill
+        base = ws
+        outside_only = True    # same-name global refs are shadows too
+    else:
+        root = canonical_install_root()
+        base = None
+        outside_only = False
+    scan = install_reference.scan_workspace(ws, root,
+                                            outside_only=outside_only)
+    # a global skill/plugin reference in a workspace that CARRIES a
+    # project skill copy is a shadow — the global tree wins at runtime.
+    # Report it with remediation; never silently coexist.
+    shadow = install_reference.scan_global_shadow(ws)
+    if not scan and not shadow:
         return {"status": "clean"}
-    rewired = install_reference.rewire_workspace(ws, root) if apply else {}
+    if shadow:
+        for carrier, refs in sorted(shadow.items()):
+            _warn_line(f"kunglao-upgrade: WARN global skill/plugin shadow "
+                       f"[{carrier}] {len(refs)} ref(s) — the project copy at "
+                       f"{ws}/.claude/skills/kunglao-agent is authoritative; "
+                       f"disable the global kunglao-agent plugin/skill for "
+                       f"this project")
+            for ref in refs:
+                _warn_line(f"kunglao-upgrade: WARN   - {ref}")
+        _warn("kunglao-upgrade: WARN — global skill/plugin shadow detected "
+              "in the workspace carriers; the project skill copy is "
+              "authoritative (disable the global plugin/skill for this "
+              "project)", "global-shadow", "install_reference_shadow", ws)
+    if not scan:
+        return {"status": "shadow" if shadow else "clean",
+                "root": str(root), "shadow": shadow}
+    rewired = install_reference.rewire_workspace(
+        ws, root, base=base, outside_only=outside_only) if apply else {}
     report: dict = {"status": "rewired" if apply else "planned",
-                    "root": str(root), "carriers": {}}
+                    "root": str(root), "carriers": {}, "shadow": shadow}
     verb = "STALE+REWIRE" if apply else "PLANNED"
     for carrier, refs in sorted(scan.items()):
         print(f"kunglao-upgrade: install-reference {verb} [{carrier}] "
@@ -1891,7 +1991,8 @@ def _item_uv_sync(ws: Path, dry: bool) -> str:  # noqa: ARG001 — ws for item s
         return "uv_sync(dry)"
     # Operational opt-out (also the test-hermeticity switch): a CI runner or
     # an offline operator can disable the real sync without code surgery.
-    if os.environ.get("KUNGLAO_UPGRADE_NO_UV_SYNC") == "1":
+    import runtime_switches  # noqa: PLC0415 — lazy leaf import
+    if runtime_switches.get_bool("KUNGLAO_UPGRADE_NO_UV_SYNC"):
         why = "skipped(KUNGLAO_UPGRADE_NO_UV_SYNC=1)"
         print(f"kunglao-upgrade: venv sync {why}", file=sys.stderr)
         _emit(ws, "uv_sync", why)
@@ -2266,9 +2367,16 @@ def upgrade(ws: Path, dry_run: bool = False,
         # write nothing (the dry run never pends)
         _anchor_backfill(ws, dry_run=True, resolve=resolve, items_out=items_out)
         # #752 D6: planned sweep surfaces in the dry-run plan, writes nothing
-        stale_n = sum(len(v) for v in
-                      install_reference.scan_workspace(
-                          ws, canonical_install_root()).values())
+        # the dry-run plan must speak the same predicate as the
+        # applied sweep — outside-only in a deployed workspace.
+        project_skill = ws / ".claude" / "skills" / "kunglao-agent"
+        if project_skill.is_dir():
+            _plan_scan = install_reference.scan_workspace(
+                ws, project_skill, outside_only=True)
+        else:
+            _plan_scan = install_reference.scan_workspace(
+                ws, canonical_install_root())
+        stale_n = sum(len(v) for v in _plan_scan.values())
         print(f"  [{target}] install_reference_scan({stale_n} stale)")
         return RC_OK
 

@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """rlvr/reward.py — the ONE deterministic settlement engine (U2/U3).
 
-Issue #420 Phase 2: the implementation body moved here from
-scripts/reward_settlement.py (which stays a thin re-export adapter).
+Issue #420 Phase 2: the implementation body moved here; the top-level
+adapter shim was retired by the legacy-surface card — importers use
+``rlvr.reward`` directly.
 
 THE only place reward is computed (owner ruling 2026-09-23: the whole
 RLVA reward is unified). Deterministic mapping signals -> band -> reward
@@ -235,20 +236,64 @@ def polarity_of(band: str) -> str:
     return "none"
 
 
-def prior_observations(ws, kind: str | None = None,
-                       window: tuple | None = None) -> tuple[int, int]:
-    """(alpha_obs, beta_obs) over settled rows via THE one interface
-    (rollout_ledger.settled). NEUTRAL contributes nothing. Never raises on
-    a missing ledger."""
+def bounded_reward_rows(ws, kind: str | None = None,
+                        window: tuple | None = None) -> dict:
+    """The [0,1]-only read face over settled rows.
+
+    Splits THE one ledger interface by each row kind's declared reward
+    rail (``rlvr.ledger.reward_rail_of``): bounded-rail rows are
+    returned as rewards; provenance rows (``round_credit`` — an
+    unclamped sum in credit units, e.g. 2.01) are NEVER read as rewards
+    here. They are named in ``excluded`` instead, with their rail and
+    settled value, so the exclusion is reported rather than silent. A
+    consumer that expects a probability calls this (or
+    ``bounded_prior_observations``) instead of reading
+    ``settlement.reward`` of arbitrary rows."""
+    rows: list[dict] = []
+    excluded: list[dict] = []
+    for row in rl.settled(ws, kind=kind, window=window):
+        rail = rl.reward_rail_of(row)
+        if rail == rl.REWARD_RAIL_BOUNDED:
+            rows.append(row)
+            continue
+        settlement = row.get("settlement") or {}
+        excluded.append({"rollout_id": str(row.get("rollout_id") or ""),
+                         "kind": str(row.get("kind") or ""),
+                         "rail": rail,
+                         "reward": settlement.get("reward")})
+    return {"rows": rows, "excluded": excluded}
+
+
+def bounded_prior_observations(ws, kind: str | None = None,
+                               window: tuple | None = None) -> dict:
+    """The U4 prior feed + its exclusion report in ONE pass:
+    ``{"alpha", "beta", "excluded"}``. Only rows on the BOUNDED rail
+    contribute; every provenance row is excluded by declaration and
+    named. NEUTRAL contributes nothing to either count."""
+    split = bounded_reward_rows(ws, kind=kind, window=window)
     # numpy adoption (issue 420 Phase 2, README rule 2): the prior-feed
     # counts are exact INTEGER aggregation over the polarity stream —
     # np.count_nonzero on a str array is bit-safe by construction
     # (integers are exact; no float crosses this face).
     pols = np.asarray(
         [polarity_of(str((row.get("settlement") or {}).get("band") or ""))
-         for row in rl.settled(ws, kind=kind, window=window)], dtype=str)
-    return (int(np.count_nonzero(pols == "positive")),
-            int(np.count_nonzero(pols == "negative")))
+         for row in split["rows"]], dtype=str)
+    return {"alpha": int(np.count_nonzero(pols == "positive")),
+            "beta": int(np.count_nonzero(pols == "negative")),
+            "excluded": split["excluded"]}
+
+
+def prior_observations(ws, kind: str | None = None,
+                       window: tuple | None = None) -> tuple[int, int]:
+    """(alpha_obs, beta_obs) over settled rows via THE one interface
+    (rollout_ledger.settled). NEUTRAL contributes nothing. Never raises
+    on a missing ledger.
+
+    Only rows on the BOUNDED [0,1] reward rail are counted;
+    provenance rows (round_credit) are excluded explicitly — see
+    ``bounded_prior_observations`` for the exclusion report."""
+    doc = bounded_prior_observations(ws, kind=kind, window=window)
+    return doc["alpha"], doc["beta"]
 
 
 # --- emission adapters (adapters only, no domain-state rewrites) -------
@@ -366,17 +411,20 @@ def self_distill_signals(lesson_path: Path) -> list[dict]:
     return signals
 
 
-def resolve_library(library: Path | str | None) -> Path:
-    """Same resolution aggregate_lessons uses (one library, one truth)."""
-    from failure_analysis_gate import LESSONS_DIR_DEFAULT
-    return Path(library) if library else LESSONS_DIR_DEFAULT
+def resolve_library(library: Path | str | None,
+                    workspace=None) -> Path:
+    """Same resolution aggregate_lessons uses (one library, one truth):
+    the WORKSPACE's lessons library by default (cross-project off)."""
+    from failure_analysis_gate import lessons_dir
+    return Path(library) if library else lessons_dir(workspace)
 
 
-def snapshot_lessons(library: Path | str | None = None) -> set[str]:
+def snapshot_lessons(library: Path | str | None = None,
+                     workspace=None) -> set[str]:
     """Lesson stems present BEFORE a rollup's aggregation — the diff base
     for the self_distill adapter (no domain-state rewrite of
     aggregate_lessons; a snapshot-diff is the adapter seam)."""
-    lib = resolve_library(library)
+    lib = resolve_library(library, workspace)
     if not lib.is_dir():
         return set()
     return {p.stem for p in sorted(lib.glob("lesson-*.md"))}
@@ -401,7 +449,7 @@ def emit_unified_rows(ws: Path, claim_id: str, terminal_status: str,
             out["reason"] = f"task: {res.get('reason')}"
         if lessons_before is None:
             lessons_before = set()
-        lib = resolve_library(library)
+        lib = resolve_library(library, ws)
         for p in sorted(lib.glob("lesson-*.md")) if lib.is_dir() else []:
             if p.stem in lessons_before:
                 continue

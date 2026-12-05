@@ -3,7 +3,7 @@
 
 RED contract (dev baseline 6462fe4, 2026-08-18): THREE independent
 registration writers coexist — wire_up_settings.wire_up_settings (full
-registry, ws-level + legacy user-global opt-in), external_kicker.
+registry, ws-level + legacy user-global opt-in).
 ensure_project_hooks (5-entry bootstrap subset, ws-parent level) and
 kunglao-init deploy_hooks/_patch_settings (worker_budget subset) — each
 with its OWN hand-rolled entry construction, and NONE self-checks after
@@ -16,7 +16,6 @@ fire, silently). This file pins the #445 acceptance:
   AC2  post-registration self-check (written location vs declared fire
        layer + coverage + command shape); mismatch -> CLI --wire-up FAIL
        (exit 1) and init FAIL (RC_HOOK_WIRING), never a silent OK/WARN.
-  AC3  external_kicker.ensure_project_hooks is an EXPLICITLY DECLARED
        subordinate of the canonical entry and shares its construction
        source byte-for-byte.
 """
@@ -39,7 +38,6 @@ HOOKS = ROOT / "hooks"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-import external_kicker  # noqa: E402
 import hook_activation  # noqa: E402
 import wire_up_settings  # noqa: E402
 
@@ -103,16 +101,13 @@ def test_legacy_names_are_declared_aliases_and_subordinates() -> None:
         "no deprecated aliases may remain (#863 retirement)")
     assert not hasattr(wire_up_settings, "wire_up_settings"), (
         "the deprecated alias function must be gone from the registry module")
-    assert "external_kicker.ensure_project_hooks" in (
-        hook_activation.DECLARED_SUBORDINATE_WRITERS), (
-        "the kicker bootstrap writer must be a declared subordinate")
 
 
 def test_only_canonical_module_constructs_hook_entries() -> None:
     """Static single-entry scan (#445 D6): after docstring stripping, the
     hook-entry construction signature `{"matcher": ...}` may appear in
     exactly ONE module — hook_activation. RED baseline: it also appears in
-    wire_up_settings, external_kicker and kunglao-init (three hand-rolled
+    wire_up_settings and kunglao-init (two hand-rolled
     writers, the D1 proliferation)."""
     offenders: list[str] = []
     for mod in sorted(list(SCRIPTS.glob("*.py")) + list(HOOKS.glob("*.py"))):
@@ -296,28 +291,6 @@ def test_hook_deploy_rc_mapping() -> None:
 # AC3 — kicker: declared subordinate, shared construction source
 # ===========================================================================
 
-def test_external_kicker_declares_registration_relation() -> None:
-    """The kicker's relationship to the canonical entry is machine-readable
-    (#445 D3): names the canonical entry, declares the subordinate role."""
-    rel = external_kicker.REGISTRATION_RELATION
-    assert rel["canonical_entry"] == hook_activation.CANONICAL_REGISTRATION_ENTRY, (
-        "the kicker must point at THE canonical entry")
-    assert "subordinate" in rel["role"], (
-        f"the kicker is a declared subordinate, not a peer entry: {rel['role']}")
-
-
-def test_kicker_entries_are_canonical_builder_output(tmp_path) -> None:
-    """Single construction source: every entry ensure_project_hooks writes
-    is byte-identical to hook_activation.build_hook_entry output — the two
-    paths can no longer drift apart in command shape."""
-    hook_dir = tmp_path / "hooks"
-    out, _ = external_kicker.ensure_project_hooks({}, str(hook_dir))
-    hooks_seg = out["hooks"]
-    for event, matcher, hook_file in external_kicker.KUNGLAO_HOOK_ENTRIES:
-        expected = hook_activation.build_hook_entry(hook_dir, hook_file, matcher)
-        assert expected in hooks_seg[event], (
-            f"{event}/{matcher}/{hook_file}: kicker entry must BE the "
-            f"canonical builder output:\n  kicker:    {hooks_seg[event]}\n  canonical: {expected}")
 
 
 def test_init_entry_construction_uses_canonical_builder(tmp_path) -> None:

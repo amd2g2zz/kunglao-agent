@@ -25,6 +25,8 @@ sys.path.insert(0, str(HOOKS))
 
 import priority_ratio as pr  # noqa: E402
 
+V2 = ('"action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"')
+
 
 def _mk_ws(tmp_path: Path, claims: list[dict]) -> Path:
     ws = tmp_path / "ws"
@@ -48,7 +50,7 @@ def _claim(cid: str, eta: int = 0, status: str = "OPEN",
 def _envelope(cid: str, tier: int) -> str:
     return ('{"kunglao_dispatch": {"version": 1, "claim": "%s", '
             '"tier": %d, "tools": ["grep"], "agent": "w-test", '
-            '"method_family": "static-decompile"}}' % (cid, tier))
+            '"method_family": "static-decompile", ' + V2 + '}}') % (cid, tier)
 
 
 def _payload(prompt: str) -> dict:
@@ -56,6 +58,8 @@ def _payload(prompt: str) -> dict:
 
 
 def _paths(ws: Path) -> dict:
+    import event_loop
+    event_loop.register_listener(ws, session="680-t")  # the gate face
     return {"workspace": str(ws), "state": ws / "analysis_state.txt",
             "register": ws / "claim-register.yaml",
             "deps": ws / "claim_deps.yaml",

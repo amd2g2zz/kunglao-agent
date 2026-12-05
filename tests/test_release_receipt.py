@@ -32,7 +32,7 @@ MANIFEST_AGENTS = {
     "web-re-worker.md",  # issue #760 web RE specialist
     "kunglao-settler.md",  # issue-687 blind settlement subagent
 }
-ROUTER_SUBS = ["decide", "tick", "verify", "record", "health"]
+ROUTER_SUBS = ["decide", "verify", "record", "health"]
 
 
 def _manifest() -> dict:
@@ -106,7 +106,7 @@ def test_all_declared_clis_help_exit_zero():
 
 
 def test_router_subcommands_help_exit_zero():
-    """kunglao.py SHALL register decide/tick/verify/record/health (issue #80)."""
+    """kunglao.py SHALL register decide/verify/record/health (issue #80 lineage)."""
     for sub in _manifest()["router_subcommands"]:
         r = _run([sys.executable, str(SCRIPTS / "kunglao.py"), sub, "--help"])
         assert r.returncode == 0, f"kunglao.py {sub} --help exit {r.returncode}: {r.stderr[:300]}"

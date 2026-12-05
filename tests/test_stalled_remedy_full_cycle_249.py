@@ -75,7 +75,7 @@ def _run_pre_check(ws: Path, claim: str, marked: bool) -> int:
     prompt = (json.dumps({"kunglao_dispatch": {
         "version": 1, "claim": claim, "tier": 1,
         "tools": ["grep"], "agent": "w-test",
-        "method_family": "static-decompile"}})
+        "method_family": "static-decompile", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}})
         + "\nfacts-snapshot: 1 facts"
         + "\nagent-reasoning: executing the STALLED verdict's prescribed "
           "decomposition remedy (issue-249); minted sub-claim dispatch"
@@ -89,6 +89,8 @@ def _run_pre_check(ws: Path, claim: str, marked: bool) -> int:
         "deps": ws / "claim_deps.yaml",
         "task_spec": ws / "task_spec.yaml",
     }
+    import event_loop
+    event_loop.register_listener(ws, session="249-t")  # the gate face
     return wb.pre_check(payload, paths)
 
 

@@ -45,10 +45,13 @@ import priority_ratio  # noqa: E402
 # ---------- helpers (mirrors test_plan_first_ownership_239 / test_obstacle_ladder) ----------
 
 def _seed_prior_dispatch(ws: Path, ts: str = '2026-09-10T01:00:00Z') -> None:
-    """One prior approved dispatch for C-001 (approval-point anchor log)."""
+    """One prior EXECUTED dispatch for C-001: the approval-point anchor
+    (provenance) plus the claim-attributed step record the gate arms on."""
     (ws / 'runs').mkdir(parents=True, exist_ok=True)
     (ws / 'runs' / '.dispatch-anchor-C001.jsonl').write_text(
         json.dumps({'ts': ts, 'claim': 'C-001'}) + '\n', encoding='utf-8')
+    from _factories import seed_execution_evidence
+    seed_execution_evidence(ws, 'C-001')
 
 
 def _write_reg(ws: Path, claims: list[dict]) -> None:
@@ -144,6 +147,22 @@ def test_span_guidance_notes_inferred_family_vocabulary(tmp_path):
     assert not ok, msg
     assert 'inferred' in msg.lower(), (
         'inference-only families must be labelled: ' + msg)
+
+
+def test_anchor_without_execution_does_not_arm_the_granularity_gate(tmp_path):
+    """The approval anchor alone is not execution: the gate stays in its
+    planning-round posture until a claim-attributed step/transition row
+    proves a prior dispatch actually ran."""
+    from worker_budget_gates import check_claim_granularity
+    ws = tmp_path / 'ws'
+    (ws / 'runs').mkdir(parents=True)
+    (ws / 'runs' / '.dispatch-anchor-C001.jsonl').write_text(
+        json.dumps({'ts': '2026-09-10T01:00:00Z', 'claim': 'C-001'}) + '\n',
+        encoding='utf-8')
+    _seed_plan(ws, _monolithic_12())
+    ok, msg = check_claim_granularity({'workspace': str(ws)}, 'C-001')
+    assert ok, f'an anchor alone must not arm the gate: {msg}'
+    assert 'no prior dispatch has executed' in msg
 
 
 # ---------- 2. K boundary ----------
@@ -494,6 +513,14 @@ def test_cross_chunk_sequential_deps_within_a_domain(tmp_path):
 
 def _min_paths(ws: Path) -> dict:
     ws.mkdir(parents=True, exist_ok=True)
+    # the approval point's dispatch transaction registers a REAL claim:
+    # an OPEN row makes the store commit succeed (its failure path now
+    # rolls back the anchor/stash instead of leaving them behind)
+    from _factories import write_claims_register
+    write_claims_register(ws, [{"id": "C-001", "status": "OPEN",
+                                "dispatch_count": 0}])
+    import event_loop
+    event_loop.register_listener(ws, session='241-min')  # the gate face
     return {
         'workspace': str(ws),
         'state': ws / 'analysis_state.txt',
@@ -511,14 +538,18 @@ def _payload(prompt: str) -> dict:
     }}
 
 
-def _dispatch_prompt() -> str:
-    return ('{"kunglao_dispatch": {"version": 1, "claim": "C-001", '
-            '"method_family": "static-decompile", '
-            '"tier": 1, "tools": ["grep"], "agent": "w-test"}}\n'
-            'facts-snapshot: 1 facts')
+def _dispatch_prompt(tier: int = 1) -> str:
+    envelope = {"kunglao_dispatch": {
+        "version": 1, "claim": "C-001", "method_family": "static-decompile",
+        "tier": tier, "tools": ["grep"], "agent": "w-test",
+        "action_type": "static_re", "context_recipe": "facts_snapshot",
+        "verification_mode": "replay", "control": "orchestrator"}}
+    return json.dumps(envelope) + '\nfacts-snapshot: 1 facts'
 
 
 def _seed_live_heartbeat(ws: Path) -> None:
+    import event_loop
+    event_loop.register_listener(ws, session='241-t')  # the gate face
     (ws / 'runs').mkdir(parents=True, exist_ok=True)
     now_dt = datetime.now(timezone.utc)
     prev_dt = now_dt - timedelta(minutes=5)
@@ -562,7 +593,8 @@ def test_pre_check_battery_rejects_granularity(tmp_path, capsys):
     _seed_plan(ws, f'dispatch-anchor: {anchor_ts}\n'
                'goal: reverse the core\nsteps:\n' + body
                + 'fallback: rerun with logs\n')
-    rc = sinks.pre_check(_payload(_dispatch_prompt()), paths)
+    # the second dispatch derives its tier from the attempt history
+    rc = sinks.pre_check(_payload(_dispatch_prompt(tier=2)), paths)
     captured = capsys.readouterr()
     assert rc == 2, captured.err
     assert 'REJECT granularity' in captured.err, captured.err

@@ -36,10 +36,13 @@ import recall_inject  # noqa: E402
 # ---------- helpers ----------
 
 def _env(**fields) -> dict:
-    """A minimal v1 envelope meta dict (the 4th element of parse_dispatch_json)."""
+    """A minimal envelope meta dict (the 4th element of parse_dispatch_json) —
+    carries the v2 action tuple (the v1 back-fill is retired)."""
     meta = {"version": 1, "claim": "C-001", "tier": 1,
             "tools": ["grep"], "agent": "w-test",
-            "method_family": "static-decompile"}
+            "method_family": "static-decompile",
+            "action_type": "static_re", "context_recipe": "facts_snapshot",
+            "verification_mode": "replay", "control": "orchestrator"}
     meta.update(fields)
     return meta
 
@@ -63,6 +66,8 @@ def _dispatch_payload(prompt: str, description: str = '') -> dict:
 
 
 def _min_paths(ws: Path) -> dict:
+    import event_loop
+    event_loop.register_listener(ws, session='rta-t')  # the gate face
     return {
         'workspace': str(ws),
         'state': ws / 'analysis_state.txt',

@@ -197,7 +197,7 @@ class FakeClock:
 class TestAdjudicationTable:
     REQUIRED_STEPS = (
         "C1-init-pending", "C1-init-resolved", "C2-hooks", "C3-heartbeat",
-        "C4-entry", "C5-analysis", "C5-second-tick", "C6-pre",
+        "C4-entry", "C5-analysis", "C5-listener", "C6-pre",
         "C6-goal-op", "C6-env-check", "C6-dispatch", "C7-convergence",
         "C7-completion", "ORACLE",
     )
@@ -502,7 +502,9 @@ class TestBudgetEnforcement:
         assert report["checkpoints"] == []
 
     def test_midloop_budget_exhaustion_is_partial_exit_4(self, stub_repo,
-                                                         tmp_path):
+                                                         tmp_path,
+                                                         monkeypatch):
+        monkeypatch.setenv("KUNGLAO_NOOP_BREAKER_N", "999")
         """F4: the runbook's mid-flight budget stop is PARTIAL/4 even when
         it fires INSIDE the C6 loop (was BLOCKED/3)."""
         runner, clock = ScriptedRunner(), FakeClock()
@@ -513,6 +515,10 @@ class TestBudgetEnforcement:
         hb = ws_root / "e2e-ws-mid4/runs/.heartbeat.json"
         hb.parent.mkdir(parents=True)
         hb.write_text('{"interval_min": 5}\n', encoding="utf-8")
+        el = ws_root / "e2e-ws-mid4/runs/.event-loop.json"
+        el.write_text(json.dumps({"schema": "event-loop/1",
+                                  "listeners": [], "events": []}),
+                      encoding="utf-8")
         pending_doc = json.dumps({"decisions": [
             {"decision_id": "goal_verbatim"},
             {"decision_id": "success_criterion"},
@@ -520,8 +526,9 @@ class TestBudgetEnforcement:
         runner.on("kunglao-init.py", "--resolve", rc=0)
         runner.on("kunglao-init.py", "--lane", rc=8, stdout=pending_doc)
         runner.on("hook_activation.py", "--wire-up", rc=0, stdout="PASS\n")
-        runner.on("hook_activation.py", "--heartbeat-on", rc=0)
-        runner.on("heartbeat_tick.py", rc=0)
+        runner.on("event_loop.py", "register", rc=0)
+        runner.on("event_loop.py", "armed", rc=1,
+                  stdout="event_loop: UNARMED")
         runner.on("kunglao", "check-stale", rc=0,
                   stdout=json.dumps({"status": "current", "rc": 0}))
         runner.on("kunglao", "analysis", rc=0)
@@ -839,9 +846,15 @@ def _script_pipeline(runner: ScriptedRunner, stub_repo: Path,
             {"hooks": [{"command":
                         "python3 hooks/lib_kunglao.py --precheck"}]}]}}),
         encoding="utf-8")
-    # the scripted --heartbeat-on "creates" the heartbeat state
+    # the scripted registration "creates" the event-loop registry
+    el = ws_root / f"e2e-ws-{run_id}/runs/.event-loop.json"
+    el.parent.mkdir(parents=True, exist_ok=True)
+    el.write_text(json.dumps({"schema": "event-loop/1",
+                              "listeners": [], "events": []}),
+                  encoding="utf-8")
+    # and the legacy credential (readers persist until stage 2)
     hb = ws_root / f"e2e-ws-{run_id}/runs/.heartbeat.json"
-    hb.parent.mkdir(parents=True)
+    hb.parent.mkdir(parents=True, exist_ok=True)
     hb.write_text('{"interval_min": 5}\n', encoding="utf-8")
     pending_doc = json.dumps({
         "schema_version": "pending/1", "flow": "init",
@@ -857,8 +870,9 @@ def _script_pipeline(runner: ScriptedRunner, stub_repo: Path,
     runner.on("lib_kunglao.py", rc=0)
     runner.on("hook_activation.py", "--wire-up", rc=0,
               stdout="selfcheck write_guard PASS\nselfcheck yaml PASS\n")
-    runner.on("hook_activation.py", "--heartbeat-on", rc=0)
-    runner.on("heartbeat_tick.py", rc=0)
+    runner.on("event_loop.py", "register", rc=0)
+    runner.on("event_loop.py", "armed", rc=1,
+              stdout="event_loop: UNARMED")
     runner.on("kunglao", "check-stale", rc=0,
               stdout=json.dumps({"status": "current", "rc": 0}))
     runner.on("kunglao", "analysis", rc=0)
@@ -984,7 +998,9 @@ class TestDryLlmIntegration:
         assert c7["detail"]["settlement_rows"] >= 1
         assert c7["detail"]["settlement_action"] == "claim_settled"
 
-    def test_promotion_gate_violation_fails_c6_loop(self, stub_repo, tmp_path):
+    def test_promotion_gate_violation_fails_c6_loop(self, stub_repo, tmp_path,
+                                                    monkeypatch):
+        monkeypatch.setenv("KUNGLAO_NOOP_BREAKER_N", "999")
         """F3: an unwaived gate violation must FAIL the promote step — no
         register write, no fabricated C6-loop PASS."""
         runner = ScriptedRunner()
@@ -1022,26 +1038,16 @@ class TestDryLlmIntegration:
         assert "ORACLE" not in by_step
 
 
-def test_c3_first_tick_waiting_second_is_pass():
-    """#450: a FIRST tick's rc=1 with the waiting-for-second-tick
-    continuity reason is CORRECT #415 behavior — C3 passes (continuity
-    itself is C5's job). The acceptance is wired in checkpoint_c3's
-    waiting_second predicate; this pin holds the wiring in place."""
+def test_c3_armed_verdict_truthful() -> None:
+    """The tick-continuity acceptance is retired; C3 now pins the
+    process-liveness acceptance: the armed verdict must MATCH process
+    reality (dead/empty listeners read unarmed even when the file exists;
+    a live listener reads armed) — never vouch from the file alone."""
     code = (SCRIPTS / "e2e" / "checkpoints.py").read_text(
         encoding="utf-8")
-    assert "wait for the SECOND tick" in code, (
-        "the #450 waiting-reason acceptance must stay wired")
-    assert "waiting_second_tick" in code
-    assert ".heartbeat-tick.json" in code, (
-        "#450 r2: the predicate must read the TICK REPORT artifact "
-        "(heartbeat.stderr lives there, not the process stderr — "
-        "reviewer-450-1's finding)")
-    assert 'out_tick.rc == 1' in code, (
-        "the rc==1 gate: only the waiting reason passes, never rc>=2")
-    assert '_hb.get("rc") == 1' in code, (
-        "the report-level rc gate: the heartbeat STEP inside the report "
-        "must also be rc==1, not just the process rc")
-
+    assert "armed_verdict_truthful" in code, (
+        "the C3 process-liveness acceptance must stay wired")
+    assert "expected_armed_rc" in code
 
 def test_top_claim_bare_pretty_printed_array():
     """#454: priority_ratio --json emits json.dumps(..., indent=2) — a
@@ -1716,7 +1722,6 @@ class TestParallelDispatch459:
         """One tick worth of subprocesses: heartbeat, DISPATCH decision,
         multi-claim ranker (the #454 bare-array face), one claude act per
         claim (the act's prompt carries `claim: <id>` — the needle)."""
-        runner.on("heartbeat_tick.py", rc=0)
         runner.on("convergence_check.py", "--json", rc=1,
                   stdout=json.dumps({"decision": "DISPATCH"}))
         runner.on("priority_ratio.py", "--json", rc=0,
@@ -2141,7 +2146,6 @@ class TestVerifierDispatch484:
         # convergence says DISPATCH_VERIFIER → a verifier act launches
         ctx = self._ctx(stub_repo, tmp_path)
         ctx.state.budget_seconds = 10_000  # FakeClock epoch exceeds 100
-        ctx.runner.on("heartbeat_tick", rc=0, stdout="ok")
         ctx.runner.on("convergence_check", rc=1,
                       stdout='{"decision": "DISPATCH_VERIFIER"}')
         ctx.runner.on("priority_ratio", rc=0,
@@ -2179,7 +2183,6 @@ class TestYamlCorruption482:
                                              monkeypatch):
         monkeypatch.setenv("KUNGLAO_CRASHED_STOP_N", "3")
         ctx = self._ctx(stub_repo, tmp_path)
-        ctx.runner.on("heartbeat_tick", rc=0, stdout="ok")
         ctx.runner.on("convergence_check", rc=65,
                       stdout='{"decision": "CRASHED"}',
                       stderr="yaml.scanner.ScannerError: mapping values")
@@ -2203,7 +2206,6 @@ class TestYamlCorruption482:
                                                monkeypatch):
         monkeypatch.setenv("KUNGLAO_CRASHED_STOP_N", "3")
         ctx = self._ctx(stub_repo, tmp_path)
-        ctx.runner.seq("heartbeat_tick", outcomes=[(0, "ok"), (0, "ok")])
         ctx.runner.seq("convergence_check", outcomes=[
             (65, '{"decision": "CRASHED"}'),
             (1, '{"decision": "DISPATCH"}')])

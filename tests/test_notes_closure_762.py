@@ -8,7 +8,6 @@ WHO checks, WHO produces:
   K1a  rollup had NO mechanical trigger (`run_rollup(` zero callers outside
        rollup.py itself; SKILL.md L58 prose was the entire contract). The
        field workspace accumulated ZERO queue entries (notes-due.yaml absent).
-       -> heartbeat_tick runs `rollup.py --sweep-terminal` every tick;
           reconciliation semantics (stateless scan + ledger idempotency),
           advisory posture (never fails the tick), event-word `rollup_sweep`.
   K1b  scripts/completion_gate.notes_due existed but hooks/completion_gate
@@ -148,64 +147,6 @@ class TestSweepFailOpen:
         assert res["errors"][0]["claim_id"] == "C-A"
         assert "C-B" in _due_ids(ws)
 
-
-# ===========================================================================
-# K1a — tick wiring (mechanical trigger in heartbeat_tick's chain)
-# ===========================================================================
-
-def _load_tick(name="heartbeat_tick_762"):
-    spec = importlib.util.spec_from_file_location(name, SCRIPTS / "heartbeat_tick.py")
-    ht = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(ht)
-    return ht
-
-
-class TestTickWiring:
-    def test_tick_runs_the_sweep_step(self, monkeypatch, tmp_path):
-        """The tick chain MUST invoke the mechanical trigger."""
-        ht = _load_tick()
-        calls: dict[str, list] = {}
-
-        def spy(script, ws_arg, *extra):
-            calls.setdefault(script, []).append([script, list(extra)])
-            return {"script": script, "rc": 0, "stdout": "", "stderr": ""}
-
-        monkeypatch.setattr(ht, "run", spy)
-        monkeypatch.setattr(ht, "_oracle_registered", lambda w: True)
-        ws = _make_ws(tmp_path, [])
-        # H1a: notes_rollup is event-gated (events_seen gate) — one
-        # settlement row opens the gate for the pass under test.
-        import kunglao_log
-        kunglao_log.emit(ws, "test", "claim_settled", detail="h1-rollup-wake")
-        rc = ht.main([str(ws)])
-        assert rc == 0
-        assert "rollup.py" in calls, f"tick must run the sweep: {list(calls)}"
-        assert "--sweep-terminal" in calls["rollup.py"][0][1]
-
-    def test_sweep_is_advisory_never_fails_tick(self, monkeypatch, tmp_path):
-        """A crashed sweep lands in the report but NEVER flips the tick rc or
-        the alert flag — 崩溃的 sweep 不能崩 tick (fail-open by design)."""
-        ht = _load_tick()
-
-        def broken_sweep(script, ws_arg, *extra):
-            if script == "rollup.py":
-                return {"script": script, "rc": -1,
-                        "stdout": "EXC simulated crash", "stderr": ""}
-            return {"script": script, "rc": 0, "stdout": "", "stderr": ""}
-
-        monkeypatch.setattr(ht, "run", broken_sweep)
-        monkeypatch.setattr(ht, "_oracle_registered", lambda w: True)
-        ws = _make_ws(tmp_path, [])
-        # H1a: the sweep mechanism is event-gated — one settlement row opens
-        # the gate for the pass under test.
-        import kunglao_log
-        kunglao_log.emit(ws, "test", "claim_settled", detail="h1-rollup-wake")
-        rc = ht.main([str(ws)])
-        assert rc == 0, "advisory step must not weigh into rc/alert"
-        report = json.loads((ws / "runs" / ".heartbeat-tick.json").read_text())
-        assert report["rollup_sweep"]["rc"] == -1
-        assert report["alert"] is False
-        assert report["first_failure"] is None
 
 
 # ===========================================================================

@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
 """rlvr/ledger.py — THE unified rollout ledger (U1).
 
-Issue #420 Phase 2: the implementation body moved here from
-scripts/rollout_ledger.py (which stays a thin re-export adapter so every
-existing bare-name importer keeps working unchanged).
+Issue #420 Phase 2: the implementation body moved here; the top-level
+adapter shim was retired by the legacy-surface card — importers use
+``rlvr.ledger`` directly.
 
 Owner ruling (2026-09-23): the whole RLVA reward is unified — ALL rollout
-kinds share ONE accounting system. This module owns the ledger:
-``<ws>/runs/rollout-ledger.jsonl``, append-only JSONL, one row schema:
+kinds share ONE accounting system. This module owns the ledger rows,
+append-only JSONL in the consolidated settlement family file
+``<ws>/runs/settlement.jsonl`` (the row schema and the
+``rollout-ledger/1`` stamp are unchanged; the family move retired the
+per-module file):
 
     {"schema": "rollout-ledger/1",
      "rollout_id": "<kind>/<anchor>",   # identity (stable across folds)
@@ -17,6 +20,16 @@ kinds share ONE accounting system. This module owns the ledger:
      "signals": [{"type", "source", "value", "ts", ["advisory": true]}],
      "reward": null,                     # null until settled
      "settlement": null | {"reward", "band", "rule_id", "evidence_refs"}}
+
+The ``reward`` field's UNIT is declared per kind:
+``REWARD_RAIL_BOUNDED`` kinds carry a [0,1] settlement scalar;
+``round_credit`` (``REWARD_RAIL_PROVENANCE``) carries a provenance sum in
+credit units — its rows also echo ``reward_rail: provenance`` and
+``credit_units`` in the settlement; ``REWARD_RAIL_SIGNED`` kinds
+(mainline ΔV, review-bridge attribution) carry an unbounded signed real.
+``reward_rail_of(row)`` / ``reward_range_of(row)`` are the schema read
+face; consumers that expect [0,1] must exclude + report the other rails
+(see ``rlvr.reward``).
 
 Append-only semantics (the wal-protocol posture): rows are NEVER rewritten
 in place. A settlement is an AMENDMENT row (same rollout_id); the read face
@@ -35,9 +48,12 @@ marked ``advisory: true`` (U3 whitelist): the ledger stores them, but the
 settlement engine never reads them for rule matching, and no single signal
 — advisory or not — settles a band alone.
 
-Locking: appends take an flock on ``runs/.rollout-ledger.lock`` (the repo's
-lock-file pattern; POSIX fcntl, graceful unlocked fallback where flock is
-unavailable — O_APPEND single-writes stay atomic, and CI is single-tenant).
+Locking: appends ride the consolidated settlement family's flock
+(``runs/.settlement.lock`` via rlvr.consolidated_ledger — the ONE
+writer guard; the per-module ``runs/.rollout-ledger.lock`` rel retired
+with the family move; graceful unlocked fallback where flock is
+unavailable — O_APPEND single-writes stay atomic, and CI is
+single-tenant).
 
 The ONE prior interface (U4): ``settled(ws, kind=..., window=...)`` — the
 Thompson/rank family reads settled rows through this call and no other
@@ -52,11 +68,10 @@ import json
 from pathlib import Path
 
 from harness_common import utc_now_z as _utc_now
-from kunglao_log import iter_jsonl
+
+from rlvr import consolidated_ledger as _cl
 
 SCHEMA = "rollout-ledger/1"
-LEDGER_REL = "runs/rollout-ledger.jsonl"
-LOCK_REL = "runs/.rollout-ledger.lock"
 
 # --- kinds registry (open enum, registered centrally) ----------------------
 KIND_TASK = "task"
@@ -71,18 +86,80 @@ ROLLOUT_KINDS: dict[str, str] = {
     KIND_HYPOTHESIS: "hypothesis resolution/churn rollout — the Φ-tree "
                      "economy (#796)",
 }
+
+# --- reward units per row kind --------------------------------------------
+#
+# The ``reward`` field is NOT one unit across the ledger's kinds:
+#   - BOUNDED kinds (task / distill / hypothesis settlement rows) carry a
+#     [0,1] settlement scalar — the rail ``scalar.clamp_credit`` /
+#     ``rail_of`` enforce on the settlement path;
+#   - ``round_credit`` rows carry a PROVENANCE SUM in credit units
+#     (2 cited artifacts + 1 demotion class = 2.01). It is deliberately
+#     unclamped: clamping would erase the difference between citing one
+#     and two artifacts;
+#   - ``mainline_decision`` rows carry a SIGNED ΔV (the situation-stream
+#     replay face, verification_ladder) — a real, not a reward scalar.
+# This registry IS the ``rollout-ledger/1`` schema declaration. Consumers
+# that expect a [0,1] reward call ``reward_rail_of(row)`` and EXCLUDE (and
+# report) every row on any other rail instead of reading its value as a
+# reward (the prior feed is the first such consumer, reward.py).
+# The rule ids for these kinds live in reward-rules.yaml ``reward_units``.
+REWARD_RAIL_BOUNDED = "bounded"
+REWARD_RAIL_PROVENANCE = "provenance"
+REWARD_RAIL_SIGNED = "signed"
+REWARD_RANGE_BOUNDED = (0.0, 1.0)
+#: rail -> declared range (None = unbounded by design)
+REWARD_RAILS: dict[str, tuple[float, float] | None] = {
+    REWARD_RAIL_BOUNDED: REWARD_RANGE_BOUNDED,
+    REWARD_RAIL_PROVENANCE: None,
+    REWARD_RAIL_SIGNED: None,
+}
+#: kind -> rail. Kinds absent here read as bounded (the register default);
+#: a provenance kind MUST register itself with the provenance rail.
+KIND_REWARD_RAILS: dict[str, str] = {
+    KIND_TASK: REWARD_RAIL_BOUNDED,
+    KIND_SELF_DISTILL: REWARD_RAIL_BOUNDED,
+    KIND_HYBRID_DISTILL: REWARD_RAIL_BOUNDED,
+    KIND_HYPOTHESIS: REWARD_RAIL_BOUNDED,
+}
 # canonical warn: ONE implementation (process-wide dedupe + ledger face)
 from kunglao_log import warn  # noqa: E402 — post-constants, matches the shim layout
 
 
-def register_kind(kind: str, note: str = "") -> bool:
+def register_kind(kind: str, note: str = "",
+                  rail: str = REWARD_RAIL_BOUNDED) -> bool:
     """Open-enum registration. Returns False (no-op) when already
-    registered — re-registration is idempotent, not an error."""
+    registered — re-registration is idempotent, not an error (and never
+    re-writes the rail: a later bare call cannot demote a provenance
+    kind back to bounded). An unknown rail name is a caller bug —
+    ValueError, the enum never invents a unit."""
     kind = str(kind or "").strip()
     if not kind or kind in ROLLOUT_KINDS:
         return False
+    if rail not in REWARD_RAILS:
+        raise ValueError(f"register_kind: unknown reward rail {rail!r}")
     ROLLOUT_KINDS[kind] = note or "(unannotated)"
+    KIND_REWARD_RAILS[kind] = rail
     return True
+
+
+def reward_rail_of(row_or_kind) -> str:
+    """The declared reward rail of one ledger row (mapping) or kind name.
+    The KIND registry is authoritative — a settlement's
+    ``reward_rail`` marker is an audit echo, lint-checked for agreement,
+    never a second source of truth. An unknown kind reads bounded (the
+    register default)."""
+    kind = (row_or_kind.get("kind") if isinstance(row_or_kind, dict)
+            else row_or_kind)
+    return KIND_REWARD_RAILS.get(str(kind or "").strip(),
+                                 REWARD_RAIL_BOUNDED)
+
+
+def reward_range_of(row_or_kind) -> tuple[float, float] | None:
+    """The declared inclusive range of the row's reward value: (0.0,
+    1.0) on the bounded rail; None on the provenance rail (an unclamped
+    sum in credit units — not a reward)."""
+    return REWARD_RAILS[reward_rail_of(row_or_kind)]
 
 
 def _kind_names() -> tuple[str, ...]:
@@ -140,6 +217,102 @@ def _lint_signals(row: dict, errors: list[str]) -> None:
                 errors.append(f"signals[{i}]: missing {field}")
 
 
+def _lint_key_consistency(row: dict, errors: list[str]) -> None:
+    """Credit-key carriage lint: a settlement whose dispatch carried a
+    learning key (the ``arm_key`` witness the settlement face writes)
+    must carry the matching ``arm_key`` signal — a row that silently
+    dropped the key its dispatch opened is the mis-attribution gap, and
+    the read face refuses it (the honest-gap rows carry the explicit
+    none witness and no key signal, so legacy rows stay clean). The
+    key/choices signal values are shape-checked too. The settlement
+    amendment row carries ``signals: []`` by contract (the fold keeps
+    the identity signals), so an empty signal face is the normal
+    mid-flight shape — the carriage check applies to the folded view,
+    never to a signal-less amendment."""
+    st = row["settlement"]
+    if not isinstance(st, dict) or not row["signals"]:
+        return
+    arm = [s for s in row["signals"]
+           if isinstance(s, dict) and str(s.get("type") or "") == "arm_key"]
+    choices = [s for s in row["signals"]
+               if isinstance(s, dict)
+               and str(s.get("type") or "") == "method_choices"]
+    witness = st.get("arm_key")
+    if witness is not None and (isinstance(witness, bool)
+                                or not isinstance(witness, str)
+                                or not witness.strip()):
+        errors.append("settlement.arm_key: null or non-empty string")
+    elif isinstance(witness, str) and witness.strip():
+        if not arm:
+            errors.append(
+                "settlement.arm_key witness present but the arm_key "
+                "signal is missing")
+        elif any(str(s.get("value") or "") != witness.strip()
+                 for s in arm):
+            mismatched = [str(s.get("value"))
+                          for s in arm
+                          if str(s.get("value") or "") != witness.strip()]
+            errors.append(
+                f"arm_key signal != settlement.arm_key witness "
+                f"({mismatched[0]!r} != {witness.strip()!r})")
+    for s in arm:
+        v = s.get("value")
+        if isinstance(v, bool) or not isinstance(v, str) or not v.strip():
+            errors.append("arm_key signal: null or non-empty string")
+    for s in choices:
+        v = s.get("value")
+        if not isinstance(v, list) or not all(
+                isinstance(x, str) and x.strip() for x in v):
+            errors.append(
+                "method_choices signal: list of non-empty strings")
+
+
+def _lint_reward_rail(row: dict, errors: list[str]) -> None:
+    """Reward-unit lint: the settlement value must agree
+    with the KIND's declared rail. Bounded kinds carry a numeric [0,1]
+    reward; provenance kinds carry an unbounded sum, and when the
+    additive ``credit_units`` audit field is present it must equal the
+    settled value. A ``reward_rail`` marker that disagrees with the kind
+    is a schema error (the marker echoes, it never overrides)."""
+    st = row["settlement"]
+    if st is None or not isinstance(st, dict):
+        # a malformed settlement was already named by _lint_settlement;
+        # the read path stays fail-open on dirty rows (never raise here).
+        return
+    kind = str(row["kind"])
+    rail = reward_rail_of(kind)
+    marker = st.get("reward_rail")
+    if marker is not None and marker != rail:
+        errors.append(
+            f"settlement.reward_rail {marker!r} != the {kind!r} kind's "
+            f"{rail!r} rail")
+    reward = st.get("reward")
+    if rail == REWARD_RAIL_BOUNDED:
+        lo, hi = REWARD_RANGE_BOUNDED
+        for face, value in (("reward", row.get("reward")),
+                            ("settlement.reward", reward)):
+            if value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value,
+                                                         (int, float)):
+                errors.append(f"{face}: number on the bounded reward rail")
+            elif not lo <= float(value) <= hi:
+                errors.append(
+                    f"{face}: {value!r} outside the [0,1] bounded reward "
+                    f"rail (kind={kind})")
+        return
+    units = st.get("credit_units")
+    if units is None:
+        return  # legacy row: the kind declaration still carries the unit
+    if isinstance(units, bool) or not isinstance(units, (int, float)):
+        errors.append("settlement.credit_units: number")
+    elif isinstance(reward, (int, float)) and not isinstance(reward, bool) \
+            and float(units) != float(reward):
+        errors.append(
+            f"settlement.credit_units {units!r} != settlement.reward "
+            f"{reward!r} (the provenance sum IS the settled value)")
+
+
 def row_schema_lint(row: dict) -> list[str]:
     """Schema errors for one row ([] = clean). Pure; used by tests and by
     append-time validation."""
@@ -154,72 +327,23 @@ def row_schema_lint(row: dict) -> list[str]:
     if row["reward"] is not None and not isinstance(row["reward"], (int, float)):
         errors.append("reward: null or number")
     _lint_settlement(row, errors)
+    _lint_reward_rail(row, errors)
     _lint_signals(row, errors)
+    _lint_key_consistency(row, errors)
     return errors
 
 
 # --- IO ---------------------------------------------------------------------
 
-def _path(ws) -> Path:
-    return Path(ws) / LEDGER_REL
-
-
-def _lock_path(ws) -> Path:
-    return Path(ws) / LOCK_REL
-
-
-def _locked_append(ws, data: bytes) -> bool:
-    """Append under the ledger lock. flock (POSIX) with an unlocked
-    O_APPEND fallback where fcntl is unavailable. Never raises."""
-    p = _path(ws)
-    try:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        lock = _lock_path(ws)
-        lock.touch(exist_ok=True)
-        fd = None
-        try:
-            import fcntl
-            fd = lock.open("a", encoding="utf-8")
-            fcntl.flock(fd.fileno(), fcntl.LOCK_EX)
-        except ImportError:
-            fd = None  # Windows/CI: O_APPEND write stays atomic
-        except OSError:
-            fd = None
-        try:
-            import os
-            append_fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND,
-                                0o644)
-            try:
-                os.write(append_fd, data)
-            finally:
-                os.close(append_fd)
-            return True
-        finally:
-            if fd is not None:
-                try:
-                    fcntl.flock(fd.fileno(), fcntl.LOCK_UN)
-                except Exception as exc:  # noqa: BLE001 — unlock best-effort
-                    warn("lock_unlock", f"{type(exc).__name__}: {exc}")
-                fd.close()
-    except Exception as exc:  # noqa: BLE001 — never raise into the producer
-        warn("locked_append", f"{type(exc).__name__}: {exc}")
-        return False
-
-
 def read(ws) -> list[dict]:
     """Schema-enforced read: only rows passing row_schema_lint are signal
     (a settlement currency never half-reads a row); unparseable or
     schema-violating lines are skipped with one rate-limited WARN.
-    Missing ledger -> []."""
-    p = _path(ws)
-    if not p.exists():
-        return []
-    try:
-        text = p.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
+    Rows come from the consolidated settlement family read (legacy
+    rollout-ledger rows first, then live family rows — chronology);
+    missing ledger -> []."""
     out: list[dict] = []
-    for row in iter_jsonl(text.splitlines()):
+    for row in _cl.read(ws, "settlement", schema_prefix="rollout-ledger"):
         if not isinstance(row, dict) or row_schema_lint(row):
             warn("read_dirty", "schema-violating row skipped")
             continue
@@ -227,9 +351,9 @@ def read(ws) -> list[dict]:
     return out
 
 
-def _row_bytes(rollout_id: str, kind: str, anchor: str, ts: str,
-               signals: list[dict], settlement: dict | None) -> bytes:
-    row = {
+def _row(rollout_id: str, kind: str, anchor: str, ts: str,
+         signals: list[dict], settlement: dict | None) -> dict:
+    return {
         "schema": SCHEMA,
         "rollout_id": rollout_id,
         "kind": kind,
@@ -239,7 +363,6 @@ def _row_bytes(rollout_id: str, kind: str, anchor: str, ts: str,
         "reward": None if settlement is None else settlement["reward"],
         "settlement": settlement,
     }
-    return (json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8")
 
 
 # --- fold + query faces ------------------------------------------------------
@@ -329,8 +452,30 @@ def pending_settlement(ws) -> list[dict]:
 
 # --- write faces ---------------------------------------------------------------
 
+def _sign_checked(sign, row: dict, rid: str, op: str) -> dict | None:
+    """Apply the producer-injected seal, then RE-VALIDATE: the signed row
+    must stay a schema-clean mapping (the lint is additive-key tolerant,
+    so the channel's additive seal passes untouched). A signer that
+    drops required fields or corrupts the shape gets ONE loud warn and a
+    refused write — the schema-invalid-rows-refused promise holds for
+    signed writes too, and the blast radius of a buggy signer is the
+    producer's own append, never the ledger."""
+    signed = sign(row)
+    if not isinstance(signed, dict):
+        warn(op, f"{rid}: sign callback returned "
+                 f"{type(signed).__name__} (not a mapping) — write refused")
+        return None
+    errors = row_schema_lint(signed)
+    if errors:
+        warn(op, f"{rid}: post-sign schema violations ({'; '.join(errors)}"
+                 f") — write refused")
+        return None
+    return signed
+
+
 def record(ws, kind: str, anchor: str, signals: list[dict],
-           rollout_id: str | None = None, ts: str | None = None) -> dict:
+           rollout_id: str | None = None, ts: str | None = None,
+           sign=None) -> dict:
     """Identity append (deduped) / signal amendment.
 
     - unseen rollout_id -> append the identity row (unsettled);
@@ -338,7 +483,17 @@ def record(ws, kind: str, anchor: str, signals: list[dict],
     - seen rollout_id, grown/changed signals -> append an amendment row
       carrying the FULL current signal set (last-wins fold).
     Refuses unregistered kinds and schema-invalid rows (loud result, no
-    raise)."""
+    raise).
+
+    ``sign`` is the PRODUCER-INJECTED seal step (a row->row callable,
+    the learning channel's additive seal): the ledger core never seals
+    on its own — a producer that owes sealed rows passes its signer and
+    every row THIS call appends is sealed before the write; without it
+    the write stays byte-identical legacy. The seal rides the row as an
+    additive key, so the schema lint (which runs before the seal) and
+    every fold/read face are untouched; the signed row is RE-VALIDATED
+    after the callback (a signer that breaks the schema gets a loud
+    refusal, never an append)."""
     ws = Path(ws)
     kind = str(kind or "").strip()
     anchor = str(anchor or "").strip()
@@ -371,20 +526,34 @@ def record(ws, kind: str, anchor: str, signals: list[dict],
         row["settlement"] = settlement  # an amendment never un-settles
         row["reward"] = None if settlement is None else settlement["reward"]
         row["ts"] = existing[0].get("ts") or row["ts"]  # identity ts stable
-    ok = _locked_append(ws, _row_bytes(
-        rid, kind, anchor, row["ts"], signals, row["settlement"]))
+    out_row = _row(rid, kind, anchor, row["ts"], signals,
+                   row["settlement"])
+    if sign is not None:
+        out_row = _sign_checked(sign, out_row, rid, "ledger.record")
+        if out_row is None:
+            return {"appended": False,
+                    "reason": "sign: post-sign validation refused"}
+    ok = _cl.append(ws, "settlement", out_row)
     return {"appended": bool(ok),
             "reason": None if ok else "write failed",
             "rollout_id": rid}
 
 
 def settle(ws, rollout_id: str, settlement: dict,
-           ts: str | None = None) -> dict:
+           ts: str | None = None, sign=None) -> dict:
     """Append the settlement amendment for one rollout (the engine's only
     write path). Idempotent: refused only when the fold already carries the
     SAME settlement over the SAME signals (a signal-set change reopens the
     rollout — DEFERRED->wake->PROVEN upgrades its band). Carries signals=[]
-    so the fold keeps the identity signals. Loud result, no raise."""
+    so the fold keeps the identity signals. Loud result, no raise.
+
+    ``sign`` is the producer-injected seal step (same contract as
+    ``record``): the ledger core never seals on its own; the seal rides
+    the appended amendment row as an additive key and the settlement
+    dedupe compares the settlement BLOCK only — a sealed row dedupes
+    against its unsealed predecessor exactly like an unsealed one. The
+    signed row is re-validated after the callback (same refusal face as
+    ``record``)."""
     ws = Path(ws)
     if not isinstance(settlement, dict):
         return {"appended": False, "reason": "settlement: not a mapping"}
@@ -409,10 +578,28 @@ def settle(ws, rollout_id: str, settlement: dict,
         if current_core == core:
             return {"appended": False, "reason": "duplicate: already settled"}
     st.setdefault("settled_ts", ts or _utc_now())
-    ok = _locked_append(ws, _row_bytes(
-        rollout_id, str(identity.get("kind")),
-        str(identity.get("anchor")), str(identity.get("ts")),
-        [], st))
+    # the write boundary lints BEFORE the append — a bounded
+    # row at 2.01 would be rejected by the read face anyway, and a
+    # write-then-hide is exactly the silent-unit bug the contract kills.
+    candidate = {"rollout_id": rollout_id,
+                 "kind": str(identity.get("kind")),
+                 "anchor": str(identity.get("anchor")),
+                 "ts": str(identity.get("ts")), "signals": [],
+                 "reward": st.get("reward"), "settlement": st}
+    errors = row_schema_lint(candidate)
+    if errors:
+        return {"appended": False,
+                "reason": "schema: " + "; ".join(errors)}
+    out_row = _row(rollout_id, str(identity.get("kind")),
+                   str(identity.get("anchor")), str(identity.get("ts")),
+                   [], st)
+    if sign is not None:
+        out_row = _sign_checked(sign, out_row, str(rollout_id),
+                                "ledger.settle")
+        if out_row is None:
+            return {"appended": False,
+                    "reason": "sign: post-sign validation refused"}
+    ok = _cl.append(ws, "settlement", out_row)
     return {"appended": bool(ok),
             "reason": None if ok else "write failed"}
 

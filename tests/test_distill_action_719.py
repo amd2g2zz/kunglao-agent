@@ -68,7 +68,8 @@ def test_distill_is_selectable_action():
     cost 5 (a budgeted act — the distill budget ledger is the hard cap),
     a real availability precondition, and the budget machinery named in
     its references. The vocabulary count moved 23 -> 24 with distill; the
-    scheduling five (wake-decision actions) widen it further to 29."""
+    scheduling five (wake-decision actions) widen it further to 29, and
+    the growth loop adds mint_claim / mint_oracle to reach 31."""
     spec = aspace.ACTIONS.get("orchestration.distill")
     assert spec is not None, (
         "distill must be in the action vocabulary — the policy cannot "
@@ -95,7 +96,7 @@ def test_distill_is_selectable_action():
     # the vocabulary is exactly 9 + 11 + 6 + 3 (distill is the 24th entry;
     # the scheduling five — sleep / wake_on / probe / close_loop / none —
     # widen the orchestration level to 11)
-    assert len(aspace.ACTIONS) == 29
+    assert len(aspace.ACTIONS) == 31
 
 
 def test_distill_rides_standard_registry_metadata():

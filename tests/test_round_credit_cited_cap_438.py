@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-import rollout_ledger as rl  # noqa: E402
+from rlvr import ledger as rl  # noqa: E402
 import scalar_settlement as ss  # noqa: E402
 
 DISPATCHES = [{"dispatch_id": "tr-m1-d1", "round": 1},
@@ -51,7 +51,7 @@ DISPATCHES = [{"dispatch_id": "tr-m1-d1", "round": 1},
 def _artifact(aid, creator, status="PROVEN", verify="passes",
               cited=False, answers=False):
     return {"id": aid, "creator": creator, "status": status,
-            "verify_status": verify, "cited_by_deliverable": cited,
+            "verify_status": verify, "cited_by_deliverable": cited, "verified_deliverable_use": cited,
             "answers_question": answers,
             "oracle_backed_refutation": False}
 

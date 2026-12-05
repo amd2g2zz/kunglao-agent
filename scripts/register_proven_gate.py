@@ -497,7 +497,30 @@ def check_register_transitions(ws: Path, new_text: str,
         except OSError as exc:
             warn("check_register_transitions_2", f"{type(exc).__name__}: {exc}")
     ok = not violations
+    _emit_promotion_refusals(ws, violations)
     return {"ok": ok, "violations": violations, "waivers": waivers}
+
+
+def _emit_promotion_refusals(ws: Path, violations: list) -> None:
+    """One ``promotion_refused`` row per refused ->PROVEN transition (the
+    per-tick audit join references the refusal at the moment it happens).
+    ONLY the per-claim transition refusals of check_register_transitions'
+    final list ride this face — structural post-image refusals (the
+    unparseable/wipe-wall early returns) are different faces and land no
+    row. Fail-open: a fault is one rate-limited warn, never a gate
+    change (the refusal verdict itself is untouched)."""
+    if not violations:
+        return
+    try:
+        from kunglao_log import emit
+        for v in violations:
+            text = str(v or "")
+            head = text.split(":", 1)[0].strip()
+            cid = head if re.fullmatch(r"[A-Za-z]+-[0-9]+", head) else None
+            emit(ws, "hook:write_guard", action="promotion_refused",
+                 claim=cid, detail=text[:2000])
+    except Exception as exc:  # noqa: BLE001 — the row never moves the gate
+        warn("promotion_refused", f"{type(exc).__name__}: {exc}")
 
 
 # ---------------- #880: settlement rows at claim transitions -----------------
@@ -593,17 +616,22 @@ def _claim_hypothesis_ref(ws: Path, claim_id: str) -> tuple[str | None,
     return max(hyps, key=_seq).id, None
 
 
-def emit_settlements(ws, new_text: str, old_text: str | None = None) -> int:
+def emit_settlements(ws, new_text: str, old_text: str | None = None,
+                     actor: str = "hook:write_guard") -> int:
     """#880: settlement rows for claim status transitions (the issue's
     "claim 状态转换（register_proven_gate 钩子）发结算行").
 
     Called from write_guard's register-carrier ALLOW path — the write has
-    passed every gate and WILL land, so the settlement is real. Only
-    `to ∈ status_defs.TERMINAL` transitions settle (OPEN→IN_PROGRESS is
-    churn, not a settlement). Row shape (all existing kunglao_log fields,
-    zero schema change):
+    passed every gate and WILL land, so the settlement is real. The
+    claims_store transition layer calls this too since the trigger-bus
+    fix (its ``actor`` names the store event), so a terminal transition that
+    never rode an Edit/Write tool call still wakes the settlement bus.
+    Only `to ∈ status_defs.TERMINAL` transitions settle (OPEN→IN_PROGRESS
+    is churn, not a settlement). Row shape (all existing kunglao_log
+    fields, zero schema change):
 
-      action="claim_settled"  actor="hook:write_guard"  claim=C-NN
+      action="claim_settled"  actor=<actor: hook:write_guard |
+      claims_store:<event>>  claim=C-NN
       trace_id=<mission-stable id (allocate_trace_id reuse face)>
       duration_ms=<now − the claim's latest dispatch event ts, ledger-measured>
       detail=JSON {"from", "to", "tools", "outcome"}
@@ -645,7 +673,7 @@ def emit_settlements(ws, new_text: str, old_text: str | None = None) -> int:
         try:
             from kunglao_log import emit
             ref, h_reason = _claim_hypothesis_ref(ws, cid)
-            emit(ws, "hook:write_guard", "claim_settled", claim=cid,
+            emit(ws, actor, "claim_settled", claim=cid,
                  trace_id=trace_id, duration_ms=duration_ms,
                  hypothesis_ref=ref,
                  null_reasons=({"hypothesis_ref": h_reason}

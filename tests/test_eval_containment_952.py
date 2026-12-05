@@ -117,8 +117,7 @@ def _prepared_workspace(tmp_path: Path, unit: Path,
                         *, armed: bool = True) -> Path:
     """A prepared kunglao workspace on the #888 reuse contract: init +
     PQ spine + preflight (read-only) + optional heartbeat arming."""
-    from heartbeat import heartbeat_register, mark_loop_registered
-    from rlvr.liveness import append_tick_log
+    import event_loop
 
     ws = lr.init_workspace(unit, tmp_path / "workspaces")
     task = lr.ds.load_task(unit)
@@ -126,9 +125,7 @@ def _prepared_workspace(tmp_path: Path, unit: Path,
     ok, reasons = lr.preflight(ws)
     assert ok, reasons
     if armed:
-        heartbeat_register(ws)
-        mark_loop_registered(ws)
-        append_tick_log(ws, "tick", origin="cron")
+        event_loop.register_listener(ws, session="952-armed")
     return ws
 
 

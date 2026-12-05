@@ -114,9 +114,9 @@ def test_verified_without_receipt_is_refused(ctx, monkeypatch) -> None:
     detail: dict = {"acts": []}
     ctx.runner.on("claude", "-p", rc=0, stdout='{"result": "done"}')
     checkpoints._run_verifier_act(ctx, "C-005", set(), detail)
-    rows = _rows(ctx.ws)
-    assert rows, "the transition still lands (honest telemetry)"
-    assert rows[-1]["r_settle"] == 0.0, "the refused note banks nothing"
+    # #1105 FROZEN: the verify chain banks nothing — the receipt gate's
+    # refusal shows in the promotion calls + the prediction statuses
+    assert _rows(ctx.ws) == []
     assert calls == [], "promotion is never attempted on a refused note"
     promotions = detail.get("promotions") or []
     assert promotions and promotions[0].get("violations"), \
@@ -134,8 +134,7 @@ def test_verified_with_receipt_settles_and_promotes(ctx, monkeypatch) -> None:
                         lambda *a, **kw: calls.append(list(a)) or {"ok": True})
     ctx.runner.on("claude", "-p", rc=0, stdout='{"result": "done"}')
     checkpoints._run_verifier_act(ctx, "C-005", set(), {"acts": []})
-    rows = _rows(ctx.ws)
-    assert rows[-1]["r_settle"] == 1.0
+    assert _rows(ctx.ws) == [], "the frozen verify chain banks nothing"
     assert len(calls) == 1, "a receipt-carrying verification promotes"
     settled = [r for r in pl.read_ledger(ctx.ws)
                if r.get("status") == pl.STATUS_CONFIRMED]
@@ -150,7 +149,7 @@ def test_malformed_receipt_counts_as_absent(ctx, monkeypatch) -> None:
                         lambda *a, **kw: calls.append(list(a)) or {})
     ctx.runner.on("claude", "-p", rc=0, stdout='{"result": "done"}')
     checkpoints._run_verifier_act(ctx, "C-005", set(), {"acts": []})
-    assert _rows(ctx.ws)[-1]["r_settle"] == 0.0
+    assert _rows(ctx.ws) == []  # #1105: the frozen chain banks nothing
     assert calls == []
 
 
@@ -162,7 +161,7 @@ def test_short_out_sha_counts_as_absent(ctx, monkeypatch) -> None:
                         lambda *a, **kw: calls.append(list(a)) or {})
     ctx.runner.on("claude", "-p", rc=0, stdout='{"result": "done"}')
     checkpoints._run_verifier_act(ctx, "C-005", set(), {"acts": []})
-    assert _rows(ctx.ws)[-1]["r_settle"] == 0.0
+    assert _rows(ctx.ws) == []  # #1105: the frozen chain banks nothing
     assert calls == []
 
 
@@ -173,8 +172,10 @@ def test_refuted_verdict_is_exempt_from_receipts(ctx, monkeypatch) -> None:
                         lambda *a, **kw: calls.append(list(a)) or {})
     ctx.runner.on("claude", "-p", rc=0, stdout='{"result": "done"}')
     checkpoints._run_verifier_act(ctx, "C-005", set(), {"acts": []})
-    row = _rows(ctx.ws)[-1]
-    assert row["r_settle"] == 0.0     # refutation banks no success credit
+    assert _rows(ctx.ws) == []  # #1105: the frozen chain banks nothing
+    # the refutation credit mapping stays alive as the pure helper
+    from rlvr import incremental_reward as _ir  # noqa: PLC0415
+    assert _ir.verify_credit("refuted") == 0.0
     assert len(calls) == 1, "the receipt gate does not tax refutations"
 
 

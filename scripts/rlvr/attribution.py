@@ -200,9 +200,3 @@ def report_ref(report: dict) -> str:
     canonical = json.dumps(report, sort_keys=True, ensure_ascii=True,
                            separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
-
-
-def knob_on() -> bool:
-    """The component-ablation switch (the third of four knobs)."""
-    import os  # noqa: PLC0415 — leaf face, keeps module import-light
-    return os.environ.get("KUNGLAO_META_ATTRIBUTION", "1") != "0"

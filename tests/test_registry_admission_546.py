@@ -320,7 +320,8 @@ def test_cold_start_candidates_include_discovered_arms(tmp_path,
     assert receipt is not None
     assert DISCOVERED in receipt["candidates"], \
         "the admitted novel arm must enter the cold-start candidate set"
-    assert set(receipt["candidates"]) == _mined() | {DISCOVERED}
+    assert set(receipt["candidates"]) == {DISCOVERED}
+    assert receipt["candidate_sources"][DISCOVERED]
 
 
 def test_cold_start_candidates_without_overlay_are_the_closed_set(
@@ -330,10 +331,12 @@ def test_cold_start_candidates_without_overlay_are_the_closed_set(
     ws = tmp_path / "ws"
     (ws / "runs").mkdir(parents=True)
     _fam, receipt = _sample_envelope_family(ws)
-    assert set(receipt["candidates"]) == _mined()
+    assert _fam == "" and receipt is None  # no current support
 
 
 def _min_paths(ws: Path) -> dict:
+    import event_loop
+    event_loop.register_listener(ws, session="integ")  # the gate face
     ws.mkdir(parents=True, exist_ok=True)
     return {"workspace": str(ws), "state": ws / "analysis_state.txt",
             "register": ws / "claim-register.yaml",

@@ -221,7 +221,7 @@ def notes_due(workspace: Path) -> list[str]:
     """#628: claim ids whose durable result note is still owed.
 
     Reads runs/notes-due.yaml (written by rollup Step 2.5, now mechanically
-    swept every tick by heartbeat_tick --sweep-terminal, #762 K1a) and drops
+    swept by rollup --sweep-terminal, #762 K1a) and drops
     entries whose notes/<id>.md now exists. THE CONSUMER is real since #762
     K1b: hooks/completion_gate.py::process_event consults this at the
     would-be-PASS point and refuses closure (exit 5 NOTES_DUE) while

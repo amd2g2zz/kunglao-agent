@@ -10,7 +10,7 @@ dispatch command).
 
 Same shape as the h_bits / rank faces (issue #142 family): one computation
 here, shared with any display consumer (statusline / resume read this
-module directly), carried into runs/.heartbeat-tick.json by heartbeat_tick's
+module directly), consumed by the cockpit snapshot face from
 fail-open face block — a crashed face warns on the tick's stderr channel and
 never fails the tick. No new tick steps, no distillation (2026-09-22 owner
 restraint: verification cadence telemetry only).

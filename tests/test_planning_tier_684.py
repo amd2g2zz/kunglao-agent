@@ -22,7 +22,7 @@ import action_space as aspace  # noqa: E402
 import planning_actions as pa  # noqa: E402
 
 EXPECTED_POLICY = {"mint_arm", "split_claim", "supersede", "park",
-                   "rewire_deps", "replan"}
+                   "rewire_deps", "replan", "mint_claim"}
 
 
 def _bare(level: str) -> set[str]:

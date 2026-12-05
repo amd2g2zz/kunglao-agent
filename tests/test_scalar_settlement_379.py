@@ -34,8 +34,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-import rollout_ledger as rl  # noqa: E402
-import reward_settlement as rs  # noqa: E402
+from rlvr import ledger as rl  # noqa: E402
+from rlvr import reward as rs  # noqa: E402
 import scalar_settlement as ss  # noqa: E402
 
 RULES_PATH = ROOT / "references" / "contracts" / "reward-rules.yaml"
@@ -71,10 +71,10 @@ class TestRulesFileV2:
         bumps the versioned file per the issue-379 precedent."""
         doc = rs.load_rules(RULES_PATH)
         assert doc["schema"] == "reward-rules/1"  # fold contract unchanged
-        # version 3 -> 4 (issue 796): the hypothesis rule classes are a
-        # semantic change and bump the versioned file; the /1 rows (and
-        # the v2/v3 sections) remain foldable in the same table.
-        assert doc["version"] == 4
+        # version 4 -> 5 (issue 1103): DEFERRED joins task/oracle-red's
+        # claim_terminal.in (the real failure path); the /1 rows (and
+        # the v2/v3/v4 sections) remain foldable in the same table.
+        assert doc["version"] == 5
         rule_ids = {r["rule_id"] for r in doc["rules"]}
         assert {"task/oracle-green", "task/oracle-red",
                 "self_distill/adverse", "self_distill/helped"} <= rule_ids
@@ -136,10 +136,9 @@ class TestRulesFileV2:
         follows the body. ``rlvr`` joins the allowlist for the intra-
         package ledger face (rlvr.ledger — the same U1 ledger the shim
         used to import bare); it is not a model-call path."""
-        ALLOW = {"__future__", "json", "sys", "os", "re", "time",
+        ALLOW = {"__future__", "hashlib", "json", "sys", "os", "re", "time",
                  "datetime", "pathlib", "typing", "yaml",
-                 "rollout_ledger", "harness_common", "kunglao_log",
-                 "reward_settlement",  # the sibling U2/U3 engine itself
+                 "harness_common", "kunglao_log",
                  # issue 420: numpy for the ordered-float reductions in the
                  # Normal-Gamma pooling (_seq_sum — np.add.accumulate,
                  # input order, bit-pinned by test_rlvr_bitexact.py). Not a
@@ -381,7 +380,7 @@ def _artifact(aid, creator, status="PROVEN", verify="passes",
     # answers_question: the claim-provenance citation leg (issue 433) —
     # the fact feeds a question-bearing claim (used toward the stage)
     return {"id": aid, "creator": creator, "status": status,
-            "verify_status": verify, "cited_by_deliverable": cited,
+            "verify_status": verify, "cited_by_deliverable": cited, "verified_deliverable_use": cited,
             "answers_question": answers,
             "oracle_backed_refutation": refutation}
 
@@ -740,6 +739,7 @@ class TestFactProvenanceFace:
                          "status": "PROVEN", "verify_status": "passes",
                          "claim_id": None, "answers_question": False,
                          "cited_by_deliverable": False,
+                         "verified_deliverable_use": False,
                          "oracle_backed_refutation": False}]
 
     def test_trace_id_fallback_attributes_to_the_mission(self, tmp_path):

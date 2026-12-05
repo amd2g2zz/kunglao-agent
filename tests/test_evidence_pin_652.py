@@ -257,7 +257,5 @@ def test_registered_in_wire_up_and_subset_tables():
     assert "evidence_pin_guard.py" in wu
     ha = (ROOT / "scripts" / "hook_activation.py").read_text(encoding="utf-8")
     assert "evidence_pin_guard.py" in ha
-    ek = (ROOT / "scripts" / "external_kicker.py").read_text(encoding="utf-8")
-    assert "evidence_pin_guard.py" in ek
     hs = (ROOT / "scripts" / "hooks_selfcheck.py").read_text(encoding="utf-8")
     assert "evidence_pin_guard.py" in hs

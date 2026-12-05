@@ -1,26 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""v1.9.36 — heartbeat touch hook (root-cause fix for the "the whole thing is a heartbeat BUG" user report, 原文 Chinese).
+"""heartbeat_touch hook — the per-tool-use face of the event-loop
+topology.
 
-Problem: heartbeat liveness depended on the ORCHESTRATOR processing the cron
-/loop prompt and running `--renew`. Any busy/compacted/context-limited phase
-skips the prompt -> last_tick_ts stops -> the 35-min mechanical gate in
-worker_budget.py declares STALE -> every dispatch REJECTED -> slots can't be
-refilled -> monitoring appears dead. The 'heartbeat stops' reports across
-v1.9.12/13/18/25/26/28 were all this one root cause wearing different hats.
+The LIVE duty: refresh the statusline snapshot on every tool call
+(event-driven writes — the cockpit face reads it, zero spawn). Trigger
+wiring: PreToolUse matcher=Bash plus a Stop slot (hook_activation
+--wire-up deploys both).
 
-Fix: decouple liveness from cognition. This hook touches
-`<ws>/runs/.heartbeat.json` (bumps activity_ts) on EVERY Bash/Read/Write/
-Edit/Agent tool call — purely mechanical, zero thinking required. Any
-tool activity = the session is alive = OBSERVABLE activity, NOT the heartbeat.
-E2.3 semantic split: tick_ts (cron only, gates 35-min check) vs activity_ts (any tool, observation only). The cron
-tick remains for its REAL job: reconcile/ping/verifier supervision (the
-"what" — this hook proves "you're awake"). #682(b) enforcement: the hook
-NEVER writes last_tick_ts (the pre-fix setdefault seeded it from
-activity_ts, so tool use masqueraded as ticks for legacy readers).
-
-Trigger wiring: PreToolUse matcher=Bash (or any matcher covering tool use).
-Registered by hook_activation.py --wire-up (v1.9.36).
+The retired duties — runs/.heartbeat.json activity_ts maintenance and
+the durable sidecar pulse — died with the credential face (demolition
+round); this hook no longer touches either file. Liveness is process
+liveness: the orchestrator's listener registration
+(scripts/event_loop.py register) is the monitoring credential.
 """
 # The canonical warn — ONE implementation (process-wide
 # dedupe per (op, reason) + the ledger face). The stderr-only fallback is
@@ -36,9 +28,7 @@ except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
-import json
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 # #618: durable-sidecar access via the #671 path-hygiene authority (same
@@ -118,64 +108,19 @@ utc_now = harness_common.utc_now_z  # #863 Family F: single source
 
 
 def main() -> int:
-    # Workspace discovery: cwd is the workspace root when running under
-    # Claude (Bash hooks inherit the session cwd).
+    """The per-tool-use hook face, event-loop topology: the LIVE duty is
+    the statusline snapshot refresh (the cockpit face, event-driven
+    writes). The retired duties — runs/.heartbeat.json activity_ts
+    maintenance and the durable sidecar pulse — died with the credential
+    face; this hook no longer touches either file."""
     ws = Path.cwd()
-    for cand in [ws, ws.parent]:
-        hb = cand / "runs" / ".heartbeat.json"
-        if not hb.exists():
-            continue
-        try:
-            data = json.loads(hb.read_text(encoding="utf-8"))
-            data["activity_ts"] = utc_now()
-            # #682(b): activity NEVER seeds the tick stream. The old
-            # setdefault("last_tick_ts", activity_ts) seeded the cron-owned
-            # field from tool activity on the reset-shaped state, so a
-            # human typing kept every last_tick_ts reader (monitor M5.2,
-            # external_kicker tick_fresh, resume) reading a dead cron as
-            # alive. last_tick_ts is written by the renew/registration tick
-            # only — this hook owns activity_ts alone.
-            # F2 (#14): atomic write (tmp→replace) replaces bare write_text,
-            # eliminating the RC3 concurrent race (no lost writes when the
-            # orchestrator + N workers trigger this hook concurrently).
-            tmp = hb.with_suffix(hb.suffix + ".tmp")
-            tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-            tmp.replace(hb)
-            # #618: land the pulse in the durable sidecar too (same single
-            # source as tick/touch — #830), deduped to 60s. Fail-open: a
-            # sidecar error must never break the tool call.
-            try:
-                with scripts_on_path():
-                    import heartbeat as hbmod
-                newest = hbmod.newest_sidecar_ts(ws)
-                dedup = False
-                if newest:
-                    ts0 = hbmod._parse_hb_ts(newest)
-                    if ts0 is not None:
-                        delta = (datetime.now(timezone.utc) - ts0).total_seconds()
-                        dedup = 0 <= delta < PULSE_DEDUP_SECONDS
-                if not dedup:
-                    hbmod.append_tick_log(ws, actor="hook")
-            except Exception as exc:  # noqa: BLE001 — liveness substrate best-effort
-                warn("heartbeat_touch.activity_sidecar", f"{type(exc).__name__}: {exc}")
-            # #142/#212: per-tool-use statusline snapshot refresh — the v2
-            # freshness contract rides the existing touch path so the
-            # working-period snapshot mtime advances ~= per tool call,
-            # without waiting for the 5-min tick. #212: the tick invokes the
-            # DEPLOYED data plane (<ws>/.claude/scripts/) when init has
-            # materialized it. Fail-open: the statusline is cosmetic and
-            # must never block or fail a tool call.
-            try:
-                _write_statusline_snapshot(ws)
-            except Exception as exc:  # noqa: BLE001 — statusline never blocks tools
-                warn("heartbeat_touch.statusline_refresh", f"{type(exc).__name__}: {exc}")
-            return 0
-        except Exception as exc:  # noqa: BLE001 — never break the tool call
-            print(f"heartbeat_touch: heartbeat refresh failed ({exc})",
-                  file=sys.stderr)
-            return 0
-    # No kunglao-agent workspace heartbeat file — nothing to touch, never block.
+    # statusline refresh: the cockpit face is event-driven (per tool use)
+    try:
+        _write_statusline_snapshot(ws)
+    except Exception as exc:  # noqa: BLE001 — display never breaks the tool
+        warn("heartbeat_touch.statusline_refresh", f"{type(exc).__name__}: {exc}")
     return 0
+
 
 
 if __name__ == "__main__":

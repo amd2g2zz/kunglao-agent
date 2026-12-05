@@ -64,6 +64,7 @@ for p in (SCRIPTS, ROOT / "tests"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
+from rlvr import consolidated_ledger as _cl  # noqa: E402
 from rlvr import l1_planner as lp  # noqa: E402
 from rlvr import l1_value as lv  # noqa: E402
 from rlvr import q_cells as qc  # noqa: E402
@@ -74,7 +75,7 @@ T0 = datetime(2026, 10, 16, 8, 0, 0, tzinfo=timezone.utc)
 FAM = "static-symbolic"
 
 CITED = {"id": "F718-cited", "status": "PROVEN", "verify_status": "passes",
-         "cited_by_deliverable": True, "answers_question": False,
+         "cited_by_deliverable": True, "verified_deliverable_use": True, "answers_question": False,
          "oracle_backed_refutation": False}
 
 
@@ -112,9 +113,7 @@ def _transition(ws: Path, claim: str, *, r_incr: float,
            "phi_delta": round(phi_delta, 6), "claim_ref": claim,
            "action_key": FAM, "r_incr": r_incr, "r_settle": None,
            "done": False}
-    p = ws / "runs" / "transitions.jsonl"
-    with p.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(row) + "\n")
+    _cl.append(ws, "experience", {**row, "schema": "transition/1"})
 
 
 def _index_row(ws: Path, fact_id: str, status: str, claim: str) -> None:
@@ -147,11 +146,11 @@ def _settle(ws: Path, claim: str, artifacts: list[dict] | None = None) -> dict:
 # ==========================================================================
 
 def test_rollout_return_computed_at_terminal(tmp_path):
-    """At the claim-terminal settlement (where settle_round_credit runs)
-    the rollout return is computed and stored: the discounted SUM of the
-    claim's transition rewards plus the terminal ladder settlement — NOT
-    the mean — keyed to the dispatch-time state signature, and a replay
-    adds no second row."""
+    """#1105 FROZEN: the terminal-return recording refuses service —
+    the settlement banks NO l1 observation (the rollout-return face and
+    its dispatch-time keying live on in the frozen body, preserved
+    verbatim). The pure return math below stays pinned through the
+    ALIVE compute face."""
     ws = _ws(tmp_path, [{"id": "C-718", "status": "IN_PROGRESS"}])
     disp = _dispatch(ws, "C-718")
     # r_incr = phi_delta − cost, the production writer's own arithmetic
@@ -170,39 +169,29 @@ def test_rollout_return_computed_at_terminal(tmp_path):
 
     res = _settle(ws, "C-718")
     assert res["banked"] == ["C-718"]
-    rows = _l1_rows(ws)
-    assert len(rows) == 1, "one return row per first settlement"
-    row = rows[0]
-    assert row["schema"] == "l1-value-obs/1"
-    assert row["claim"] == "C-718"
-    assert row["action_kind"] == "dispatch"
-    # R = Σ r_t + terminal (γ = 1: the shipped calibration face)
-    assert row["return"] == pytest.approx(0.4 - 0.1 + 1.0)
-    assert row["components"]["transitions_sum"] == pytest.approx(0.3)
-    assert row["components"]["terminal"] == pytest.approx(1.0)
-    assert row["steps"] == 2
+    # #1105: the frozen recording banks nothing — the honest gap
+    assert _l1_rows(ws) == []
+
+    # the pure face (ALIVE): the same return the frozen body computed,
+    # over the seeded chain — R = Σ r_t + terminal (γ = 1: the shipped
+    # calibration face), keyed to the DISPATCH-time state
+    rows = [{"r_incr": 0.4}, {"r_incr": -0.1}]
+    out = lv.compute_rollout_return(rows, 1.0, gamma=lv.ROLLOUT_GAMMA)
+    assert out["return"] == pytest.approx(0.4 - 0.1 + 1.0)
+    assert out["transitions_sum"] == pytest.approx(0.3)
+    assert out["terminal"] == pytest.approx(1.0)
+    assert out["steps"] == 2
     # NOT the mean (#716): the mean would be 1.3 / 3 — a different
     # objective that flattens the sparse terminal reward
-    assert row["return"] != pytest.approx(1.3 / 3)
-    # the telescoped form (potential-based shaping at γ=1):
-    # Σ r_incr == Σ Φ-delta − Σcost — and R == that chain + terminal
-    phi = 0.55 - 0.05
-    cost = 0.15 + 0.05
-    assert row["components"]["transitions_sum"] == pytest.approx(phi - cost)
-    # keyed to the DISPATCH-time state (the state the action was chosen
-    # in) — the terminal-state snapshot would be the wrong cell
-    assert row["state_signature"] == disp["signature_hash"]
-    assert row["state_signature"] != _sig(ws)
-
-    # replay idempotence: the first-settlement guard covers the L1 bank
-    _settle(ws, "C-718")
-    assert len(_l1_rows(ws)) == 1
-
-    # the pure face: the discount face exists and the sum is the default
+    assert out["return"] != pytest.approx(1.3 / 3)
     assert lv.ROLLOUT_GAMMA == 1.0
-    out = lv.compute_rollout_return(
+    # the discount face exists and the sum is the default
+    disc = lv.compute_rollout_return(
         [{"r_incr": 1.0}, {"r_incr": 1.0}], 1.0, gamma=0.5)
-    assert out["return"] == pytest.approx(1.0 + 0.5 * 1.0 + 0.25 * 1.0)
+    assert disc["return"] == pytest.approx(1.0 + 0.5 * 1.0 + 0.25 * 1.0)
+    # the state the dispatch was chosen in stays the L2 bank's key (the
+    # signature the settlement recorded — consumed by the frozen body)
+    assert disp["signature_hash"] != _sig(ws)
 
 
 # ==========================================================================
@@ -241,15 +230,18 @@ def test_l1_value_updated_from_rollout_return(tmp_path):
     assert (sig, "split") not in view.cells
     assert lv.cell_posterior(view, sig, "split") == (1.0, 1.0)
 
-    # the terminal path feeds it: a full settle lands one observation
+    # #1105: the terminal path banks NOTHING — the store stays cold
+    # through a full settle (the freeze; the observation face above is
+    # the alive manual route)
     ws2 = _ws(tmp_path / "terminal", [{"id": "C-720",
                                        "status": "IN_PROGRESS"}])
     sig2 = _sig(ws2)
     _dispatch(ws2, "C-720")
     _transition(ws2, "C-720", r_incr=0.25)
-    _settle(ws2, "C-720")           # R = 0.25 + 1.0
+    _settle(ws2, "C-720")
     v2 = lv.fold(lv.default_store(ws2), gamma=1.0)
-    assert v2.cells[(sig2, "dispatch")].success == pytest.approx(1.25)
+    assert (sig2, "dispatch") not in v2.cells, (
+        "the frozen recording never feeds the store")
     # and the sampled value follows the evidence: a store full of bad
     # dispatch returns draws low, a store full of good split returns high
     ws3 = _ws(tmp_path / "sampled", [{"id": "C-721", "status": "OPEN"}])
@@ -384,32 +376,41 @@ def _weak_ws(tmp_path: Path) -> Path:
 # ==========================================================================
 
 def test_step_credit_flows_to_l2_only(tmp_path):
-    """The L1 rollout return reads the transition chain + the terminal
-    ladder, never the step-credit stream (the L2 signal), and the L1
-    bank never writes the q-cell store: two stores, two signals."""
+    """#1105 FROZEN: the settle chain banks NO L1 rollout-return row and
+    the frozen face refuses with its own refuse structure. The
+    two-stores-two-signals contract stays pinned on the ALIVE faces:
+    the step credit banks to the L2 (q-cell) store only, and an L1
+    observation seeded through the alive recording face
+    (l1_value.record_observation — the fold's history input) folds into
+    the L1 store alone, never touching the q-cell (L2) store."""
     ws = _ws(tmp_path, [{"id": "C-727", "status": "IN_PROGRESS"}])
     sig = _sig(ws)
     _dispatch(ws, "C-727")
     # one L2 step credit banks at the step boundary (the #712 face)
     qc.observe_step_credit(ws, "C-727", 1.0)
-    _transition(ws, "C-727", r_incr=0.2)
+    # the frozen chain banks nothing, and the face refuses explicitly
     _settle(ws, "C-727")
-
+    assert _l1_rows(ws) == []
+    assert lv.record_terminal_return(ws, "C-727", 1.0) == {
+        "recorded": False, "reason": "frozen"}
+    # two stores, two signals: an L1 observation seeded through the
+    # ALIVE recording face folds into the L1 store ONLY (the row
+    # carries no L2 vocabulary — source/credit_kind are L2 faces)
+    seeded = lv.record_observation(ws, sig, "dispatch", 1.2, claim="C-727",
+                                   source="terminal", steps=1)
+    assert seeded["appended"]
     row = _l1_rows(ws)[0]
-    # the return saw the transition + terminal, NOT the step credit
-    assert row["return"] == pytest.approx(0.2 + 1.0)
+    assert row["return"] == pytest.approx(1.2)
     assert row["steps"] == 1
-    # no step-credit column rides the L1 row (the L2 vocabulary stays in
-    # the q-cell log: source/credit_kind are L2 faces)
     assert "credit_kind" not in row and "step_ref" not in row
     assert row["source"] == "terminal"
     # the L1 fold holds only the L1 observation
     v = lv.fold(lv.default_store(ws), gamma=1.0)
     assert v.cells[(sig, "dispatch")].success == pytest.approx(1.2)
     assert v.cells[(sig, "dispatch")].n == 1
-    # the L2 store was not written by the L1 bank: the q-cell log's
-    # settlement rows are the #712 L2 kinds only (step + the terminal
-    # residual calibration) — no L1-flavored kind exists there
+    # the L1 store write never touched the q-cell (L2) store: the log's
+    # rows are the #712 L2 kinds only (step + the terminal residual
+    # calibration) — no L1-flavored kind exists there
     kinds = sorted(str(r.get("credit_kind") or "") for r in
                    qc.JSONLQStore(ws).observations() if r.get("source")
                    != "dispatch")
@@ -512,20 +513,27 @@ def test_action_vocabulary_is_the_ruling_list():
 
 
 def test_knowledge_query_reads_the_cross_task_store(tmp_path, monkeypatch):
-    """The cross-task face (T5): a strategy_store row carrying THIS
-    claim's identity from another workspace is knowledge (mid-strength),
-    and the ws's own rows are never read (the store's leave-one-out
-    read)."""
+    """The cross-task face (T5): a FOREIGN-stamped store row carrying
+    THIS claim's identity is knowledge (mid-strength), and the ws's own
+    rows are never read (leave-one-out over the workspace's own store).
+    The foreign row is staged INSIDE the workspace's store with another
+    workspace's id (cross-project learning is off — a production store
+    carries only own rows, so the face reads empty there; the staged
+    shape is the eval-arm donor)."""
     from rlvr import strategy_store as st
 
-    monkeypatch.setenv(st.STORE_ENV, str(tmp_path / "store"))
-    other = tmp_path / "other-ws"
-    other.mkdir()
-    out = st.append_store_row(other, method_family="static-symbolic",
-                              status="ROUND_CREDIT", credit=1.0,
-                              dispatch_id="C-733", claim="C-733")
-    assert out["appended"] is True
+    monkeypatch.delenv(st.STORE_ENV, raising=False)
     ws = _ws(tmp_path, [{"id": "C-733", "status": "OPEN"}])
+    assert st.append_row(ws, {
+        "schema": st.STORE_SCHEMA, "ts": "2026-10-07T00:00:00Z",
+        "workspace_id": "ws-donor",
+        "arm_key": "static-symbolic|facts_snapshot|none|1",
+        "method_family": "static-symbolic", "feature_key": "none",
+        "fingerprint": None, "status": "ROUND_CREDIT", "credit": 1.0,
+        "censored": False, "facts_citing": 0, "propensity": None,
+        "phi_delta": None,
+        "provenance": {"dispatch_id": "C-733"}, "claim": "C-733",
+    })["appended"] is True
     kc = lp.knowledge_query(ws, "C-733")
     assert kc["solved"] and kc["source"] == "cross_task"
     assert kc["strength"] == pytest.approx(lp.CROSS_TASK_STRENGTH)

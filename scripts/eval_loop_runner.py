@@ -28,7 +28,8 @@ no mocked telemetry. The runner's ONLY jobs:
                          runs/mission_ledger.yaml), oracle case green rate
                          (runs/oracle-status.json), PROVEN claims
                          (claim-register.yaml), token spend
-                         (runs/cost_events.jsonl + the session's own cost
+                         (the settlement family's cost-event rows + the
+                         session's own cost
                          report), the #136 task_terminal_settlement row
                          (runs/logs/kunglao-*.jsonl);
     4. FINAL CHECK       the task's mechanical checker (the #299 face) on
@@ -139,6 +140,7 @@ import eval_smoke_runner as rnr
 import tuition_curve
 from rlvr import family_playbook
 from rlvr import playbook_distill
+from rlvr import subskill_store
 
 try:  # repo runtime dep (eval_dataset already requires it)
     import yaml
@@ -310,7 +312,8 @@ def launch_session(workspace: Path, prompt: str, *, budget_usd: float,
         child_env["KUNGLAO_SOLO_CAP_S"] = str(
             int(round(wall_cap_s * solo_fraction)))
     if session_cmd is None:
-        session_cmd = os.environ.get(ENV_SESSION_CMD) or None
+        import runtime_switches  # noqa: PLC0415 — lazy leaf import
+        session_cmd = runtime_switches.get_str(ENV_SESSION_CMD) or None
     if session_cmd:
         argv = shlex.split(session_cmd) + [prompt]
     elif plugin:
@@ -322,7 +325,8 @@ def launch_session(workspace: Path, prompt: str, *, budget_usd: float,
     # Unset = off, the argv is untouched. Set = the session binary is
     # wrapped (sandbox-exec -f <profile> <original argv...>); a missing
     # sandbox-exec launches UNWRAPPED with the flag raised (fail-loud).
-    sandbox_profile = os.environ.get(ENV_SANDBOX_PROFILE)
+    import runtime_switches  # noqa: PLC0415 — lazy leaf import
+    sandbox_profile = runtime_switches.get_str(ENV_SANDBOX_PROFILE) or None
     sandbox_wrap_failed = False
     if sandbox_profile:
         argv, sandbox_wrap_failed = _sandbox_wrap(argv, sandbox_profile)
@@ -362,7 +366,8 @@ def launch_session(workspace: Path, prompt: str, *, budget_usd: float,
         "timed_out": timed_out,
         "stdout_tail": (out or "")[-4000:],
         "stderr_tail": (err or "")[-2000:],
-        "session_cost": _session_cost(out or ""),
+        "session_cost": _merge_session_cost(_session_cost(out or ""),
+                                            workspace, started),
         "sandbox_wrap_failed": sandbox_wrap_failed,
     }
 
@@ -402,6 +407,257 @@ def _session_cost(stdout_text: str) -> dict | None:
     return None
 
 
+# ------------------------------------------------- transcript cost fallback
+# The session's own cost report only exists if the session got to print
+# it. The wall-cap kill SIGKILLs the process group, so stdout carries
+# nothing at all, and the harvested row reads as zero spend: over the real
+# eval artifacts, 25 of 30 session rows land with an empty cost face, and
+# every cost-per-solution account then drops exactly the sessions that
+# spent the most wall.
+#
+# The durable face is the transcript: every usage row of the session (and
+# of each worker it dispatched) is written as it happens, beside the
+# session's own cumulative cost row — which the CLI only appends when it
+# exits on its own (measured: a killed session has none, and SIGTERM makes
+# it exit without writing one either). So the dollars are harvested when
+# they were written and the tokens always; when no dollar row exists, the
+# face says WHY instead of leaving the reader to infer zero.
+#
+# What is deliberately NOT here: a priced estimate from token counts. The
+# CLI's own per-model dollar face does not join onto the transcript's
+# usage rows — different model-name spaces (a tier suffix on one side, a
+# model that appears in no usage row at all) and a population that diverges
+# per model (measured on one session: input 6.8x, cache-read 19x; the mixed
+# grand totals are 2.8x), while the CLI's own row says
+# hasUnknownModelCost=True. So a rate table would have put
+# killed sessions on a different money scale than the completed ones they
+# are compared against. That is the distorted denominator, not the missing
+# one.
+CLAUDE_PROJECTS_SUBPATH = (".claude", "projects")
+SUBAGENT_DIRNAME = "subagents"
+SUBAGENT_GLOB = "agent-*.jsonl"
+COST_STATE_ROW = "cost-state"
+COST_SOURCE_CLI = "cli-result"
+COST_SOURCE_TRANSCRIPT = "transcript-cost-state"
+COST_SOURCE_USAGE_ONLY = "transcript-usage-tokens"
+TRANSCRIPT_MTIME_SLACK_S = 2.0
+TRANSCRIPT_CWD_SCAN_ROWS = 40
+
+_USAGE_TOKEN_KEYS = (
+    ("input_tokens", "input_tokens"),
+    ("output_tokens", "output_tokens"),
+    ("cache_read_input_tokens", "cache_read_input_tokens"),
+    ("cache_creation_input_tokens", "cache_creation_input_tokens"),
+)
+
+
+def claude_projects_dir(workspace: Path | str,
+                        projects_root: Path | None = None) -> Path:
+    """Claude Code's transcript directory for a cwd: the RESOLVED path
+    with every '/' and '.' mapped to '-' (measured: a symlinked /tmp cwd
+    lands under the resolved -private-tmp-... name, and dotted path
+    components fold to '-' there too)."""
+    root = (Path(projects_root) if projects_root is not None
+            else Path.home().joinpath(*CLAUDE_PROJECTS_SUBPATH))
+    return root / str(Path(workspace).resolve()).replace("/", "-").replace(
+        ".", "-")
+
+
+def _transcript_rows(path: Path):
+    """Yield every parsable JSON object row of a transcript; unreadable
+    file or unparsable line yields nothing (the harvest degrades, the run
+    never dies on its own telemetry)."""
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(row, dict):
+                    yield row
+    except OSError as exc:
+        _warn_fail_open("transcript_rows_read", exc)
+
+
+def _transcript_usage_rows(path: Path):
+    """(sidechain_flag, usage_dict) for every row that carries usage."""
+    for row in _transcript_rows(path):
+        msg = row.get("message")
+        if not isinstance(msg, dict):
+            continue
+        usage = msg.get("usage")
+        if isinstance(usage, dict):
+            yield bool(row.get("isSidechain")), usage, msg
+
+
+def _sidechain_transcripts(transcript: Path) -> list[Path]:
+    """The worker transcripts of one session: <dir>/<stem>/subagents/
+    agent-*.jsonl. The main transcript carries no sidechain row at all —
+    every worker row lives in these files (measured across the real
+    session corpus)."""
+    side = transcript.parent / transcript.stem / SUBAGENT_DIRNAME
+    if not side.is_dir():
+        return []
+    return sorted(side.glob(SUBAGENT_GLOB))
+
+
+def _transcript_names_workspace(tx: Path, targets: set[str]) -> bool:
+    """True when one of the transcript's own rows says it was written in
+    this workspace (a resumed or moved session names another cwd)."""
+    for i, row in enumerate(_transcript_rows(tx)):
+        if i >= TRANSCRIPT_CWD_SCAN_ROWS:
+            return False
+        cwd = row.get("cwd")
+        if cwd is not None:
+            return str(cwd) in targets
+    return False
+
+
+def session_transcript(workspace: Path | str, started_s: float, *,
+                       projects_root: Path | None = None) -> Path | None:
+    """The transcript of THE session this runner launched: newest by mtime
+    among the files in the workspace's transcript directory that were
+    written at or after the launch and whose own rows name that workspace
+    as cwd. None when no file qualifies (deleted corpus, no directory, a
+    session that never wrote a row) — the caller then keeps the empty face
+    rather than borrowing another run's numbers."""
+    d = claude_projects_dir(workspace, projects_root)
+    if not d.is_dir():
+        return None
+    targets = {str(Path(workspace)), str(Path(workspace).resolve())}
+    floor = started_s - TRANSCRIPT_MTIME_SLACK_S
+    best: Path | None = None
+    best_mtime = floor
+    try:
+        candidates = sorted(d.glob("*.jsonl"))
+    except OSError as exc:
+        _warn_fail_open("session_transcript_scan", exc)
+        return None
+    for tx in candidates:
+        try:
+            mtime = tx.stat().st_mtime
+        except OSError:
+            continue
+        if mtime < best_mtime or not _transcript_names_workspace(tx,
+                                                                  targets):
+            continue
+        best, best_mtime = tx, mtime
+    return best
+
+
+def transcript_usage(transcript: Path) -> dict:
+    """Reduce one session's transcripts to its consumption face: the
+    orchestrator rows of the main file, the worker rows of the sidechain
+    files beside it (kept as SEPARATE fields — the two populations are
+    what the cockpit ratio and the cost accounts both need apart), and the
+    CLI's own cumulative cost row when the session wrote one."""
+    face = {"input_tokens": 0, "output_tokens": 0,
+            "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0,
+            "worker_input_tokens": 0, "worker_output_tokens": 0,
+            "worker_cache_read_input_tokens": 0,
+            "worker_cache_creation_input_tokens": 0,
+            "usage_rows": 0, "worker_usage_rows": 0,
+            "cost_state_rows": 0, "total_cost_usd": None,
+            "worker_transcripts": 0, "worker_unread": 0}
+    main = Path(transcript)
+    for sidechain, usage, _msg in _transcript_usage_rows(main):
+        if sidechain:
+            face["worker_usage_rows"] += 1
+        else:
+            face["usage_rows"] += 1
+        for field, key in _USAGE_TOKEN_KEYS:
+            if sidechain:
+                face["worker_" + field] += int(usage.get(key) or 0)
+            else:
+                face[field] += int(usage.get(key) or 0)
+    for row in _transcript_rows(main):
+        if row.get("type") != COST_STATE_ROW:
+            continue
+        face["cost_state_rows"] += 1
+        usd = row.get("totalCostUSD")
+        if isinstance(usd, (int, float)):
+            face["total_cost_usd"] = float(usd)  # last written wins
+    for sub in _sidechain_transcripts(main):
+        face["worker_transcripts"] += 1
+        if not sub.is_file():
+            # a transcript that cannot be read is counted, never folded
+            # into the silent zero the face used to report
+            face["worker_unread"] += 1
+            continue
+        for _sidechain, usage, _msg in _transcript_usage_rows(sub):
+            face["worker_usage_rows"] += 1
+            for field, key in _USAGE_TOKEN_KEYS:
+                face["worker_" + field] += int(usage.get(key) or 0)
+    return face
+
+
+def session_cost_fallback(workspace: Path | str, started_s: float, *,
+                          projects_root: Path | None = None) -> dict | None:
+    """The cost face for a session that never reported itself. Returns
+    None when no transcript qualifies (the harvest stays silent rather
+    than claiming another run's spend); otherwise the token sums, plus the
+    session's own dollar figure when it flushed one, plus an explicit
+    reason when it did not.
+
+    Provenance is recorded on every face: `cli-result` means the CLI's own
+    stdout report, `transcript-cost-state` means the CLI's own cumulative
+    row read off disk, `transcript-usage-tokens` means the dollars never
+    existed and only the token account is real. A cost-per-solution number
+    that mixes them must say so."""
+    tx = session_transcript(workspace, started_s,
+                            projects_root=projects_root)
+    if tx is None:
+        return None
+    usage = transcript_usage(tx)
+    usd = usage.pop("total_cost_usd")
+    face = {"total_cost_usd": usd,
+            "transcript_usage": usage,
+            "transcript": str(tx)}
+    if usd is not None:
+        face["cost_source"] = COST_SOURCE_TRANSCRIPT
+    else:
+        face["cost_source"] = COST_SOURCE_USAGE_ONLY
+        face["cost_unavailable_reason"] = (
+            "the session's CLI wrote no cost-state row into its transcript "
+            "(it was killed before it could flush one, and the kill path "
+            "has no flush): the token account stands, the dollar account "
+            "is absent by measurement, never zero")
+    return face
+
+
+def _merge_session_cost(stdout_cost: dict | None, workspace: Path | str,
+                        started_s: float,
+                        projects_root: Path | None = None) -> dict | None:
+    """One cost face per session, stdout first: the CLI's own report wins
+    whenever it carries a dollar figure, the transcript is read ONLY when
+    it does not, and a transcript with no dollar row tops up the token
+    account without inventing a dollar account."""
+    if isinstance(stdout_cost, dict) and (
+            stdout_cost.get("total_cost_usd") is not None):
+        merged = dict(stdout_cost)
+        merged["cost_source"] = COST_SOURCE_CLI
+        return merged
+    fallback = session_cost_fallback(workspace, started_s,
+                                     projects_root=projects_root)
+    if fallback is None:
+        return stdout_cost
+    merged = dict(fallback)
+    if isinstance(stdout_cost, dict):
+        # the CLI's own token report is the better token face when it got
+        # out; what it never got to report is the dollars
+        for key in ("input_tokens", "output_tokens"):
+            if stdout_cost.get(key) is not None:
+                merged[key] = stdout_cost[key]
+        merged["cost_source"] = (
+            COST_SOURCE_CLI if merged.get("total_cost_usd") is not None
+            else fallback["cost_source"])
+    return merged
+
+
 # ------------------------------------------------------ harness escape gate
 # The 2026-09-24 sweep caught a spawned session ESCAPING its workspace: an
 # Edit targeting the worktree-level agents/kunglao-redteam.md (a checker
@@ -433,7 +689,8 @@ HARNESS_DRIFT_ACTION = "harness_drift"  # registered: event_taxonomy.EMIT_ACTION
 
 
 def _harness_root() -> Path:
-    env = os.environ.get(ENV_HARNESS_ROOT)
+    import runtime_switches  # noqa: PLC0415 — lazy leaf import
+    env = runtime_switches.get_str(ENV_HARNESS_ROOT)
     return Path(env) if env else SCRIPT_DIR.parent
 
 
@@ -543,40 +800,46 @@ def _harness_drift_event(out: Path, task: str, drifted: list[str],
 
 
 # ------------------------------------------------------- tick-arming gate
-# P6 guards card: the orchestrator can stall silently when the tick loop was never
-# armed (live incident: 19 minutes of orchestrator silence while a worker
-# ran). The launch path therefore verifies the workspace heartbeat's cron
+# P6 guards card: the orchestrator can stall silently when the wake loop was
+# never armed (live incident: 19 minutes of orchestrator silence while a
+# worker ran). The launch path therefore verifies the workspace's event-loop
 # registration BEFORE spawning a LOOP-arm session. The verdict is the ONE
-# canonical check (heartbeat_loop_prompt.verify_loop — the HARD
-# registration-acceptance face), reused, never re-implemented. The refusal is loud and
+# canonical check (event_loop.armed — the process-liveness acceptance face),
+# reused, never re-implemented: armed = a LIVE listener process is
+# registered (Node semantics — the loop dies with its process; no timers,
+# no OS cron, no tick continuity). The refusal is loud and
 # structured: a harness-events row + stderr + a structured SKIP row, and
 # NO session launch. cc-default / cc-warm-context arms are never gated
-# (neutral workspaces carry no kunglao heartbeat), and the session-cmd
+# (neutral workspaces carry no kunglao event loop), and the session-cmd
 # seam is never gated (the documented test/operator channel — the stub
-# harness cannot carry a live cron by construction; the production face
+# harness cannot carry a live listener by construction; the production face
 # is the real claude argv this seam replaces).
 TICK_GATE_CODE = "TICK_GATE"
 TICK_GATE_REFUSED_ACTION = "tick_gate_refused"  # event_taxonomy.EMIT_ACTIONS
 
+_TICK_GATE_REMEDY = (
+    "arm the loop first: python scripts/event_loop.py <ws> register "
+    "--session <orchestrator-session> (liveness = a LIVE listener process "
+    "— the loop dies with its process; no cron, no timers), then re-run")
+
 
 def tick_arm_gate(ws: Path) -> tuple[bool, str]:
     """The tick-arming verdict: (armed, message). Armed = the reused
-    verify_loop face returns 0 (loop_registered=true AND the continuous-
-    tick standard); anything else carries that face's own stderr guidance
-    (registration repair, not a gate invention)."""
-    import contextlib
-    import io
+    event_loop.armed face reports a LIVE listener process registered;
+    anything else carries that face's own remediation (registration
+    repair, not a gate invention). Import/registry failure REFUSES —
+    no fail-open lifeline: an unprovable loop is an unarmed loop."""
     try:
-        import heartbeat_loop_prompt as _hlp
-    except Exception as exc:  # noqa: BLE001 — partial-deploy lifeline
-        _warn_fail_open("tick_gate_import", exc)
-        return (True, "heartbeat_loop_prompt unavailable — tick gate "
-                      "fail-open (partial deploy)")
-    err = io.StringIO()
-    with contextlib.redirect_stderr(err), \
-            contextlib.redirect_stdout(io.StringIO()):
-        rc = _hlp.verify_loop(str(ws))
-    return (rc == 0, err.getvalue().strip())
+        import event_loop
+    except Exception as exc:  # noqa: BLE001 — refusal carries the cause
+        return (False, f"event_loop unavailable — tick gate REFUSES "
+                       f"(partial deploy): {type(exc).__name__}: {exc}")
+    try:
+        ok = bool(event_loop.armed(str(ws)))
+    except Exception as exc:  # noqa: BLE001 — refusal carries the cause
+        return (False, f"event_loop.armed failed — tick gate REFUSES: "
+                       f"{type(exc).__name__}: {exc}")
+    return (ok, "" if ok else _TICK_GATE_REMEDY)
 
 
 def _tick_gate_skip_row(ws: Path, task: dict, tdir: Path, out: Path, *,
@@ -587,6 +850,15 @@ def _tick_gate_skip_row(ws: Path, task: dict, tdir: Path, out: Path, *,
     if arm != ARM or session_cmd is not None:
         return None
     ok, why = tick_arm_gate(ws)
+    try:  # the verdict is an event too (fail-open emit, loud on failure)
+        import event_loop as _el
+        payload = {"gate": TICK_GATE_CODE}
+        if not ok:
+            payload["reason"] = (why or "unarmed")[-300:]
+        _el.emit(str(ws), "gate.passed" if ok else "gate.refused", payload)
+    except Exception as exc:  # noqa: BLE001 — loud, never silent
+        print(f"[kunglao-agent] tick-gate event emit FAILED "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
     if ok:
         return None
     out = Path(out)
@@ -598,19 +870,17 @@ def _tick_gate_skip_row(ws: Path, task: dict, tdir: Path, out: Path, *,
         "action": TICK_GATE_REFUSED_ACTION,
         "arm": arm,
         "detail": why[-800:],
-        "remedy": "arm the loop first: heartbeat_loop_prompt.py <ws> -> "
-                  "CronCreate (or /loop 5m); the loop's first action marks "
-                  "loop_registered=true — then re-run",
+        "remedy": _TICK_GATE_REMEDY,
     }
     with (out / "harness-events.jsonl").open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(event) + "\n")
-    print(f"TICK_GATE task={tdir.name} REFUSED ({arm}): no verified "
-          f"armed loop — no session launched", file=sys.stderr)
+    print(f"TICK_GATE task={tdir.name} REFUSED ({arm}): no live "
+          f"event-loop listener — no session launched", file=sys.stderr)
     print(f"[kunglao-agent] eval_loop: {tdir.name} REFUSED by the tick "
           f"gate: {why.splitlines()[-1] if why else 'unarmed'}",
           file=sys.stderr)
     print(f"VERDICT {tdir.name} SKIP ({arm}: {TICK_GATE_CODE} — no "
-          f"verified armed loop; no session launched)")
+          f"live event-loop listener; no session launched)")
     row = ds.results_row(
         task_id=tdir.name, family=task["family"],
         checker_kind=task["checker"]["kind"],
@@ -664,6 +934,80 @@ def run_session_guarded(workspace: Path, prompt: str, out: Path,
         print(f"HARNESS_DRIFT task={task_name}{note} files={len(drifted)} "
               f"restored={len(restored)}")
     return rec, drifted, restored
+
+
+# -------------------------------------------------------- chain contract
+#: The chain contract is the loop's documented architecture, not an
+#: opt-in switch: the decision product is a rollout chain, so the prompt
+#: mandates executing it and the verdict refuses a solo run with zero
+#: chains. A default-off env gate here would make the contract a dead
+#: implementation (the quiet-switch trap).
+CHAIN_CONTRACT_BLOCK = (
+    "CHAIN_CONTRACT (MANDATORY — the rollout chain is the unit of work):\n"
+    "- The loop records ONE `chain_decision` row in this workspace's\n"
+    "  runs/logs/kunglao-*.jsonl (claim + method_family). That row IS your\n"
+    "  next task: dispatch that claim with that method_family through the\n"
+    "  kunglao dispatch envelope first, so runs/rollout-chains.jsonl gains\n"
+    "  an open chain.\n"
+    "- The chain must reach terminal: the dispatched session appends its\n"
+    "  step (SubagentStop) and the settle pass closes it (solved / failed /\n"
+    "  censored) with its credit.\n"
+    "- A deliverable written with zero rollout chains is recorded as a\n"
+    "  chain-contract failure: solo-only completion does not count.")
+
+
+def chain_contract_block() -> str:
+    return CHAIN_CONTRACT_BLOCK
+
+
+def enforce_chain_contract(res: dict, ws: Path) -> dict:
+    """The verdict guard behind the prompt contract: a rollout chain must
+    exist AND be complete — terminal (not open), carrying at least one
+    executed step, and (solved/failed) SETTLED. Settlement is read from
+    the ledger (the claim's settled round_credit row), not from the
+    close row's embedded reference: the settle pass may land after the
+    close, and the ledger is the truth. Harness SKIP/REFUSED rows are
+    not measurements and stand untouched (a sandbox/init failure is a
+    harness class, never a chain-contract failure). An open or stepless
+    chain means
+    the loop decision was not faithfully executed; the row is a FAIL
+    regardless of the deliverable checker."""
+    if str(res.get("verdict") or "") not in ("PASS", "FAIL"):
+        return res
+    from rlvr import rollout_chain
+    chains = rollout_chain.chains(Path(ws))
+
+    def _settled(chain: dict) -> bool:
+        if str(chain.get("status")) == "censored":
+            return True  # a censored terminal is a legitimate settle
+        claim = str(chain.get("claim") or "")
+        return bool(claim) and rollout_chain._settled_credit(
+            Path(ws), claim) is not None
+
+    complete = [c for c in chains
+                if str(c.get("status") or "open") != "open"
+                and (c.get("steps") or []) and _settled(c)]
+    if complete:
+        return res
+    out = dict(res)
+    out["verdict"] = "FAIL"
+    detail = ("no rollout chain" if not chains
+              else "rollout chain not complete (open / no step / unsettled)")
+    out["failures"] = list(res.get("failures") or []) + [{
+        "code": "CHAIN_CONTRACT", "detail": detail}]
+    return out
+
+
+def _chain_contract_guard(res: dict, ws: Path, arm: str) -> dict:
+    """The loop arm runs ONE final settle pass (closing every terminal
+    claim's chain with its credit) and then applies the chain-contract
+    verdict. The cc arms have no loop by design; one call site keeps
+    run_loop_task's complexity flat."""
+    if arm != ARM:
+        return res
+    from settle_round_credit import run as _settle
+    _settle(Path(ws))
+    return enforce_chain_contract(res, ws)
 
 
 # ---------------------------------------------------------- wall partition
@@ -797,10 +1141,21 @@ def playbook_injection_block(family: str | None) -> str:
     the #888 measurement; unset (or any other value) keeps the prompt
     byte-identical to the pre-playbook shape (default OFF, zero
     behavior change). A family with no playbook file also degrades to
-    no block (cold arm), so the same env value is honest on both arms."""
-    if os.environ.get(ENV_PLAYBOOK, "") != "1":
+    no block (cold arm), so the same env value is honest on both arms.
+
+    Card C: the family's ADMITTED sub-skill rides the SAME block as an
+    additive trailing section (same switch, same whole-or-nothing
+    face); with no sub-skill file the block stays byte-identical to
+    the pre-Card-C shape."""
+    import runtime_switches  # noqa: PLC0415 — lazy leaf import
+    if not runtime_switches.get_bool(ENV_PLAYBOOK):
         return ""
-    return family_playbook.session_block(str(family or ""))
+    fam = str(family or "")
+    block = family_playbook.session_block(fam)
+    sub_block = subskill_store.session_block(fam)
+    if sub_block:
+        block = f"{block}\n\n{sub_block}" if block else sub_block
+    return block
 
 
 def playbook_distill_face(ws: Path, family: str | None) -> dict | None:
@@ -814,19 +1169,24 @@ def playbook_distill_face(ws: Path, family: str | None) -> dict | None:
     (playbook_injection_block above): unset (or any other value) spends
     ZERO model calls and keeps the run byte-identical to the pre-#969
     shape. A family-less task skips silently (the read side's cold
-    shape). Budget posture: exactly ONE call per terminal, NO retries —
+    shape). Card C: the call arms the sub-skill face (the same call's
+    output may carry sub-skill-targeted ops; the admission funnel and
+    the observation record live in rlvr/subskill_store) — the FREQUENCY
+    restraint is untouched: still exactly ONE call per terminal total.
+    Budget posture: exactly ONE call per terminal, NO retries —
     the distill module owns the fail-closed posture (any fault -> ONE
     loud stderr WARN + the store file byte-untouched); this wrapper
     fails OPEN on top of that: anything that still escapes (e.g. a
     store-write OSError) is one rate-limited WARN and never breaks the
     run — the verdict row assembles exactly as before."""
-    if os.environ.get(ENV_PLAYBOOK, "") != "1":
+    import runtime_switches  # noqa: PLC0415 — lazy leaf import
+    if not runtime_switches.get_bool(ENV_PLAYBOOK):
         return None
     fam = str(family or "").strip()
     if not fam:
         return None
     try:
-        summary = playbook_distill.distill(ws, fam)
+        summary = playbook_distill.distill(ws, fam, subskill=True)
     except Exception as exc:  # noqa: BLE001 — the write face fails open
         _warn_fail_open("playbook_distill", exc)
         return None
@@ -836,7 +1196,37 @@ def playbook_distill_face(ws: Path, family: str | None) -> dict | None:
         print(f"[kunglao-agent] eval_loop: playbook_distill family={fam} "
               f"applied ops={len(summary.get('patch') or [])}",
               file=sys.stderr)
+    sub = summary.get("subskill") or {}
+    if sub.get("applied"):
+        print(f"[kunglao-agent] eval_loop: subskill_distill family={fam} "
+              f"applied ops={len(sub.get('patch') or [])}",
+              file=sys.stderr)
+        _emit_subskill_row(ws, fam, sub)
     return summary
+
+
+def _emit_subskill_row(ws: Path, family: str, sub: dict) -> None:
+    """Card C: ONE telemetry audit row when the sub-skill funnel ADMITS
+    content (the registered stamp ``rollout-subskill-distill/1`` in the
+    workspace telemetry family — pre-seeded in
+    consolidated_ledger.NATIVE_SCHEMAS so a dead face reads 0, never
+    absent; the orphan-resolution precedent). The row carries the
+    family, the admitted ops, the observation count behind the
+    admission, and the sub-skill version token. Fail-open: a ledger
+    fault is one rate-limited warn, never a run break."""
+    try:
+        from rlvr import consolidated_ledger  # noqa: PLC0415 — lazy leaf
+        from rlvr.subskill_store import SCHEMA as ss_schema
+        consolidated_ledger.append(ws, "telemetry", {
+            "schema": ss_schema,
+            "family": family,
+            "ops": len(sub.get("patch") or []),
+            "observations": sub.get("observations"),
+            "version": subskill_store.version(family),
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        })
+    except Exception as exc:  # noqa: BLE001 — the audit row fails open
+        _warn_fail_open("subskill_distill_row", exc)
 
 
 # ------------------------------------------------------- factor settle (I4)
@@ -845,7 +1235,7 @@ def settle_factor_sample(workspace: Path) -> bool:
     end — THROUGH THE SHARED CADENCE GATE (issue 380 P3-7: this used to call
     mission_ledger.value_m() directly, an un-gated second sampler
     distorting the d_slope windows; it now calls mission_ledger.settle(),
-    the same gate the heartbeat cockpit's _mission_history_due uses).
+    the shared mission_ledger.history_due gate).
 
     Diagnosis (exp4, all 7 units): dispatch signals landed in
     runs/signals.jsonl (3-10 rows) but the mission-ledger history's last
@@ -950,7 +1340,60 @@ def init_workspace(task_dir: Path, work_root: Path,
         raise RuntimeError(
             f"kunglao-init failed rc={proc.returncode} for {task_dir.name}: "
             f"{(proc.stderr or proc.stdout or '')[-1500:]}")
+    _seed_ws_store(ws)
     return ws
+
+
+#: eval arm isolation faces (learning stores are workspace-local, so an
+#: eval matrix seeds/exports the workspace's OWN store instead of
+#: pointing an env override at an external dir — the env override
+#: outside the workspace would be refused by the store resolver):
+#: KUNGLAO_EVAL_SEED_STORE names a dir whose
+#: knowledge-store.jsonl is COPIED INTO the fresh workspace's store at
+#: init (the warm arm's starting state); KUNGLAO_EVAL_STORE_EXPORT
+#: names a dir the workspace's store file is copied back to at run end
+#: (the per-arm accumulating scope). Both are eval-only staging faces:
+#: the run reads/writes only its workspace's store.
+SEED_STORE_ENV = "KUNGLAO_EVAL_SEED_STORE"
+EXPORT_STORE_ENV = "KUNGLAO_EVAL_STORE_EXPORT"
+WS_STORE_FILE = Path("runs") / "posterior" / "knowledge-store.jsonl"
+
+
+def _seed_ws_store(ws: Path) -> None:
+    """Copy the declared seed store INTO the fresh workspace's own store
+    (the warm arm). Fail-open with a loud stderr note: a broken seed
+    must never kill a staged run — the arm then simply starts cold."""
+    import runtime_switches  # noqa: PLC0415 — declared-switch read face
+    src_root = runtime_switches.get_str(SEED_STORE_ENV).strip()
+    if not src_root:
+        return
+    src = Path(src_root) / "knowledge-store.jsonl"
+    dst = ws / WS_STORE_FILE
+    try:
+        if src.is_file():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+    except OSError as exc:
+        print(f"[eval_loop_runner] store seed failed: {exc}", flush=True)
+
+
+def export_ws_store(ws: Path) -> None:
+    """Copy the workspace's store file OUT to the declared export dir
+    (the per-arm accumulating scope — the next cell seeds from it).
+    Fail-open with a loud stderr note: an export failure loses only the
+    accumulation, never the run's own learning."""
+    import runtime_switches  # noqa: PLC0415 — declared-switch read face
+    dst_root = runtime_switches.get_str(EXPORT_STORE_ENV).strip()
+    if not dst_root:
+        return
+    src = Path(ws) / WS_STORE_FILE
+    dst = Path(dst_root) / "knowledge-store.jsonl"
+    try:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if src.is_file():
+            shutil.copy2(src, dst)
+    except OSError as exc:
+        print(f"[eval_loop_runner] store export failed: {exc}", flush=True)
 
 
 def init_cc_default_workspace(task_dir: Path,
@@ -1444,6 +1887,7 @@ def build_loop_prompt(task_dir: Path, task: dict, deliverable_rel: str,
         extras.append(playbook_block)
     if plan_block:
         extras.append(plan_block)
+    extras.append(chain_contract_block())
     if include_t1_direct:
         extras.append(T1_DIRECT_LINE)
     opening = (
@@ -1975,7 +2419,8 @@ def _row_leak_marker(row: dict, ws: Path, task_name: str) -> None:
     ORACLE_LEAK failure — the checker's verdict is NEVER rewritten (the
     marker, not a rewrite, disqualifies the row for the capability
     read)."""
-    grading_root = os.environ.get(ENV_GRADING_ROOT)
+    import runtime_switches  # noqa: PLC0415 — lazy leaf import
+    grading_root = runtime_switches.get_str(ENV_GRADING_ROOT) or None
     if not grading_root:
         return
     leak = leak_scan(ws, grading_root)
@@ -2243,6 +2688,8 @@ def run_loop_task(task_ref: str, out: Path, *, budget_usd: float
         # FAIL standing: SKIP must stay harness-only per the accounting
         # ruling, and the attempt still ended on a failing deliverable
 
+    res = _chain_contract_guard(res, ws, arm)
+
     _record_experience(ws, "terminal")  # 396 recording (fail-open)
 
     # #523 closure: the harness-failure classifier + the governance split
@@ -2342,6 +2789,7 @@ def run_loop_task(task_ref: str, out: Path, *, budget_usd: float
     print(f"VERDICT {tdir.name} {res['verdict']} "
           f"(loop: {status}, decision={metrics['decision']}"
           f"{', gap_redo' if gap_redo['ran'] else ''})")
+    export_ws_store(ws)
     return row
 
 

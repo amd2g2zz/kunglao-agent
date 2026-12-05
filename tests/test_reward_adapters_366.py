@@ -35,8 +35,8 @@ def _load(mod_name: str, file_name: str):
 
 
 rag = _load("rollup_366_under_test", "rollup.py")
-import rollout_ledger as rl  # noqa: E402
-import reward_settlement as rs  # noqa: E402
+from rlvr import ledger as rl  # noqa: E402
+from rlvr import reward as rs  # noqa: E402
 
 
 def _write_register(ws: Path, claims: list[dict]) -> None:
@@ -66,8 +66,14 @@ def _proven_workspace(tmp_path: Path, cid: str = "C-101") -> tuple[Path, Path]:
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "runs").mkdir()
+    # the curation floor: a lesson promotes with two independent
+    # observations — the sibling claim shares the signature
     _write_register(ws, [{"id": cid, "status": "PROVEN",
-                          "answers_question": "q1"}])
+                          "answers_question": "q1",
+                          "statement": "shared topic"},
+                         {"id": cid + "b", "status": "PROVEN",
+                          "answers_question": "q1",
+                          "statement": "shared topic"}])
     (ws / "task_spec.yaml").write_text(
         "primary_questions:\n  - q1: family\n", encoding="utf-8")
     (ws / "runs" / "oracle-status.json").write_text(json.dumps({
@@ -75,6 +81,7 @@ def _proven_workspace(tmp_path: Path, cid: str = "C-101") -> tuple[Path, Path]:
         "cases": {"case-a": {"status": "pass", "pending_entries": 0}},
     }), encoding="utf-8")
     _write_analysis(ws, cid, outcome="PROVEN")
+    _write_analysis(ws, cid + "b", outcome="PROVEN")
     lib = tmp_path / "lib"
     lib.mkdir()
     return ws, lib

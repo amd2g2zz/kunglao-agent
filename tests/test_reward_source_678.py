@@ -46,7 +46,7 @@ SCRIPTS = ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-import rollout_ledger as rl  # noqa: E402
+from rlvr import ledger as rl  # noqa: E402
 import scalar_settlement as ss  # noqa: E402
 from hypothesis_store import Hypothesis, HypothesisStore  # noqa: E402
 from rlvr import incremental_reward as ir  # noqa: E402
@@ -175,11 +175,8 @@ def test_cited_ids_producer_marks_deliverable_refs(tmp_path):
 
 # ---------- 3. D-678.4b: the verification citation leg ----------------------
 
-def test_redteam_facts_cited_by_deliverable_earn_full_credit(tmp_path):
-    """Verification facts (answers_question=None — red-team confirmations
-    answer no primary question) settle FULL when a deliverable cites
-    them, not the TRACE 0.01 that fed 0.99 failure mass against
-    successes."""
+def test_redteam_fact_mention_without_use_remains_trace(tmp_path):
+    """An incidental mention of a verification fact remains trace-only."""
     ws = _ws(tmp_path)
     _grammar_fact(ws, "F400", "PROVEN", creator="tr-rt-1")
     (ws / "notes").mkdir(exist_ok=True)
@@ -190,9 +187,9 @@ def test_redteam_facts_cited_by_deliverable_earn_full_credit(tmp_path):
         [{"dispatch_id": "tr-rt-1", "round": 1}],
         ss.fact_artifacts(ws), [])
     row = doc["rows"][0]
-    assert row["credited"] == ["F400-fact"]
-    assert row["demoted"] == []
-    assert row["r"] == ss.ROUND_CREDIT_FULL
+    assert row["credited"] == []
+    assert row["demoted"] == [{"id": "F400-fact", "reason": "uncited_verified"}]
+    assert row["r"] == ss.TRACE_CANONICAL
 
 
 # ---------- 4. the live settlement banks nonzero ----------------------------
@@ -219,10 +216,16 @@ def test_settlement_with_credited_fact_banks_nonzero_r(tmp_path):
 
 def _q_row(sig: str, fam: str, credit, source="settlement") -> dict:
     # #804 regen: keyed shape (the fold banks arm_key-carrying rows only)
-    return {"schema": q_cells.OBS_SCHEMA, "ts": "2026-10-14T00:00:00Z",
-            "source": source, "signature_hash": sig, "method_family": fam,
-            "claim": None, "agent": None, "credit": credit,
-            "arm_key": f"{fam}|facts_snapshot|none|0"}
+    # #799/#1105: seeded rows ride the LIVE seal face — on an armed host
+    # the fold refuses unsealed rows as forged, so every seeded row is
+    # sealed exactly like the production writers seal theirs (unarmed
+    # hosts: sign_row returns the row unchanged, the pin is identical).
+    from rlvr import learning_seal as _seal  # noqa: PLC0415
+    return _seal.sign_row({
+        "schema": q_cells.OBS_SCHEMA, "ts": "2026-10-14T00:00:00Z",
+        "source": source, "signature_hash": sig, "method_family": fam,
+        "claim": None, "agent": None, "credit": credit,
+        "arm_key": f"{fam}|facts_snapshot|none|0"})
 
 
 def test_trace_credit_does_not_bank_as_failure_mass(tmp_path):
@@ -366,19 +369,34 @@ def test_phi_draft_and_junk_tiers(tmp_path):
 
 
 def test_transition_row_carries_phi_delta_and_claim_ref(tmp_path):
-    """The transition row gains the EXPLICIT phi_delta column (the
-    #548 tiebreaker raw material was previously only derivable by
-    subtraction) plus claim_ref/action_key provenance from the launch
-    stash."""
+    """The transition row's phi_delta/claim_ref/action_key provenance
+    shape. #1105 FROZEN: the write face refuses — the shape contract is
+    pinned through a row seeded via the alive ledger face (the frozen
+    body that stamps it is preserved verbatim; the read face surfaces
+    history)."""
     ws = _ws(tmp_path)
     ir.record_launch(ws, "C-777", action_key="dyn-trace", phi=0.2)
-    row = ir.append_transition(ws, "C-777", "DISPATCHED", r_settle=1.0)
-    assert row is not None
-    assert row["phi_before"] == 0.2
-    assert row["s_prime_phi"] == 0.0  # no faces: honest-absence 0.0
-    assert row["phi_delta"] == round(0.0 - 0.2, 6)
-    assert row["claim_ref"] == "C-777"
-    assert row["action_key"] == "dyn-trace"
+    assert ir.append_transition(
+        ws, "C-777", "DISPATCHED", r_settle=1.0) is None
+    from rlvr import consolidated_ledger as _cl
+    from rlvr import learning_seal as _seal
+    row = _seal.sign_row({
+        "schema": ir.TRANSITION_SCHEMA, "ts": "2026-01-01T00:00:00Z",
+        "dispatch_id": "C-777", "action_type": "dispatch",
+        "s": "", "a": "dyn-trace",
+        "o": {"status": "DISPATCHED", "class": "", "facts": 0},
+        "s_prime_phi": 0.0, "phi_before": 0.2,
+        "phi_regime": "phi-tree/1", "phi_delta": round(0.0 - 0.2, 6),
+        "claim_ref": "C-777", "action_key": "dyn-trace",
+        "r_incr": 0.0, "r_settle": 1.0, "done": False,
+    })
+    assert _cl.append(ws, "experience", row)
+    rows = ir.read_transitions(ws)
+    assert rows[-1]["phi_before"] == 0.2
+    assert rows[-1]["s_prime_phi"] == 0.0  # no faces: honest-absence 0.0
+    assert rows[-1]["phi_delta"] == round(0.0 - 0.2, 6)
+    assert rows[-1]["claim_ref"] == "C-777"
+    assert rows[-1]["action_key"] == "dyn-trace"
 
 
 # ---------- 7. T5: the oracle arm ------------------------------------------

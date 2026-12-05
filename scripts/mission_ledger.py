@@ -358,8 +358,8 @@ def _round_index_safe(ws) -> int:
 
 
 def _cost_tokens_safe(ws) -> float:
-    """Cumulative token spend (runs/cost_events.jsonl, tuition_curve single
-    source). Fail-open to 0.0."""
+    """Cumulative token spend (the settlement family's cost-event rows,
+    tuition_curve single source). Fail-open to 0.0."""
     try:
         from tuition_curve import cost_state
         return float(cost_state(Path(ws))["spent"])
@@ -387,7 +387,7 @@ def factor_vector(ws, v_norm: float, pqs: list[dict]) -> dict:
                          cursor (machine-independent, no wall clock); toss
                          is DERIVED (a dispatch whose claim never sees a
                          later deliver row — delivery not yet reconciled);
-      cost_tokens      — cumulative spend (cost_events.jsonl);
+      cost_tokens      — cumulative spend (cost-event rows);
       cost_rounds      — 1 (the unit semantic: one value_m call = one round);
       signals_rows     — the stream cursor at sample time (additive
                          bookkeeping for the next window).
@@ -560,8 +560,8 @@ def value_m(ws, now=None) -> dict:
 
 
 # ------------------------------------------------------ issue 380 P3: settle API
-# The V_m cadence gate LIVES HERE now (was heartbeat_tick's private
-# _mission_history_due) so every host that samples the mission history —
+# The V_m cadence gate LIVES HERE now (was the retired tick face's
+# value_m) so every host that samples the mission history —
 # the heartbeat cockpit block AND the eval runner's session-end settle —
 # shares ONE cadence semantic instead of growing a second un-gated
 # sampler (the issue 380 P3-7 finding: settle_factor_sample called value_m()

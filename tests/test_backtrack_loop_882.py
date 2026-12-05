@@ -13,7 +13,7 @@ Sections (TDD order):
      terminal transition writes runs/<ts>-retro-<claim>.md (trace subgraph
      replay) and bumps the backlog lag; PROVEN-without-PQ-movement is
      flagged (fake-success early exposure).
-  3. policy retro (touchpoint 3, heartbeat_tick face): gated by every-N-
+  3. policy retro (touchpoint 3, advisory face): gated by every-N-
      settlements / mission stall / plan_review ritual; the agenda carries
      data items (window metrics, drift report, DECIDE output, PROPOSAL
      lines); kunglao-decide is invoked (revive); hypothesis seeds are filed
@@ -287,7 +287,7 @@ class TestSettlementRetro:
 
 
 # ==========================================================================
-# 3. policy retro (heartbeat_tick face)
+# 3. policy retro (advisory face)
 # ==========================================================================
 
 class TestPolicyGate:
@@ -408,19 +408,6 @@ class TestPolicyRetro:
                          detail=json.dumps({"verdict": "adjust"}))
         assert bl.pending_proposals(ws) == 0
 
-    def test_tick_carries_backtrack_face(self, tmp_path: Path) -> None:
-        """Touchpoint 3 proof: real heartbeat_tick runs the policy gate
-        (advisory) and the tick report records it."""
-        ws = _ws(tmp_path)
-        r = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "heartbeat_tick.py"), str(ws)],
-            capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=300)
-        report = json.loads((ws / "runs" / ".heartbeat-tick.json")
-                            .read_text(encoding="utf-8"))
-        assert "backtrack" in report, (
-            f"tick must record the backtrack step; rc={r.returncode} "
-            f"stderr={r.stderr[-300:]}")
 
 
 # ==========================================================================
@@ -461,7 +448,7 @@ class TestCockpitTrio:
     def test_probe_unattributed_rate_faults(self, tmp_path: Path) -> None:
         import statusline_snapshot as sls
         ws = _ws(tmp_path)
-        kunglao_log.emit(ws, "heartbeat_tick", "converge")  # no trace_id
+        kunglao_log.emit(ws, "orchestrator", "converge")  # no trace_id
         entry = {"id": "unattributed_rate", "dimension": "moving",
                  "threshold": sls.UNATTRIBUTED_RATE_WARN,
                  "severity": "WARN", "short_code": "[stall]"}
