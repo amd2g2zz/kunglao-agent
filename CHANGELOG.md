@@ -40,6 +40,13 @@ ships in the GitHub Release notes.
   gate's instrument, the judge capped bonus (extra credit only for
   new, directed progress), and the HUD statusline + TUI chain
   dashboard.
+- **Chain-level decisions (#1130)**: the loop's decision product is one rollout
+  chain (claim + method family + `prior_chains` evidence, the family
+  drawn by the experience sampler); dispatch is the chain's first step,
+  not the decision itself. The Stop gate refuses completion until a
+  complete, settled chain exists (terminal + at least one step + a
+  settled `round_credit`, or a censored terminal), and every chain row
+  carries the #799 learning seal so a hand-written row is not evidence.
 - **The consolidated ledger (#1004)**: the settlement, telemetry, and
   knowledge families moved onto the consolidated registry; the #420
   adapter shims retired with the legacy surfaces.
@@ -63,7 +70,9 @@ ships in the GitHub Release notes.
   heartbeat ruling is superseded by the event-wakeup topology as the
   only monitoring face — the MDP-step loop replaces heartbeat-driven
   polling; the mechanism pass rides settle beats gated behind
-  `KUNGLAO_MECH_PASS_ON_BEAT` (default off, budget pending).
+  `KUNGLAO_MECH_PASS_ON_BEAT` (default ON — the registered mechanisms
+  are production behavior; a harness may set an exact 0 to opt out of
+  the subprocess cost).
 - **The third capacity tier (#1133)**: CircleCI Smarter Testing —
   `circleci testsuite run` replaces the raw integration step with
   4-node timing-based splitting, failed-only reruns, test uploads, and
