@@ -792,6 +792,28 @@ def test_production_terminal_requires_an_executed_chain(tmp_path):
     pt._require_chain_contract(ws)  # complete chain -> no raise
 
 
+def test_unsealed_chain_rows_are_not_evidence(tmp_path, monkeypatch):
+    """The ledger is agent-writable: with the seal armed, a raw
+    hand-appended row is not a chain — only sealed rows read back."""
+    from rlvr import learning_seal as seal
+    keyfile = tmp_path / "learning.key"
+    seal.provision(keyfile)
+    monkeypatch.setattr(seal, "KEY_PATH", keyfile)
+    monkeypatch.setitem(seal._ANCHOR, "build", None)
+    ws = _bare_ws(tmp_path)
+    raw = {"schema": "rollout-chain/1", "chain_id": "rl-9",
+           "ts": "2026-12-04T00:00:00Z", "status": "open",
+           "claim": "C-001", "family": "forged",
+           "action": "dispatch"}
+    (ws / "runs" / "rollout-chains.jsonl").write_text(
+        json.dumps(raw) + "\n", encoding="utf-8")
+    assert rc.chains(ws) == []
+    rc.open(ws, claim="C-001", method_family="aes-kdf",
+            action="dispatch", params=None, dispatch_id="d-1",
+            agent="kunglao-worker")
+    assert [c["chain_id"] for c in rc.chains(ws)] == ["rl-1"]
+
+
 def test_enforce_chain_contract_leaves_harness_skips_alone(tmp_path):
     """A harness SKIP (sandbox/init refusal) is not a measurement; the
     chain contract must not rewrite it into FAIL."""

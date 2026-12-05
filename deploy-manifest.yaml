@@ -1627,7 +1627,7 @@ files:
   - src: scripts/rlvr/rollout_chain.py
     dest: .claude/scripts/rlvr/rollout_chain.py
     kind: scaffold
-    sha256: 3b2bcaaf7ee99fe16cdb819cfbf5516a2b5311d4d757ea217d34fe75412ff7b9
+    sha256: ce46e176c4efd496102876df33b72840c06397ad9e1e411e706b1931e0cb44f6
   - src: scripts/rlvr/rollout_timer.py
     dest: .claude/scripts/rlvr/rollout_timer.py
     kind: scaffold
@@ -1727,11 +1727,11 @@ files:
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
-    sha256: f992e4956574ab2f3636b5e62a3d2fb89252b3b62babc438fa8499b601aee4af
+    sha256: 1eb968de3d90741d9cdb0a37b82d3ee76f4df4ba4fc26aba9caf04110ea234d2
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 4090ace61768064fc7ccab6d276dd400752163c5b71460d76f300a7f869fbb1d
+    sha256: 613b18092d49078c0eb682e691d01e058e3e765de3d0363b5e4dbc36ac0130d1
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold

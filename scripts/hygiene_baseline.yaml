@@ -452,6 +452,8 @@ files:
     r1: 5
   scripts/rlvr/reward_signal.py:
     r1: 1
+  scripts/rlvr/rollout_chain.py:
+    r1: 2
   scripts/rlvr/scalar.py:
     r1: 5
   scripts/rlvr/settlement_scorer.py:

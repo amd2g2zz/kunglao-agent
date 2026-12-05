@@ -56,6 +56,7 @@ from kunglao_log import warn  # canonical warn: ONE implementation
 from pathlib import Path
 
 from rlvr import consolidated_ledger as _cl
+from rlvr import learning_seal as _seal  # #799: the row seal
 
 SCHEMA = "rollout-chain/1"
 FAMILY = "chains"
@@ -91,8 +92,12 @@ def _clean(value, field: str) -> str | None:
 
 
 def _rows(ws) -> list[dict]:
-    """Every chain row, oldest first (file order). Dirty/absent -> []."""
-    return _cl.read(ws, FAMILY)
+    """Every TRUSTED chain row, oldest first (file order). The ledger is
+    agent-writable, so only #799-sealed rows are chains at all: an
+    unsealed or tampered row is not evidence (armed: dropped; unarmed:
+    the store's own notice face owns the posture). Dirty/absent -> []."""
+    return _seal.trusted_rows(_cl.read(ws, FAMILY),
+                              op="rlvr.rollout_chain")
 
 
 def _open_rows(ws) -> list[dict]:
@@ -147,7 +152,7 @@ def open(ws, claim, method_family, action, params,
                      "status": STATUS_OPEN}
         if plan is not None:
             row["plan"] = plan
-        if _cl.append(ws, FAMILY, row):
+        if _cl.append(ws, FAMILY, _seal.sign_row(row)):
             return {"appended": True, "chain_id": chain_id,
                     "reason": None}
         return {"appended": False, "chain_id": None,
@@ -194,7 +199,7 @@ def append_step(ws, chain_id, step) -> bool:
                 "ordinal": sum(1 for r in _rows(ws)
                                if r.get("chain_id") == cid
                                and r.get("status") == STATUS_STEP) + 1}
-        return _cl.append(ws, FAMILY, line)
+        return _cl.append(ws, FAMILY, _seal.sign_row(line))
     except Exception as exc:  # noqa: BLE001 — fail-open telemetry
         warn("rlvr.rollout_chain.append_step",
              f"{type(exc).__name__}: {exc}")
@@ -235,7 +240,7 @@ def close(ws, chain_id, terminal, *, learned_ref=None, ts=None) -> bool:
         learned = _clean(learned_ref, "learned_ref")
         if learned:
             row["learned_ref"] = learned
-        ok = _cl.append(ws, FAMILY, row)
+        ok = _cl.append(ws, FAMILY, _seal.sign_row(row))
         if ok:
             try:  # the planner response face consumes this event
                 import event_loop
