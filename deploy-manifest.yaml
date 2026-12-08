@@ -555,7 +555,7 @@ files:
   - src: scripts/event_loop.py
     dest: .claude/scripts/event_loop.py
     kind: scaffold
-    sha256: 4899fd876c481a5ad41502dbd08fb871351b0854236591fba493d061a2ba1f3b
+    sha256: b93d189fcb58a4fe55b6467520579eca636970b3679887b76bc8e71c474b4c66
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
@@ -1147,7 +1147,7 @@ files:
   - src: scripts/settle_round_credit.py
     dest: .claude/scripts/settle_round_credit.py
     kind: scaffold
-    sha256: 99ebae2043ca516791673b90e3480ce192e313b32d86bebbc1d5495b69ac88ed
+    sha256: 07e5b470cc6c74bb788fd6ac972ec874a5784c5a7f0ce325bb246e8402e08df6
   - src: scripts/shell_defaults.py
     dest: .claude/scripts/shell_defaults.py
     kind: scaffold
@@ -1627,7 +1627,11 @@ files:
   - src: scripts/rlvr/rollout_chain.py
     dest: .claude/scripts/rlvr/rollout_chain.py
     kind: scaffold
-    sha256: c15c2dfdc7bff880b5f3c31e95f6faa498e72509f31752871d8ac40418d25a84
+    sha256: bbced4d3b054040d2c2563fea515764ca438404c0412c727a2ce7aa997e8a872
+  - src: scripts/rlvr/rollout_relay.py
+    dest: .claude/scripts/rlvr/rollout_relay.py
+    kind: scaffold
+    sha256: 409a9f5a6b79841505b59d81bcff9738ca5afd90ff84ff89567f1d25e00d5c92
   - src: scripts/rlvr/rollout_timer.py
     dest: .claude/scripts/rlvr/rollout_timer.py
     kind: scaffold

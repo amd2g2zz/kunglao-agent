@@ -299,6 +299,23 @@ def mark_pending_consumed(ws, claim, dispatch_id) -> bool:
 
 # ------------------------------------------------------------ the mint
 
+def _relay_open_face(ws, chain_id, claim, family, decision_id) -> None:
+    """chain-decision-execution-binding 7.1: opening a chain opens its
+    relay — the continuation
+    record at ``runs/rollouts/<chain id>.json`` (schema
+    ``rollout-relay/1``) holding the chain's segment handoffs. Fail-open:
+    the relay's own faces never raise; this cage converts even an
+    import/cycle failure into ONE canonical warn — never a broken
+    mint."""
+    try:
+        from rlvr import rollout_relay  # noqa: PLC0415 — lazy (sibling)
+        rollout_relay.open_relay(ws, chain_id, claim=claim,
+                                 family=family, decision_id=decision_id)
+    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+        warn("rlvr.rollout_chain.relay_open",
+             f"{chain_id}: {type(exc).__name__}: {exc}")
+
+
 def open(ws, claim, method_family, action, params,
          dispatch_id, agent, plan=None, ts=None,
          decision_id=None) -> dict:
@@ -349,6 +366,12 @@ def open(ws, claim, method_family, action, params,
         if plan is not None:
             row["plan"] = plan
         if _cl.append(ws, FAMILY, _seal.sign_row(row)):
+            # chain-decision-execution-binding 7.1: opening a chain
+            # opens its relay (the
+            # continuation record keyed by the chain id). Fail-open
+            # inside — never a broken mint.
+            _relay_open_face(ws, chain_id, claim=c_claim,
+                             family=c_family, decision_id=c_dec)
             return {"appended": True, "chain_id": chain_id,
                     "reason": None}
         return {"appended": False, "chain_id": None,
