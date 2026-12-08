@@ -1743,7 +1743,7 @@ files:
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: cea6b3e9402bdc6ee4e59277116b344362fc0cd623949a763ddc410bd87126ca
+    sha256: 024ae4c6158c3590a7cf09dacc780088f12731cd1b9adc5db410c740858f535e
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
@@ -1931,7 +1931,7 @@ files:
   - src: references/orchestration/failure-modes/failure-modes.md
     dest: .claude/references/orchestration/failure-modes/failure-modes.md
     kind: asset
-    sha256: adc0442e9a6db1f6e7a88e2414a9eb1563f2853f65988a4f1abc2d1153022475
+    sha256: 89822df6c4f9e7fbb011c88ac96bc3597d3483da8c54e3015c6b6a5f90cc6b88
   - src: references/orchestration/malware-phase-routing.md
     dest: .claude/references/orchestration/malware-phase-routing.md
     kind: asset

@@ -4,7 +4,7 @@ The 18 failure modes are split into 3 domain files (progressive disclosure):
 
 | Domain | F-rows | File |
 |---|---|---|
-| Lifecycle (dispatch / heartbeat / stage agents) | F1-F6 | [`failure-modes-lifecycle.md`](failure-modes-lifecycle.md) |
+| Lifecycle (dispatch / heartbeat / single worker / playbook) | F1-F6 | [`failure-modes-lifecycle.md`](failure-modes-lifecycle.md) |
 | Monitoring (worker help / self-doubt / state discipline) | F7-F13 | [`failure-modes-monitoring.md`](failure-modes-monitoring.md) |
 | State (plan-files / blockers / drift) | F14-F18 | [`failure-modes-state.md`](failure-modes-state.md) |
 
