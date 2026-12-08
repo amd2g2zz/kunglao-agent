@@ -527,6 +527,68 @@ def test_mdp_step_produces_a_chain_decision(tmp_path):
     assert len(rows) == 1
 
 
+def test_chain_decision_persisted_before_the_dispatch_step(tmp_path):
+    """The decision's only hand-off to execution: the pending record is
+    on disk with its decision_id, claim, family, prior chains and the
+    task-open signature BEFORE the dispatch executor is invoked."""
+    ws = _decision_ws(tmp_path)
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+    seen: dict = {}
+
+    def executor(w, action, s):
+        p = Path(w) / "runs" / ".chain-decisions" / "pending-C-002.json"
+        seen["action"] = action
+        seen["exists_at_dispatch"] = p.is_file()
+        seen["doc"] = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
+
+    assert event_loop.decide_chain(ws, st, {"dispatch": executor}) is True
+    assert seen["action"] == "dispatch"
+    assert seen["exists_at_dispatch"] is True, (
+        "the pending decision must be persisted before the dispatch step")
+    doc = seen["doc"]
+    assert doc["schema"] == "chain-decision-pending/1"
+    assert doc["claim"] == "C-002"
+    assert doc["family"] in ("static-decompile", "dynamic-trace")
+    assert doc["prior_chains"] == []
+    assert doc["decision_id"].startswith("cd-")
+    assert doc["consumed_by"] is None
+    from rlvr import q_cells
+    assert doc["signature"] == q_cells.task_open_signature(ws)
+
+
+def test_chain_decision_draws_at_the_task_open_signature(tmp_path, monkeypatch):
+    """The decision samples at the task-open frozen anchor — the cell the
+    learning bank keys — never a fresh state snapshot hash."""
+    ws = _decision_ws(tmp_path)
+    from rlvr import key_freeze
+    from rlvr import state as ssig
+    anchor = key_freeze.task_signature(ws)
+    assert anchor
+    # drift the state AFTER the task opened: a fresh snapshot hash moves,
+    # the frozen anchor does not
+    (ws / "facts").mkdir(exist_ok=True)
+    (ws / "facts" / "F001.md").write_text("# F001\nstatus: DRAFT\n",
+                                          encoding="utf-8")
+    fresh = ssig.signature_hash(ssig.snapshot(ws))
+    assert fresh != anchor
+    seen: dict = {}
+    from rlvr.strategy_store import PosteriorStrategyStore
+
+    def fake_sample(self, fingerprint, arm_context=None):
+        seen["fp"] = fingerprint
+        return {"family": "static-decompile", "prior_source": "store"}
+
+    monkeypatch.setattr(PosteriorStrategyStore, "method_sample", fake_sample)
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+    plan = event_loop.chain_decision(ws, st)
+    assert plan is not None
+    assert seen["fp"] == anchor
+    assert seen["fp"] != fresh
+    assert plan["signature"] == anchor
+
+
 # ------------------------------------------------------- the tick gate
 
 def test_tick_gate_armed_passes(tmp_path):

@@ -871,3 +871,84 @@ def test_chain_contract_block_is_a_mandatory_prompt_section():
     prompt = lr.build_loop_prompt(
         Path("."), task, "runs/deliverables/x", include_t1_direct=False)
     assert "CHAIN_CONTRACT (MANDATORY" in prompt
+
+
+# ------------------------------------------------ pending chain decisions
+
+def test_pending_write_is_one_record_per_claim_newest_wins(tmp_path):
+    """The pending store keeps ONE record per claim: the second write
+    replaces the first atomically, carrying the superseded decision id."""
+    ws = _bare_ws(tmp_path)
+    first = rc.write_pending(ws, decision_id="dec-1", claim="C-001",
+                             family="aes-kdf", prior_chains=[],
+                             signature="sig-1")
+    assert first["written"] is True and first["superseded"] is None
+    second = rc.write_pending(ws, decision_id="dec-2", claim="C-001",
+                              family="strings-first", prior_chains=[],
+                              signature="sig-2")
+    assert second["written"] is True
+    assert second["superseded"] == "dec-1"
+    path = ws / "runs" / ".chain-decisions" / "pending-C-001.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    assert doc["schema"] == "chain-decision-pending/1"
+    assert doc["decision_id"] == "dec-2"
+    assert doc["claim"] == "C-001"
+    assert doc["family"] == "strings-first"
+    assert doc["signature"] == "sig-2"
+    assert doc["supersedes"] == "dec-1"
+    assert doc["consumed_by"] is None
+    assert rc.read_pending(ws, "C-001")["decision_id"] == "dec-2"
+
+
+def test_pending_refuses_invalid_input(tmp_path):
+    ws = _bare_ws(tmp_path)
+    out = rc.write_pending(ws, decision_id="", claim="C-001",
+                           family="aes-kdf")
+    assert out["written"] is False and out["reason"] == "invalid-input"
+    assert rc.read_pending(ws, "C-001") is None
+
+
+def test_pending_decision_expires_when_claim_not_dispatchable(tmp_path):
+    """A claim that left the open set expires its decision: the record is
+    marked stale in place and returns None (the dispatch falls through)."""
+    ws = _bare_ws(tmp_path)
+    rc.write_pending(ws, decision_id="dec-1", claim="C-001",
+                     family="aes-kdf", signature="sig-1")
+    _register(ws, [{"id": "C-001", "status": "PROVEN"}])
+    assert rc.pending_decision(ws, "C-001") is None
+    stored = rc.read_pending(ws, "C-001")
+    assert stored["stale"] is True
+    assert stored["stale_reason"] == "claim-not-dispatchable"
+    assert stored["consumed_by"] is None
+
+
+def test_pending_decision_is_consumed_once(tmp_path):
+    """One-shot consumption: after the dispatch marks consumed_by, the
+    record is stale for every later dispatch."""
+    ws = _bare_ws(tmp_path)
+    rc.write_pending(ws, decision_id="dec-1", claim="C-001",
+                     family="aes-kdf", signature="sig-1")
+    assert rc.pending_decision(ws, "C-001")["decision_id"] == "dec-1"
+    assert rc.mark_pending_consumed(ws, "C-001", "d-1") is True
+    assert rc.pending_decision(ws, "C-001") is None
+    stored = rc.read_pending(ws, "C-001")
+    assert stored["consumed_by"] == "d-1"
+    assert stored["stale_reason"] == "consumed"
+    assert rc.mark_pending_consumed(ws, "C-001", "d-2") is False
+
+
+def test_pending_decision_expires_when_its_chain_is_terminal(tmp_path):
+    """A consumed decision whose chain reached terminal is expired with
+    the chain-terminal reason (never re-consumed)."""
+    ws = _bare_ws(tmp_path)
+    rc.write_pending(ws, decision_id="dec-1", claim="C-001",
+                     family="aes-kdf", signature="sig-1")
+    assert rc.mark_pending_consumed(ws, "C-001", "d-1") is True
+    opened = rc.open(ws, claim="C-001", method_family="aes-kdf",
+                     action="dispatch", params=None, dispatch_id="d-1",
+                     agent="w")
+    assert opened["appended"] is True
+    assert rc.close(ws, opened["chain_id"], "censored") is True
+    assert rc.pending_decision(ws, "C-001") is None
+    stored = rc.read_pending(ws, "C-001")
+    assert stored["stale_reason"] == "chain-terminal"

@@ -99,7 +99,7 @@ files:
   - src: hooks/worker_budget_sinks.py
     dest: .claude/hooks/worker_budget_sinks.py
     kind: hook
-    sha256: 149606ce610faa88daff135aa8b6fe86f34b59b7cb22f7beb645ed4738bb75da
+    sha256: 50af0779d1d782c809d0881a667e61e2468618ceb9a13a1b2f4ead5e34464f5e
   - src: hooks/worker_pulse.py
     dest: .claude/hooks/worker_pulse.py
     kind: hook
@@ -555,7 +555,7 @@ files:
   - src: scripts/event_loop.py
     dest: .claude/scripts/event_loop.py
     kind: scaffold
-    sha256: 5bd94a0ba46855be6fa6d93bab3df26a0b9b19e28f519c4af81bc68c82f2f30b
+    sha256: 4899fd876c481a5ad41502dbd08fb871351b0854236591fba493d061a2ba1f3b
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
@@ -1627,7 +1627,7 @@ files:
   - src: scripts/rlvr/rollout_chain.py
     dest: .claude/scripts/rlvr/rollout_chain.py
     kind: scaffold
-    sha256: ce46e176c4efd496102876df33b72840c06397ad9e1e411e706b1931e0cb44f6
+    sha256: 255c416545f3eaa76b2dcac74e9ddd74ee3ef23b45743ccd58361200f111c6c8
   - src: scripts/rlvr/rollout_timer.py
     dest: .claude/scripts/rlvr/rollout_timer.py
     kind: scaffold

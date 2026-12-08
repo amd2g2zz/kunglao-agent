@@ -1476,9 +1476,11 @@ def chain_decision(ws: Path | str, state: LoopState) -> dict | None:
     claim = _next_dispatchable_claim(ws)
     if not claim:
         return None
-    from rlvr.state import signature_hash, snapshot
+    from rlvr import q_cells
     from rlvr.strategy_store import PosteriorStrategyStore
-    state_fp = signature_hash(snapshot(ws))
+    # the decision reads the SAME cell the learning bank keys: the
+    # task-open frozen anchor, never a fresh state snapshot hash
+    state_fp = q_cells.task_open_signature(ws)
     receipt = PosteriorStrategyStore(Path(ws)).method_sample(state_fp)
     if receipt is None:
         receipt = _cold_start_receipt(ws, state_fp)
@@ -1486,10 +1488,39 @@ def chain_decision(ws: Path | str, state: LoopState) -> dict | None:
             receipt["prior_source"] = "cold_registry"
     if receipt is None:
         return None
-    return {"schema": CHAIN_DECISION_SCHEMA, "claim": claim,
+    return {"schema": CHAIN_DECISION_SCHEMA,
+            "decision_id": "cd-" + uuid.uuid4().hex[:12],
+            "claim": claim,
             "family": str(receipt.get("family") or ""),
             "prior_chains": _prior_chain_evidence(ws),
+            "signature": state_fp,
             "receipt": receipt}
+
+
+def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
+    """Write the pending decision record BEFORE the dispatch step — the
+    decision's only hand-off to execution (a newer decision for the same
+    claim supersedes it). A failed write refuses loudly: the decision
+    must not execute unbound. Supersession rides the existing warn face
+    (no new emit vocabulary)."""
+    from rlvr import rollout_chain
+    result = rollout_chain.write_pending(
+        ws, decision_id=str(plan.get("decision_id") or ""),
+        claim=str(plan.get("claim") or ""),
+        family=str(plan.get("family") or ""),
+        prior_chains=plan.get("prior_chains"),
+        signature=str(plan.get("signature") or ""))
+    if not result.get("written"):
+        raise RuntimeError(
+            f"chain decision {plan.get('decision_id')!r} could not be "
+            f"persisted ({result.get('reason')}) — refusing to dispatch "
+            "an unbound decision")
+    if result.get("superseded"):
+        import kunglao_log
+        kunglao_log.warn(
+            "event_loop.chain_decision",
+            f"{plan.get('claim')}: decision {plan.get('decision_id')} "
+            f"supersedes {result['superseded']}")
 
 
 def decide_chain(ws: Path | str, state: LoopState,
@@ -1505,6 +1536,7 @@ def decide_chain(ws: Path | str, state: LoopState,
                      action="chain_decision",
                      detail=json.dumps(plan, ensure_ascii=False,
                                        default=str)[:1200])
+    _persist_chain_decision(ws, plan)
     execute(ws, "dispatch", state, executors)
     return True
 

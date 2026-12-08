@@ -1069,10 +1069,71 @@ def _emit_sample_deviation(ws, cid, declared, view: dict,
           file=sys.stderr, flush=True)
 
 
+def _pending_chain_decision(ws, cid) -> dict | None:
+    """The pending chain decision that binds THIS dispatch's family
+    (chain-decision-execution-binding D2/D3). None = absent, expired or
+    already consumed — the legacy declared/sampled path stays
+    byte-identical. Fail-open: a store outage never blocks the gate."""
+    if not ws or not cid:
+        return None
+    try:
+        from rlvr import rollout_chain  # noqa: PLC0415 — lazy
+        return rollout_chain.pending_decision(ws, cid)
+    except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
+        warn('chain_decision.pending', f'{type(exc).__name__}: {exc}')
+        return None
+
+
+def _consume_pending_chain_decision(ws, cid, dispatch_id) -> bool:
+    """One-shot consumption stamp (``consumed_by``) after the decision's
+    family passed validation. Fail-open: telemetry never flips the gate."""
+    if not ws or not cid or not dispatch_id:
+        return False
+    try:
+        from rlvr import rollout_chain  # noqa: PLC0415 — lazy
+        return bool(rollout_chain.mark_pending_consumed(ws, cid, dispatch_id))
+    except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
+        warn('chain_decision.consume', f'{type(exc).__name__}: {exc}')
+        return False
+
+
+def _bind_pending_decision(ws, cid, declared):
+    """chain-decision-execution-binding D2: the pending decision leg.
+    Returns ``(decision_family, pending, conflict)`` — a live pending
+    decision's family IS the authoritative declared family (the code's
+    existing ``actual = declared or sampled`` rule makes it execute); a
+    conflict is the envelope declaring a different family (recorded as a
+    warn + the view's ``decision_conflict``, never an override — the
+    decision wins). An empty family means no live pending decision."""
+    pending = _pending_chain_decision(ws, cid)
+    decision_family = str(pending.get('family') or '') if pending else ''
+    conflict = bool(decision_family and declared
+                    and decision_family != declared)
+    if conflict:
+        warn('chain_decision.conflict',
+             f'{cid}: envelope declared {declared} but decision '
+             f'{pending.get("decision_id")} names {decision_family} — '
+             'the decision wins')
+    return decision_family, pending, conflict
+
+
+def _stamp_pending_view(view, pending, conflict, envelope_declared) -> dict:
+    """The binding's receipt on the reconciliation view: the decision id
+    and, on conflict, the envelope's family (the decision wins). The view
+    rides the dispatch observation row; no new telemetry word."""
+    if not pending:
+        return view
+    view = dict(view or {})
+    view['decision_id'] = str(pending.get('decision_id') or '')
+    if conflict:
+        view['decision_conflict'] = str(envelope_declared)
+    return view
+
+
 def _method_family_gate(paths: dict, prompt: str, cid: str | None,
                         row_agent: str, tier: int,
-                        tools: list) -> tuple[int | None, str | None,
-                                              dict | None]:
+                        tools: list, dispatch_id: str | None = None,
+                        ) -> tuple[int | None, str | None, dict | None]:
     """Resolve one method decision and enforce current dispatch eligibility.
 
     A supported draw can supply an omitted declaration. The draw and
@@ -1099,9 +1160,15 @@ def _method_family_gate(paths: dict, prompt: str, cid: str | None,
     except Exception:  # noqa: BLE001 — envelope parse is best-effort
         mf_meta = None
     declared = _mf432.declared_value(mf_meta, prompt)
+    envelope_declared = declared
+    decision_family, pending, conflict = _bind_pending_decision(
+        paths.get('workspace'), cid, declared)
+    if decision_family:
+        declared = decision_family
     view = _sample_reconciliation(paths.get('workspace'), declared,
                                   arm_meta=mf_meta)
     mf_value = view.get('actual_method_family') or declared
+    view = _stamp_pending_view(view, pending, conflict, envelope_declared)
     if not mf_value:
         return (None, None, None)
     # the ws threads the overlay admission path: a discovered arm
@@ -1114,6 +1181,11 @@ def _method_family_gate(paths: dict, prompt: str, cid: str | None,
     restriction = method_constraint_violation(paths.get('workspace'), mf_value)
     if restriction:
         return (_reject('methodfamily', restriction + '; sampler propensity cannot authorize it', paths, claim=cid), None, None)
+    # one-shot consumption ONLY after the family passed validation: a
+    # dispatch rejected above leaves the decision consumable.
+    if pending and _consume_pending_chain_decision(
+            paths.get('workspace'), cid, dispatch_id):
+        view['decision_consumed_by'] = str(dispatch_id)
     # A deviation from the draw is a recorded decision, never a gate:
     # the reconciliation view rides the usage row below and the
     # sample_deviation event carries the dispatch's own reason when it
@@ -1433,12 +1505,29 @@ def pre_check(payload: dict, paths: dict) -> int:
     _rt_rc = _read_targets_gate(paths, prompt, cid)
     if _rt_rc is not None:
         return _rt_rc
+    # #800 R2: the ONE dispatch id — minted at the approval point, it
+    # lands on the dispatch ledger (begin_dispatch), foreign-keys the
+    # q-cell pending row, and survives to settlement attribution
+    # (production 2026-10-21/22: rows were claim-alias keyed, the key
+    # NULL on 100% of settlement rows). Minted BEFORE the family gate so
+    # the pending chain decision's one-shot consumption (consumed_by)
+    # carries the same id. Fail-open telemetry.
+    _did800 = None
+    try:
+        from _path_hygiene import ensure_scripts_path as _esp8
+        _esp8()
+        import claims_store as _cstore8
+        _did800 = _cstore8.mint_dispatch_id()
+    except Exception as exc:  # noqa: BLE001 — telemetry face, never the verdict
+        print(f'[kunglao-agent] dispatch-id mint WARN (fail-open): '
+              f'{type(exc).__name__}: {exc}', file=sys.stderr)
     # #432 method-family vocabulary gate — the single validation
     # chokepoint (see _method_family_gate). Placed as the LAST validation
     # leg before the ALLOW-tail side effects: dispatches REJECTED by any
     # battery gate keep their pre-#432 faces byte-identical.
     mf_rc, mf_value, mf_view = _method_family_gate(paths, prompt, cid,
-                                                   row_agent, tier, tools)
+                                                   row_agent, tier, tools,
+                                                   dispatch_id=_did800)
     if mf_rc is not None:
         return mf_rc
     # issue 805: the battery's LIVENESS EVIDENCE — a full pass lands ONE
@@ -1481,15 +1570,6 @@ def pre_check(payload: dict, paths: dict) -> int:
     # q-cell pending row, and survives to settlement attribution
     # (production 2026-10-21/22: rows were claim-alias keyed, the key
     # NULL on 100% of settlement rows). Fail-open telemetry.
-    _did800 = None
-    try:
-        from _path_hygiene import ensure_scripts_path as _esp8
-        _esp8()
-        import claims_store as _cstore8
-        _did800 = _cstore8.mint_dispatch_id()
-    except Exception as exc:  # noqa: BLE001 — telemetry face, never the verdict
-        print(f'[kunglao-agent] dispatch-id mint WARN (fail-open): '
-              f'{type(exc).__name__}: {exc}', file=sys.stderr)
     deferred_observation = _stage_method_decision(
         payload, paths, claim=cid, agent=row_agent, dispatch_id=_did800,
         tier=tier, tools=tools, view=mf_view)
