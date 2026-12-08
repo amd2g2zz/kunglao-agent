@@ -907,7 +907,7 @@ files:
   - src: scripts/plan_drift_detector.py
     dest: .claude/scripts/plan_drift_detector.py
     kind: scaffold
-    sha256: 760826d8c07d2e7b29dcaba48530d1ee6219641eaf84971b3488f0f26acc2abc
+    sha256: 1e3b0dee7247b8db85a0bae5e9f855d94226ffc210a106ec2cb28e045cca3d47
   - src: scripts/plan_epistemics.py
     dest: .claude/scripts/plan_epistemics.py
     kind: scaffold
@@ -2659,7 +2659,7 @@ files:
   - src: skills/analysis/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/analysis/SKILL.md
     kind: asset
-    sha256: 901bff725879261318e5d868f597d530edc8c4b0b26a77c1538e6ee23a1c6b59
+    sha256: eab28a44d2501a1430424c21fae2c4fe96472de5686f36d0b38e2fb3dcd24ddc
   - src: skills/help/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/help/SKILL.md
     kind: asset
@@ -2671,7 +2671,7 @@ files:
   - src: skills/kunglao-agent/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/SKILL.md
     kind: asset
-    sha256: 1e508de75d41fe030ace13c36cd4b46743f67912172b93e4fda2e3dd36dbc821
+    sha256: 4e57d186fecc8b2f9e437d94ed7cb555ae28d32b3b91e458af9f1c812fe28561
   - src: skills/kunglao-agent/rules/kunglao-convergence-loop.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/rules/kunglao-convergence-loop.md
     kind: asset
