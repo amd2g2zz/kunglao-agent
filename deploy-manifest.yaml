@@ -1363,7 +1363,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: 088476f9fae6f30c4e803e979f7671d70c472e2469b51d11af6a5c2e6095dbf1
+    sha256: d805162b86b946a71c0ba374c4f025ab89220c39b05c8f1b1b50c7793721acad
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold
@@ -1660,6 +1660,10 @@ files:
     dest: .claude/scripts/rlvr/signal_guard.py
     kind: scaffold
     sha256: 2e6acba4e044c8eee160f949d07f3c3107982c1a63e4ae0581c51aaeeaa88369
+  - src: scripts/rlvr/skill_store.py
+    dest: .claude/scripts/rlvr/skill_store.py
+    kind: scaffold
+    sha256: da874918e9b816fe950e30dc02025a640074c13a79662970a7f4326e42e545d8
   - src: scripts/rlvr/source_reliability.py
     dest: .claude/scripts/rlvr/source_reliability.py
     kind: scaffold

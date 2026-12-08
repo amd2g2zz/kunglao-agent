@@ -93,6 +93,12 @@ scripts/rlvr/
 │                        #   mechanical patch gate (evidence-ref
 │                        #   existence vs ws, shape, budget), fail-closed
 │                        #   (unchanged playbook on any fault)
+├── skill_store.py      # the workspace skill store — candidate staging
+│                        #   (.claude/skill-staging), active skills
+│                        #   (.claude/skills), executable-cue promotion
+│                        #   gate plus the two-workspace evidence floor
+│                        #   read from the settled round-credit ledger,
+│                        #   evidence-triggered demotion with tombstones
 ├── pricing.py           # issue-760 pricing face — the unknown-set
 │                        #   projection (undecided PQs + open obstacles,
 │                        #   pure view over existing keys) + the
