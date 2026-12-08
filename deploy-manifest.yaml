@@ -2651,7 +2651,7 @@ files:
   - src: skills/analysis/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/analysis/SKILL.md
     kind: asset
-    sha256: 901bff725879261318e5d868f597d530edc8c4b0b26a77c1538e6ee23a1c6b59
+    sha256: eab28a44d2501a1430424c21fae2c4fe96472de5686f36d0b38e2fb3dcd24ddc
   - src: skills/help/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/help/SKILL.md
     kind: asset
@@ -2663,7 +2663,7 @@ files:
   - src: skills/kunglao-agent/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/SKILL.md
     kind: asset
-    sha256: 472fb8b2b11d433b7e3d4ac7ffefe9cd4ae9488dba5d4004ebb6fb0c08eb3e9b
+    sha256: 9281d346a6d577b7ae1864452e7422c1d0579fe28478aaf059b6a5d29d08e0e9
   - src: skills/kunglao-agent/rules/kunglao-convergence-loop.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/rules/kunglao-convergence-loop.md
     kind: asset
