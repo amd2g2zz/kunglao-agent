@@ -503,7 +503,7 @@ files:
   - src: scripts/eval_loop_runner.py
     dest: .claude/scripts/eval_loop_runner.py
     kind: scaffold
-    sha256: 0876a3ff424297bedccd8518688af1c8bca189bbf95ff5aabb5ac47cad70e245
+    sha256: 1a9b9ee155d2f9e07b26dbcdf4a87b28f92af48a8a3f69735bde76d888172d92
   - src: scripts/eval_matrix_report.py
     dest: .claude/scripts/eval_matrix_report.py
     kind: scaffold
@@ -1127,7 +1127,7 @@ files:
   - src: scripts/runtime_switches.py
     dest: .claude/scripts/runtime_switches.py
     kind: scaffold
-    sha256: f89314631dc9e7fc4222a55fe09ccf41af8d3346d39ad393a63ec1995955149d
+    sha256: 4df852888d58af5944b22e87062e494acd3b1ac157a380bd7cb17e7de23bcfc8
   - src: scripts/scalar_settlement.py
     dest: .claude/scripts/scalar_settlement.py
     kind: scaffold
@@ -1363,7 +1363,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: a6bf03ad20900d32687b38b704307f6e5d0e9156410454f0053cfa0a866812a9
+    sha256: 088476f9fae6f30c4e803e979f7671d70c472e2469b51d11af6a5c2e6095dbf1
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold
@@ -1395,7 +1395,7 @@ files:
   - src: scripts/rlvr/consolidated_ledger.py
     dest: .claude/scripts/rlvr/consolidated_ledger.py
     kind: scaffold
-    sha256: 5f221b6ccc690eeecfecad7725a1e0af2b525868000838f364eb9810d6b93214
+    sha256: 52e5eaac6986b16ffddd12bf4773842c2c19ec47dc67d0a52c954832e4183540
   - src: scripts/rlvr/constants_ref.py
     dest: .claude/scripts/rlvr/constants_ref.py
     kind: scaffold
@@ -1559,7 +1559,7 @@ files:
   - src: scripts/rlvr/playbook_distill.py
     dest: .claude/scripts/rlvr/playbook_distill.py
     kind: scaffold
-    sha256: 5de39679a4de77151c4988707e91dc03eddfdf93fa9e369f025f698077da2707
+    sha256: c70bd7874eda9eb84e52417814704f781c0da96f92bdc3bb00b85f396f3a518a
   - src: scripts/rlvr/policy_compare.py
     dest: .claude/scripts/rlvr/policy_compare.py
     kind: scaffold
@@ -1696,10 +1696,6 @@ files:
     dest: .claude/scripts/rlvr/strategy_store.py
     kind: scaffold
     sha256: 64b12b739456a8609b20af84c94b79d11ade1d511001f62e99a737cb331ce02c
-  - src: scripts/rlvr/subskill_store.py
-    dest: .claude/scripts/rlvr/subskill_store.py
-    kind: scaffold
-    sha256: 9e6df0ac0c0e272add25adb5b27f89b36cc37146713ae96bae528fc7b60e935c
   - src: scripts/rlvr/termination.py
     dest: .claude/scripts/rlvr/termination.py
     kind: scaffold
