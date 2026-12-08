@@ -17,14 +17,14 @@ Design goals:
 JSON prefix embedded in the Agent tool prompt:
 ```json
 {"kunglao_dispatch": {"version": 1, "claim": "C-409", "tier": 1,
-  "tools": ["pe_analyze", "strings-classify"], "agent": "ghidra-light"}}
+  "tools": ["pe_analyze", "strings-classify"], "agent": "kunglao-worker"}}
 ```
 Fields:
 - `version`: protocol version (integer)
 - `claim`: required, format `C-\d+`
 - `tier`: required, 1 / 2 / 3
 - `tools`: optional, string list
-- `agent`: optional, worker name (e.g. `ghidra-light` / `floss-filter`)
+- `agent`: optional, worker name (analysis work always names `kunglao-worker`; role agents are dispatched by protocol position)
 - `task`: optional, free-text task description
 - **`reversible`: optional, boolean (#447 mechanical-first, LLM backstops recall)** — the agent explicitly
   declares whether this dispatch is irreversible. `"reversible": false` is a **language-independent** must-stop
@@ -120,7 +120,7 @@ Three in-prompt markers are consumed by `hooks/dispatch_gate.py`, all through th
 
 - **`agent-reasoning: <reason>`** — when the dispatch target is not priority_ratio's (#499 sole authoritative
   scorer, via `worker_budget.check_priority`) top-1, this marker **must** be carried
-  (same discipline as the #310 agenttype gate): no marker → REJECT (exit 2); marker present → allow and
+  (the #496 top-1 marker discipline): no marker → REJECT (exit 2); marker present → allow and
   leave a trail (unified log `runs/logs/kunglao-*.jsonl`, action=`priority_deviation`).
 - **`capability-disproof: <family> (why it failed)`** — when the target claim (including its
   `obstacle_for` parent chain) has a #495 `validated_capability` proving a tool family

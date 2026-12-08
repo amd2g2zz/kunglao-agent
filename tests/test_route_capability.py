@@ -9,6 +9,13 @@ or --claim-text), optional --workspace for state reads. Output: JSON/text
 creates NO new state files (#352 removed the --list-recipes catalog surface —
 zero runtime consumers).
 
+rollout-worker-topology (#1135): specialist claim routing is RETIRED — the
+router emits NO worker recommendation (agent_type None for every claim and
+feature set; kunglao-worker is the single rollout-chain executor, and the five
+stage specialists are references/methods/ playbooks, never dispatchable
+agents). Role agents are excluded from the specialist table even when their
+frontmatter still carries a #310 triggers block.
+
 Confidence formula (documented in the script docstring): max fired rule
 strength + 0.05 per claim/feature corroboration, capped 0.95; exact-signal
 0.9, structural 0.7-0.8, weak 0.6, tool-search fallback fixed 0.4.
@@ -155,45 +162,40 @@ def test_unknown_claim_exit_3(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# issue #310: agent_type — specialist routing (mechanical trigger table)
+# rollout-worker-topology (#1135): specialist claim routing RETIRED
 # ---------------------------------------------------------------------------
-# The trigger table is parsed from the `triggers:` frontmatter of each
-# agents/*.md file (zero drift: the table lives with the agent definition).
-# Selection is deterministic: first specialist in pipeline_order whose intent
-# regexes match the claim text (no exclude hit) OR whose feature conditions
-# match the sample features wins; none -> agent_type null (kunglao-worker).
+# The five stage specialists are method playbooks under references/methods/
+# (never dispatchable agents); the router emits NO worker recommendation —
+# agent_type None for every claim and feature set. kunglao-worker is the
+# single rollout-chain executor; role agents (kunglao-redteam /
+# kunglao-settler / kunglao-init-worker / verdict-scorer) are excluded from
+# the specialist table even when their frontmatter carries a triggers block.
 
-# (features, claim_text, expected_agent_type, requires_rationale) — routing
-# table: each features+claim combo must route to exactly the expected
-# specialist. The go-symbols feature case also requires a rationale.
+# (features, claim_text) — every combo must yield agent_type None: the router
+# recommends no worker whatever the specialist-shaped signals look like.
 ROUTING_CASES = [
     (dict(ARM, import_hints=["go.buildinfo", "runtime.main"]),
-     "analyze the binary", "go-symbols", True),
-    ({"language": "Go"}, "identify functions", "go-symbols", False),
-    (X86, "decompile and disassemble main", "ghidra-light", False),
-    (X86, "extract strings from the sample", "floss-filter", False),
-    (dict(ARM, import_hints=["upx0", "upx1"]), "analyze the file",
-     "pefile-signature", False),
-    (X86, "produce the final verdict", "verdict-scorer", False),
-    (X86, "decompile the Go binary", "go-symbols", False),
+     "analyze the binary"),
+    ({"language": "Go"}, "identify functions"),
+    (X86, "decompile and disassemble main"),
+    (X86, "extract strings from the sample"),
+    (dict(ARM, import_hints=["upx0", "upx1"]), "analyze the file"),
+    (X86, "produce the final verdict"),
+    (X86, "decompile the .NET assembly"),
+    ({}, "定位页面 js 里 webhook 的签名参数生成逻辑"),
+    (X86, "verify Authenticode 证书链"),
 ]
 
 
-def test_agent_type_routing_table():
-    for feats, claim_text, expected, requires_rationale in ROUTING_CASES:
+def test_the_router_recommends_no_worker_for_any_claim():
+    for feats, claim_text in ROUTING_CASES:
         out = route_json("--features", json.dumps(feats),
                          "--claim-text", claim_text, "--json")
-        assert out["agent_type"] == expected, \
-            f"features={feats!r} claim={claim_text!r} → {out['agent_type']!r}, want {expected!r}"
-        if requires_rationale:
-            assert out["agent_rationale"]
-
-
-def test_agent_type_dotnet_decompile_not_ghidra_light():
-    # ghidra-light trigger excludes .NET — the intent regex must not match.
-    out = route_json("--features", json.dumps(X86),
-                     "--claim-text", "decompile the .NET assembly", "--json")
-    assert out["agent_type"] != "ghidra-light"
+        assert out["agent_type"] is None, (
+            f"features={feats!r} claim={claim_text!r} → "
+            f"{out['agent_type']!r} — specialist claim routing is retired "
+            f"(rollout-worker-topology: the router emits no worker "
+            f"recommendation)")
 
 
 def test_agent_type_no_signal_is_null():
@@ -202,22 +204,42 @@ def test_agent_type_no_signal_is_null():
     assert out["agent_type"] is None
 
 
-def test_specialist_table_parsed_from_agents_dir():
-    """#310: the mechanical table comes from the agents/*.md frontmatter —
-    every table entry must exist as an agents/*.md file, and all five claim
-    specialists must be present (zero drift, statically derived)."""
+def test_the_real_specialist_table_is_empty():
+    """The repo's own agents/ yields NO specialist table: the five analysis
+    specialists moved to references/methods/ playbooks and the role agents
+    are excluded by name — the agenttype gate has nothing to enforce."""
     import route_capability
-    agents_dir = ROOT / "agents"
-    table = route_capability.load_specialist_table(agents_dir)
-    md_names = {p.stem for p in agents_dir.glob("*.md")}
-    names = {e["name"] for e in table}
-    assert names <= md_names, f"table names missing from agents/: {names - md_names}"
-    expected = {"ghidra-light", "go-symbols", "floss-filter",
-                "pefile-signature", "verdict-scorer"}
-    assert expected <= names, f"specialists missing from table: {expected - names}"
-    for e in table:
-        assert isinstance(e.get("pipeline_order"), int), e["name"]
-        assert e.get("intent", {}).get("must_any"), e["name"]
+    table = route_capability.load_specialist_table(ROOT / "agents")
+    assert table == [], (
+        f"the specialist table must be empty after the retirement, got "
+        f"{[e['name'] for e in table]}")
+
+
+def test_role_agents_are_excluded_even_with_triggers(tmp_path):
+    """The exclusion is BY NAME, not by the presence of a triggers block:
+    a role-agent-named definition carrying a #310 triggers block stays out
+    of the table (verdict-scorer keeps its historical block), while the
+    mechanical parser keeps serving non-role fixture tables (the #751
+    fixture tests depend on that)."""
+    import route_capability
+    agents = tmp_path / "agents"
+    agents.mkdir()
+    (agents / "kunglao-redteam.md").write_text(
+        "---\nname: kunglao-redteam\ntriggers:\n"
+        "  pipeline_order: 1\n  intent:\n    must_any:\n    - decompile\n"
+        "---\n# redteam\n", encoding="utf-8")
+    (agents / "verdict-scorer.md").write_text(
+        "---\nname: verdict-scorer\ntriggers:\n"
+        "  pipeline_order: 9\n  intent:\n    must_any:\n    - verdict\n"
+        "---\n# verdict\n", encoding="utf-8")
+    (agents / "fixture-specialist.md").write_text(
+        "---\nname: fixture-specialist\ntriggers:\n"
+        "  pipeline_order: 2\n  intent:\n    must_any:\n    - unpack\n"
+        "---\n# fixture\n", encoding="utf-8")
+    table = route_capability.load_specialist_table(agents)
+    names = [e["name"] for e in table]
+    assert names == ["fixture-specialist"], (
+        f"role agents must be excluded by name, got {names}")
 
 
 # ---------------------------------------------------------------------------

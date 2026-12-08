@@ -33,7 +33,7 @@ from worker_budget_gates import (
     check_host_forbidden_tools, check_deadline, check_tier_gate,
     check_tier_consistency,  # #680: envelope tier == action_tier(claim)
     check_tier_envelope,  # P6 guards: tier wall/call/spend envelope TIMEOUT gate
-    check_no_self_cap, check_worker_plan, check_tool_first, check_agent_type,
+    check_no_self_cap, check_worker_plan, check_tool_first,
     check_claim_granularity,  # #241: plan-size / domain-span gate
     check_tool_search_citation,  # issue 243: tool-search citation beat (plan-check point)
     check_handroll_floor,  # issue 243: >50-line script vs available-CLI WARN floor
@@ -331,21 +331,6 @@ REJECT_FIXES: dict[str, dict[str, str]] = {
             'dispatchable pool), then dispatch the SUB-claims. The stderr '
             'message names the observed split (which steps belong to which '
             'family).'
-        ),
-    },
-    'agenttype': {
-        'additionalContext': (
-            'specialist-first gate (#310): route_capability recommends a '
-            'specialist agent for this claim (claim task domain x sample '
-            'features vs the mechanical trigger table in agents/*.md '
-            'frontmatter) but the dispatch sends a different work agent. Fix: '
-            'run uv run --project <skill> <skill>/scripts/route_capability.py --features-file '
-            '<probe.json> --claim <C-NN> --workspace <ws> --json, dispatch the '
-            'recommended agent_type (ghidra-light / go-symbols / floss-filter '
-            '/ pefile-signature / verdict-scorer), or add '
-            '`agent-reasoning: <why this agent instead of the recommended '
-            'specialist>` to the dispatch prompt - the deviation must be '
-            'recorded, not silently mixed - then re-dispatch.'
         ),
     },
     'snapshot': {
@@ -1323,8 +1308,8 @@ def pre_check(payload: dict, paths: dict) -> int:
     # read above — that split left subagent_type-shaped dispatches with
     # `agent=?` in the row, so D3's marker check never corroborated them
     # and the deadlock survived the pass-through for that shape. The gate
-    # inputs (agenttype / worker_id) keep the legacy value: their contracts
-    # are unchanged by this card.
+    # inputs (worker_id) keep the legacy value: the contract is unchanged
+    # by this card.
     row_agent = _resolve_dispatch_agent(payload, prompt) or agent_name or '?'
     verifier_remediation = False  # set after the dispatch parse (needs cid)
     # #862: the dispatch shape belongs to the contract channel (prompt,
@@ -1493,11 +1478,6 @@ def pre_check(payload: dict, paths: dict) -> int:
         # WARN, never REJECT; the same standing pass carries `promotion:`
         # notes into the lesson/settlement channel (ladder completion).
         ('handroll', check_handroll_floor(paths, cid, prompt)),
-        # v1.9.33 (#310): agenttype gate — specialist-first as a mechanical
-        # check. route_capability recommends the specialist for the claim
-        # (task domain x sample features); a deviating dispatch REJECTS
-        # without `agent-reasoning:` (same anti-spoof shape as devreason).
-        ('agenttype', check_agent_type(paths, cid, prompt, agent_name)),
         # issue #341: rotation-experiment gate — a dispatch on a claim the
         # rotation induction has flagged (runtime_value_rotation fired,
         # runs/.rotation-induction.json) REQUIRES the experiment-template

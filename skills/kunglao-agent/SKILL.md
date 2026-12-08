@@ -102,7 +102,7 @@ Run in order; any FAIL blocks the next step.
 | --- | --- |
 | Skill location | `<SKILL_DIR>` (repo root via `$CLAUDE_SKILL_DIR`, or `skills/kunglao-agent/` parent chain up 2) |
 | Workspace pattern | `<WORKSPACE_ROOT>/samples/<YYYY-MM-DD>/malware-analysis-workspace/` |
-| Pre-installed agents | kunglao-worker, ghidra-light, go-symbols, pefile-signature, floss-filter, verdict-scorer |
+| Pre-installed agents | kunglao-worker (the single rollout-chain executor) + role agents kunglao-redteam, kunglao-settler, kunglao-init-worker, verdict-scorer; method playbooks under `references/methods/` |
 | Hook wire-up | Auto-installed by init (HARD acceptance, self-check enforced); manual `hook_activation.py --wire-up` only for repair |
 | Hard prohibition #5 | x64dbg / Frida host-channel FORBIDDEN |
 
@@ -201,7 +201,7 @@ Workers land their `shelf-miss` marker the moment full-shelf selection fails; di
 
 **Ghidra jobs**: single sweeps via `ghidra-recon`/`ghidra-decompile-functions`; long runs async via `ghidra_job` (keep ticking); two-sample diffing via `ghidra_diff`.
 
-**Specialist-first (mechanical)**: run `route_capability.py --features-file <probe.json> --claim <C-NN> --workspace <WORKSPACE> --json` and inject the recommendation (`agent_type:` + tool chain) into the dispatch prompt. Deviating from the recommendation requires `agent-reasoning:` in the prompt (the agenttype gate REJECTS without). No specialist fits → `kunglao-worker` silently allowed. Role agents (kunglao-redteam / kunglao-init-worker) skip the gate.
+**Playbook-first (topology)**: every analysis chain runs through `kunglao-worker`; the chain's method family (from the recorded chain decision) selects its playbook in `references/methods/_INDEX.md`, and the worker's plan names it. `route_capability.py` still suggests a tool chain but emits no worker recommendation — there is no specialist roster and no agenttype gate. A different approach mid-chain is a NEW chain, never a fork.
 
 **Isolation-first**: never enable agent teams (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` is never set — teammates share a task list and mailbox, breaking subagent isolation); workers are isolated subagents reporting only to the orchestrator and never message each other. SendMessage orchestrator↔worker pings stay the sanctioned channel (`[ping HH:MM] step? stuck? eta?`). Delivery = TaskStop: TaskStop a delivered worker before any further dispatch/verify action.
 
@@ -224,7 +224,7 @@ Four rules: (1) repair AT the failed layer N — jumping to another tool on a la
 ### The 5 behaviors
 
 1. **Self-recovery on tool failure** — L1 same-MCP-other-mode / L2 read skill setup.sh / L3 dispatch env-fix worker; escalate only after L1-L3 fail.
-2. **Specialist agents first** — ghidra-light, floss-filter, pefile-signature, go-symbols, verdict-scorer; general-purpose only when no specialist fits. Mechanical: the worker_budget agenttype gate compares the dispatched agent against `route_capability.py`'s recommendation and REJECTS a deviation without `agent-reasoning:` in the prompt.
+2. **One rollout-chain executor** — every analysis chain runs through `kunglao-worker`, which follows the method playbook its chain's family names under `references/methods/`; role agents (kunglao-redteam / kunglao-settler / kunglao-init-worker / verdict-scorer) act only at their own gates. `route_capability.py` emits no worker recommendation; the retired agenttype gate does not exist.
 3. **Cost is informational, never a stop reason** — `cost_override=true` in `analysis_state.txt` on request.
 4. **Poll every worker, don't wait** — `cat worker-status-*.md` for ALL workers each turn.
 5. **The false-completion trap** — committing / updating `_INDEX.md` / progress.txt RECORDS state, doesn't CHANGE it. Open-claim count is the truth. When a fact lands, the `facts/_INDEX.md` row goes through `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/update_index.py upsert` (the single sanctioned writer — its validator refuses malformed rows) — never hand-written: hand-written rows drift in shape and vocabulary, and the convergence probe stops seeing them.
@@ -314,7 +314,7 @@ Read `references/orchestration/failure-modes/failure-modes.md` (index; 18 F-rows
 | Pings only the last-dispatched worker (F3) | Enumerate ALL workers every turn | convergence_check.py |
 | Doesn't re-plan after worker return (F4) | Re-read worker output + re-run `priority_ratio.py` | priority audit |
 | Dead-worker / zombie wait (F5) | Cross-check active_workers + TaskList | `--reconcile` |
-| General-purpose instead of stage agent (F6) | Use the stage-specific agent | worker_budget agenttype gate |
+| General-purpose instead of the family playbook (F6) | Execute the chain's family via its references/methods/ playbook in kunglao-worker; a new approach is a new chain | rollout-worker-topology (no specialist roster) |
 | Inference written as fact | Worker plans as its first act; plan reference required | plan-to-execute gate |
 | `expected` self-computed by maker | F3 anchor source gate | kunglao_verify lint |
 | Plan stale vs reality | Drift reality check | plan_drift_detector.py |

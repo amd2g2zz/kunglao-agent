@@ -21,7 +21,7 @@ fix is structural: analysis MCPs return evidence that the orchestrator did NOT
 gather. Delegate.
 
 **Addresses M8** (mechanical execution). See SKILL.md "Tool-use boundary" guardrail + the
-specialist-first dispatch policy (behavior #2).
+single-worker/playbook dispatch policy (behavior #2).
 
 ## Case 3 — Re-issuing the same dispatch after it failed
 

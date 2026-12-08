@@ -10,7 +10,13 @@ Sections (added per task, TDD order):
      references/orchestration/operational-mechanics.md (capability mismatch -> ESCALATE).
   3. I3 — macos project type: VALID_TYPES x3 layers, WARN-only toolchain face,
      OS_SECTIONS template, guidance-string union sync, Mach-O feature routing.
-  4. I4 — agents/web-re-worker.md structure/routing/registration.
+  4. I4 — references/methods/web-re-worker.md (rollout-worker-topology #1135:
+     the web specialist is a method playbook, never a dispatchable agent).
+
+rollout-worker-topology (#1135): the router recommends no worker — the I3
+routing pin and the I4 routing class are repointed to that retirement
+contract (macho signals route to nothing; web claims route to the single
+executor kunglao-worker, never a specialist).
 """
 from __future__ import annotations
 
@@ -26,6 +32,7 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO_ROOT / "scripts"
 AGENTS_DIR = REPO_ROOT / "agents"
+METHODS_DIR = REPO_ROOT / "references" / "methods"
 
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
@@ -164,13 +171,15 @@ class TestI1ToolsContract:
         assert "not in kunglao-worker allowedTools" in blob
 
     def test_mcp_wildcard_family_match(self, tmp_path) -> None:
-        """mcp__ghidra__decompile satisfies ghidra-light's mcp__ghidra__*
-        pattern; combined with Write the rack passes both checks."""
+        """mcp__ghidra__decompile satisfies kunglao-worker's mcp__ghidra__*
+        pattern; combined with Write the rack passes both checks (#1135:
+        the wildcard-family pin runs against the single executor — the
+        specialist racks live in the playbooks)."""
         root = tmp_path / "h"
         _minimal_ws(root)
         r = _run_gate(root,
                       '{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 1, "tools": ["mcp__ghidra__decompile", "Write"]}}\nxref',
-                      subagent_type="ghidra-light")
+                      subagent_type="kunglao-worker")
         assert r.returncode == 0, f"stderr={r.stderr!r} stdout={r.stdout!r}"
 
     def test_bash_is_not_a_file_contract_tool(self, tmp_path) -> None:
@@ -395,18 +404,22 @@ class TestI3MacosTemplateAndCli:
         assert "Hard constraints (macos)" in claudemd
         assert "otool" in claudemd
 
-    def test_feature_routing_macho_signals_hit_ghidra_light(self):
+    def test_feature_routing_macho_signals_hit_no_specialist(self):
+        # rollout-worker-topology (#1135): the router recommends no worker —
+        # mach-o signals route to NOTHING (the single executor is
+        # kunglao-worker, the specialists are playbooks).
         table = rc.load_specialist_table(AGENTS_DIR)
         feats = {"language": ["Dylib"], "machine": ["mach-o arm64"]}
         agent, rationale = rc.recommend_agent_type(feats, "", table)
-        assert agent == "ghidra-light", rationale
+        assert agent is None, rationale
 
 
 # ==========================================================================
-# 4. I4 — web-re-worker (#760)
+# 4. I4 — web-re-worker (#760; a references/methods/ playbook since
+#    rollout-worker-topology #1135 — never a dispatchable agent)
 # ==========================================================================
 
-WEB_WORKER = AGENTS_DIR / "web-re-worker.md"
+WEB_WORKER = METHODS_DIR / "web-re-worker.md"
 FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---", re.DOTALL)
 
 
@@ -458,17 +471,24 @@ class TestI4WebReWorkerStructure:
         assert report["ok"] is True, report["violations"]
 
     def test_registered_in_release_manifest_roster(self):
+        # rollout-worker-topology (#1135): the playbook ships under the
+        # references/ directory digest (whole-dir sha256), never as an
+        # agents/ roster entry.
         manifest = yaml.safe_load(
             (REPO_ROOT / "release-manifest.yaml").read_text(encoding="utf-8"))
         agents = manifest["assets"]["agents"]
-        assert "agents/web-re-worker.md" in agents
-        # and the receipt roster pin stays in lockstep
-        receipt_src = (REPO_ROOT / "tests" / "test_release_receipt.py"
-                       ).read_text(encoding="utf-8")
-        assert '"web-re-worker.md"' in receipt_src
+        assert "agents/web-re-worker.md" not in agents, (
+            "the retired specialist must not keep an agents/ manifest entry")
+        assert "references/" in manifest["assets"].get("references", []), (
+            "the references/ dir digest must stay the playbook's ship face")
+        assert WEB_WORKER.is_file()
 
 
 class TestI4WebReWorkerRouting:
+    """rollout-worker-topology (#1135): the router recommends no worker —
+    every web claim routes to the single executor (agent None from the
+    router; kunglao-worker executes every chain)."""
+
     @pytest.fixture(scope="class")
     def table(self):
         return rc.load_specialist_table(AGENTS_DIR)
@@ -479,22 +499,22 @@ class TestI4WebReWorkerRouting:
         "解包 webpack bundler 产物并去混淆",
         "unpack deobfuscate the packed page bundle",
     ])
-    def test_web_claims_route_to_web_re_worker(self, table, claim):
+    def test_web_claims_route_to_no_specialist(self, table, claim):
         agent, why = rc.recommend_agent_type({}, claim, table)
-        assert agent == "web-re-worker", f"{claim!r}: {why}"
+        assert agent is None, f"{claim!r}: {why}"
 
-    def test_pe_signature_claim_stays_with_pefile_specialist(self, table):
+    def test_pe_signature_claim_routes_to_no_specialist(self, table):
         agent, _ = rc.recommend_agent_type({}, "verify Authenticode 证书链",
                                            table)
-        assert agent == "pefile-signature"
+        assert agent is None
 
     def test_android_tokens_excluded(self, table):
-        agent, _ = rc.recommend_agent_type({}, "js bundle 线索但样本是 apk dex smali",
-                                           table)
-        assert agent != "web-re-worker", "apk/dex/smali must exclude"
+        agent, _ = rc.recommend_agent_type(
+            {}, "js bundle 线索但样本是 apk dex smali", table)
+        assert agent is None
 
-    def test_web_worker_vs_binary_order_no_collision(self, table):
-        """Precedence doc: for a claim naming BOTH domains the lower-order
-        specialist wins mechanically; this pins the ordering contract."""
-        orders = {s["name"]: s["pipeline_order"] for s in table}
-        assert orders["pefile-signature"] < orders["web-re-worker"]
+    def test_no_pipeline_order_contract_left(self, table):
+        """The ordering contract retired with the table: there is no
+        pipeline_order left to collide (one chain = one family; the
+        family's playbook is the plan's pick)."""
+        assert table == []
