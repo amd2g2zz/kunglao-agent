@@ -841,19 +841,29 @@ def _qcell_record_dispatch(paths: dict, prompt: str, cid: str | None,
             # own fail-open cage, NEVER the observation cage below: a
             # chain failure must not flip this function's result (the
             # executed-method confirmation reads it to decide whether to
-            # consume the dispatch decision file)
+            # consume the dispatch decision file).
+            # chain-decision-execution-binding task 3: the gate view's
+            # decision id (the s1 contract key, present exactly when a
+            # pending decision bound this dispatch) rides the chain
+            # mint — the chain names its decision.
             _chain_open_face(paths.get('workspace'), cid, result, meta,
-                             dispatch_id, agent_name)
+                             dispatch_id, agent_name,
+                             decision_id=(sampler_view or {}).get(
+                                 'decision_id'))
         return bool(result["appended"])
     except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
         warn('qcell_record', f'{type(exc).__name__}: {exc}')
         return False
 
 
-def _chain_open_face(ws, cid, result, meta, dispatch_id, agent_name) -> None:
+def _chain_open_face(ws, cid, result, meta, dispatch_id, agent_name,
+                     decision_id=None) -> None:
     """Mint the rollout chain for one ALLOWED dispatch (one subagent
     session = one chain). Rides its own fail-open cage: a chain failure
-    is one canonical warn and never touches the observation result."""
+    is one canonical warn and never touches the observation result.
+    ``decision_id`` — the pending chain decision the gate view bound to
+    this dispatch (chain-decision-execution-binding task 3): stamped on
+    the open row so the chain names its decision."""
     try:
         from rlvr import rollout_chain
         meta_map = meta if isinstance(meta, dict) else {}
@@ -862,7 +872,8 @@ def _chain_open_face(ws, cid, result, meta, dispatch_id, agent_name) -> None:
                            action=str(meta_map.get("action_type")
                                      or "dispatch"),
                            params=dict(meta_map),
-                           dispatch_id=dispatch_id, agent=agent_name)
+                           dispatch_id=dispatch_id, agent=agent_name,
+                           decision_id=decision_id)
     except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
         warn('qcell_chain_open', f'{type(exc).__name__}: {exc}')
 

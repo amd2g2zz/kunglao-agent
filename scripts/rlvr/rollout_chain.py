@@ -300,7 +300,8 @@ def mark_pending_consumed(ws, claim, dispatch_id) -> bool:
 # ------------------------------------------------------------ the mint
 
 def open(ws, claim, method_family, action, params,
-         dispatch_id, agent, plan=None, ts=None) -> dict:
+         dispatch_id, agent, plan=None, ts=None,
+         decision_id=None) -> dict:
     """Mint one chain at the dispatch ALLOW tail: a fresh ``rl-<n>``
     id off the open-row count, one ``open`` row into the chains family.
 
@@ -308,7 +309,12 @@ def open(ws, claim, method_family, action, params,
     ``dispatch_id`` refuses the mint and returns that row's id
     (``reason: "duplicate-dispatch"``). Garbage input refuses with
     ``reason`` naming the field. Fail-open: never raises into the
-    dispatch caller."""
+    dispatch caller.
+
+    ``decision_id`` — the pending chain decision this dispatch consumed
+    (the gate view's binding key): stamped on the open row so the chain
+    names its decision and Stop can attribute completion to it. A chain
+    opened without a decision carries no decision id."""
     try:
         c_claim = _clean(claim, "claim")
         c_family = _clean(method_family, "method_family")
@@ -331,12 +337,15 @@ def open(ws, claim, method_family, action, params,
         minted = sum(1 for r in _rows(ws)
                      if r.get("status") == STATUS_OPEN)
         chain_id = f"rl-{minted + 1}"
+        c_dec = _clean(decision_id, "decision_id")
         row: dict = {"schema": SCHEMA, "chain_id": chain_id,
                      "ts": ts or _now_z(), "claim": c_claim,
                      "family": c_family, "action": c_action,
                      "params_effective": params_effective,
                      "dispatch_id": c_did, "agent": c_agent,
                      "status": STATUS_OPEN}
+        if c_dec:
+            row["decision_id"] = c_dec
         if plan is not None:
             row["plan"] = plan
         if _cl.append(ws, FAMILY, _seal.sign_row(row)):
@@ -507,7 +516,8 @@ def chains(ws, status=None) -> list[dict]:
             terminal = terminals.get(cid)
             view = {k: head[k] for k in
                     ("chain_id", "ts", "claim", "family", "action",
-                     "params_effective", "dispatch_id", "agent")
+                     "params_effective", "dispatch_id", "agent",
+                     "decision_id")
                     if k in head}
             if "plan" in head:
                 view["plan"] = head["plan"]
