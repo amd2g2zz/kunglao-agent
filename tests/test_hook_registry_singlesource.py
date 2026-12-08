@@ -67,6 +67,7 @@ def test_registry_exists_in_wire_up_settings() -> None:
         # writer never wrote them and the self-check stayed GREEN).
         "step_record_capture.py",      # the shadow step ledger (#670)
         "cost_input_capture.py",       # cost input capture (#873)
+        "skill_cue_gate.py",           # #1138 Skill cue gate (PreToolUse/Skill)
     }), f"registry drifted from the actual registrations: {sorted(files)}"
 
 
@@ -202,7 +203,9 @@ KONG_SKIP = {"env_check_gate.py", "recall_inject.py",
              # #683: the substrate pair — PostToolUse recorders outside the
              # dead-session liveness chain (env_check's full scan covers
              # them once the full wire-up restores them).
-             "step_record_capture.py", "cost_input_capture.py"}
+             "step_record_capture.py", "cost_input_capture.py",
+             # #1138: the Skill cue gate — env_check's full scan covers it.
+             "skill_cue_gate.py"}
 
 def test_kong_hook_files_exact_liveness_subset() -> None:
     """KONG_HOOK_FILES is exactly the 4-hook liveness chain, and its chain +

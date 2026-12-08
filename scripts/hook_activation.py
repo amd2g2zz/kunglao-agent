@@ -1317,6 +1317,12 @@ def register_hooks(workspace: Path | None = None,
     count += added
     pre, added = _ensure(pre, "Bash", "evidence_pin_guard.py")
     count += added
+    # #1138: the Skill cue gate — a learned skill's invocation is refused
+    # when its executable cue fails or cannot be evaluated in the session
+    # workspace (D3). Mechanical, like write_guard: no activation-TTL arming
+    # — a mis-recalled skill must be refused regardless of hook state.
+    pre, added = _ensure(pre, "Skill", "skill_cue_gate.py")
+    count += added
     # #675: this double registration (worker_budget Pre+Post) is pinned by
     # wire_up_settings.DOUBLE_REGISTERED_HOOKS — test count anchors derive
     # from it; changing the double-registration structure updates BOTH.

@@ -68,6 +68,10 @@ files:
     dest: .claude/hooks/session_start.py
     kind: hook
     sha256: f8591cbd46568bb6c27236e2755825f393b2b1a1ba73d1f24ef3c6c1fd15eec9
+  - src: hooks/skill_cue_gate.py
+    dest: .claude/hooks/skill_cue_gate.py
+    kind: hook
+    sha256: f98a7c65ae1220c518dd61292a5dcba3de4b4d2b1d2c9dbdd69f64ffa8480e16
   - src: hooks/state_anchor.py
     dest: .claude/hooks/state_anchor.py
     kind: hook
@@ -635,7 +639,7 @@ files:
   - src: scripts/hook_activation.py
     dest: .claude/scripts/hook_activation.py
     kind: scaffold
-    sha256: b0484c8055f132361a6ed6ffbec354c07bfa400c7fb6b7c316a7de4927dbab58
+    sha256: d9791847726ad06bdaca7ea8a021e11c30475f0b006ceab9fba504f152760eaf
   - src: scripts/hook_exit_codes.py
     dest: .claude/scripts/hook_exit_codes.py
     kind: scaffold
@@ -643,7 +647,7 @@ files:
   - src: scripts/hooks_selfcheck.py
     dest: .claude/scripts/hooks_selfcheck.py
     kind: scaffold
-    sha256: 2f8f09b8e8be48b0233a1c19303d8232f3f1429ab159ef4b2a63831e8b2a70b9
+    sha256: c6cd2f15f4ad66f663ed7ab7dd67a8a489279e1a11570cfaccc05422b66504e8
   - src: scripts/hypothesis_bridge.py
     dest: .claude/scripts/hypothesis_bridge.py
     kind: scaffold
@@ -1331,7 +1335,7 @@ files:
   - src: scripts/wire_up_settings.py
     dest: .claude/scripts/wire_up_settings.py
     kind: scaffold
-    sha256: e783916feac0da859b267dbb31e86d6faf76bd20c9e328e306cfff9fc346e937
+    sha256: 49d13569753d91873d330326f4d95335c0110e0367564e4fb1f0473a605d7c5b
   - src: scripts/worker_death.py
     dest: .claude/scripts/worker_death.py
     kind: scaffold
@@ -1727,11 +1731,11 @@ files:
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
-    sha256: 1eb968de3d90741d9cdb0a37b82d3ee76f4df4ba4fc26aba9caf04110ea234d2
+    sha256: 812f47e207b299056501387806971e881f606608ed87bdb698949de1abb500c9
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 613b18092d49078c0eb682e691d01e058e3e765de3d0363b5e4dbc36ac0130d1
+    sha256: 0935b9f0ab6d1e0973bc1f8efac80e81e3c68dc58927ac478b6767fca3f76262
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -2351,7 +2355,7 @@ files:
   - src: tools/_INDEX.ext.yaml
     dest: .claude/tools/_INDEX.ext.yaml
     kind: asset
-    sha256: f65f005604eea84cd070417a5c82ab69f27abd352cd6a78f8640069840026d76
+    sha256: d04ff34cf759289d49340a179bb0c7bb135de784092e0f27542e1f9ad8922fd3
   - src: tools/_INDEX.md
     dest: .claude/tools/_INDEX.md
     kind: asset
