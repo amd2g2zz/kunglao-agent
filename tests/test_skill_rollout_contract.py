@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""#1136 docs-contract tests: the skill surface states the rollout-chain
+"""Issue 1136 — docs-contract tests: the skill surface states the rollout-chain
 contract in the code's own vocabulary.
 
 rc4 shipped the chain mechanism (decide_chain / the ACTION_SPACE step
