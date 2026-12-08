@@ -84,7 +84,13 @@ jobs:
           # past the ceiling; 600s total ~= 20 retry cycles at 20s cadence
           deadline=$((SECONDS + 600))
           failed=0
-          until curl -fsS -m 10 -o /dev/null https://api.github.com; do
+          # Reachability, not authorization: a completed HTTP response
+          # (200, 301, 403 or 429 — the API's anonymous rate limit) proves
+          # the egress path works; only a connection-level failure (curl
+          # exit != 0, e.g. timeout/TLS) is an egress failure. The old -f
+          # treated a rate-limit 403 as "network down", failing runs whose
+          # checkout legs were demonstrably fine.
+          until curl -sS -m 10 -o /dev/null https://api.github.com; do
             if [ "$SECONDS" -ge "$deadline" ]; then
               echo "::error::runner egress to github.com still down after 10 min of probes — failing loudly (issue #538); rerun when the runner's network heals"
               exit 1

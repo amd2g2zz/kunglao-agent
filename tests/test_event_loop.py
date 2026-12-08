@@ -188,6 +188,21 @@ def test_emit_and_consume_via_wake_queue(tmp_path):
                if e["kind"] in ("gate.passed", "run.launched"))
 
 
+def test_mdp_consumption_mark_persists_to_file(tmp_path):
+    """The loop-body consumption path must land consumed_by on the FILE.
+
+    The feeder re-reads pending rows from the file; a mark that only
+    mutates the in-memory copy keeps the row pending forever and spins
+    the listener at 100% CPU re-delivering the same events."""
+    ws = _ws(tmp_path)
+    event_loop.emit(ws, "gate.passed", {"gate": "TICK_GATE"})
+    row = event_loop.iter_pending(ws)[0]
+    event_loop._mark_consumed(ws, row)
+    assert event_loop.iter_pending(ws) == []
+    doc = json.loads((ws / "runs" / ".event-loop.json").read_text())
+    assert doc["events"][0]["consumed_by"].startswith("pid:")
+
+
 def test_event_cap_prunes_oldest(tmp_path):
     ws = _ws(tmp_path)
     for i in range(event_loop.EVENT_CAP + 30):
@@ -398,6 +413,118 @@ def test_default_executors_resolve():
     resolved = event_loop._resolve_action_executors(event_loop.ACTIONS)
     assert set(resolved) == set(event_loop.ACTION_SPACE)
     assert all(callable(f) for f in resolved.values())
+
+
+# ------------------------------------------------------- chain decision
+
+def _decision_ws(tmp_path: Path) -> Path:
+    """A workspace whose decision faces are live: candidate support from
+    intake plus one dispatchable claim (terminal rows never surface)."""
+    ws = tmp_path / "wsd"
+    (ws / "runs").mkdir(parents=True)
+    (ws / "task_spec.yaml").write_text(
+        "family: native-signature\nlane: binary\n"
+        "verification_method: replay-evidence\n"
+        "constraints:\n  dynamic_re: allowed\n"
+        "primary_questions:\n  - id: PQ1\n    q: derive the result\n"
+        "    candidates: [static-decompile, dynamic-trace]\n",
+        encoding="utf-8")
+    (ws / "claim-register.yaml").write_text(
+        yaml.safe_dump({"claims": [
+            {"id": "C-001", "status": "PROVEN"},
+            {"id": "C-002", "status": "OPEN", "answers_question": "PQ1"},
+        ]}), encoding="utf-8")
+    from rlvr import priors
+    assert priors.seed_intake_prior(
+        ws, families=["static-decompile", "dynamic-trace"])
+    return ws
+
+
+def test_chain_decision_binds_the_next_claim_and_family(tmp_path, monkeypatch):
+    ws = _decision_ws(tmp_path)
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+    plan = event_loop.chain_decision(ws, st)
+    assert plan is not None and plan["schema"] == "chain-decision/1"
+    assert plan["claim"] == "C-002"  # the terminal claim never surfaces
+    assert plan["family"] in ("static-decompile", "dynamic-trace")
+    assert plan["prior_chains"] == []
+
+
+def test_chain_decision_reads_prior_chains(tmp_path, monkeypatch):
+    ws = _decision_ws(tmp_path)
+    from rlvr import rollout_chain as rc
+    rc.open(ws, claim="C-001", method_family="static-decompile",
+            action="dispatch", params=None, dispatch_id="d-0", agent="w")
+    cid = rc.chains(ws)[0]["chain_id"]
+    assert rc.close(ws, cid, "failed")
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+    plan = event_loop.chain_decision(ws, st)
+    assert plan["prior_chains"] == [{
+        "chain_id": cid, "family": "static-decompile",
+        "status": "failed", "credit_units": None}]
+
+
+def test_chain_decision_none_without_a_claim(tmp_path):
+    ws = _ws(tmp_path, claims=0)
+    st = event_loop.LoopState(ws)
+    assert event_loop.chain_decision(ws, st) is None
+
+
+def test_chain_decision_cold_start_samples_the_registry(tmp_path):
+    """With no declared candidate support the decision still produces a
+    chain plan from the registered vocabulary (wide cold-start draw)."""
+    ws = _ws(tmp_path, claims=1)  # no task_spec / intake prior
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+    plan = event_loop.chain_decision(ws, st)
+    assert plan is not None
+    import method_families
+    assert plan["family"] in method_families.registered_tokens(ws)
+    assert plan["receipt"]["prior_source"] == "cold_registry"
+
+
+def test_decide_chain_records_and_executes_the_dispatch_step(
+        tmp_path, monkeypatch):
+    ws = _decision_ws(tmp_path)
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+    calls: list[str] = []
+    executors = {"dispatch": lambda w, a, s: calls.append(a)}
+    assert event_loop.decide_chain(ws, st, executors) is True
+    assert calls == ["dispatch"]
+    rows = []
+    for p in (ws / "runs" / "logs").glob("kunglao-*.jsonl"):
+        rows += [json.loads(ln) for ln in p.read_text().splitlines()
+                 if '"chain_decision"' in ln]
+    assert rows and rows[-1]["action"] == "chain_decision"
+
+
+def test_mdp_step_produces_a_chain_decision(tmp_path):
+    """The loop's decision step records a rollout-chain plan and
+    executes dispatch as the chain's first step."""
+    ws = _decision_ws(tmp_path)
+    st = event_loop.LoopState(ws)
+    policy = event_loop.ThompsonPolicy(seed=1)
+    emitter = event_loop.EventEmitter(ws)
+    calls: list[str] = []
+    executors = {a: (lambda w, a, s: None)
+                 for a in event_loop.ACTION_SPACE}
+    executors["dispatch"] = lambda w, a, s: calls.append(a)
+    event = {"kind": "gate.passed", "detail": {"gate": "TICK_GATE"},
+             "ts": "2026-12-04T00:00:00Z", "origin": "external"}
+    assert asyncio.run(event_loop._mdp_step(
+        ws, event, st, policy, emitter, executors)) is None
+    # a duplicate delivery of the same file row is a no-op
+    assert asyncio.run(event_loop._mdp_step(
+        ws, event, st, policy, emitter, executors)) is None
+    assert calls == ["dispatch"]
+    rows = []
+    for p in (ws / "runs" / "logs").glob("kunglao-*.jsonl"):
+        rows += [json.loads(ln) for ln in p.read_text().splitlines()
+                 if '"chain_decision"' in ln]
+    assert len(rows) == 1
 
 
 # ------------------------------------------------------- the tick gate
@@ -617,10 +744,10 @@ def test_fire_once_rename_keeps_rearm_honest(tmp_path):
 
 def test_a16_mechanism_pass_runs_on_settle_beat(tmp_path, monkeypatch):
     """A16: the registry-driven mechanism pass rides the worker/settle
-    beat via to_thread (GATED by KUNGLAO_MECH_PASS_ON_BEAT, default OFF).
+    beat via to_thread (KUNGLAO_MECH_PASS_ON_BEAT, default ON).
     Pin: switch ON -> the beat invokes run_due (the durable receipt is
-    the mechanisms state file); switch OFF (default) -> no pass, no
-    state file — CI never pays the subprocess tax."""
+    the mechanisms state file); an explicit OFF opts out -> no pass, no
+    state file (a harness may skip the subprocess tax)."""
     import json as _json
     import mechanism_scheduler as _ms
     ws = _ws(tmp_path, claims=1)
@@ -650,7 +777,7 @@ def test_a16_mechanism_pass_runs_on_settle_beat(tmp_path, monkeypatch):
     assert calls, "switch ON: the beat must invoke run_due"
     assert (ws / "runs" / ".mechanisms-state.json").is_file()
 
-    # switch OFF (default): no pass, no state file, no subprocess tax
+    # explicit OFF: no pass, no state file, no subprocess tax
     ws2 = _ws(tmp_path / "off", claims=1)
     event_loop.register_listener(ws2, session="a16-off")
     event_loop.emit(ws2, "settle.appended", {"row": {"claim": "C-001",

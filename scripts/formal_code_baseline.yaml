@@ -8,7 +8,7 @@ files:
   hooks/dispatch_gate.py: 225
   hooks/env_check_gate.py: 30
   hooks/gate_policy.py: 11
-  hooks/heartbeat_touch.py: 24
+  hooks/heartbeat_touch.py: 14
   hooks/lib_kunglao.py: 56
   hooks/orchestrator_tool_guard.py: 24
   hooks/recall_inject.py: 34
@@ -22,7 +22,7 @@ files:
   hooks/worker_budget.py: 7
   hooks/worker_budget_core.py: 48
   hooks/worker_budget_gates.py: 130
-  hooks/worker_budget_sinks.py: 127
+  hooks/worker_budget_sinks.py: 120
   hooks/worker_pulse.py: 18
   hooks/workguard_gate.py: 2
   hooks/write_guard.py: 39
@@ -68,7 +68,7 @@ files:
   scripts/consolidate_ledgers.py: 2
   scripts/context_budget.py: 12
   scripts/contracts.py: 12
-  scripts/convergence_check.py: 184
+  scripts/convergence_check.py: 182
   scripts/convergence_health.py: 13
   scripts/cost_gate.py: 2
   scripts/dead_letter.py: 5
@@ -84,7 +84,7 @@ files:
   scripts/dispatch_context.py: 28
   scripts/dual_gate.py: 4
   scripts/e2e/audit.py: 10
-  scripts/e2e/checkpoints.py: 102
+  scripts/e2e/checkpoints.py: 100
   scripts/e2e/evidence.py: 1
   scripts/e2e/llm_faces.py: 16
   scripts/e2e/model.py: 7
@@ -120,7 +120,7 @@ files:
   scripts/eval_tf_graders.py: 1
   scripts/eval_tf_shadow.py: 2
   scripts/eval_toolflex.py: 6
-  scripts/event_taxonomy.py: 177
+  scripts/event_taxonomy.py: 175
   scripts/evidence_certify.py: 10
   scripts/exogenous.py: 7
   scripts/experience_triples.py: 2
@@ -135,7 +135,7 @@ files:
   scripts/goal_operationalization.py: 2
   scripts/guardian_kpi.py: 5
   scripts/harness_common.py: 2
-  scripts/hook_activation.py: 137
+  scripts/hook_activation.py: 134
   scripts/hook_exit_codes.py: 10
   scripts/hooks_selfcheck.py: 62
   scripts/hypothesis_bridge.py: 34
@@ -154,23 +154,23 @@ files:
   scripts/intelligent_scheduling.py: 1
   scripts/jadx_exec.py: 21
   scripts/kunglao-decide.py: 11
-  scripts/kunglao-init.py: 300
+  scripts/kunglao-init.py: 285
   scripts/kunglao-monitor.py: 13
   scripts/kunglao-status.py: 1
-  scripts/kunglao.py: 27
+  scripts/kunglao.py: 23
   scripts/kunglao_eval.py: 7
   scripts/kunglao_export.py: 6
   scripts/kunglao_log.py: 74
   scripts/kunglao_record.py: 10
   scripts/kunglao_resume.py: 28
   scripts/kunglao_status.py: 10
-  scripts/kunglao_upgrade.py: 142
+  scripts/kunglao_upgrade.py: 148
   scripts/kunglao_verify.py: 30
   scripts/kunglao_wait.py: 10
   scripts/lane_spec.py: 2
   scripts/lessons_telemetry.py: 3
   scripts/lint_facts.py: 47
-  scripts/liveness_policy.py: 33
+  scripts/liveness_policy.py: 32
   scripts/local_gate.py: 1
   scripts/log_setup.py: 4
   scripts/loop_holds.py: 1
@@ -178,7 +178,7 @@ files:
   scripts/loop_watchdog.py: 5
   scripts/mcp_probe.py: 43
   scripts/mcp_repair.py: 1
-  scripts/mechanism_scheduler.py: 26
+  scripts/mechanism_scheduler.py: 25
   scripts/method_families.py: 8
   scripts/migrate_facts.py: 12
   scripts/mission_ledger.py: 27
@@ -261,11 +261,12 @@ files:
   scripts/rlvr/posteriors.py: 13
   scripts/rlvr/prediction_ledger.py: 6
   scripts/rlvr/priors.py: 18
-  scripts/rlvr/q_cells.py: 169
+  scripts/rlvr/q_cells.py: 156
   scripts/rlvr/recipe_arms.py: 28
   scripts/rlvr/refutation_fold.py: 1
   scripts/rlvr/reward.py: 10
   scripts/rlvr/reward_signal.py: 2
+  scripts/rlvr/rollout_chain.py: 2
   scripts/rlvr/scalar.py: 33
   scripts/rlvr/settlement_scorer.py: 5
   scripts/rlvr/signal_guard.py: 1
@@ -273,7 +274,7 @@ files:
   scripts/rlvr/step_credit.py: 5
   scripts/rlvr/step_grain.py: 26
   scripts/rlvr/step_ledger.py: 11
-  scripts/rlvr/strategy_store.py: 26
+  scripts/rlvr/strategy_store.py: 25
   scripts/rlvr/termination.py: 1
   scripts/rlvr/triples.py: 15
   scripts/rlvr/winrate.py: 14
@@ -292,7 +293,7 @@ files:
   scripts/stale_blocker_prune.py: 1
   scripts/state_signature.py: 2
   scripts/status_defs.py: 4
-  scripts/statusline_snapshot.py: 104
+  scripts/statusline_snapshot.py: 102
   scripts/strategy_sections.py: 2
   scripts/structural_check.py: 2
   scripts/summary_discriminator.py: 4

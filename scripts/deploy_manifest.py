@@ -120,7 +120,7 @@ def workspace_env_pyproject_text() -> str:
         "# <ws>/.claude` pre-warms it.",
         "[project]",
         'name = "kunglao-workspace-env"',
-        'version = "0.0.0"',
+        f"version = {_toml_str(str(project.get('version') or '0.0.0'))}",
         f"requires-python = {_toml_str(requires)}",
         "dependencies = [",
         *[f"    {_toml_str(d)}," for d in deps],

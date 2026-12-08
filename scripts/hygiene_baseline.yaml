@@ -266,7 +266,7 @@ files:
   scripts/kunglao_status.py:
     r1: 7
   scripts/kunglao_upgrade.py:
-    r1: 90
+    r1: 92
   scripts/kunglao_verify.py:
     r1: 29
   scripts/kunglao_wait.py:
@@ -452,6 +452,8 @@ files:
     r1: 5
   scripts/rlvr/reward_signal.py:
     r1: 1
+  scripts/rlvr/rollout_chain.py:
+    r1: 2
   scripts/rlvr/scalar.py:
     r1: 5
   scripts/rlvr/settlement_scorer.py:
@@ -1883,6 +1885,8 @@ files:
   tests/test_upgrade_016_sweep.py:
     r1: 5
   tests/test_upgrade_iron_log_764.py:
+    r1: 1
+  tests/test_upgrade_rc4_heartbeat_retire.py:
     r1: 1
   tests/test_upgrade_safety_753.py:
     r1: 6

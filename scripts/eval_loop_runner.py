@@ -936,6 +936,80 @@ def run_session_guarded(workspace: Path, prompt: str, out: Path,
     return rec, drifted, restored
 
 
+# -------------------------------------------------------- chain contract
+#: The chain contract is the loop's documented architecture, not an
+#: opt-in switch: the decision product is a rollout chain, so the prompt
+#: mandates executing it and the verdict refuses a solo run with zero
+#: chains. A default-off env gate here would make the contract a dead
+#: implementation (the quiet-switch trap).
+CHAIN_CONTRACT_BLOCK = (
+    "CHAIN_CONTRACT (MANDATORY — the rollout chain is the unit of work):\n"
+    "- The loop records ONE `chain_decision` row in this workspace's\n"
+    "  runs/logs/kunglao-*.jsonl (claim + method_family). That row IS your\n"
+    "  next task: dispatch that claim with that method_family through the\n"
+    "  kunglao dispatch envelope first, so runs/rollout-chains.jsonl gains\n"
+    "  an open chain.\n"
+    "- The chain must reach terminal: the dispatched session appends its\n"
+    "  step (SubagentStop) and the settle pass closes it (solved / failed /\n"
+    "  censored) with its credit.\n"
+    "- A deliverable written with zero rollout chains is recorded as a\n"
+    "  chain-contract failure: solo-only completion does not count.")
+
+
+def chain_contract_block() -> str:
+    return CHAIN_CONTRACT_BLOCK
+
+
+def enforce_chain_contract(res: dict, ws: Path) -> dict:
+    """The verdict guard behind the prompt contract: a rollout chain must
+    exist AND be complete — terminal (not open), carrying at least one
+    executed step, and (solved/failed) SETTLED. Settlement is read from
+    the ledger (the claim's settled round_credit row), not from the
+    close row's embedded reference: the settle pass may land after the
+    close, and the ledger is the truth. Harness SKIP/REFUSED rows are
+    not measurements and stand untouched (a sandbox/init failure is a
+    harness class, never a chain-contract failure). An open or stepless
+    chain means
+    the loop decision was not faithfully executed; the row is a FAIL
+    regardless of the deliverable checker."""
+    if str(res.get("verdict") or "") not in ("PASS", "FAIL"):
+        return res
+    from rlvr import rollout_chain
+    chains = rollout_chain.chains(Path(ws))
+
+    def _settled(chain: dict) -> bool:
+        if str(chain.get("status")) == "censored":
+            return True  # a censored terminal is a legitimate settle
+        claim = str(chain.get("claim") or "")
+        return bool(claim) and rollout_chain._settled_credit(
+            Path(ws), claim) is not None
+
+    complete = [c for c in chains
+                if str(c.get("status") or "open") != "open"
+                and (c.get("steps") or []) and _settled(c)]
+    if complete:
+        return res
+    out = dict(res)
+    out["verdict"] = "FAIL"
+    detail = ("no rollout chain" if not chains
+              else "rollout chain not complete (open / no step / unsettled)")
+    out["failures"] = list(res.get("failures") or []) + [{
+        "code": "CHAIN_CONTRACT", "detail": detail}]
+    return out
+
+
+def _chain_contract_guard(res: dict, ws: Path, arm: str) -> dict:
+    """The loop arm runs ONE final settle pass (closing every terminal
+    claim's chain with its credit) and then applies the chain-contract
+    verdict. The cc arms have no loop by design; one call site keeps
+    run_loop_task's complexity flat."""
+    if arm != ARM:
+        return res
+    from settle_round_credit import run as _settle
+    _settle(Path(ws))
+    return enforce_chain_contract(res, ws)
+
+
 # ---------------------------------------------------------- wall partition
 def wall_partition_block(wall_cap_s: float,
                          solo_fraction: float | None = None
@@ -1813,6 +1887,7 @@ def build_loop_prompt(task_dir: Path, task: dict, deliverable_rel: str,
         extras.append(playbook_block)
     if plan_block:
         extras.append(plan_block)
+    extras.append(chain_contract_block())
     if include_t1_direct:
         extras.append(T1_DIRECT_LINE)
     opening = (
@@ -2612,6 +2687,8 @@ def run_loop_task(task_ref: str, out: Path, *, budget_usd: float
         # a redo that lands no gradeable candidate leaves the original
         # FAIL standing: SKIP must stay harness-only per the accounting
         # ruling, and the attempt still ended on a failing deliverable
+
+    res = _chain_contract_guard(res, ws, arm)
 
     _record_experience(ws, "terminal")  # 396 recording (fail-open)
 

@@ -862,6 +862,45 @@ def migrate_to_0_1_6(ws: Path, dry: bool) -> list[str]:
     ]
 
 
+def _item_heartbeat_retire_report(ws: Path, dry: bool) -> str:
+    """The heartbeat-topology retirement report (#1130/#1129 — event-
+    wakeup is the only monitoring face). Rides the universal carry tail:
+    rc3-era workspaces upgrading past rc4 carry frozen heartbeat state
+    and possibly an armed host cron; post-rc4 workspaces report clean.
+
+    REPORT-ONLY by design: every face it inspects is either an
+    iron-rule dir (runs/) or host state outside the workspace
+    (crontab), neither of which a migration may mutate. The deployed
+    script copies themselves (heartbeat_tick.py, loop_scheduler.py,
+    the cron wrapper) are pruned by the session-boot deploy refresh —
+    manifest-unknown after the demolition.
+    """
+    if dry:
+        return "heartbeat_retire_report(dry)"
+    notes: list[str] = []
+    for name in (".heartbeat.json", ".cadence-advice.json"):
+        f = ws / "runs" / name
+        if f.exists():
+            notes.append(f"{name} frozen (legacy read; the topology that "
+                         "wrote it is retired)")
+    import subprocess  # noqa: PLC0415 — lazy leaf import
+    try:
+        crontab = subprocess.run(["crontab", "-l"], capture_output=True,
+                                 text=True, timeout=10)
+        hits = [ln for ln in crontab.stdout.splitlines()
+                if "heartbeat_tick" in ln or "loop_scheduler" in ln]
+    except (OSError, subprocess.SubprocessError):
+        hits = []
+    for ln in hits:
+        notes.append(f"host cron still armed: {ln.strip()[:120]}")
+    if notes:
+        _warn("kunglao-upgrade: heartbeat topology retired — action "
+              "needed on these faces (upgrade never touches them)",
+              "; ".join(notes), "heartbeat_retire", ws)
+        return f"heartbeat_retire_report({len(notes)} findings — loud)"
+    return "heartbeat_retire_report(clean)"
+
+
 # Linear registry: version-SPECIFIC repairs only. The frame/stamp carry
 # (G3 merge + G4-gated quiet stamp) used to be a per-release boilerplate
 # entry; it is now the planner's universal terminal step (see
@@ -870,6 +909,10 @@ def migrate_to_0_1_6(ws: Path, dry: bool) -> list[str]:
 # planner ported from the release lineage — at 0.1.5.post1 the
 # previous-release workspace equals the last registry entry, so a
 # registry-only plan could no longer carry the stamp face.)
+# rc bumps register NO entries: an rc workspace ranks to its base
+# (MIGRATIONS ids are release-lineage step names), so an rc-keyed entry
+# would skip the very rc origins it targets — the rc4 heartbeat-retire
+# report rides the universal carry tail instead.
 MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("0.1.3", migrate_to_0_1_3),
     ("0.1.4", migrate_to_0_1_4),   # #755 deploy-surface completion (T6)
@@ -878,13 +921,22 @@ MIGRATIONS: list[tuple[str, MigrationFn]] = [
 
 
 def _carry_tail(ws: Path, dry: bool) -> list[str]:
-    """The universal terminal carry: frame-currency (G3 merge;
-    refuses-and-warns on a stale body) followed by the G4-gated quiet
-    stamp. Planned as the tail for ANY behind workspace, so the stamp face
-    always rides the plan — the G4 tail gate trusts it."""
+    """The universal terminal carry, planned for ANY behind workspace:
+
+      - the heartbeat-topology retire report (#1130/#1129 demolition —
+        rc3-era workspaces carry frozen runs/.heartbeat.json state and
+        possibly an armed host cron; REPORT-ONLY: runs/ is an iron-rule
+        dir, the crontab is host state — neither is ever mutated. The
+        deployed script copies self-refresh at session boot via
+        hook_activation, so no deploy item belongs here.)
+      - frame-currency (G3 merge; refuses-and-warns on a stale body)
+      - the G4-gated quiet stamp.
+
+    The stamp face always rides the plan — the G4 tail gate trusts it."""
     return [
-        _item_claudemd_merge(ws, dry),                 # G3/T2/A3 carry
-        _item_template_stamp_refresh_quiet(ws, dry),   # G4-gated carry
+        _item_heartbeat_retire_report(ws, dry),   # standing retire report
+        _item_claudemd_merge(ws, dry),            # G3/T2/A3 carry
+        _item_template_stamp_refresh_quiet(ws, dry),  # G4-gated carry
     ]
 
 
@@ -897,8 +949,10 @@ def _plan_migrations(origin_key: tuple[int, ...],
     carry tail — no registry entry required for that, at any release."""
     origin_rank = _release_rank(origin_key)
     plan = [(v, fn) for v, fn in MIGRATIONS if _vkey(v) > origin_rank]
-    # the carry tail gates on the STRICT key: an rc bump (0.1.6-rc1 ->
-    # 0.1.6-rc2, or rc -> final) is a pure re-stamp, no steps replay.
+    # the carry tail gates on the STRICT key: rc bumps carry no registry
+    # steps (rc origins rank to base — the ids are release-lineage step
+    # names), so an rc bump is a pure registry re-stamp; the tail itself
+    # carries the standing faces (retire report + frame + stamp).
     if _vkey(target) > origin_key:
         plan.append((target, _carry_tail))
     return plan

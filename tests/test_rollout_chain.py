@@ -722,3 +722,152 @@ class TestFailOpen:
         assert rc.close(ws, "rl-x", None) is False
         assert rc.chains(ws, status=None) == []
         assert rc.chains(None) == []
+
+
+# ------------------------------------------------------- chain contract
+
+def test_close_face_defers_a_stepless_chain_while_a_worker_runs(tmp_path):
+    """The settle pass must not close a chain whose worker is still in
+    flight (no step yet): closing now loses the SubagentStop line."""
+    ws = _bare_ws(tmp_path)
+    rc.open(ws, claim="C-001", method_family="aes-kdf",
+            action="dispatch", params=None, dispatch_id="d-1",
+            agent="kunglao-worker")
+    (ws / "runs" / "worker-status-C-001.md").write_text(
+        "status: in-progress\n", encoding="utf-8")
+    assert rc.close_face(ws, "C-001", "PROVEN", None) is True
+    assert rc.chains(ws)[0]["status"] == "open"
+    (ws / "runs" / "worker-status-C-001.md").write_text(
+        "status: done\n", encoding="utf-8")
+    assert rc.append_step(ws, "rl-1", {"step_id": "st-1"}) is True
+    assert rc.close_face(ws, "C-001", "PROVEN", None) is True
+    assert rc.chains(ws)[0]["status"] == "solved"
+
+
+def test_settle_stop_blocks_an_unexecuted_chain_even_when_ineligible(
+        tmp_path):
+    """The chain requirement fires before the terminal-evidence
+    eligibility gate, so a decision without an executed chain blocks."""
+    from rlvr import production_terminal as pt
+    ws = _bare_ws(tmp_path)
+    logs = ws / "runs" / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / "kunglao-x.jsonl").write_text(
+        '{"action":"chain_decision"}\n', encoding="utf-8")
+    out = pt.settle_stop(ws)
+    assert out["status"] == "retry"
+    assert "CHAIN_UNEXECUTED" in (out.get("reason") or "")
+
+
+def test_production_terminal_requires_an_executed_chain(tmp_path):
+    """The Stop gate blocks completion when a chain decision is recorded
+    but no complete rollout chain exists; a complete+settled chain
+    clears it."""
+    from rlvr import production_terminal as pt
+    ws = _bare_ws(tmp_path)
+    pt._require_chain_contract(ws)  # no decision row -> no requirement
+    logs = ws / "runs" / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / "kunglao-2026-12-05.jsonl").write_text(
+        '{"action":"chain_decision","actor":"event_loop","detail":"{}"}\n',
+        encoding="utf-8")
+    with pytest.raises(pt.SettlementIncomplete):
+        pt._require_chain_contract(ws)
+    rc.open(ws, claim="C-001", method_family="aes-kdf",
+            action="dispatch", params=None, dispatch_id="d-1",
+            agent="kunglao-worker")
+    assert rc.append_step(ws, "rl-1", {"step_id": "st-1"}) is True
+    rl.record(ws, kind="round_credit", anchor="C-001", signals=[
+        {"type": "round_credit_signal", "source": "scalar_settlement",
+         "value": {"credited": 0, "demoted": 0, "waste": 0.0},
+         "ts": "2026-12-01T00:00:00Z"}])
+    rl.settle(ws, "round_credit/C-001", {
+        "reward": 2.01, "band": "SETTLED_GREEN",
+        "rule_id": "ladder-test",
+        "reward_rail": rl.REWARD_RAIL_PROVENANCE,
+        "credit_units": 2.01,
+        "evidence_refs": ["creator:C-001"], "credited": [],
+        "demoted": [], "waste": 0.0, "round": 1, "untraced": []})
+    assert rc.close(ws, "rl-1", "solved") is True
+    pt._require_chain_contract(ws)  # complete chain -> no raise
+
+
+def test_unsealed_chain_rows_are_not_evidence(tmp_path, monkeypatch):
+    """The ledger is agent-writable: with the seal armed, a raw
+    hand-appended row is not a chain — only sealed rows read back."""
+    from rlvr import learning_seal as seal
+    keyfile = tmp_path / "learning.key"
+    seal.provision(keyfile)
+    monkeypatch.setattr(seal, "KEY_PATH", keyfile)
+    monkeypatch.setitem(seal._ANCHOR, "build", None)
+    ws = _bare_ws(tmp_path)
+    raw = {"schema": "rollout-chain/1", "chain_id": "rl-9",
+           "ts": "2026-12-04T00:00:00Z", "status": "open",
+           "claim": "C-001", "family": "forged",
+           "action": "dispatch"}
+    (ws / "runs" / "rollout-chains.jsonl").write_text(
+        json.dumps(raw) + "\n", encoding="utf-8")
+    assert rc.chains(ws) == []
+    rc.open(ws, claim="C-001", method_family="aes-kdf",
+            action="dispatch", params=None, dispatch_id="d-1",
+            agent="kunglao-worker")
+    assert [c["chain_id"] for c in rc.chains(ws)] == ["rl-1"]
+
+
+def test_enforce_chain_contract_leaves_harness_skips_alone(tmp_path):
+    """A harness SKIP (sandbox/init refusal) is not a measurement; the
+    chain contract must not rewrite it into FAIL."""
+    import eval_loop_runner as lr
+    ws = _bare_ws(tmp_path)
+    res = lr.enforce_chain_contract(
+        {"verdict": "SKIP", "failures": [{"code": "TICK_GATE"}]}, ws)
+    assert res["verdict"] == "SKIP"
+    assert res["failures"] == [{"code": "TICK_GATE"}]
+
+
+def test_enforce_chain_contract_requires_a_complete_chain(tmp_path):
+    """No chain, an open chain, or a stepless/unsettled chain is a FAIL
+    even when the deliverable checker passed; a terminal chain with a
+    step and settled credit passes."""
+    import eval_loop_runner as lr
+    ws = _bare_ws(tmp_path)
+    res = lr.enforce_chain_contract({"verdict": "PASS", "failures": []}, ws)
+    assert res["verdict"] == "FAIL"
+    assert res["failures"][-1]["code"] == "CHAIN_CONTRACT"
+    rc.open(ws, claim="C-001", method_family="aes-kdf",
+            action="dispatch", params=None, dispatch_id="d-1",
+            agent="kunglao-worker")
+    assert lr.enforce_chain_contract(
+        {"verdict": "PASS", "failures": []}, ws)["verdict"] == "FAIL"
+    assert rc.append_step(ws, "rl-1", {"step_id": "st-1"}) is True
+    # the chain closes BEFORE the settle row lands: the close row carries
+    # no credit reference yet — the guard must read the ledgers, not the
+    # close row, and still refuse the unsettled state
+    assert rc.close(ws, "rl-1", "solved") is True
+    assert lr.enforce_chain_contract(
+        {"verdict": "PASS", "failures": []}, ws)["verdict"] == "FAIL"
+    rl.record(ws, kind="round_credit", anchor="C-001", signals=[
+        {"type": "round_credit_signal", "source": "scalar_settlement",
+         "value": {"credited": 0, "demoted": 0, "waste": 0.0},
+         "ts": "2026-12-01T00:00:00Z"}])
+    rl.settle(ws, "round_credit/C-001", {
+        "reward": 2.01, "band": "SETTLED_GREEN",
+        "rule_id": "ladder-test",
+        "reward_rail": rl.REWARD_RAIL_PROVENANCE,
+        "credit_units": 2.01,
+        "evidence_refs": ["creator:C-001"], "credited": [],
+        "demoted": [], "waste": 0.0, "round": 1, "untraced": []})
+    assert lr.enforce_chain_contract(
+        {"verdict": "PASS", "failures": []}, ws)["verdict"] == "PASS"
+
+
+def test_chain_contract_block_is_a_mandatory_prompt_section():
+    import eval_loop_runner as lr
+    assert "CHAIN_CONTRACT (MANDATORY" in lr.CHAIN_CONTRACT_BLOCK
+    assert "chain_decision" in lr.CHAIN_CONTRACT_BLOCK
+    task = {"anchors": {"goal_verbatim": "g", "success_criterion": "s",
+                        "verification_method": "reproduction"},
+            "workspace_scaffold": {"files": [], "candidate_contract": "c"}}
+    prompt = lr.build_loop_prompt(
+        Path("."), task, "runs/deliverables/x", include_t1_direct=False)
+    assert "CHAIN_CONTRACT (MANDATORY" in prompt
