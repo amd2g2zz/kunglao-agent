@@ -20,13 +20,15 @@ active and applicable, and two active skills declaring one scope.
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from skill_cue_gate import evaluate  # pytest.ini pythonpath = . hooks scripts ...
+import skill_cue_gate  # pytest.ini pythonpath = . hooks scripts ...
+from skill_cue_gate import evaluate
 
 REPO = Path(__file__).resolve().parents[1]
 SKILL_GATE = REPO / "hooks" / "skill_cue_gate.py"
@@ -207,6 +209,56 @@ def test_same_scope_with_failing_rival_allows(tmp_path):
     _place(ws, "rival", cue_check="false", extra=["scope: lane-x"])
     rc, err, _ = evaluate(_payload(ws))
     assert rc == 0, (rc, err)
+
+
+# ------------------------------------- (g) the product package root
+def _deployed_package(ws: Path, name: str = "kunglao-agent") -> Path:
+    """The deployed product skill package, built from the REAL repo
+    files the manifest ships (deploy_manifest._skill_entries maps the
+    root SKILL.md + skills/** to <ws>/.claude/skills/kunglao-agent/**)."""
+    root = ws / ".claude" / "skills" / name
+    (root / "skills").mkdir(parents=True)
+    (root / "SKILL.md").write_text(
+        (REPO / "SKILL.md").read_text(encoding="utf-8"), encoding="utf-8")
+    shutil.copy(REPO / "skills" / "subcommands.yaml",
+                root / "skills" / "subcommands.yaml")
+    return root
+
+
+def test_the_deployed_product_package_root_is_exempt(tmp_path):
+    """The package root (deploy_manifest.SKILL_PACKAGE_DEST) is product
+    placed by deployment, not a learned skill: its router SKILL.md
+    carries no cue, and the gate's mis-recall purpose does not apply.
+    The bare invocation is ALLOWED (owner ruling 2026-12-09, option 2)."""
+    ws = _ws(tmp_path)
+    _deployed_package(ws)
+    rc, err, _ = evaluate(_payload(ws, skill="kunglao-agent"))
+    assert rc == 0, (rc, err)
+    assert err == ""
+
+
+def test_a_same_named_dir_without_the_package_stays_gated(tmp_path):
+    """The exemption is structure-keyed, never name-only: a dir named
+    kunglao-agent that does not carry the package subtree stays under
+    the fail-closed rule (no cue -> deny)."""
+    ws = _ws(tmp_path)
+    _place(ws, "kunglao-agent", cue_check=None)
+    rc, err, _ = evaluate(_payload(ws, skill="kunglao-agent"))
+    assert rc == 2, (rc, err)
+    assert "cue-missing" in err, err
+
+
+def test_gate_package_root_constant_pins_the_deploy_manifest():
+    """The hook's package-root constant must equal the manifest's
+    SKILL_PACKAGE_DEST basename (scripts/deploy_manifest.py:52) — drift
+    is caught here, never in a wired workspace."""
+    sys.path.insert(0, str(REPO / "scripts"))
+    try:
+        import deploy_manifest  # noqa: PLC0415
+    finally:
+        sys.path.remove(str(REPO / "scripts"))
+    assert skill_cue_gate._PRODUCT_PACKAGE_ROOT_NAME == Path(
+        deploy_manifest.SKILL_PACKAGE_DEST).name
 
 
 # ------------------------------------------------------------ registration

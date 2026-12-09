@@ -460,6 +460,8 @@ files:
     r1: 3
   scripts/rlvr/signal_guard.py:
     r1: 1
+  scripts/rlvr/skill_store.py:
+    r1: 1
   scripts/rlvr/state.py:
     r1: 5
   scripts/rlvr/step_credit.py:
@@ -489,7 +491,7 @@ files:
   scripts/script_harvest.py:
     r1: 4
   scripts/settle_round_credit.py:
-    r1: 3
+    r1: 4
   scripts/shell_defaults.py:
     r1: 1
   scripts/slot_monitor.py:
@@ -1719,8 +1721,12 @@ files:
     r1: 1
   tests/test_skill_invocation.py:
     r1: 9
+  tests/test_skill_lifecycle_docs_1138.py:
+    r1: 1
   tests/test_skill_md_contract_537.py:
     r1: 8
+  tests/test_skill_retirement_1138.py:
+    r1: 1
   tests/test_skill_subcommand_ux.py:
     r1: 3
     r2: 1

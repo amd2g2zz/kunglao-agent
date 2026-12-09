@@ -72,6 +72,17 @@ OUTCOME_VERDICTS = frozenset(
 #: demotion evidence must be a failed or refuted use
 RETIREMENT_VERDICTS = frozenset({OUTCOME_FAILED, OUTCOME_REFUTED})
 
+#: the claim-register status words whose settled outcome retires the
+#: skills a chain used, each mapped to the store verdict the tombstone
+#: records. Mirrors rollout_chain's failed-terminal set — the map is
+#: pinned against it by test (drift over-retires on a non-failed
+#: terminal or misses a failed one).
+_RETIREMENT_STATUS_MAP = {
+    "NEGATIVE": OUTCOME_FAILED,
+    "REFUTED": OUTCOME_REFUTED,
+    "DEAD": OUTCOME_FAILED,
+}
+
 #: the admission floor: distinct workspaces with a verified outcome
 MIN_INDEPENDENT_WORKSPACES = 2
 
@@ -448,3 +459,46 @@ def demote(ws, name, *, claim, outcome_ws=None,
 def tombstones(ws) -> list[dict]:
     """The tombstone rows of one workspace (oldest first)."""
     return _read_jsonl(Path(ws) / TOMBSTONES_REL, "tombstone")
+
+
+# ------------------------------------------- the settle-wire retirement face
+def demote_failed_uses(ws, claim, status) -> list[dict]:
+    """On one claim's FAILED-word settlement, demote every active skill
+    whose use evidence names that claim in this workspace (#1138 D5:
+    retirement is evidence-triggered, never rank). The settle pass's
+    disposition wire calls this per settled claim with the claim's
+    register status word; a passed or non-failed word is a no-op.
+    Fail-open: a scan or demotion fault is one canonical warn and the
+    remaining skills still process — the face never raises into the
+    settle pass."""
+    ws_path = Path(ws)
+    claim_text = str(claim or "").strip()
+    verdict = _RETIREMENT_STATUS_MAP.get(
+        str(status or "").strip().upper())
+    if verdict is None or not claim_text:
+        return []
+    out: list[dict] = []
+    try:
+        here = str(ws_path.resolve())
+        for skill in list_active(ws_path):
+            try:
+                used = any(
+                    str(row.get("claim") or "").strip() == claim_text
+                    and str(row.get("workspace") or "").strip() == here
+                    for row in list_outcomes(ws_path, skill))
+                if not used:
+                    continue
+                res = demote(ws_path, skill, claim=claim_text,
+                             outcome_ws=ws_path, verdict=verdict,
+                             reason=f"settled {status} on claim {claim_text}")
+                out.append(res)
+                if not res.get("demoted"):
+                    warn("rlvr.skill_store.demote_failed_uses",
+                         f"{skill}: {res.get('reason')}")
+            except Exception as exc:  # noqa: BLE001 — one bad skill never
+                warn("rlvr.skill_store.demote_failed_uses",  # stops the sweep
+                     f"{skill}: {type(exc).__name__}: {exc}")
+    except Exception as exc:  # noqa: BLE001 — never the settle pass
+        warn("rlvr.skill_store.demote_failed_uses",
+             f"{type(exc).__name__}: {exc}")
+    return out

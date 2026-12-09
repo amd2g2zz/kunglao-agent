@@ -71,7 +71,7 @@ files:
   - src: hooks/skill_cue_gate.py
     dest: .claude/hooks/skill_cue_gate.py
     kind: hook
-    sha256: f98a7c65ae1220c518dd61292a5dcba3de4b4d2b1d2c9dbdd69f64ffa8480e16
+    sha256: 1f5655a27c938b16f7bf799a55da3ebf4775606edc73708c54a6772e9946201d
   - src: hooks/state_anchor.py
     dest: .claude/hooks/state_anchor.py
     kind: hook
@@ -1151,7 +1151,7 @@ files:
   - src: scripts/settle_round_credit.py
     dest: .claude/scripts/settle_round_credit.py
     kind: scaffold
-    sha256: 99ebae2043ca516791673b90e3480ce192e313b32d86bebbc1d5495b69ac88ed
+    sha256: 7a423bd9646b9abef90e203d8cc1d77d7a608e4c0da43dfb2015dd5b98315aa3
   - src: scripts/shell_defaults.py
     dest: .claude/scripts/shell_defaults.py
     kind: scaffold
@@ -1667,7 +1667,7 @@ files:
   - src: scripts/rlvr/skill_store.py
     dest: .claude/scripts/rlvr/skill_store.py
     kind: scaffold
-    sha256: da874918e9b816fe950e30dc02025a640074c13a79662970a7f4326e42e545d8
+    sha256: 87bf25b8ff08176fb8a617fdb69257e74032895af2d5ef994d130d85779dbb28
   - src: scripts/rlvr/source_reliability.py
     dest: .claude/scripts/rlvr/source_reliability.py
     kind: scaffold
@@ -1731,11 +1731,11 @@ files:
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
-    sha256: 812f47e207b299056501387806971e881f606608ed87bdb698949de1abb500c9
+    sha256: f1056ac0686b7486c18b6f1ffc9f74e06b65e9be6d9cd35eb439ea6a10a207fd
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 0935b9f0ab6d1e0973bc1f8efac80e81e3c68dc58927ac478b6767fca3f76262
+    sha256: 06b9eeb9bdb73fe35a069382ba4000c8b2ec1b7c9efcce068f6d4a9a3fbe6402
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -2655,7 +2655,7 @@ files:
   - src: skills/analysis/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/analysis/SKILL.md
     kind: asset
-    sha256: 901bff725879261318e5d868f597d530edc8c4b0b26a77c1538e6ee23a1c6b59
+    sha256: 57f7a8c49ab0c82eaf98d74b3b69bc3e98def94fb612eb0b1c9fd6bf2c62c6e1
   - src: skills/help/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/help/SKILL.md
     kind: asset
@@ -2667,7 +2667,7 @@ files:
   - src: skills/kunglao-agent/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/SKILL.md
     kind: asset
-    sha256: 472fb8b2b11d433b7e3d4ac7ffefe9cd4ae9488dba5d4004ebb6fb0c08eb3e9b
+    sha256: b6867dba4fcd028a667c10b1c124bbda0a57d94026ea75441755824961386040
   - src: skills/kunglao-agent/rules/kunglao-convergence-loop.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/rules/kunglao-convergence-loop.md
     kind: asset

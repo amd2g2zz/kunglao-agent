@@ -118,6 +118,10 @@ positional argument, so there is no separate partial-argument flow.
 4. **Delivery** — the loop exits 0 on CONVERGED and builds the report from
    `claim-register.yaml` + `facts/` + `evidence/_index.json`.
 
+## Learned-skill lifecycle
+
+Skill authoring inside the loop is tool use, not a new action: a chain that needs a procedure skill writes a candidate with the existing `skill-create` capability into `<workspace>/.claude/skill-staging/` ONLY — never straight into `.claude/skills/` (a candidate is invisible to the loader until promoted). Promotion is evidence-gated: an executable cue that passes in the workspace plus at least two independent settled outcomes (distinct workspaces); a candidate touching gates, tools, credentials or the harness requires owner approval. A failed/refuted settled outcome for a chain that used the skill demotes it back to staging with a tombstone row (the settle pass wires this — never rank-based).
+
 ## Examples
 
 - `/kunglao-agent:analysis ~/cases/synth-dropper`
