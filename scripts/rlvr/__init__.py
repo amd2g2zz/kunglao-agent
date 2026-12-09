@@ -25,6 +25,7 @@ from . import constants_ref
 from . import credit_keys
 from . import crystallize
 from . import dashboard
+from . import decision_context
 from . import dispatch_reject
 from . import disposition
 from . import disposition_measure
@@ -116,6 +117,7 @@ __all__ = [
     "constants_ref",
     "credit_keys",
     "crystallize",
+    "decision_context",
     "deliverable_checker",
     "dispatch_reject",
     "disposition",
