@@ -233,7 +233,6 @@ def test_blind_gate_dispatch_evidence_required_on_protocol_lane(tmp_path):
     ok, reason = check_verifier_dispatch_evidence(ws, "C-9")
     assert not ok, "PROVEN without a dispatched verifier must be blocked"
     assert "dispatch" in reason.lower()
-    sys.path.insert(0, str(ROOT / "hooks"))
     from worker_budget_gates import compare_register_change_proven_gate
     allowed, why = compare_register_change_proven_gate(
         ws / "claim-register.yaml", {"C-9": "VERIFIED"},

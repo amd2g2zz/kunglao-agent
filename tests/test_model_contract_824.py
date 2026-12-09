@@ -36,7 +36,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 HOOKS = ROOT / "hooks"
 sys.path.insert(0, str(SCRIPTS))
-sys.path.insert(0, str(HOOKS))
 
 import rlvr.episode_pool as pool  # noqa: E402
 import rlvr.episode_schema as es  # noqa: E402

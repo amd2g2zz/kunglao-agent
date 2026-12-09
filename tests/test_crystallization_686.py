@@ -249,7 +249,6 @@ def test_store_stays_readable_after_a_revoke_and_an_append_when_its_last_line_ha
 
 
 def test_worker_outcome_reads_retry_suffixed_log(tmp_path):
-    sys.path.insert(0, str(ROOT / "hooks"))
     import round_closure as rc
     ws = _ws(tmp_path)
     runs = ws / "runs"
@@ -356,7 +355,6 @@ def test_flipped_register_withholds_rebroadcast(tmp_path):
 # ---- 6. the production outcome derivation -----------------------------------
 
 def test_worker_outcome_derives_from_status_log(tmp_path):
-    sys.path.insert(0, str(ROOT / "hooks"))
     import round_closure as rc
     ws = _ws(tmp_path)
     runs = ws / "runs"
