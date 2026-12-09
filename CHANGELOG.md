@@ -6,6 +6,101 @@ versioning follows PEP 440. The internal iteration markers (v1.9.0–v1.9.38)
 used before v0.1 are development-era labels, folded into the v0.1 first
 release (see the mapping table at the end).
 
+## [0.1.6-rc5] - 2026-12-09
+
+Release candidate five: the chain binds to execution — the pending
+decision store, the run_chain action, the rollout relay, and the
+single-worker topology with the specialists' method guidance moved to
+playbooks; the rollout-chain contract stated on the instruction
+surface; the skill crystallization layer (staged admission, cue-gated
+invocation, evidence retirement) shipping default-off with its negative
+A/B result recorded. The known-issues list ships in the GitHub Release
+notes.
+
+### Added
+
+- **The pending decision store (#1135)**: `decide_chain` persists the
+  plan — claim, family, `prior_chains`, decision id, the task-open
+  frozen-anchor signature — BEFORE the dispatch step; the pending
+  family is the authoritative declared family (the dispatch family
+  face consumes it as its declared input; an envelope declaring a
+  different family is recorded as a conflict, the decision wins); the
+  decision draws at the task-open frozen anchor, not a fresh snapshot
+  hash.
+- **The run_chain action (#1135)**: the loop's action space becomes
+  `run_chain / probe / reanchor / env_repair / wait`; the decision
+  executes one `run_chain` step and hands the plan to the executor via
+  the loop state — dispatch is the chain's internal first step, never
+  a policy action.
+- **Decision-attributed chains and completion (#1135)**: chain rows
+  carry `decision_id`; the Stop gate requires the chain of a recorded
+  decision and its retry reason distinguishes DECISION_UNEXECUTED
+  (recorded, never dispatched) from CHAIN_UNSETTLED (dispatched,
+  unsettled); a pending decision expires when its claim leaves the
+  dispatchable set, a newer decision supersedes it, or its chain
+  closes (`decision_consumed` / `decision_stale` /
+  `decision_conflict` rows land in the unified log).
+- **The rollout relay (#1135)**: one relay per rollout id at
+  `runs/rollouts/<rollout-id>.json`, opened when the chain opens —
+  the ONLY continuation path (no orchestrator channel carries the
+  handoff); the loop consults `relay_plan` before producing a new
+  decision — continue (a worker session is alive on the claim) /
+  verify (session ended, claim not terminal) / settle (claim
+  terminal: the settlement pass closes the chains and marks the
+  relay settled).
+- **The single-worker topology (#1135)**: `kunglao-worker` is the
+  single rollout-chain executor; the five specialists' method
+  guidance moves verbatim to `references/methods/` playbooks and the
+  worker picks the playbook its chain's family names; the
+  `ROLE_DISPATCH` roster carries the role agents only.
+- **The workspace skill store (#1138)**: authoring targets
+  `<ws>/.claude/skill-staging/` ONLY (a candidate is invisible to the
+  loader until promoted); promotion = an executable cue that passes in
+  the promoting workspace plus two independent settled outcomes from
+  distinct workspaces; a failed/refuted settled outcome for a chain
+  that used the skill demotes it back to staging with a tombstone row
+  in `runs/skill-tombstones.jsonl`.
+- **The PreToolUse cue gate (#1138)**: Skill invocations resolve in
+  the session workspace and run the skill's executable cue through
+  the store's one cue implementation — the fail-closed verdict matrix
+  (unevaluable payload, missing/failing/timing-out cue, active
+  conflict, ambiguous applicability, internal fault: all DENY); the
+  deployed product package is exempt by structure (the package
+  subtree carrying the router registry keys the exemption, never a
+  name).
+- **The rollout-chain contract on the instruction surface (#1136)**:
+  the six contract points on the orchestrator skill — decision unit,
+  open condition, `run_chain` execution, completion/settlement,
+  next-chain conditioning, seal; the analysis Flow 3 rewrite (each
+  turn reads the recorded `chain_decision` row and executes its
+  claim + family); the docs-contract drift test (positive +
+  negative).
+
+### Changed
+
+- **SUPERSEDES the specialist-agent dispatch topology (#1135)**: the
+  five analysis specialists (floss-filter / ghidra-light / go-symbols
+  / pefile-signature / web-re-worker) are retired from `agents/` —
+  specialist claim routing emits no worker recommendation and the
+  agenttype gate is dormant end to end; role agents stay at their
+  gates.
+- **`subskill_store` retired (#1138)**: one representation — the
+  store's schema, capacity eviction and the subskill card tests are
+  removed with it; the family playbook injection stays the
+  strategy-fact layer.
+- **The skill layer ships default-off (#1138)**: the held-out A/B
+  (skills enabled vs disabled) came back within noise — recorded as
+  a negative result, the layer does not ship enabled by default.
+
+### Fixed
+
+- Init's scaffold seeds no longer trip the drift detector (#1137):
+  `claim_class=scaffold` is exempt at UNVERIFIED_EVIDENCE's single
+  collection site — the three PROVEN scaffold claims init closes by
+  construction no longer make a fresh workspace exit 2 (HARD_PAUSE /
+  dispatch BLOCKED) before any real claim exists; non-scaffold PROVEN
+  still drifts (the #241 guarantee, pinned).
+
 ## [0.1.6-rc4] - 2026-12-04
 
 Release candidate four: the event-loop rebuild — the heartbeat topology

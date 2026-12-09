@@ -59,7 +59,7 @@ def test_manifest_and_pyproject_are_0_1():
     # The pin is the UPCOMING release's candidate identity — dev declares its
     # own release identity (owner ruling 2026-09-27); the RC cycle carries the
     # rc suffix until the final bump.
-    assert expected == "0.1.6-rc4", f"pyproject version is {expected}, expected 0.1.6-rc4"
+    assert expected == "0.1.6-rc5", f"pyproject version is {expected}, expected 0.1.6-rc5"
 
     manifest = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
     assert manifest["version"] == expected, \
@@ -98,11 +98,11 @@ def test_latest_section_shape():
 
 def test_latest_section_covers_all_waves_and_the_gate_reversal():
     section = _latest_section()
-    for issue in ("1130", "1106", "1086", "1005", "1004", "1091", "1002"):
+    for issue in ("1135", "1136", "1137", "1138"):
         assert f"#{issue}" in section, \
             f"current release does not reference wave issue #{issue}"
-    assert "SUPERSEDES" in section and "heartbeat" in section, \
-        "the #1130 heartbeat-topology reversal must be recorded explicitly"
-    for hard in ("Thompson", "planner", "detector", "digest",
-                 "witness"):
-        assert hard in section, f"missing load-bearing rc4 concept: {hard}"
+    assert "SUPERSEDES" in section and "specialist" in section, \
+        "the #1135 specialist-dispatch retirement must be recorded explicitly"
+    for hard in ("decision", "relay", "playbook", "cue",
+                 "tombstone"):
+        assert hard in section, f"missing load-bearing rc5 concept: {hard}"
