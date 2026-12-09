@@ -22,11 +22,11 @@ Failure modes covering plan-state consistency:
 |----|---------|---------------------|---------|
 | F14 | Stale blockers not pruned | is this blocker still active? (closed claim -> stale_blocker_prune.py) | B1n |
 | F15 | OPEN claims hours old, equal priority | is this claim STALE? (>24h no activity -> claim_expiry.py) | (priority demote) |
-| F16 | No visual progress indicator | did you emit progress_report.py? (visual progress at each heartbeat) | - |
+| F16 | No visual progress indicator | did you emit progress_report.py? (visual progress on each wake) | - |
 | F17 | Plan vs reality drift | is plan in sync with reality? (5 drift types -> plan_drift_detector.py) | B1o |
-| F18 | State management overall | did you run F14-F17 heartbeat? (integrated state management) | - |
+| F18 | State management overall | did you run F14-F17 on each wake? (integrated state management) | - |
 
-## Run all enforcement gates (orchestrator /loop heartbeat)
+## Run all enforcement gates (orchestrator wake loop)
 
 ```bash
 python scripts/progress_report.py <ws> && \
