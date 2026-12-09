@@ -18,13 +18,15 @@ devkit/
 ├── pass_rate_metric.py       ← CI metric 提取
 ├── install_git_hooks.py      ← 把 githooks/ 部署到 .git/hooks/
 ├── chain_acceptance.py       ← #1079 链状态读侧校验器(closeout accepted 必带 merge_sha;触发点=下一链启动与每段「接」,非常驻)
-├── gc/                       ← 产物生命周期回收器(dev-only;五个 leg + harvest 伞 + _common.py + config.yaml,报告级默认)
-│   ├── config.yaml           ← 见证集与阈值(liveness_surfaces=派遣面,declaration_surfaces=登记面,dead_seeds=拆除裁定种子)
-│   ├── code_gc.py            ← 代码腐化扫描(模块级活性 + 符号级保活 + dead_seeds 种子面,ruff/GitNexus 作第三观察者)
-│   ├── spec_gc.py            ← openspec 变更生命周期(Rule 4=landed 未归档判定)
+├── gc/                       ← 产物生命周期回收器(dev-only;七个 leg + harvest 伞 + _common.py + config.yaml,报告级默认)
+│   ├── config.yaml           ← 见证集与阈值(liveness_surfaces=派遣面,declaration_surfaces=登记面,dead_seeds=拆除裁定种子,reconcile/semantic=对账与语义扫描面)
+│   ├── code_gc.py            ← 代码腐化扫描(模块级活性 + 符号级保活 + dead_seeds 种子面,ruff/GitNexus 作第三观察者;GitNexus 索引新鲜度门=非 fresh 只降级标注、不清活性)
+│   ├── spec_gc.py            ← openspec 变更生命周期(Rule 4=landed 未归档判定;issue CLOSED 未归档变更=lifecycle 候选,报告级、不搬目录)
 │   ├── test_gc.py            ← 测试生命周期(隔离区 + 过期回收)
 │   ├── doc_gc.py             ← 文档腐化扫描(git 历史机械导出已删面 token,扫 references/docs/根级/skills 的残留引用)
-│   ├── harvest.py            ← 伞入口(一条命令五 leg 聚合 JSON,--apply 分面授权)
+│   ├── reconcile_gc.py       ← 声明↔生产者/消费者对账(无生产者事件、无读者配置键、不存在的申明消费者;报告级)
+│   ├── semantic_gc.py        ← 语义腐化普查(术语只提名行;禁令/否定裁定行保留,永不进入删除候选;无 apply 路径)
+│   ├── harvest.py            ← 伞入口(一条命令七 leg 聚合 JSON,--apply 分面授权;code leg 的索引新鲜度标签置顶)
 │   ├── worktree_gc.py        ← 工作树生命周期
 │   └── _common.py            ← 共享配置/注册表/日期助手
 ├── githooks/                 ← hook 模板(devkit 根路径由 __KUNGLAO_DEVKIT_ROOT__ 占位符或安装期 `# devkit-installed:` 标记解析,模板里不许硬编码路径)
@@ -46,7 +48,7 @@ devkit/
 | 质量门 runner (`quality_gates.py`) | 产品 CLI (`kunglao.py`) |
 | CI metric 提取 (`pass_rate_metric.py`) | 产品 toolchain (`toolchain.py`) |
 | Git hook 部署 (`install_git_hooks.py`) | 业务逻辑 (`init_state.py`) |
-| 产物回收器 (`gc/` — spec/test/worktree/code 四腿,报告级默认) | 任何被产品 import 的模块 |
+| 产物回收器 (`gc/` — 七个 leg,报告级默认) | 任何被产品 import 的模块 |
 | Fault injection fixtures (Phase 2) | |
 
 ## 为什么独立目录
@@ -121,7 +123,7 @@ uv run python devkit/quality_gates.py 1 2
 # 静默
 uv run python devkit/quality_gates.py --quiet
 
-# gc  legs(报告级,只出候选,不改仓库;伞入口一条命令聚合五 leg)
+# gc  legs(报告级,只出候选,不改仓库;伞入口一条命令聚合七 leg)
 uv run python devkit/gc/harvest.py --out runs/gc-harvest.json
 uv run python devkit/gc/code_gc.py scan
 uv run python devkit/gc/spec_gc.py scan
