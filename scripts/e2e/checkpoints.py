@@ -376,48 +376,39 @@ def checkpoint_c2(ctx: RunContext) -> model.CheckpointResult:
 def checkpoint_c3(ctx: RunContext) -> model.CheckpointResult:
     total_ms = 0
     outs: list[tuple[str, model.CmdOutcome]] = []
-    for args in (("--heartbeat-on",),
-                 ("--heartbeat-on", "--loop-registered",)):
-        out, ms = ctx.py("hook_activation.py", str(ctx.ws), *args)
-        total_ms += ms
-        outs.append((args[-1], out))
-        if model.adjudicate("C3-heartbeat", out.rc) != model.PASS:
-            return _record(ctx, "C3", "heartbeat", model.FAIL, out.rc, out,
-                           total_ms, {"failed_step": args[-1]})
-    out_tick, ms = ctx.py("heartbeat_tick.py", str(ctx.ws))
+    out_el, ms = ctx.py("event_loop.py", str(ctx.ws), "register",
+                        "--session", "e2e")
     total_ms += ms
-    degraded = [e for e in ("module_emit", "NameError")
-                if e in out_tick.stderr]
-    hb_file = ctx.ws / "runs" / ".heartbeat.json"
-    # #450: a FIRST tick legitimately returns rc=1 with the
-    # waiting-for-second-tick continuity reason (#415 semantics: entry
-    # needs >=2 ticks; continuity is adjudicated at C5 after the second
-    # tick). The reason lives in the TICK REPORT ARTIFACT
-    # (ws/runs/.heartbeat-tick.json -> heartbeat.stderr), NOT the tick
-    # process's own stderr (the child's stderr is captured into the
-    # report, never forwarded — reviewer-450-1's decisive finding).
-    waiting_second = False
-    tick_report = ctx.ws / "runs" / ".heartbeat-tick.json"
-    if out_tick.rc == 1 and tick_report.is_file():
+    outs.append(("register", out_el))
+    degraded = [e for e in ("module_emit", "NameError") if e in out_el.stderr]
+    el_file = ctx.ws / "runs" / ".event-loop.json"
+    # the event-loop acceptance is PROCESS liveness and the armed verdict
+    # must MATCH process reality (never vouch from the file alone): a
+    # registry whose listener rows are dead/empty reads unarmed even when
+    # the file exists; a live listener process reads armed. C3 passes when
+    # the row lands AND the verdict is truthful.
+    try:
+        doc = json.loads(el_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        doc = {}
+    live = False
+    for row in doc.get("listeners") or []:
         try:
-            import json as _json
-            _hb = _json.loads(
-                tick_report.read_text(encoding="utf-8")).get("heartbeat", {})
-            waiting_second = (
-                _hb.get("rc") == 1
-                and "wait for the SECOND tick" in (_hb.get("stderr") or ""))
-        except (OSError, ValueError):
-            waiting_second = False
-    ok = ((model.adjudicate("C3-heartbeat", out_tick.rc) == model.PASS
-           or waiting_second)
-          and not degraded and hb_file.is_file())
+            os.kill(int(row.get("pid") or 0), 0)
+            live = True
+        except (ProcessLookupError, PermissionError, OSError, ValueError):
+            continue
+    armed_rc = ctx.py("event_loop.py", str(ctx.ws), "armed")[0]
+    expected_armed_rc = 0 if live else 1
+    ok = (model.adjudicate("C3-heartbeat", out_el.rc) == model.PASS
+          and armed_rc.rc == expected_armed_rc and el_file.is_file())
     return _record(ctx, "C3", "heartbeat",
-                   model.PASS if ok else model.FAIL, out_tick.rc, out_tick,
+                   model.PASS if ok else model.FAIL, out_el.rc, out_el,
                    total_ms,
                    {"degraded_markers": degraded,
-                    "waiting_second_tick": waiting_second,
-                    "heartbeat_state": str(hb_file),
-                    "heartbeat_state_exists": hb_file.is_file(),
+                    "armed_verdict_truthful": armed_rc.rc == expected_armed_rc,
+                    "live_listener": live,
+                    "event_loop_state_exists": el_file.is_file(),
                     "steps": [a for a, _ in outs]})
 
 
@@ -432,21 +423,23 @@ def checkpoint_c4(ctx: RunContext) -> model.CheckpointResult:
 
 
 def checkpoint_c5(ctx: RunContext) -> model.CheckpointResult:
-    # honest 5m wait ONCE for the second tick (no script-side override
-    # hook exists in liveness_policy — see TICK_WAIT_SECONDS_DEFAULT)
-    ctx.sleep_fn(ctx.state.tick_wait_seconds)
-    out_tick, ms = ctx.py("heartbeat_tick.py", str(ctx.ws))
-    tick_status = model.adjudicate("C5-second-tick", out_tick.rc)
-    if tick_status != model.PASS:
-        return _record(ctx, "C5", "analysis", model.FAIL, out_tick.rc,
-                       out_tick, ms, {"failed_step": "second-tick"})
+    # the retired standard waited 5m ONCE for a second tick; the
+    # event-loop acceptance is PROCESS liveness — no wait, no tick
+    # continuity. The checkpoint re-arms the listener (the loop face
+    # lives with the session) and runs the analysis entry gate.
+    out_el, ms = ctx.py("event_loop.py", str(ctx.ws), "register",
+                        "--session", "e2e")
+    el_status = model.adjudicate("C5-listener", out_el.rc)
+    if el_status != model.PASS:
+        return _record(ctx, "C5", "analysis", model.FAIL, out_el.rc,
+                       out_el, ms, {"failed_step": "listener-register"})
     out, ms2 = ctx.console("analysis")
     status = model.adjudicate("C5-analysis", out.rc)
     stop = model.classify_analysis_rc(out.rc)
     return _record(ctx, "C5", "analysis", status, out.rc, out, ms + ms2,
                    {"stop_class": stop or ("none" if status == model.PASS
                                            else "unexpected-rc"),
-                    "second_tick_rc": out_tick.rc})
+                    "listener_rc": out_el.rc})
 
 
 def checkpoint_c6_pre(ctx: RunContext) -> model.CheckpointResult:
@@ -583,63 +576,6 @@ def _pooled_or_flat(store, counts: dict[str, int],
         return {fam: float(n) for fam, n in sorted(counts.items())}
 
 
-def _cold_seed_prior(ws, registered: list[str]) -> dict[str, float]:
-    """WS3 (#544): a fresh workspace's first dispatch rides the
-    intake-seeded proposal means instead of the flat 1.0 face when a
-    FULL-coverage llm-prior/1 doc exists; partial coverage or any read
-    failure fails open to the historical uniform face (the determinism
-    wall keeps the wall)."""
-    prior = {fam: 1.0 for fam in registered}
-    try:
-        from rlvr import priors as _p3
-        seeded = _p3.intake_prior_weights(ws, allowed=registered)
-        if seeded:
-            prior = {fam: float(seeded[fam]) for fam in registered}
-    except Exception as exc:  # noqa: BLE001 — fail-open, but loud (#275)
-        from kunglao_log import warn
-        warn("e2e.cold_seed_prior",
-             f"{type(exc).__name__}: {exc} (fail-open: uniform proposal)")
-    return prior
-
-
-def _sampler_extras(ws, prior: dict) -> dict:
-    """The #460/#461/#545 optional sampler kwargs, each fail-open to its
-    pre-wiring shape (a broken extra never breaks the loop): the
-    predict-before-try feature prior (flag-gated), the option-death
-    verdicts, the cross-task warm-start pools (#545), and the keyed
-    consumption arm context (#545 — the same recipe/verif/tier the
-    dispatch meta records, so the keyed read matches the keyed write)."""
-    kwargs: dict = {}
-    try:
-        from rlvr import feature_prior as _fp
-        if _fp.enabled():
-            features = _fp.features_from_workspace(ws)
-            features = _fp.with_refutation_token(ws, features)
-            if features:
-                kwargs = {"features": features,
-                          "feature_table": _fp.default_table_path(ws)}
-    except Exception as _exc:  # noqa: BLE001 — fail-open at the seam
-        kunglao_log.warn("e2e.feature_prior",
-                         f"{type(_exc).__name__}: {_exc}")
-    try:
-        from rlvr import termination as _t461
-        _death = _t461.verdicts(ws, prior.keys())
-    except Exception as _exc:  # noqa: BLE001 — fail-open at the seam
-        kunglao_log.warn("e2e.termination", f"{type(_exc).__name__}: {_exc}")
-        _death = {}
-    if _death:
-        kwargs["death"] = _death
-    try:
-        from rlvr import strategy_store as _ss
-        pools = _ss.warm_pools(ws, prior.keys())
-        if pools:
-            kwargs["warm_pools"] = pools
-    except Exception as _exc:  # noqa: BLE001 — fail-open at the seam
-        kunglao_log.warn("e2e.warm_pools", f"{type(_exc).__name__}: {_exc}")
-    kwargs["arm_context"] = dict(_DISPATCH_ARM_CONTEXT)
-    return kwargs
-
-
 # the harness-without-learning face: the env var flips the envelope
 # sampler's behavior policy to flat-uniform over the registered
 # vocabulary (the measurement arm that isolates the LEARNING's value as
@@ -654,7 +590,8 @@ def _scheduler_uniform() -> bool:
     prior goes flat (1.0 everywhere), the draw reads an EMPTY store
     (every cell posterior stays the day-one Beta(1,1)) and the learned
     extras are withheld — the learned state never influences selection."""
-    return os.environ.get(SCHEDULER_ENV, "") == SCHEDULER_UNIFORM
+    import runtime_switches  # noqa: PLC0415 — lazy leaf import
+    return runtime_switches.get_str(SCHEDULER_ENV) == SCHEDULER_UNIFORM
 
 
 def _uniform_propensity(receipt: dict) -> float:
@@ -670,135 +607,70 @@ def _uniform_propensity(receipt: dict) -> float:
 def _stamp_ope_propensity(ctx: RunContext, receipt: dict | None,
                           declared: bool, method_family: str,
                           fingerprint: str | None) -> None:
-    """The DR-OPE record on the envelope receipt — three faces, one
-    write site (fail-open: a propensity problem is never a dispatch
-    gate). SAMPLER receipts carry the MC propensity; a DECLARED
-    proposal is the behavior policy itself (deterministic — pi = 1.0,
-    correctly re-weighted for OPE); a UNIFORM-scheduler receipt carries
-    exactly 1/K — the exchangeable draw's marginal action probability,
-    the OPE weight of the policy this measurement arm forswears learning
-    for. The env fingerprint rides when it exists."""
+    """Stamp the behavior propensity from the law that made the draw.
+
+    Three sources: a declared selection has no draw receipt behind it
+    (propensity None, source "unknown"); the flat scheduler's marginal
+    is exactly 1/K ("uniform_exact"); the learned face reads the
+    proportional law's final per-candidate weights back off the same
+    sample receipt that made the draw — weight(chosen)/total is the
+    exact conditional probability under that law on its own
+    information set ("selection_law_exact"), never a trajectory
+    marginal. An unreconstructable receipt falls to the honest unknown
+    face; the off-policy comparison admits only known-law sources.
+    """
     if not method_family or receipt is None:
         return
-    try:
-        if declared:
-            receipt["propensity"] = 1.0
-            receipt["declared"] = True
-        elif str(receipt.get("scheduler") or "") == SCHEDULER_UNIFORM:
-            receipt["propensity"] = _uniform_propensity(receipt)
-        else:
-            from rlvr import meta_arms as _ma2
-            qc_mod = _load_repo_module(ctx.repo, "rlvr.q_cells")
-            _rows = [r for r in qc_mod.JSONLQStore(
-                str(ctx.ws)).observations() if isinstance(r, dict)]
-            _fams = sorted({str(r.get("method_family")) for r in _rows
-                            if r.get("method_family")} | {method_family})
-            receipt["propensity"] = round(_ma2.mc_propensity(
-                _rows, method_family, _fams), 4)
-        if fingerprint:
-            receipt["fingerprint"] = fingerprint
-    except Exception as exc:  # noqa: BLE001 — bonus, never a gate
-        kunglao_log.warn("e2e.propensity", f"{type(exc).__name__}: {exc}")
+    from rlvr.strategy_store import method_decision
+
+    receipt.update(method_decision(receipt, method_family if declared else None))
+    if declared:
+        receipt["declared"] = True
+    elif receipt.get("scheduler") == SCHEDULER_UNIFORM:
+        receipt["propensity"] = _uniform_propensity(receipt)
+        receipt["probability_source"] = "uniform_exact"
+    elif (receipt["sampled_family"] == method_family
+          and (weight := receipt["conditional_sampler_weight"])):
+        receipt["propensity"] = round(weight, 4)
+        receipt["probability_source"] = "selection_law_exact"
+    if fingerprint:
+        receipt["fingerprint"] = fingerprint
 
 
 def _sample_envelope_family(ws, require_family: str | None = None
                             ) -> tuple[str, dict | None]:
-    """Kernel W4 (issue 462): DTS call site 2 at envelope synthesis.
+    """Draw from the same current support used by dispatch reconciliation.
 
-    The P_LLM x Q draw (``rlvr.q_cells.sample_method_family``) picks the
-    envelope's method_family when the run declares none: candidates are
-    the workspace's DECLARED families — q-cell DISPATCH rows only (the
-    shared proposal-channel definition: outcome data never enters any
-    prior; the e2e face reads no settled ledger), INTERSECTED with the
-    #432 registry: a retired token must never ride the prior again, or
-    the fail-closed vocabulary gate would lockstep-reject every dispatch
-    in the workspace — with a share prior; a workspace with no declaration
-    history proposes uniformly over the registered vocabulary (the mined
-    proposal set). rng = ``q_cells_seed_state`` — the sample moves when
-    evidence moves or the round advances (#251; a re-dispatched claim
-    therefore re-samples — recorded decision, the #251 contract), never
-    on a wall clock. Day one the posteriors are the wide Beta(1,1) and
-    the draw degenerates to the pure proposal prior; banked credits (the
-    W5 settlement feed) make Q the learned adjustment. Fail-open: any
-    sampler failure leaves the envelope undeclared (the byte-compatible
-    v1 shape) and returns no receipt — a broken kernel must never break
-    the dispatch loop.
-
-    #545 WS2: the cross-task posterior store's LAMBDA-tempered anchor
-    pools ride the sampler (warm start — a second workspace on a known
-    family starts non-flat), and ``arm_context`` keys the cell read at
-    the 4-dim arm_key (keyed consumption — the same recipe/verif/tier
-    the dispatch meta below records). ``require_family`` injects a
-    declared family into the candidates at the mean proposal share
-    (never zero — the declared proposal is the strongest proposal
-    signal) so the declared-ride receipt names every candidate with its
-    P_LLM weight.
-
-    The uniform scheduler face (``KUNGLAO_SCHEDULER=uniform``) is the
-    harness-without-learning measurement arm: the prior becomes the flat
-    1.0 dict over the registered vocabulary (the pooled posterior and
-    the intake-seeded cold-start proposal are both bypassed), the draw
-    reads an EMPTY store so every cell posterior stays the day-one
-    Beta(1,1), and the learned extras (feature table, death verdicts,
-    warm pools) are withheld — the selection is exchangeable-uniform
-    over the vocabulary and the receipt carries the ``scheduler``
-    marker that the launch face turns into the 1/K propensity (the
-    exact marginal action probability of a uniform policy, recorded for
-    OPE). A declared family still wins the envelope at pi = 1.0."""
+    A declaration does not grant itself support. The uniform evaluation
+    arm changes weights, not the currently authorized candidate set.
+    """
+    del require_family
     try:
-        import method_families
-        from rlvr import q_cells
-        from rlvr import state as rlvr_state
-        # the candidate set is the ws-aware enumeration: the closed
-        # registry PLUS this workspace's admitted discovery arms (the
-        # overlay path — repo bytes untouched; no overlay = the closed set)
-        registered = sorted(method_families.registered_tokens(ws))
-        uniform = _scheduler_uniform()
-        if uniform:
-            # the flat face: 1.0 everywhere — no pooled posterior, no
-            # intake-seeded proposal, no learned shortcut into the prior
-            if not registered:
+        from rlvr import q_cells, state as rlvr_state, strategy_store
+
+        store = strategy_store.PosteriorStrategyStore(ws)
+        fingerprint = rlvr_state.signature_hash(rlvr_state.snapshot(ws))
+        if _scheduler_uniform():
+            prior, source, sources = strategy_store._current_candidate_support(store)
+            if not prior:
                 return "", None
-            prior = {fam: 1.0 for fam in registered}
-        else:
-            store = q_cells.default_store(ws)
-            counts: dict[str, int] = {}
-            for row in store.observations():
-                if not isinstance(row, dict) \
-                        or str(row.get("source") or "") != "dispatch":
-                    continue  # outcome rows never enter any prior
-                fam = str(row.get("method_family") or "").strip()
-                if fam and fam in registered:
-                    counts[fam] = counts.get(fam, 0) + 1
-            if counts:
-                prior = _pooled_or_flat(store, counts, str(ws))
-            else:
-                if not registered:
-                    return "", None
-                prior = _cold_seed_prior(ws, registered)
-        if require_family and require_family not in prior:
-            vals = list(prior.values())
-            prior[require_family] = (sum(vals) / len(vals)) if vals else 1.0
-        rng, _round = q_cells.q_cells_seed_state(ws)
-        if uniform:
-            # the draw rides an EMPTY store: every cell posterior stays
-            # the wide Beta(1,1) and no learned extra (feature table,
-            # death verdicts, warm pools) reaches the selection — the
-            # learned state never influences the draw
+            rng, _round = q_cells.q_cells_seed_state(ws)
             receipt = q_cells.sample_method_family(
-                rlvr_state.snapshot(ws), prior, q_cells.InMemoryStore(()),
-                rng=rng)
+                fingerprint, {family: 1.0 for family in prior},
+                q_cells.InMemoryStore(()), rng=rng)
             receipt["scheduler"] = SCHEDULER_UNIFORM
+            receipt["prior_source"] = source
+            receipt["candidate_sources"] = {
+                family: [tag for tag in tags if not tag.endswith("_weight")]
+                for family, tags in sources.items()}
         else:
-            kwargs = _sampler_extras(ws, prior)
-            receipt = q_cells.sample_method_family(
-                rlvr_state.snapshot(ws), prior, store, rng=rng, **kwargs)
+            receipt = store.method_sample(fingerprint, arm_context=_DISPATCH_ARM_CONTEXT)
+        if receipt is None:
+            return "", None
         return str(receipt["family"]), receipt
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the loop
-        from kunglao_log import warn  # canonical warn: rate-limited
-        warn("e2e.envelope_sampler",
-             f"{type(exc).__name__}: {exc} (fail-open: envelope left "
-             f"undeclared)")
+    except Exception as exc:  # noqa: BLE001 — no fabricated family on outage
+        kunglao_log.warn("e2e.envelope_sampler",
+                         f"{type(exc).__name__}: {exc} (no sample)")
         return "", None
 
 
@@ -817,41 +689,32 @@ def _launch_dispatch(ctx: RunContext, claim: str, dispatched: set[str]
     # a wall-clock cliff: no deadline, no give-up, just a cheaper probe).
     if _quota_hold_active(ctx, claim):
         return None, None
-    dispatched.add(claim)
     # K1 wiring (matrix4): the per-key attempt ladder — every launch
     # of this claim-key climbs one rung of the Luby sequence, so a
     # timed-out re-dispatch earns MORE room, not the same ceiling.
     attempt = ctx.attempts.get(claim, 0)
-    ctx.attempts[claim] = attempt + 1
     ladder_timeout_s = _luby_timeout_s(attempt)
     # kernel-facing hook (audit §4): the envelope's method_family is the
     # declared proposal when the run carries one, else the DTS-sampled
     # draw (W4, issue 462) — the sampled family rides the envelope AND
     # the stream records it with its sampler receipt.
-    method_family = getattr(ctx.state, "method_family", "") or ""
-    declared = bool(method_family)
-    receipt: dict | None = None
-    if not method_family:
-        method_family, receipt = _sample_envelope_family(ctx.ws)
-    else:
-        # #545 WS2: a declared family no longer skips the sampler
-        # silently — the score face still runs (the receipt's candidates
-        # carry every candidate with its P_LLM weight, the declared
-        # family injected at the mean share), the DECLARED family wins
-        # the envelope, and the receipt records propensity 1.0 (the
-        # declared proposal IS the behavior policy: deterministic, so
-        # π = 1 is the correct OPE re-weighting). The sampler's own draw
-        # is advisory here — the run's declaration is the decision.
-        _mf, receipt = _sample_envelope_family(
-            ctx.ws, require_family=method_family)
-        if declared and receipt is None:
-            # the sampler is down — the minimal honest record still
-            # rides: π = 1.0 and the declared candidate, never an
-            # envelope-less OPE gap
-            receipt = {"family": method_family, "declared": True,
-                       "candidates": {method_family: {
-                           "p_llm": 1.0, "alpha": 1.0, "beta": 1.0,
-                           "theta": 1.0, "weight": 1.0}}}
+    from rlvr.strategy_store import method_constraint_violation
+    from claims_store import mint_dispatch_id
+    from method_families import validate_method_family
+
+    declaration = getattr(ctx.state, "method_family", "") or ""
+    sampled, sample_receipt = _sample_envelope_family(ctx.ws)
+    method_family = declaration or sampled
+    if method_family:
+        allowed, reason = validate_method_family(method_family, ws=ctx.ws)
+        violation = method_constraint_violation(ctx.ws, method_family)
+        if not allowed or violation:
+            kunglao_log.warn("e2e.method_family", violation or reason)
+            return None, None
+    dispatched.add(claim)
+    ctx.attempts[claim] = attempt + 1
+    dispatch_id = mint_dispatch_id()
+    receipt = dict(sample_receipt or {"family": None, "candidates": {}})
     # #539 WS1: the v2 action tuple — action_type dispatch (the worker
     # act), context recipe = the facts-snapshot assembly this prompt
     # actually ships, verification_mode none (verification is a SEPARATE
@@ -901,17 +764,13 @@ def _launch_dispatch(ctx: RunContext, claim: str, dispatched: set[str]
         _fp = _ma.env_fingerprint(str(ctx.ws), Path(ctx.repo))
     except Exception:  # noqa: BLE001 — telemetry never breaks dispatch
         _fp = None
+    _stamp_ope_propensity(ctx, receipt, bool(declaration), method_family, _fp)
+    receipt["dispatch_id"] = dispatch_id
     qc_mod = _load_repo_module(ctx.repo, "rlvr.q_cells")
     qc_mod.record_dispatch_observation(
         str(ctx.ws), prompt_file.read_text(encoding="utf-8"),
-        envelope_meta=({"method_family": method_family,
-                        "action_type": "dispatch",
-                        **_DISPATCH_ARM_CONTEXT}
-                       if method_family else None),
-        claim=claim, fingerprint=_fp)
-    # the propensity rides the receipt — the DR-OPE record (see
-    # _stamp_ope_propensity for the three faces)
-    _stamp_ope_propensity(ctx, receipt, declared, method_family, _fp)
+        envelope_meta=dispatch_meta, claim=claim, fingerprint=_fp,
+        dispatch_id=dispatch_id, sampler_view=receipt if method_family else None)
     # the emit rides AFTER the propensity block: the receipt mutation
     # post-emit never reached the durable audit row (the round-1 G3
     # envelopes carry candidates but no propensity — the DR-OPE record
@@ -925,7 +784,7 @@ def _launch_dispatch(ctx: RunContext, claim: str, dispatched: set[str]
         _launch_doc = ir2.record_launch(
             str(ctx.ws), claim,
             action_key=method_family or "unattributed",
-            propensity=(receipt or {}).get("propensity"))
+            propensity=receipt.get("propensity"), dispatch_id=dispatch_id)
     except Exception as exc:  # noqa: BLE001 — telemetry never breaks dispatch
         kunglao_log.warn("e2e.record_launch", f"{type(exc).__name__}: {exc}")
     request = model.DispatchRequest(
@@ -934,13 +793,14 @@ def _launch_dispatch(ctx: RunContext, claim: str, dispatched: set[str]
         method_family=method_family or None,
         timeout_s=ladder_timeout_s,
         mcp_prefixes=getattr(ctx, "mcp_prefixes", ()) or (),
+        dispatch_id=dispatch_id,
         launch_id=str((_launch_doc or {}).get("attempt_id") or ""))
     return request, ctx.face.launch_dispatch(request)
 
 
 def _land_dispatch(ctx: RunContext, claim: str, act: object,
                    dispatched: set[str], detail: dict,
-                   attempt_id: str = "") -> None:
+                   attempt_id: str = "", dispatch_id: str = "") -> None:
     """Landing phase (#459) — MAIN THREAD ONLY: record the act + per-act
     rollback. #456 bug-2: a BLOCKED/TIMEOUT/ERROR act frees THAT claim
     only — without the discard the loop skips re-dispatch forever and
@@ -956,7 +816,8 @@ def _land_dispatch(ctx: RunContext, claim: str, act: object,
     # silent no-op, burning budget in the P2 stall shape). The plain and
     # the V: forms both release; re-dispatch remains possible, the pin is
     # gone.
-    _settle_dispatch_outcome(ctx, claim, act, attempt_id=attempt_id)
+    _settle_dispatch_outcome(ctx, claim, act, attempt_id=attempt_id,
+                             dispatch_id=dispatch_id)
     # the reconciliation: quota-class failure memory rides the settle
     # path — the lane's hold and its observable retreat rows are decided
     # HERE (the same face that banks the act's outcome), never at launch.
@@ -987,9 +848,20 @@ def _facts_citing(ws, claim: str) -> int:
         return 0
 
 
+def _bank_dispatch_result(qc, ws, claim: str, dispatch_id: str,
+                          credit: float, phi_delta: float | None) -> dict:
+    """The executor serializes landing and banks each explicit ID once."""
+    if dispatch_id:
+        mass = qc.banked_mass(ws, dispatch_id)
+        if mass is None or mass[2]:
+            return {}
+    return qc.observe_settlement(ws, dispatch_id or claim, credit,
+                                 phi_delta=phi_delta)
+
+
 def _settle_dispatch_outcome(ctx: RunContext, claim: str,
                              act: object,
-                             attempt_id: str = "") -> None:
+                             attempt_id: str = "", dispatch_id: str = "") -> None:
     """#518 PR-2 (RC6, W2+W3): bank the act's outcome credit into the
     q cell its dispatch opened, and feed a TIMEOUT act to the obstacles
     registry (the termination floor's input — repeat-offender families
@@ -1017,29 +889,12 @@ def _settle_dispatch_outcome(ctx: RunContext, claim: str,
         credit = min(1.0, _bin * 0.5 + 0.5 * min(1.0, _n_facts / 2.0))
         if act.outcome == "TIMEOUT":
             credit = 0.0
-        # #539 PR-1: the transition row — s from the launch stash, Φ(s′)
-        # computed now, r_incr = ALPHA·ΔΦ − LAMBDA·cost, r_settle = the
-        # ladder credit above. The cost face: duration_ms rides the act's
-        # audit row; wall seconds serve when it is absent.
+        # #539 PR-1 transition row production is CUT (#1105, owner ruling
+        # 2026-11-28): the transition ledger is FROZEN — the trajectory-
+        # credit layer no longer records, in the replay harness like
+        # anywhere else. t_row stays None and the #548 tiebreaker reads
+        # the honest gap (phi_delta None) off the settlement row.
         t_row = None
-        try:
-            ir = _load_repo_module(ctx.repo, "rlvr.incremental_reward")
-            # G3-matrix fix: ActRecord carries duration in DETAIL
-            # (claim/mode/outcome/detail) — the first wiring read a
-            # phantom act.duration_ms and every TIMEOUT row banked
-            # r_incr=0.0 instead of the -cost term
-            _dur_ms = (act.detail or {}).get("duration_ms") \
-                if isinstance(act.detail, dict) else None
-            t_row = ir.append_transition(
-                str(ctx.ws), claim, str(act.outcome),
-                status=str(getattr(act, "mode", "") or ""),
-                facts=_n_facts,
-                seconds=float(_dur_ms or 0) / 1000.0,
-                r_settle=credit,
-                attempt_id=attempt_id)
-        except Exception as exc:  # noqa: BLE001 — telemetry
-            kunglao_log.warn("e2e.transition",
-                             f"{type(exc).__name__}: {exc}")
 
         def _phi_delta_of(row) -> float | None:
             """Φ(s′) − Φ(s) off the captured transition row — the #548
@@ -1052,8 +907,8 @@ def _settle_dispatch_outcome(ctx: RunContext, claim: str,
                 return None
 
         _phi_delta = _phi_delta_of(t_row)
-        res = qc.observe_settlement(str(ctx.ws), claim, credit,
-                                    phi_delta=_phi_delta)
+        res = _bank_dispatch_result(qc, str(ctx.ws), claim, dispatch_id,
+                                    credit, _phi_delta)
         if res.get("matched") and res.get("appended"):
             # #524 item 3: censoring made visible — a TIMEOUT is
             # right-censored (unknown-not-failed), recorded on the
@@ -1079,7 +934,7 @@ def _settle_dispatch_outcome(ctx: RunContext, claim: str,
                     facts_citing=_n_facts,
                     propensity=(t_row or {}).get("propensity"),
                     phi_delta=_phi_delta,
-                    dispatch_id=claim,
+                    dispatch_id=dispatch_id or claim,
                     arm_key=res.get("arm_key"),
                     fingerprint=res.get("fingerprint"))
             except Exception as exc:  # noqa: BLE001 — telemetry
@@ -1186,7 +1041,8 @@ def _run_dispatch_act(ctx: RunContext, claim: str, dispatched: set[str],
         return None  # already emitted; wait for the act to land
     act = ctx.face.run_dispatch(request, handle)
     _land_dispatch(ctx, claim, act, dispatched, detail,
-                   attempt_id=getattr(request, "launch_id", ""))
+                   attempt_id=getattr(request, "launch_id", ""),
+                   dispatch_id=getattr(request, "dispatch_id", ""))
     return None
 
 
@@ -1214,11 +1070,12 @@ def _dispatch_wave(ctx: RunContext, claims: list[str],
     # 1-F2: the launch attempt id rides each act's settle — one
     # in-flight launch per claim (the `dispatched` set), so the claim ->
     # request correlation is unambiguous within the wave
-    _launch_ids = {str(req.claim): getattr(req, "launch_id", "")
-                   for req, _handle in launched}
+    requests = {str(req.claim): req for req, _handle in launched}
     for act in acts:  # landing order; ActRecord.claim correlates 1:1
+        request = requests.get(str(act.claim))
         _land_dispatch(ctx, act.claim, act, dispatched, detail,
-                       attempt_id=_launch_ids.get(str(act.claim), ""))
+                       attempt_id=getattr(request, "launch_id", ""),
+                       dispatch_id=getattr(request, "dispatch_id", ""))
 
 
 def _partial_claim_ids(ctx: RunContext) -> list:
@@ -1259,21 +1116,13 @@ def _partial_claim_ids(ctx: RunContext) -> list:
 
 def _record_verify_launch(ctx: RunContext, claim: str,
                           variant: str) -> dict | None:
-    """#550: verify/red-team acts enter the SMDP ledger — the launch
-    stash is action-type-scoped (never clobbers a pending dispatch
-    stash for the same claim). Fail-open telemetry. 1-F2: returns
-    the launch doc so the settle binds to THIS attempt's stash."""
-    try:
-        ir = _load_repo_module(ctx.repo, "rlvr.incremental_reward")
-        return ir.record_launch(
-            str(ctx.ws), claim,
-            action_key=("verify:redteam"
-                        if variant == "redteam" else "verify"),
-            action_type="verify", variant=variant)
-    except Exception as exc:  # noqa: BLE001 — telemetry, but loud (#275)
-        kunglao_log.warn("e2e.verify_launch",
-                         f"{type(exc).__name__}: {exc}")
-        return None
+    """#550: verify/red-team acts entered the SMDP ledger — the launch
+    stash was action-type-scoped (never clobbering a pending dispatch
+    stash for the same claim). CUT (#1105, owner ruling 2026-11-28):
+    the verify transition chain is FROZEN — the launch stash's only
+    consumer was the frozen verify settle, so the write is removed and
+    None returned (no verify stash is ever written again)."""
+    return None
 
 
 # The verdict words a hard-killed verify act can be settled from: the
@@ -1348,29 +1197,19 @@ def _record_verify_settle(ctx: RunContext, claim: str, act, variant: str,
     absorb-at-kill settle: the row keeps the kill outcome AND records
     that the verdict was read back from the act's on-disk face.
     1-F2: attempt_id binds the settle to the launch stash THIS
-    act wrote (a re-dispatch's stash is refused, never banked)."""
-    try:
-        ir = _load_repo_module(ctx.repo, "rlvr.incremental_reward")
-        _dur_ms = (act.detail or {}).get("duration_ms") \
-            if isinstance(act.detail, dict) else None
-        ir.append_transition(
-            str(ctx.ws), claim, str(act.outcome), status=variant,
-            facts=_facts_citing(ctx.ws, claim),
-            seconds=float(_dur_ms or 0) / 1000.0,
-            r_settle=ir.verify_credit(verdict),
-            action_type="verify", variant=variant,
-            absorbed_from_disk=absorbed_from_disk,
-            attempt_id=attempt_id)
-    except Exception as exc:  # noqa: BLE001 — telemetry, but loud (#275)
-        kunglao_log.warn("e2e.verify_settle",
-                         f"{type(exc).__name__}: {exc}")
+    act wrote (a re-dispatch's stash is refused, never banked).
+
+    CUT (#1105, owner ruling 2026-11-28): the verify transition close is
+    FROZEN — the ir.append_transition call is removed; the act's
+    verdict keeps its cross-engagement substrate below (the keyed-store
+    row), which was never trajectory-credit."""
     # the refutation fold's cross-engagement substrate: the same outcome
     # banks one keyed-store row (the credit mapping rides inside the
     # leaf) so a second workspace with the same feature signature
-    # inherits the raised verification density. Fail-open telemetry, the
-    # transition above is the authoritative local record. #796 L9: the
-    # absorbed marker rides through — a kill-banked verdict is censored
-    # in the shared store, never clean cross-workspace evidence.
+    # inherits the raised verification density. Fail-open telemetry.
+    # #796 L9: the absorbed marker rides through — a kill-banked verdict
+    # is censored in the shared store, never clean cross-workspace
+    # evidence.
     try:
         _rf = _load_repo_module(ctx.repo, "rlvr.refutation_fold")
         _rf.record_verify_outcome(str(ctx.ws), verdict=str(verdict or ""),
@@ -1748,7 +1587,9 @@ _STOP_DECISIONS = {"BLOCKED": "convergence-blocked", "PARK": "parked"}
 # today's behavior, 1800/1800/3600/7200..., never shrinks below it);
 # the fast-discovery base stays env-selectable pending Kaplan-Meier
 # hazard data (the intended feed per the design contract).
-LUBY_BASE_S = int(os.environ.get("KUNGLAO_LUBY_BASE_S", "1800"))
+import runtime_switches
+
+LUBY_BASE_S = runtime_switches.get_int("KUNGLAO_LUBY_BASE_S")
 
 
 def _luby_units(n: int) -> int:
@@ -1892,8 +1733,8 @@ def _maybe_expand(ctx: RunContext, dispatched: set[str],
     fail-open, never breaks the loop. The ablation face:
     KUNGLAO_EXPANSION=0 disables the move entirely (the L3 off-arm of
     the blocked-path 2x2 delta)."""
-    import os as _os
-    if _os.environ.get("KUNGLAO_EXPANSION", "") == "0":
+    import runtime_switches as _runtime_switches
+    if not _runtime_switches.get_bool("KUNGLAO_EXPANSION"):
         return
     try:
         ex = _load_repo_module(ctx.repo, "rlvr.expansion")
@@ -2251,26 +2092,79 @@ def _verdict_face(ctx: RunContext, detail: dict,
     return None
 
 
+def _external_stop_record(ctx: RunContext) -> dict:
+    """The externally checkable evidence a loop stop may cite.
+
+    Three legal legs, each read from its owner face: the per-claim route
+    ledgers (``rlvr.route_ledger``), the corroborated session-bound env
+    wall (``rlvr.interruption`` — the classifier's payout already binds
+    the session AND corroborates the fact), and the declared run budget.
+    Surrogate signals are deliberately ABSENT from this record. Every
+    read is fail-open: an unreadable leg contributes no evidence, never a
+    fabricated one.
+    """
+    from rlvr import interruption as _interruption  # noqa: PLC0415 — lazy
+    from rlvr import route_ledger as _route_ledger  # noqa: PLC0415 — lazy
+    try:
+        ledger = _route_ledger.classify_workspace(ctx.ws)
+    except Exception as exc:  # noqa: BLE001 — an unreadable ledger is no evidence
+        kunglao_log.warn("e2e.stop_evidence",
+                         f"route ledger: {type(exc).__name__}: {exc}")
+        ledger = None
+    wall = None
+    try:
+        env_cls = _interruption.active_env_blocker(
+            ctx.ws, started_ts=getattr(ctx.state, "started_ts", None))
+        if env_cls is not None:
+            wall = {"session_bound": True, "corroborated": True}
+    except Exception as exc:  # noqa: BLE001 — the wall read is fail-open
+        kunglao_log.warn("e2e.stop_evidence",
+                         f"wall: {type(exc).__name__}: {exc}")
+    return {
+        "ledger": ledger,
+        "wall": wall,
+        "budget": {"spent": ctx.state.budget_consumed_seconds,
+                   "limit": ctx.state.budget_seconds},
+    }
+
+
 def _tick_prelude(ctx: RunContext, detail: dict, total_ms: int):
-    """Budget guard + heartbeat tick + adjudication; returns
-    (terminal_or_None, tick_outcome, total_ms)."""
+    """Budget guard + the noop-breaker pass + adjudication; returns
+    (terminal_or_None, breaker_verdict, total_ms). The retired cron
+    tick's stagnation surrogate (rc 2 idle breaker) is preserved: the
+    breaker state machine now lives in mechanism_scheduler, and the
+    externally-checkable stop checker still gates its stop."""
     if not _guard_budget(ctx):
         return (_record(ctx, "C6", "loop", model.BLOCKED, None,
                         None, total_ms,
                         {**detail, "stop_class": "budget-exhausted"}),
                 None, total_ms)
-    out_tick, ms = ctx.py("heartbeat_tick.py", str(ctx.ws))
-    total_ms += ms
-    if out_tick.rc == 2:
-        return (_record(ctx, "C6", "loop", model.BLOCKED, 2,
-                        out_tick, total_ms,
-                        {**detail, "stop_class": "idle-circuit-breaker"}),
-                None, total_ms)
-    if model.adjudicate("C6-loop", out_tick.rc) != model.PASS:
-        return (_record(ctx, "C6", "loop", model.FAIL,
-                        out_tick.rc, out_tick, total_ms,
-                        {**detail, "failed_step": "tick"}), None, total_ms)
-    return None, out_tick, total_ms
+    import mechanism_scheduler as _ms
+    fp = _ms.state_fingerprint(ctx.ws)
+    br = _ms.noop_breaker(ctx.ws, fp,
+                          premise_hash=_ms.premise_digest(ctx.ws))
+    if br["tripped"]:
+        # the idle circuit breaker is a STAGNATION surrogate — it
+        # may only terminate the loop when the externally checkable stop
+        # checker agrees (route-ledger exhaustion / corroborated wall /
+        # spent budget). A refusal is recorded and the pass proceeds; the
+        # declared budget and the tick cap remain the hard bounds.
+        from rlvr import stopping as _stopping  # noqa: PLC0415 — lazy
+        stop_record = _external_stop_record(ctx)
+        if _stopping.may_terminate(stop_record):
+            return (_record(ctx, "C6", "loop", model.BLOCKED, 2,
+                            None, total_ms,
+                            {**detail, "stop_class": "idle-circuit-breaker",
+                             "stop_reasons": list(
+                                 _stopping.stop_reasons(stop_record))}),
+                    None, total_ms)
+        audit.emit(str(ctx.ws), "orchestrator", "stop_refused",
+                   detail={"stop_class": "idle-circuit-breaker",
+                           "tick": detail.get("ticks"),
+                           "reasons": list(
+                               _stopping.stop_reasons(stop_record))})
+        return None, br, total_ms
+    return None, br, total_ms
 
 
 def _no_open_claims(ctx: RunContext) -> bool:
@@ -2307,7 +2201,7 @@ def _crashed_loud_stop(ctx: RunContext, detail: dict, decision,
         return False
     n = int(detail.get("consecutive_crashed", 0)) + 1
     detail["consecutive_crashed"] = n
-    limit = int(os.environ.get("KUNGLAO_CRASHED_STOP_N", "3"))
+    limit = runtime_switches.get_int("KUNGLAO_CRASHED_STOP_N")
     if n < limit:
         return False
     detail["_crashed_terminal"] = _record(

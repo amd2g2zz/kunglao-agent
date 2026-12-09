@@ -1,4 +1,4 @@
-<!-- kunglao:frame:v0.1.6-rc3 -->
+<!-- kunglao:frame:v0.1.6-rc5 -->
 # CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
@@ -75,16 +75,11 @@ tool means you have left the orchestrator role — hand the work to an agent.
 
 | Agent | Responsibility | When to dispatch |
 |-------|----------------|------------------|
-| `kunglao-worker` | Generic claim-executing WORKER | default executor for any claim without a stage-specific agent |
+| `kunglao-worker` | THE rollout-chain executor | the single rollout-chain executor (one chain = one method family) |
 | `kunglao-init-worker` | INIT-WORKER | workspace init, env repair, handbook cultivation |
 | `kunglao-redteam` | RED-TEAM CHECKER — adversarial verification of completed analysis (both the claim layer… | attack-test a claim before it is promoted to PROVEN |
 | `verdict-scorer` | Deterministic PQ-coverage corridor — scoring itself is a script… | score verdict.json against task_spec primary_questions |
 | `kunglao-settler` | BLIND SETTLEMENT SUBAGENT — the independent settler that turns raw step artifacts into… | blind step settlement from raw artifacts (never producer narrative) |
-| `web-re-worker` | Web/browser JS reverse-engineering SPECIALIST WORKER (mirrors the specialist shape of… | web/browser JS claims (unpack, deobfuscate, signed parameters) |
-| `ghidra-light` | Stage 4 light static reconnaissance via Ghidra | light static recon for Go/Rust/OLLVM/C/C++/.NET local samples |
-| `go-symbols` | Stage 3.9 Go symbol recovery via unstrip (Go samples only, die.json language=Go) | Go symbol recovery when die.json reports language=Go |
-| `pefile-signature` | Read evidence/die.json + the local sample file | authenticode + packer family identification on PE samples |
-| `floss-filter` | Read `evidence/floss-raw.txt` (raw flare-floss output, up to 100k lines for Go binaries)… | de-noise flare-floss output into per-category string evidence |
 
 ## Project layout
 
@@ -97,7 +92,7 @@ tool means you have left the orchestrator role — hand the work to an agent.
 | `analyses/` | Long-form analysis + failure records | cross-fact synthesis lives here, not in facts/ |
 | `hypotheses/` | Assumption layer (H-*.md, competing candidates) | terminal states (refuted/superseded) never reopen |
 | `blockers/` | Unresolvable env/tooling gaps | closes only when the root cause is resolved and recorded |
-| `runs/` | Machine channel: status, heartbeat, logs (runs/logs), ledger | machines write here; human notes belong in notes/ |
+| `runs/` | Machine channel: status, event-loop registry, logs (runs/logs), ledger | machines write here; human notes belong in notes/ |
 | `scratch/` | Free zone for non-contract artifacts | nothing here may carry gate or convergence weight |
 | `tools/ + scripts/` | Registered tools (tools/_INDEX.yaml) + reusable CLIs | check the registry before writing anything new |
 

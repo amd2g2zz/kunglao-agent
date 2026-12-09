@@ -127,12 +127,6 @@ ALLOWLIST = {
         "_CLAIM_STATUS_RE parses claim-register.yaml YAML blocks, not the "
         "worker-status appendable log (state_anchor never globs worker-status "
         "files; its docstring only mentions them as a non-parsed input)",
-    "scripts/external_kicker.py":
-        "_RESUME_CLAIM_STATUS_RE parses claim-register.yaml YAML blocks "
-        "(paired with _RESUME_CLAIM_ID_RE `^- id:` entries in "
-        "_register_open_ids), not the worker-status appendable log; the "
-        "worker-status parsing in this file consumes the canonical protocol "
-        "(enforced by test_consumer_wiring_references_canonical)",
 }
 
 
@@ -205,7 +199,6 @@ WIRING = {
     "hooks/worker_budget.py": "load_module_by_path",
     "hooks/worker_pulse.py": "parse_worker_status",
     "scripts/convergence_check.py": "load_hooks_lib",
-    "scripts/external_kicker.py": "load_hooks_lib",
     "scripts/event_taxonomy.py": "load_hooks_lib",
     "scripts/kunglao_status.py": "load_hooks_lib",
     "scripts/reconcile_workers.py": "load_hooks_lib",

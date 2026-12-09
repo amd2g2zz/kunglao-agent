@@ -726,28 +726,6 @@ class TestEntropyFace142:
         # first observation -> both faces say unknown, identically
         assert snap["h_trend"] == face["h_trend"] == "unknown"
 
-    def test_tick_report_carries_entropy_face(self, tmp_path):
-        """heartbeat_tick's report face (runs/.heartbeat-tick.json) gains
-        h_bits/h_pq/h_trend — the gear-shift signal decision-side. H1a
-        amendment: the face is event-gated, so the fixture emits one settlement
-        row; a no-event tick omits the face (nothing deleted)."""
-        ws = _make_ws(tmp_path)
-        _touch_heartbeat(ws)
-        _mission(ws, [_pq("PQ-1")], [1.0])
-        _posteriors(ws, {"PQ-1": {"a": 1, "test-tick-face": 1}})
-        _emit_settlement_event(ws)
-        r = subprocess.run(
-            [sys.executable, str(SCRIPTS / "heartbeat_tick.py"), str(ws)],
-            capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=180)
-        out = ws / "runs" / ".heartbeat-tick.json"
-        assert out.exists(), (
-            f"tick must write the report; rc={r.returncode} "
-            f"stderr={r.stderr[-300:]}")
-        report = json.loads(out.read_text(encoding="utf-8"))
-        assert report["h_pq"] == "PQ-1"
-        assert report["h_bits"] == pytest.approx(1.0, abs=1e-3)
-        assert report["h_trend"] == "unknown"
 
     def test_renderer_documented_dual_use_map(self):
         """Owner principle, mechanical pin: the renderer's header must carry

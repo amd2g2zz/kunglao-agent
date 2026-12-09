@@ -48,6 +48,8 @@ def _mk_ws(tmp_path: Path, claims: list[dict]) -> Path:
     (ws / "runs").mkdir(parents=True)
     write_claims_register(ws, claims)
     write_hook_state(ws, active_hooks=["workguard_gate"])
+    import event_loop
+    event_loop.register_listener(ws, session="434-w")  # the gate face
     return ws
 
 

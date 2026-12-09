@@ -315,6 +315,20 @@ def apply_patch(doc: fpb.PlaybookDoc,
 
 
 # ---- the registered seam ----------------------------------------------------
+def _apply_playbook(doc: fpb.PlaybookDoc, gated: list[dict], path: Path,
+                    budget: int, result: dict) -> None:
+    """The playbook share's canonical write: apply, cull, save ONCE.
+    No-op when the share is empty (the file stays byte-untouched)."""
+    if not gated:
+        return
+    merged = apply_patch(doc, gated)
+    fitted, culled = fpb.fit_budget(merged, budget)
+    result["culled"] = culled
+    fpb.save(fitted, path)
+    result["applied"] = True
+    result["patch"] = gated
+
+
 def distill(ws, family: str, playbook_path: Path | None = None,
             *, executor: Executor | None = None,
             budget: int = fpb.DEFAULT_LINE_BUDGET) -> dict:
@@ -370,11 +384,7 @@ def distill(ws, family: str, playbook_path: Path | None = None,
     result["dropped"] = len(dropped)
     if not gated:
         return fail("no-gated-ops")
-    merged = apply_patch(current, gated)
-    fitted, culled = fpb.fit_budget(merged, budget)
-    result["culled"] = culled
-    fpb.save(fitted, path)
-    result.update({"applied": True, "patch": gated})
+    _apply_playbook(current, gated, path, budget, result)
     return result
 
 

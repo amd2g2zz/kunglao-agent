@@ -84,6 +84,17 @@ class TestContractCoverage:
                        "mod-crypto-js"):
             assert ec.candidate_suffix(family) == ".js", family
 
+    def test_license_hard_family_grades_unit_entrypoint(self):
+        # net-verify-license l3: the packed-native-target face grades
+        # through the unit's own checker against the Docker license
+        # server — the enum checker.kind stays replay-roundtrip, the
+        # contract row is what routes grading to unit-entrypoint
+        row = ec.FAMILY_CONTRACT["net-verify-license-hard"]
+        assert row["grading"] == "unit-entrypoint"
+        assert ec.candidate_suffix("net-verify-license-hard") == ".js"
+        assert ec.target_surface("net-verify-license-hard") == "binary"
+        assert row["response_language"] == "Node ESM module"
+
     def test_binary_surface_declared_for_native_targets(self):
         for family in ("arm-native-kdf", "smc-x86", "mod-crypto-native"):
             assert ec.target_surface(family) == "binary", family

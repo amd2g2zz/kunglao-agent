@@ -36,8 +36,13 @@ tool_load, or taken earlier in this same batch) -> skipped (max ONE
 in-flight per tool); tier spread: a T3 in the batch blocks further T3
 but never T1 (SERIAL_TIER).
 
-Pure functions over plain dicts — no I/O, no storage, no telemetry
-(Standard 11). The pool shapes are the scheduler's contract:
+Pure functions over plain dicts — no I/O, no storage (Standard 11), with
+ONE additive observability carve-out: ``select_batch`` accepts an
+optional workspace and, when given, leaves ONE registered emit row per
+call (slots granted/occupied/queued + per-task refusal reasons). The
+row never changes a selection: with ``ws=None`` (the default and every
+pre-existing call shape) the face stays byte-identical pure selection.
+The pool shapes are the scheduler's contract:
 
     task = {task_id, family, direct_value, base_cost, tools, tier,
             deps, premises}
@@ -50,6 +55,7 @@ Pure functions over plain dicts — no I/O, no storage, no telemetry
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 #: the family-prior calibration bonus (first-of-family only)
@@ -66,6 +72,18 @@ FAILURE_ANALYSIS_VALUE = 0.5
 #: the serial tier: one T3 in the batch blocks further T3s (T1/T2 run
 #: concurrently)
 SERIAL_TIER = 3
+
+#: the registered emit word for the slot-decision face (observability
+#: only — one row per select_batch call when a workspace is given)
+SLOT_DECISION_ACTION = "slot_decision"
+
+#: the emit actor for the slot-decision face
+_EMIT_ACTOR = "rlvr.pool_scheduler"
+
+#: the closed refusal-reason vocabulary (WHY a task got no slot)
+REFUSAL_DEPS_UNMET = "deps_unmet"
+REFUSAL_TOOL_IN_FLIGHT = "tool_in_flight"
+REFUSAL_SERIAL_TIER_BLOCKED = "serial_tier_blocked"
 
 
 # ------------------------------------------------------- level 2: V value
@@ -195,7 +213,8 @@ def inflow_from_failure(failure_row: dict) -> dict:
 # --------------------------------------------------- level 3/4: the batch
 
 def select_batch(ranked: list[dict], free_slots: int, deps: dict,
-                 tiers: dict, tool_load: dict) -> list[dict]:
+                 tiers: dict, tool_load: dict,
+                 ws=None) -> list[dict]:
     """One round over the value-ranked tasks until the slots fill:
 
     - unmet deps (a non-empty entry in ``deps``) -> skip: a dependency is
@@ -206,8 +225,16 @@ def select_batch(ranked: list[dict], free_slots: int, deps: dict,
     - tier spread: a SERIAL_TIER task in the batch blocks further
       SERIAL_TIER tasks; other tiers keep filling the batch.
 
-    ``tiers`` is keyed by task_id — a missing entry raises (loud)."""
+    ``tiers`` is keyed by task_id — a missing entry raises (loud).
+
+    ``ws`` (optional) is the additive observability face: when given,
+    one ``slot_decision`` row lands after the pass with the granted /
+    occupied / queued counts and each refusal's reason (deps_unmet /
+    tool_in_flight / serial_tier_blocked). None (the default and every
+    pre-existing call shape) keeps the face pure — no emit, and the
+    selection itself is identical either way."""
     batch: list[dict] = []
+    refusals: list[dict] = []
     in_flight: set[str] = {str(t) for t in (tool_load or {})}
     serial_in_batch = False
     for task in ranked:
@@ -215,17 +242,51 @@ def select_batch(ranked: list[dict], free_slots: int, deps: dict,
             break
         tid = str(task.get("task_id"))
         if deps.get(tid):
+            refusals.append({"task_id": tid,
+                             "reason": REFUSAL_DEPS_UNMET})
             continue
         tools = {str(x) for x in task.get("tools") or []}
         if tools & in_flight:
+            refusals.append({"task_id": tid,
+                             "reason": REFUSAL_TOOL_IN_FLIGHT})
             continue
         tier = int(tiers[tid])
         if tier >= SERIAL_TIER and serial_in_batch:
+            refusals.append({"task_id": tid,
+                             "reason": REFUSAL_SERIAL_TIER_BLOCKED})
             continue
         batch.append(task)
         in_flight |= tools
         serial_in_batch = serial_in_batch or tier >= SERIAL_TIER
+    if ws is not None:
+        _emit_slot_decision(ws, free_slots=free_slots, batch=batch,
+                            ranked=ranked, refusals=refusals)
     return batch
+
+
+def _emit_slot_decision(ws, *, free_slots: int, batch: list[dict],
+                        ranked: list[dict],
+                        refusals: list[dict]) -> None:
+    """The slot-decision emit face. Fail-open: a logging failure never
+    changes a slot decision."""
+    detail = {
+        "policy": "select_batch/1",
+        "free_slots": free_slots,
+        "granted": [str(t.get("task_id")) for t in batch],
+        "occupied": len(batch),
+        "queued": len(ranked) - len(batch),
+        "refusals": refusals,
+    }
+    try:
+        import kunglao_log  # noqa: PLC0415 — lazy: keeps the module import-light
+
+        kunglao_log.emit(ws, _EMIT_ACTOR, SLOT_DECISION_ACTION,
+                         detail=json.dumps(detail, sort_keys=True,
+                                           ensure_ascii=False))
+    except Exception as exc:  # noqa: BLE001 — never breaks the selection
+        from kunglao_log import warn  # noqa: PLC0415
+
+        warn(_EMIT_ACTOR, f"{SLOT_DECISION_ACTION} emit failed: {exc}")
 
 
 # ------------------------------------------------------- wiring face

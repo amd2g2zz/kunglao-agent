@@ -25,7 +25,7 @@ Faces:
       and a duplicate discriminator against any open prediction (dedup).
       5-F4: ``actor`` (the registering act's identity) is REQUIRED
       and rides the row as ``registered_by`` — the raw-JSONL-append
-      bypass (runs/predictions.jsonl is not a carrier) mints rows the
+      bypass (a row that never rode the register face) mints rows the
       settle face will never honor. Input validation at the boundary:
       empty statement/discriminator/actor raise.
 
@@ -40,15 +40,13 @@ Faces:
       ~0 lift; honest ones ride the floor-bounded maximum. One
       constant, pinned.
 
-  settle(ws, prediction_id, outcome) -> transition row | None
-      Append the settle row to the ledger history, then close the
-      transition via the existing face (launch stash + append, so the
-      row carries the full SMDP shape): action_type
-      "prediction-settle", r_settle from the credit mapping
-      (confirmed -> 1.0, refuted -> 0.0), the log-lift riding the row
-      as the lift weight. Returns the transition row (None when the
-      prediction is unknown/already settled or the transition face had
-      no stash to close).
+  settle(ws, prediction_id, outcome) -> settled ledger row | None
+      Append the settle row to the ledger history. CUT (#1105, owner
+      ruling 2026-11-28): the transition face (launch stash +
+      append_transition into the frozen trajectory ledger) is removed —
+      no transition row is produced; the base_rate/log_lift pricing
+      rode only that frozen row. Returns the settled ledger row (None
+      when the prediction is unknown/already settled).
 
   pending(ws) -> list
       Open predictions (latest status pending, inside the TTL), oldest
@@ -70,7 +68,6 @@ Faces:
 """
 from __future__ import annotations
 
-import json
 import math
 import re
 from datetime import datetime, timezone
@@ -79,10 +76,12 @@ from pathlib import Path
 from _common import utc_now_z
 from kunglao_log import warn  # canonical warn: ONE implementation
 
-from rlvr import incremental_reward as ir
+from rlvr import consolidated_ledger as _cl
+# (the rlvr.incremental_reward import is CUT with the transition face —
+# #1105: the trajectory ledger is frozen, prediction settles write only
+# their own ledger history row)
 
 SCHEMA = "prediction-ledger/1"
-LEDGER_REL = "runs/predictions.jsonl"
 
 STATUS_PENDING = "pending"
 STATUS_CONFIRMED = "confirmed"
@@ -145,36 +144,21 @@ def log_lift(rate: float) -> float:
     return math.log(1.0 / max(float(rate), BASE_RATE_FLOOR))
 
 
-def _ledger_path(ws: Path) -> Path:
-    return Path(ws) / LEDGER_REL
-
-
 def _append_row(ws: Path, row: dict) -> None:
-    p = _ledger_path(ws)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    with p.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    """Append one row to the consolidated telemetry family file
+    (runs/telemetry.jsonl). Fail-open: a refused append is ONE warn
+    inside the family core, never a raise into the producer."""
+    _cl.append(ws, "telemetry", row)
 
 
 def read_ledger(ws) -> list[dict]:
-    """All ledger rows, oldest first; tolerant read (blank/malformed
-    lines skipped; absent file = empty)."""
-    p = _ledger_path(ws)
-    if not p.is_file():
-        return []
-    rows: list[dict] = []
-    for line in p.read_text(encoding="utf-8",
-                            errors="replace").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(row, dict):
-            rows.append(row)
-    return rows
+    """All ledger rows, oldest first; the family read (the telemetry
+    family file is the only face since the issue-1004 R3 schema
+    cutover); tolerant (blank/malformed lines skipped; absent ledger =
+    empty)."""
+    return [row for row in
+            _cl.read(ws, "telemetry", schema_prefix="prediction-ledger")
+            if isinstance(row, dict)]
 
 
 def _age_hours(registered_ts: str) -> float:
@@ -307,7 +291,14 @@ def backlog(ws) -> dict:
 
 def settle(ws, prediction_id: str, outcome: str) -> dict | None:
     """Settle one prediction (see module docstring). Returns the
-    transition row."""
+    settled ledger row (None when the settle is refused).
+
+    CUT (#1105, owner ruling 2026-11-28): the transition face (the
+    launch stash + transition close into the frozen ledger) is removed —
+    the trajectory-credit layer no longer records. The settle writes its
+    own ledger history row (the prediction's status transition) and
+    banks nothing else; the lift/verify_credit pricing rode only the
+    frozen transition row."""
     outcome = str(outcome or "").strip().lower()
     if outcome not in SETTLE_OUTCOMES:
         raise ValueError(
@@ -322,8 +313,8 @@ def settle(ws, prediction_id: str, outcome: str) -> dict | None:
              f"{_latest_status(current or {}) or 'unknown'!r})")
         return None
     if not str(current.get("registered_by") or "").strip():
-        # 5-F4: the raw JSONL-append bypass (runs/predictions.jsonl is
-        # not a carrier) mints rows with no authorship — they can never
+        # 5-F4: the raw JSONL-append bypass (rows that never rode the
+        # register face) mints rows with no authorship — they can never
         # bank lift, no matter what the evidence text carries.
         warn("prediction_ledger.settle",
              f"refused settle of {prediction_id}: the pending row "
@@ -345,30 +336,7 @@ def settle(ws, prediction_id: str, outcome: str) -> dict | None:
         "settled_ts": utc_now_z(),
     }
     _append_row(ws, settle_row)
-    lift = log_lift(base_rate(discriminator, statement))
-    try:
-        # 1-F2: the settle binds to the attempt it just launched —
-        # a concurrent re-dispatch's stash is never banked as this row's
-        # before-state (the guard refuses on a mismatched attempt id).
-        launch_doc = ir.record_launch(ws, claim_id, "prediction-settle",
-                                      action_type="prediction-settle")
-        t_row = ir.append_transition(
-            ws, claim_id, outcome,
-            status=prediction_id,
-            r_settle=ir.verify_credit(outcome),
-            action_type="prediction-settle",
-            lift=lift,
-            attempt_id=str((launch_doc or {}).get("attempt_id") or ""))
-    except (OSError, ValueError, TypeError) as exc:  # loud telemetry
-        warn("prediction_ledger.settle",
-             f"transition face failed for {prediction_id}: "
-             f"{type(exc).__name__}: {exc}")
-        return None
-    if t_row is None:
-        warn("prediction_ledger.settle",
-             f"transition row absent for {prediction_id} (no stash to "
-             f"close) — the ledger history still carries the settle")
-    return t_row
+    return settle_row
 
 
 # ----------------------------------------------------- the wiring face

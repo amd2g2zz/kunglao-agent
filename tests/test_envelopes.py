@@ -446,29 +446,30 @@ def test_below_threshold_no_directive(tmp_path):
 # ------------------------------------------------- 4. the tick gate ----
 
 def _heartbeat_registered(ws: Path) -> None:
-    """The kunglao-init shape: the heartbeat FILE exists, loop_registered
-    stays false (the cron never took)."""
-    from heartbeat import heartbeat_register
-    heartbeat_register(ws)
+    """The UN-armed shape (kept name): no live listener registered."""
+    import yaml
+    (ws / "claim-register.yaml").write_text(
+        yaml.safe_dump({"claims": [{"id": "C-001", "status": "open"}]}),
+        encoding="utf-8")
 
 
 def _heartbeat_armed(ws: Path) -> None:
-    from heartbeat import heartbeat_register, mark_loop_registered
-    from rlvr.liveness import append_tick_log
-    heartbeat_register(ws)
-    mark_loop_registered(ws)
-    # TWO real tick rows: the sidecar skips the registration row
-    # (actor=register) and continuity requires two ticks minimum.
-    append_tick_log(ws, "tick", origin="cron")
-    append_tick_log(ws, "tick", origin="cron")
+    """The armed shape: a LIVE listener process registered + refs
+    non-empty (process liveness — no timers, no tick continuity)."""
+    import yaml
+    (ws / "claim-register.yaml").write_text(
+        yaml.safe_dump({"claims": [{"id": "C-001", "status": "open"}]}),
+        encoding="utf-8")
+    import event_loop
+    event_loop.register_listener(ws, session="orch")
 
 
 def test_tick_gate_refuses_unarmed_loop_workspace(tmp_path):
     ws = _ws(tmp_path)
     _heartbeat_registered(ws)
     ok, msg = lr.tick_arm_gate(ws)
-    assert not ok, "loop_registered=false means CronCreate did not take"
-    assert "loop_registered" in msg, msg
+    assert not ok, "no live listener = the loop is not armed"
+    assert "register" in msg, msg
 
 
 def test_tick_gate_accepts_armed_workspace(tmp_path):
@@ -482,7 +483,7 @@ def test_tick_gate_refuses_never_registered_workspace(tmp_path):
     ws = _ws(tmp_path)
     ok, msg = lr.tick_arm_gate(ws)
     assert not ok
-    assert "UNREGISTERED" in msg, msg
+    assert "register" in msg, msg
 
 
 _TASK = {"family": "py-derive", "checker": {"kind": "unit"}}
@@ -511,8 +512,8 @@ def test_refusal_row_captures_the_verify_guidance(tmp_path):
     _heartbeat_registered(ws)
     row = lr._tick_gate_skip_row(ws, _TASK, tmp_path / "t1", tmp_path / "o",
                                  arm=lr.ARM, session_cmd=None)
-    assert "loop_registered" in row["failures"][0]["detail"], (
-        "the refusal carries the reused verify face's repair guidance")
+    assert "event_loop" in row["failures"][0]["detail"], (
+        "the refusal carries the reused armed-face repair guidance")
 
 
 def test_stub_session_seam_is_never_gated(tmp_path):
@@ -676,7 +677,6 @@ contamination:
                                                 monkeypatch):
         """The tick gate still runs on a reused workspace: registered but
         never armed (loop_registered=false) refuses before any launch."""
-        from heartbeat import heartbeat_register
 
         def _no_launch(*a, **k):
             raise AssertionError("launch_session called on an unarmed "
@@ -684,7 +684,7 @@ contamination:
 
         unit = self._make_unit(tmp_path)
         ws = lr.init_workspace(unit, tmp_path / "workspaces")
-        heartbeat_register(ws)
+        # unarmed for this pin: NO listener registered on purpose
         monkeypatch.setattr(lr, "launch_session", _no_launch)
         row = lr.run_loop_task(str(unit), tmp_path, budget_usd=1.0,
                                wall_cap_s=60.0, session_cmd=None,
@@ -697,9 +697,10 @@ contamination:
             self, tmp_path, monkeypatch):
         """Armed reuse: the session pipeline runs in the PROVIDED
         workspace (no fresh init), through the real seed/preflight faces
-        the operator ran pre-arm, to the full harvest + row tail."""
-        from heartbeat import heartbeat_register, mark_loop_registered
-        from rlvr.liveness import append_tick_log
+        the operator ran pre-arm, to the full harvest + row tail. Arming
+        is the event-loop face now: a LIVE listener (this test process)
+        + refs non-empty (the seeded spine's open claims)."""
+        import event_loop  # the arming face
 
         unit = self._make_unit(tmp_path)
         ws = lr.init_workspace(unit, tmp_path / "workspaces")
@@ -707,10 +708,8 @@ contamination:
         lr.seed_question_spine(ws, task)
         pf_ok, pf_reasons = lr.preflight(ws)
         assert pf_ok, pf_reasons
-        heartbeat_register(ws)
-        mark_loop_registered(ws)
-        append_tick_log(ws, "tick", origin="cron")
-        append_tick_log(ws, "tick", origin="cron")
+        import event_loop
+        event_loop.register_listener(ws, session="reuse-test")
 
         seen = {}
 

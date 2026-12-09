@@ -49,8 +49,10 @@ Gate semantics:
      #492).
   7. Doc Sync — writing-layer drift guard: numeric gate-count claims on
      the devkit/workflows face, un-re-pinned references/ edits,
-     unregistered new scripts, and ext-index inconsistency (devkit/
-     doc_sync.py, #446 + #476).
+     unregistered new scripts, ext-index inconsistency, and rlvr
+     declared-module consumer truth (a module named in the facade with
+     no consumer outside the package fails — registration alone is not
+     liveness) (devkit/doc_sync.py, #446 + #476 + #989).
   8. Governance Binding — machine-binds governance WORDING to code
      (#867): (a) deprecated live callers via scripts/retirement_gate.py
      (baseline ratchet); (b) SKILL.md-taught kunglao_dispatch envelope
@@ -284,7 +286,7 @@ def _gate6_agents_contract(verbose: bool = True) -> bool:
 def _gate7_doc_sync(verbose: bool = True) -> bool:
     """Doc Sync — Gate 7 (issue #446, G-class writing-layer drift).
 
-    Three sub-checks (devkit/doc_sync.py):
+    Sub-checks (devkit/doc_sync.py):
       (a) numeric gate-count claims on devkit/** + .github/workflows/**
           are violations — the GATES registry is the count's only source
           (number-free wording required; even a correct number is a
@@ -293,7 +295,13 @@ def _gate7_doc_sync(verbose: bool = True) -> bool:
           references/_INDEX.yaml → HARD_PAUSE (re_pin_references.py
           joins the pre-commit chain — the 7th live drift, 2026-08-19);
       (c) staged NEW scripts/*.py unmentioned in references/_INDEX.md →
-          WARN (three-piece mechanism registration ledger).
+          WARN (three-piece mechanism registration ledger);
+      (d) ext index consistency — dangling or name-ambiguous entries in
+          tools/_INDEX.ext.yaml FAIL, uncatalogued entry points WARN;
+      (e) rlvr declared-module consumer truth — a module named in the
+          facade's ``__all__`` with no consumer outside the package
+          FAILs unless an explicit allowlist reason exists (registration
+          alone is not liveness).
 
     N/A when nothing is staged (manual runs): the references check
     passes trivially; the face scan is cheap and always runs.
@@ -399,11 +407,22 @@ def _gate9_discovery_face(verbose: bool = True) -> bool:
 def _gate10_liveness(verbose: bool = True) -> bool:
     """Liveness — Gate 10 (issue #772). Runs devkit/liveness_gate.py in
     --ledger mode against the workspace named by KUNGLAO_LIVENESS_WS.
-    Without a workspace the gate SKIPs (there is nothing to observe —
-    a silent skip is exactly what this gate exists to prevent, so the
-    skip is printed loudly and the release train must run --smoke)."""
-    import os
-    ws = os.environ.get("KUNGLAO_LIVENESS_WS", "")
+
+    The switch is declared in scripts/runtime_switches.py (protection
+    face, default empty). Two explicit paths, both tested:
+
+      * unset/empty — the documented LOCAL SKIP: there is nothing to
+        observe, so the gate prints the skip loudly and returns True;
+        the release train MUST run devkit/liveness_gate.py --smoke
+        instead. This is a convenience posture, not a silent pass.
+      * set-but-invalid (missing/unreadable workspace) — the gate
+        FAILS: liveness_gate.py exits nonzero and this function returns
+        False."""
+    scripts_dir = str(REPO_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import runtime_switches
+    ws = runtime_switches.get_str("KUNGLAO_LIVENESS_WS")
     if not ws:
         print("[gate10] SKIP: KUNGLAO_LIVENESS_WS not set — the release "
               "train MUST run devkit/liveness_gate.py --smoke instead")
@@ -438,7 +457,7 @@ def _observation_artifact_budget(verbose: bool = True,
                                  repo_root: Path | None = None,
                                  sink=None) -> None:
     """Artifact-budget observation (#720): net NEW specs/tests/files added by
-    the current task vs gc-harness/config.yaml budgets.
+    the current task vs devkit/gc/config.yaml budgets.
 
     NOT a gate — WARN-level observation per #720 P1 (HARD-ification is a
     data-driven decision for a later release). Counts ADDED paths against a
@@ -469,7 +488,7 @@ def _observation_artifact_budget(verbose: bool = True,
                  if p.startswith("openspec/changes/") and p.count("/") >= 3}
     new_tests = [p for p in added
                  if p.startswith("tests/") and Path(p).name.startswith("test_")]
-    cfg_path = root / "gc-harness" / "config.yaml"
+    cfg_path = root / "devkit" / "gc" / "config.yaml"
     budgets = {"max_new_spec": 1, "max_new_test": 5, "max_new_files": 20}
     if cfg_path.is_file():
         try:

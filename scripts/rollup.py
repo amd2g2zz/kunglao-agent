@@ -321,9 +321,10 @@ def _outcome_rows_summary(workspace: Path, claim_id: str) -> str:
 
 def _q_cell_obs_rows(workspace: Path) -> list[dict]:
     """#721 q-cell observation rows: the consolidated runs/experience.jsonl
-    (stamp-filtered) — the ONE home. #804 de-compat: the legacy
-    runs/q-cell-log.jsonl archive fallback is retired; a missing rlvr
-    core is an ImportError LOUD, never a silent legacy read."""
+    (stamp-filtered) — the ONE home. #804 de-compat + issue-1004 R3: the
+    pre-consolidation file is gone from every live face (the R4 CLI
+    migrates + deletes it); a missing rlvr core is an ImportError LOUD,
+    never a silent stale read."""
     from rlvr import q_cells  # noqa: PLC0415
     return q_cells.JSONLQStore(workspace).observations()
 
@@ -446,8 +447,8 @@ def run_rollup(workspace: Path, claim_id: str, terminal_status: str,
     # face (task rows still emit), never the rollup.
     _u366_lib = lessons_library if lessons_library is not None else None
     try:
-        import reward_settlement as _rs366
-        _u366_before = _rs366.snapshot_lessons(_u366_lib)
+        from rlvr import reward as _rs366
+        _u366_before = _rs366.snapshot_lessons(_u366_lib, workspace)
     except Exception as exc:  # noqa: BLE001 — emission adapter degrades only
         warn("unified_reward_snapshot", f"{type(exc).__name__}: {exc}")
         _u366_before = None
@@ -492,7 +493,7 @@ def run_rollup(workspace: Path, claim_id: str, terminal_status: str,
     # not break).
     unified_reward: dict = {"settlement": "skipped:no-adapter"}
     try:
-        import reward_settlement as _rs366
+        from rlvr import reward as _rs366
         unified_reward = _rs366.rollup_face(
             workspace, claim_id, status_upper,
             lessons_before=_u366_before, library=_u366_lib)
@@ -673,7 +674,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sweep-terminal", dest="sweep_terminal",
                         action="store_true",
                         help="roll up EVERY pending terminal claim in "
-                             "the register (heartbeat_tick mechanical trigger)")
+                             "the register (the loop's mechanical trigger)")
     parser.add_argument("--library", default=None,
                         help="global lessons library dir (default: failure_analysis_gate default)")
     parser.add_argument("--reflect-queue", default=None,

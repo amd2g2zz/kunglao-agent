@@ -99,7 +99,7 @@ def test_installed_hook_with_placeholder_residue_fails_closed(tmp_path: Path) ->
     # scratch repo as cwd (the hook resolves the repo from git rev-parse).
     # Decode UTF-8: the template's guidance prints an em-dash; a locale/GBK
     # decode crashes the capture reader thread and leaves stdout=None
-    # (#457 triage #12). Mirrors _tick in tests/test_heartbeat_tick.py.
+    # (#457 triage #12).
     r = subprocess.run(
         ["sh", str(TEMPLATE)],
         cwd=repo, capture_output=True, text=True, timeout=60,

@@ -12,17 +12,16 @@ Coverage map (issue #883 ten acceptance items, Python-side half):
   - flash triggers (milestone / every-N-ticks / state change) — 时间数字仅闪现的数据面
   - snapshot schema + atomic write
   - down auto-flip on stale heartbeat (kill kunglao -> down)
-  - heartbeat_tick integration (#142 refinement: event-driven — writes are
+  - event-driven writes (the #142 refinement — the cockpit faces write,
     semantic events only: tool use, plus tick-hosted settlement/rollup)
 """
 from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -53,13 +52,14 @@ def _make_ws(tmp_path: Path) -> Path:
 
 
 def _touch_heartbeat(ws: Path, age_s: int = 0) -> None:
-    hb = ws / "runs" / ".heartbeat.json"
-    hb.write_text(json.dumps({
-        "started_ts": _iso(datetime.now(timezone.utc) - timedelta(seconds=age_s + 60)),
-        "last_tick_ts": _iso(datetime.now(timezone.utc) - timedelta(seconds=age_s)),
-    }), encoding="utf-8")
-    old = time.time() - age_s
-    os.utime(hb, (old, old))
+    """The liveness face by age: fresh -> arm a LIVE listener; stale
+    (past the 35-min line the down-state represents) -> leave unarmed
+    (down)."""
+    import event_loop
+    if age_s < 35 * 60:
+        event_loop.register_listener(ws, session="883-t")
+    else:
+        event_loop.unregister_listener(ws, session="883-t")
 
 
 def _emit(ws: Path, action: str = "dispatch", age_s: int = 0,
@@ -134,7 +134,7 @@ class TestProbeRegistry:
 
     def test_v1_probes_and_slots_present(self):
         ids = {p["id"]: p for p in sls.PROBES}
-        for pid in ("heartbeat_mtime", "ledger_tail",
+        for pid in ("ledger_tail",
                     "hooks_declared_vs_disk", "stall_fingerprint"):
             assert ids.get(pid, {}).get("enabled") is True, pid
         # slots went LIVE when their data sources landed (#879 -> rate,
@@ -169,26 +169,8 @@ class TestProbeRegistry:
 # ---------- alive probes ----------
 
 class TestAliveProbes:
-    def test_fresh_heartbeat_ok(self, tmp_path):
-        ws = _make_ws(tmp_path)
-        _touch_heartbeat(ws)
-        _emit(ws, "tool_call")
-        detail = {d["id"]: d for d in sls.build_snapshot(ws)["probe_detail"]}
-        assert detail["heartbeat_mtime"]["ok"] is True
 
-    def test_stale_heartbeat_fault_hard(self, tmp_path):
-        ws = _make_ws(tmp_path)
-        _touch_heartbeat(ws, age_s=40 * 60)  # > HEARTBEAT_STALE_MINUTES
-        _emit(ws, "tool_call")
-        detail = {d["id"]: d for d in sls.build_snapshot(ws)["probe_detail"]}
-        assert detail["heartbeat_mtime"]["ok"] is False
-        assert detail["heartbeat_mtime"]["severity"] == "HARD"
 
-    def test_missing_heartbeat_faults(self, tmp_path):
-        ws = _make_ws(tmp_path)  # no heartbeat file at all
-        _emit(ws, "tool_call")
-        detail = {d["id"]: d for d in sls.build_snapshot(ws)["probe_detail"]}
-        assert detail["heartbeat_mtime"]["ok"] is False
 
     def test_ledger_tail_stale_fault(self, tmp_path):
         ws = _make_ws(tmp_path)
@@ -446,69 +428,5 @@ class TestSnapshotWriter:
                             .read_text(encoding="utf-8"))
         assert second["state"] == "down"
 
-    def test_tick_does_not_write_snapshot_event_driven(self, tmp_path):
-        """>#142 refinement (event-driven): the fixed tick-cadence snapshot
-        pre-write is gone. A LEDGER-LESS workspace hosts no settlement
-        event, so this tick must leave the snapshot absent/untouched —
-        stale is truthful (see test_tick_settlement_writes_snapshot for
-        the settlement-hosting counterpart)."""
-        ws = _make_ws(tmp_path)
-        _touch_heartbeat(ws)
-        r = subprocess.run(
-            [sys.executable, str(SCRIPTS / "heartbeat_tick.py"), str(ws)],
-            capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=180)
-        out = ws / "runs" / ".kunglao-statusline.json"
-        assert not out.exists(), (
-            "tick must not write the statusline snapshot (event-driven "
-            f"writes only, #142 refinement); rc={r.returncode} "
-            f"stderr={r.stderr[-300:]}")
-        assert r.returncode in (0, 1)  # tick ran to its own verdict
 
-    def test_tick_settlement_writes_snapshot(self, tmp_path):
-        """#142 refinement: a settlement IS a semantic event — the tick that
-        consumes one writes the post-settlement snapshot (the display would
-        otherwise lag the frontier indefinitely during LLM-idle). No tool-use
-        flow required. H1a: the event is a real ledger row (the
-        claim_settled row a tick-hosted settlement emits), not ledger
-        existence."""
-        ws = _make_ws(tmp_path)
-        _touch_heartbeat(ws)
-        pqs = [{"id": "PQ-1", "question": "q", "state": "unattempted",
-                "coverage": 0.0, "answered_by": [], "blocker": None,
-                "wake": None, "weight": 1.0}]
-        hist = [{"ts": _iso(datetime.now(timezone.utc)), "v_m": 0.5}]
-        (ws / "runs" / "mission_ledger.yaml").write_text(
-            yaml.safe_dump({"mission": {"pqs": pqs, "beta": 0.5,
-                                        "history": hist,
-                                        "feature_used": True}},
-                           sort_keys=False), encoding="utf-8")
-        import kunglao_log
-        kunglao_log.emit(ws, "test", "claim_settled", detail="h1-snapshot")
-        r = subprocess.run(
-            [sys.executable, str(SCRIPTS / "heartbeat_tick.py"), str(ws)],
-            capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=180)
-        out = ws / "runs" / ".kunglao-statusline.json"
-        assert out.exists(), (
-            f"settlement event must trigger the snapshot write; rc={r.returncode} "
-            f"stderr={r.stderr[-300:]}")
-        snap = json.loads(out.read_text(encoding="utf-8"))
-        assert snap["pq"]["total"] == 1  # the settled frontier is visible
 
-    def test_tick_never_calls_snapshot_writer(self, tmp_path, monkeypatch):
-        """Event-driven contract pin: with no mission ledger the tick
-        hosts no settlement and makes ZERO write_snapshot calls."""
-        ws = _make_ws(tmp_path)
-        _touch_heartbeat(ws)
-        import heartbeat_tick as hbt
-        calls = []
-
-        def spy(ws_, *a, **k):
-            calls.append(ws_)
-            return ws / "runs" / ".kunglao-statusline.json"
-
-        monkeypatch.setattr(sls, "write_snapshot", spy)
-        rc = hbt.main([str(ws)])
-        assert rc in (0, 1)  # tick ran to its own verdict, not a crash
-        assert calls == [], "tick must not write the statusline snapshot"

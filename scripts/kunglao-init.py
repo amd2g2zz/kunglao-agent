@@ -206,7 +206,7 @@ import env_manifest  # noqa: E402
 import claudemd_frame  # noqa: E402  (#755 G2: frame marker wrap on render)
 import template_version  # noqa: E402
 # #534: observability lifeline — every init phase emits one structured
-# event under runs/logs/ (scaffold/toolchain/wire-up/cron-verify/render/
+# event under runs/logs/ (scaffold/toolchain/wire-up/loop-arm/render/
 # exit). A missing row would break the observability chain end-to-end.
 import kunglao_log  # noqa: E402
 
@@ -277,28 +277,21 @@ RC_VERSION_MISMATCH = 9  # 0.1.6 sweep: existing-workspace stamp != skill
 
 # #534: structured init report — same envelope shape as runs/.env-check.json
 # (ts / phases[] / overall / exit). Phases are the six face labels from the
-# #534 acceptance (scaffold / toolchain / wire-up / cron-verify / render /
+# #534 acceptance (scaffold / toolchain / wire-up / loop-arm / render /
 # exit). Written BEFORE the exit so a crash leaves a non-empty report.
 INIT_REPORT_PATH = Path("runs") / ".init-report.json"
 # Phase labels — must match the keys in the phases list exactly so dashboards
 # and tests can index by name. Adding a new phase = add a label + a writer.
-INIT_PHASES = ("scaffold", "toolchain", "wire-up", "cron-verify", "render", "exit")
+INIT_PHASES = ("scaffold", "toolchain", "wire-up", "loop-arm", "render", "exit")
 
 
 def _parse_init_report_keep() -> int:
-    """#700 D2: KUNGLAO_INIT_REPORT_KEEP int ≥ 1, default 5. Parse
-    failures, zero, negative → default — a mistyped env var must not
-    break init (fail-open class)."""
-    raw = os.environ.get("KUNGLAO_INIT_REPORT_KEEP")
-    if not raw:
-        return 5
-    try:
-        n = int(raw)
-    except ValueError:
-        return 5
-    if n < 1:
-        return 5
-    return n
+    """Retention count, default declared by the registry. Parse failures,
+    zero and negative values resolve to the default — a mistyped switch
+    must not break init (fail-open class)."""
+    import runtime_switches  # noqa: PLC0415 — lazy leaf import
+    n = runtime_switches.get_int("KUNGLAO_INIT_REPORT_KEEP")
+    return n if n >= 1 else 5
 
 
 _INIT_ARCHIVE_RE = re.compile(r"\.init-report\.(\d+)\.json$")
@@ -418,7 +411,7 @@ GITIGNORE_SNAPSHOT = """\
 # kunglao-init snapshot hygiene (#739): git is the snapshot layer, not
 # the state authority. Immutable input + runtime noise stay out of commits.
 # bins/  = sample binary: immutable analysis input, never rewritten
-# runs/  = runtime telemetry noise (worker status, heartbeats, logs, init reports)
+# runs/  = runtime telemetry noise (worker status, loop registry, logs, init reports)
 # .venv/ = workspace virtualenv: environment artifact, not reviewable state
 bins/
 __pycache__/
@@ -758,7 +751,8 @@ def guard_agent_teams(profile_root: Path | None = None) -> tuple[int, list[str]]
     Returns (exit_code, log_lines).
     """
     log: list[str] = []
-    val = os.environ.get(FLAG_NAME)
+    import runtime_switches  # noqa: PLC0415 — lazy leaf import
+    val = runtime_switches.raw(FLAG_NAME)
     if is_truthy(val):
         log.append(
             f"kunglao-init: HARD REJECT — {FLAG_NAME} is truthy ({val!r}); "
@@ -1921,7 +1915,7 @@ def mcp_rows(project_type: str | None) -> str:
 # definition must land with its dispatch entry, never a table hole).
 ROLE_DISPATCH: dict[str, str] = {
     "kunglao-worker":
-        "default executor for any claim without a stage-specific agent",
+        "the single rollout-chain executor (one chain = one method family)",
     "kunglao-init-worker":
         "workspace init, env repair, handbook cultivation",
     "kunglao-redteam":
@@ -1930,16 +1924,6 @@ ROLE_DISPATCH: dict[str, str] = {
         "score verdict.json against task_spec primary_questions",
     "kunglao-settler":
         "blind step settlement from raw artifacts (never producer narrative)",
-    "web-re-worker":
-        "web/browser JS claims (unpack, deobfuscate, signed parameters)",
-    "ghidra-light":
-        "light static recon for Go/Rust/OLLVM/C/C++/.NET local samples",
-    "go-symbols":
-        "Go symbol recovery when die.json reports language=Go",
-    "pefile-signature":
-        "authenticode + packer family identification on PE samples",
-    "floss-filter":
-        "de-noise flare-floss output into per-category string evidence",
 }
 
 # Table-cell budget for the derived responsibility text.
@@ -2021,7 +2005,7 @@ LAYOUT_ROWS: tuple[tuple[str, str, str], ...] = (
      "terminal states (refuted/superseded) never reopen"),
     ("blockers/", "Unresolvable env/tooling gaps",
      "closes only when the root cause is resolved and recorded"),
-    ("runs/", "Machine channel: status, heartbeat, logs (runs/logs), ledger",
+    ("runs/", "Machine channel: status, event-loop registry, logs (runs/logs), ledger",
      "machines write here; human notes belong in notes/"),
     ("scratch/", "Free zone for non-contract artifacts",
      "nothing here may carry gate or convergence weight"),
@@ -2277,7 +2261,8 @@ def material_section(sample_name: str, sample_sha: str,
 
 def write_claudemd(ws: Path, sample_name: str, sample_sha: str,
                   project_type: str | None = None,
-                  lane: str | None = None) -> Path | None:
+                  lane: str | None = None,
+                  deployed: bool = False) -> Path | None:
     """Write CLAUDE.md from template with project info filled in.
 
     #362: renders through the shared template_render engine ({{param}}
@@ -2338,7 +2323,14 @@ def write_claudemd(ws: Path, sample_name: str, sample_sha: str,
         # are shell escapes — str(Path) breaks every rendered command on
         # win32 and drifts the portable golden contract (#457 triage #9-#11;
         # same rule as the #367 hook stamping).
-        "skill_dir": SKILL_DIR.as_posix(),
+        # a deployed workspace is self-contained — render the
+        # WORKSPACE runtime root (<ws>/.claude, where scripts/hooks/tools/
+        # references actually live) instead of the executing install. The
+        # deploy runs AFTER this render on the init path, so the caller
+        # passes the intent (`deployed`), never a present-tense probe.
+        "skill_dir": (
+            (ws / ".claude").as_posix() if deployed
+            else SKILL_DIR.as_posix()),
         "venv_path": venv_path,
     }
     text = template_render.render_strict(
@@ -2445,7 +2437,8 @@ def scaffold_mcp(ws: Path) -> str:
     return "created"
 
 
-def _ensure(entries: list, matcher: str, hook_file: str, hook_dir: Path) -> tuple[list, bool]:
+def _ensure(entries: list, matcher: str, hook_file: str, hook_dir: Path,
+            project: Path | None = None) -> tuple[list, bool]:
     """Same-named hook command already present under the matcher → skip (idempotent); else append.
 
     #389/#445: entry construction is delegated to THE canonical builder
@@ -2453,8 +2446,12 @@ def _ensure(entries: list, matcher: str, hook_file: str, hook_dir: Path) -> tupl
     not enough: a legacy bare-python entry with the same name must be
     REPLACED in place (position kept, no duplicate append) — the
     fixed-point pattern shared with external_kicker.
+
+    `project` roots the uv env at the workspace (<ws>/.claude) —
+    the generated env project — instead of the global install root.
     """
-    canonical = hook_activation.build_hook_entry(hook_dir, hook_file, matcher)
+    canonical = hook_activation.build_hook_entry(hook_dir, hook_file,
+                                                 matcher, project=project)
     command = canonical["hooks"][0]["command"]
     new = [e for e in entries if e.get("matcher") == matcher]
     other = [e for e in entries if e.get("matcher") != matcher]
@@ -2470,7 +2467,8 @@ def _ensure(entries: list, matcher: str, hook_file: str, hook_dir: Path) -> tupl
     return other + new, True
 
 
-def _patch_settings(path: Path, hook_dir: Path) -> int:
+def _patch_settings(path: Path, hook_dir: Path,
+                    project: Path | None = None) -> int:
     """Merge the kunglao hook into settings.json (other keys preserved); return count of added entries."""
     existing: dict = {}
     if path.exists():
@@ -2486,7 +2484,8 @@ def _patch_settings(path: Path, hook_dir: Path) -> int:
         ("PreToolUse", "Agent", HOOK_FILES[0]),
         ("PostToolUse", "Agent", HOOK_FILES[0]),
     ):
-        entries, added = _ensure(pre if event == "PreToolUse" else post, matcher, hook_file, hook_dir)
+        entries, added = _ensure(pre if event == "PreToolUse" else post,
+                                 matcher, hook_file, hook_dir, project=project)
         if event == "PreToolUse":
             pre = entries
         else:
@@ -2564,7 +2563,6 @@ def deploy_hooks(ws: Path, hooks_json: Path | None) -> dict:
     # ephemeral checkouts/worktrees fall back to the production install) —
     # previously this stamped its own module location into BOTH the written
     # commands and the checker variable, the self-certifying loop of #752.
-    hook_dir = hook_activation._canonical_hooks_dir()
     # #783 default-flip: init materializes the deployment manifest (hooks +
     # agents + scaffold closure, WITH the #783 T5 digest carrier) BEFORE any
     # registration, so bootstrap_observability's register_hooks hits the
@@ -2572,6 +2570,12 @@ def deploy_hooks(ws: Path, hooks_json: Path | None) -> dict:
     # self-contained (uv project = workspace). --no-hooks never reaches this
     # function (deploy_env routes it away) — the opt-out face is unchanged.
     deployed_manifest = hook_activation.deploy_workspace_copy(ws)
+    # once the manifest is materialized, the workspace copies ARE the
+    # runtime — register against <ws>/.claude/hooks with the workspace env
+    # project, and self-check with deployed_project=ws. Using the canonical
+    # install here wrote global-rooted commands that only the later
+    # bootstrap re-registration repaired.
+    hook_dir = ws / ".claude" / "hooks"
     if hooks_json is not None:
         target = Path(hooks_json).resolve()
         layer = "operator-declared"  # the operator named the file explicitly
@@ -2581,10 +2585,11 @@ def deploy_hooks(ws: Path, hooks_json: Path | None) -> dict:
         if not target.exists():
             return {"deployed": False, "target": None,
                     "reason": "no <workspace>/.claude/settings.json (HOME settings never written)"}
-    added = _patch_settings(target, hook_dir)
+    added = _patch_settings(target, hook_dir, project=ws)
     selfcheck = hook_activation.selfcheck_registration(
         target, expected_files=HOOK_FILES,
-        workspace=ws, layer=layer)  # no forwarding — derivation inside (#752)
+        workspace=ws, layer=layer,
+        deployed_project=ws)  # workspace-rooted shape is the truth
     return {"deployed": True, "target": str(target), "added": added,
             "selfcheck": selfcheck,
             "deployed_manifest": {
@@ -2647,6 +2652,19 @@ def _deploy_skills(ws: Path, skills: list[str] | None) -> dict:
         raise ValueError(
             f"unknown --builtin-skills name(s): {', '.join(unknown)} "
             f"(available: {', '.join(valid)})")
+    # HIGH-2: the framework skill package now deploys to
+    # <ws>/.claude/skills/kunglao-agent as part of the deployment manifest.
+    # The L4 opt-in copy rmtree's its target first, so accepting this name
+    # would DELETE the deployed package (router SKILL.md + per-command
+    # skills) and replace it with the bare skills/kunglao-agent source.
+    framework_name = "kunglao-agent"
+    if framework_name in skills:
+        raise ValueError(
+            f"--builtin-skills {framework_name} is not allowed: the "
+            f"framework skill package is deployed by the deployment "
+            f"manifest (issue #1002); the opt-in flag only copies the "
+            f"per-command skills ("
+            f"{', '.join(s for s in valid if s != framework_name)})")
     for name in skills:
         src = SKILLS_SRC / name
         dst = dst_root / name
@@ -2845,6 +2863,50 @@ def install_git_hooks(ws: Path, home: Path | None = None) -> tuple[bool, str]:
     return True, msg
 
 
+def _provision_learning_seal(ws: Path) -> int:
+    """Provision/arms the learning-channel seal for this host
+    (RC_OK = armed, RC_ERROR = refused). Idempotent: an existing valid
+    key is kept, never rotated; a short or unreadable key file is
+    refused loudly with the by-hand repair path — never auto-replaced.
+    A genuine provisioning failure (unwritable key directory, chmod
+    that cannot harden) refuses the init BEFORE scaffold, mirroring the
+    toolchain gate's verify-first symmetry. The key material never
+    reaches stdout, stderr, or the event ledger — the receipt names the
+    key path and a short sha256 id only."""
+    try:
+        from rlvr.learning_seal import provision
+    except Exception as exc:  # noqa: BLE001 — a broken skill install is
+        # an environment fault: refuse loudly, never scaffold unarmed.
+        print(f"kunglao-init: REFUSE — learning-seal module "
+              f"unimportable ({type(exc).__name__}: {exc}); the learning "
+              f"channel must not initialize unarmed", file=sys.stderr)
+        return RC_ERROR
+    st = provision()
+    if st.get("armed"):
+        line = (f"kunglao-init: learning seal ARMED "
+                f"(key path: {st['path']}")
+        if st.get("key_id"):
+            line += f", key id: sha256:{st['key_id']}"
+        # stderr, never stdout: the pending-decision channel (exit 8)
+        # owns a PURE-JSON stdout contract, and this receipt prints
+        # before any pending point.
+        print(line + ("; " + st["note"] if st.get("note")
+                      else "") + ")", file=sys.stderr)
+        try:
+            kunglao_log.emit(ws, actor="init", action="dispatch",
+                             detail="learning seal provisioned/armed "
+                                    f"({st.get('note') or 'key created'})")
+        except Exception as exc:  # noqa: BLE001 — telemetry never deadlocks init
+            kunglao_log.warn("init.seal_emit",
+                             f"{type(exc).__name__}: {exc}")
+        return RC_OK
+    print("kunglao-init: REFUSE — learning-seal provisioning failed: "
+          f"{st.get('note') or 'channel not armed'} (key path: "
+          f"{st.get('path')}); repair the key by hand, then re-run "
+          "kunglao-init", file=sys.stderr)
+    return RC_ERROR
+
+
 def resume(ws: Path, text: str) -> int:
     """Phase 1 resume mode: no drift → exit 0; drift → stderr WARNING, still exit 0."""
     recorded = extract_hash(text)
@@ -2856,36 +2918,31 @@ def resume(ws: Path, text: str) -> int:
     return 0
 
 
-# #461: heartbeat bootstrap — the init success path arms the observer spine
-# itself (--wire-up + --heartbeat-on), so "init 后自活" is file state rather
-# than the SKILL.md Phase-1 manual 6-step chain the orchestrator forgets
-# (2026-08-18 field report: worker dispatched, monitoring/heartbeat/events
-# all absent). Idempotent: register_hooks merges by command basename
-# (replace, never stack); heartbeat_register rewrites fresh timestamps while
-# preserving a proven loop_registered marker.
+# the observer bootstrap (event-loop topology): init wires the hook
+# registry itself, then TEACHES the arm command — the listener must be a
+# live process, so init cannot arm it (init alone never fakes liveness).
 def bootstrap_observability(ws: Path, hooks_json: Path | None = None,
                             no_hooks: bool = False,
                             plugin_mode: bool = False) -> int:
-    """#461: LAST step of every init exit-0 path (fresh initialize / resume
+    """LAST step of every init exit-0 path (fresh initialize / resume
     / legacy type-upgrade). Wire the full hook registry through THE #445
-    canonical registration entry and register the heartbeat.
+    canonical registration entry. Monitoring is NOT registered here: the
+    event-loop face owns liveness, and the orchestrator registers a LIVE
+    listener process at analysis entry (scripts/event_loop.py register) —
+    init alone never fakes liveness.
 
     Skip semantics:
       - no_hooks / plugin_mode: the engineering layer is explicitly opted
-        out — skip both (#478 pin: --no-hooks must not even create
-        .claude/settings.json);
+        out — skip the hook wire-up entirely (#478 pin: --no-hooks must not
+        even create .claude/settings.json);
       - hooks_json given: the operator owns the hook target file — skip the
-        wire-up (never write a file the operator did not name), still
-        register the heartbeat (workspace monitoring state, not a hook
-        entry).
+        wire-up (never write a file the operator did not name).
 
     Wiring failures surface through the #445 channel (RC_HOOK_WIRING —
-    init FAIL, never a WARN). The heartbeat registers with
-    loop_registered=false: init alone never fakes cron registration;
-    heartbeat_loop_prompt.py --verify is the HARD acceptance check.
+    init FAIL, never a WARN).
     """
     if no_hooks or plugin_mode:
-        print("kunglao-init: heartbeat bootstrap skipped — engineering layer "
+        print("kunglao-init: hook bootstrap skipped — engineering layer "
               "opted out (--no-hooks / plugin seam)")
         return RC_OK
     if hooks_json is None:
@@ -2899,78 +2956,29 @@ def bootstrap_observability(ws: Path, hooks_json: Path | None = None,
     else:
         print("kunglao-init: full wire-up skipped — operator owns the hook "
               "target (--hooks-json)")
-    from heartbeat import heartbeat_register
-    heartbeat_register(ws)
     emit_activation_handoff(ws)
     return RC_OK
 
 
 def emit_activation_handoff(ws) -> int:
-    """#593+#598 机械交接, reworked by #754 (both red lines PRESERVED):
-
-    #754 precise semantics of the red line: "init 不伪造 loop_registered"
-    forbids init from touching runs/.heartbeat.json tick evidence — the
-    marker's definition (#461) is "the /loop prompt BODY really executed".
-    Writing the DURABLE SCHEDULER REGISTRY (<ws>/.claude/
-    scheduled_tasks.json via loop_scheduler.upsert_durable_loop) is a
-    different artifact entirely: it is Claude Code's own resume source for
-    durable schedules (#616 — session-only CronCreate dies with the process)
-    and carries no tick evidence. So init now:
-
-      1. upserts the durable schedule itself (no human CronCreate wait — the
-         2026-08-27 adjudication: users who don't know the heartbeat
-         machinery never reach a printed hint);
-      2. still emits the real /loop prompt body (via the emitter) for
-         transparency + the verify/activate commands;
-      3. prints the 7-day Claude Code expiry cap note.
-
-    loop_registered stays FALSE until the scheduled prompt's first real
-    execution; heartbeat_loop_prompt.py --verify remains the acceptance
-    check. Hooks stay dormant until orchestrator Phase 0.
-    """
-    try:
-        from loop_scheduler import upsert_durable_loop
-        upsert_durable_loop(ws)
-    except Exception as exc:  # scheduler write failure must not fail init,
-        # but it must be LOUD — a silent gap here would reopen the #754
-        # "cron never existed yet gate passed" blind spot downstream.
-        print(f"kunglao-init: durable /loop registration FAILED ({exc}) — "
-              f"register manually: python "
-              f"{Path(__file__).resolve().with_name('loop_scheduler.py')} "
-              f"{ws}", file=sys.stderr)
-    try:
-        from heartbeat_loop_prompt import build_prompt
-        prompt = build_prompt(str(ws))
-        print("kunglao-init: durable /loop registered above — prompt body "
-              "(for reference / manual recreation):")
-        print("---- /loop prompt body ----")
-        print(prompt)
-        print("---- end prompt body ----")
-    except Exception as exc:  # emitter failure must not fail init
-        print(f"kunglao-init: /loop prompt emitter unavailable ({exc}) — "
-              "run heartbeat_loop_prompt.py manually", file=sys.stderr)
+    """The mechanical handoff printed at the end of every init exit-0 path
+    (fresh initialize / resume / legacy type-upgrade). The hook registry is
+    the engineering layer (wire-up + the arm hint); monitoring is the
+    event-loop face: the orchestrator registers a LIVE listener process
+    (scripts/event_loop.py <ws> register) and liveness is process
+    liveness — no cron, no scheduled prompt, no tick continuity. The
+    retired cron acceptance is gone from this handoff. Hooks stay dormant
+    until orchestrator Phase 0."""
     ha = Path(__file__).resolve().with_name("hook_activation.py")
-    ls = Path(__file__).resolve().with_name("loop_scheduler.py")
+    el = Path(__file__).resolve().with_name("event_loop.py")
     print("kunglao-init: next steps (mechanical, copy-paste):")
-    print(f"  1. first tick  : the registered schedule fires within one "
-          "interval; after TWO consecutive ticks accept it:")
-    print(f"                   python heartbeat_loop_prompt.py {ws} --verify")
-    print(f"  2. arm hooks   : python {ha} {ws} --tier advisory "
+    print(f"  1. arm hooks   : python {ha} {ws} --tier advisory "
           "(or --set-active dispatch_gate,worker_pulse) — hooks stay "
           "dormant until this Phase-0 arm (default-inactive)")
-    print(f"  3. re-register : python {ls} {ws} (idempotent; also run at "
-          "any analysis entry — or just re-run init) when the 7-day "
-          "Claude Code durable-schedule cap expires")
-    print("kunglao-init: heartbeat registered (runs/.heartbeat.json); "
-          "durable /loop schedule registered (.claude/scheduled_tasks.json) "
-          "— loop_registered flips true on the schedule's FIRST real "
-          "execution, then accept with two ticks + --verify")
-    print("kunglao-init: NOTE (#415) the durable cron takes effect from the "
-          "NEXT Claude Code session start — until then the session re-arm "
-          "chain (hook_activation --heartbeat-on / heartbeat_tick) is the "
-          "tick source; a quiet gap right after registration is deploy-day "
-          "shape, not a dead cron (heartbeat_tick.py --reset-continuity "
-          "re-arms a verified fresh deploy)")
+    print(f"  2. arm the wake: python {el} {ws} register --session "
+          "<orchestrator-session> — a LIVE listener process is the "
+          "liveness evidence (the loop dies with its process); re-register "
+          "at every analysis entry")
     return RC_OK
 
 
@@ -3079,7 +3087,8 @@ def initialize(ws: Path, hooks_json: Path | None,
         print(f"kunglao-init: lane={lane}")
 
     # Write CLAUDE.md from type-specific template (idempotent: skip if exists)
-    write_claudemd(ws, sample, sample_sha, project_type=project_type, lane=lane)
+    write_claudemd(ws, sample, sample_sha, project_type=project_type,
+                   lane=lane, deployed=not (no_hooks or plugin_mode))
     # #536: stamp CLAUDE.md with the template version (post-render so the
     # golden render contract stays byte-identical; idempotent refresh also
     # upgrades a behind workspace on --force re-init). The register and
@@ -3146,24 +3155,58 @@ def initialize(ws: Path, hooks_json: Path | None,
         print("kunglao-init: task-oracle.yaml registered "
               "(task_text pre-filled from the intake goal)")
 
+    # growth loop: produce + validate the oracle client BEFORE the case
+    # arming — the arming gate. A workspace without a registered client
+    # starves the cadence at client_not_registered (every armed case
+    # pends forever, the reward channel never produces a verdict), so
+    # init emits the scaffold instrument and the runner's own faces
+    # (load_client + probe_quality_gate) validate it before a single
+    # case is armed. Fail-open WARN: a refused client is loud and the
+    # arming stays shut (cases a dead instrument cannot run are never
+    # armed).
+    _client_validated = True
+    try:
+        from oracle_client_producer import produce_and_arm as _produce_arm
+        _pc = _produce_arm(ws)
+        _client_validated = bool(_pc["client"].get("validated"))
+        if _client_validated:
+            _arm_note = (_pc.get("arm") or {}).get("message") or ""
+            if _arm_note:
+                print(f"kunglao-init: oracle client produced + "
+                      f"{_arm_note} (growth loop)")
+            else:
+                print("kunglao-init: oracle client produced+validated "
+                      "(growth loop)")
+        else:
+            print(f"kunglao-init: WARN oracle client refused: "
+                  f"{_pc['client'].get('refusal')} — case arming stayed "
+                  f"shut (fail-closed)", file=sys.stderr, flush=True)
+    except Exception as _pc_exc:  # noqa: BLE001 — fail-open WARN
+        _client_validated = False
+        print(f"kunglao-init: WARN oracle client production failed "
+              f"({_pc_exc!r}) — case arming stayed shut (fail-closed)",
+              file=sys.stderr, flush=True)
+
     # #773 W1: the reward source — compile the intake anchors into armed
     # oracle cases (one per primary question). Without armed cases the
     # case posteriors never move (the live-workspace forensics: "no
     # armed oracle cases — case posteriors never move") and the RL loop
-    # is decorative. Fail-open WARN: an unexpected compile failure is
+    # is decorative. GATED on the produced client: a refused instrument
+    # arms nothing. Fail-open WARN: an unexpected compile failure is
     # loud here and the liveness gate (devkit) catches the gap at the
     # release tier; the anchors-blank refusal already happened above.
-    try:
-        from arm_oracle_cases import arm as _arm_cases
-        _arm_rc, _arm_msg = _arm_cases(ws)
-        if _arm_rc == 0:
-            print(f"kunglao-init: {_arm_msg} (#773 W1)")
-        else:
-            print(f"kunglao-init: WARN oracle-case arming declined: "
-                  f"{_arm_msg}", file=sys.stderr, flush=True)
-    except Exception as _arm_exc:  # noqa: BLE001 — fail-open WARN
-        print(f"kunglao-init: WARN oracle-case arming failed "
-              f"({_arm_exc!r})", file=sys.stderr, flush=True)
+    if _client_validated:
+        try:
+            from arm_oracle_cases import arm as _arm_cases
+            _arm_rc, _arm_msg = _arm_cases(ws)
+            if _arm_rc == 0:
+                print(f"kunglao-init: {_arm_msg} (#773 W1)")
+            else:
+                print(f"kunglao-init: WARN oracle-case arming declined: "
+                      f"{_arm_msg}", file=sys.stderr, flush=True)
+        except Exception as _arm_exc:  # noqa: BLE001 — fail-open WARN
+            print(f"kunglao-init: WARN oracle-case arming failed "
+                  f"({_arm_exc!r})", file=sys.stderr, flush=True)
 
     # #412: the exit message lists what init did (scaffold + env + type) and
     # does NOT summarize sample content (no sample= in the output).
@@ -3182,10 +3225,9 @@ def initialize(ws: Path, hooks_json: Path | None,
     else:
         print(f"kunglao-init: hooks skipped — {hook_report['reason']}")  # reachable ONLY via --no-hooks / plugin seam (#478)
 
-    # #461: heartbeat bootstrap — LAST step of the init success path: the
-    # observer spine must be armed by init itself (exit 0 only with the
-    # heartbeat file on disk and the full registry wired), never left to
-    # the SKILL.md Phase-1 manual chain.
+    # observer bootstrap — LAST step of the init success path: the full
+    # hook registry wired, never left to the SKILL.md Phase-1 manual
+    # chain (the loop arm itself is the orchestrator's register call).
     rc = bootstrap_observability(ws, hooks_json=hooks_json, no_hooks=no_hooks,
                                  plugin_mode=plugin_mode)
     if rc != RC_OK:
@@ -3369,6 +3411,12 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
                                              plugin_mode=plugin_mode)
                 if rc != RC_OK:
                     return rc
+                # the seal provisioning is idempotent host state, not
+                # workspace state: a re-run on an initialized workspace
+                # keeps the channel armed (a deleted key re-provisions).
+                seal_rc = _provision_learning_seal(ws)
+                if seal_rc != RC_OK:
+                    return seal_rc
                 return resume(ws, text)
             # F1 (#304 review): marker present but project_type missing
             # (pre-#304 workspace). resume() alone would exit 0 forever and
@@ -3464,6 +3512,16 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
     anchor_rc = _anchor_intake(ws, answers)
     if anchor_rc is not None:
         return anchor_rc
+
+    # The learning-channel seal provisions HERE (pre-scaffold, verify-
+    # first symmetry): an unprovisioned host rides the unarmed legacy
+    # faces forever, so provisioning is part of initialization, not an
+    # operator chore. Idempotent (an existing valid key is never
+    # touched); a genuine provisioning failure refuses the init loudly
+    # BEFORE any scaffold is written. The key material never prints.
+    seal_rc = _provision_learning_seal(ws)
+    if seal_rc != RC_OK:
+        return seal_rc
 
     # #304: toolchain.check BEFORE scaffold — HARD FAIL => #408
     # ask-then-install, then refuse + cleanup only for items still HARD.
@@ -3750,7 +3808,7 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
     # deleted (F2, #414).
     # #534: phase tracking — every key face emits a structured event before
     # the run exits. The init-report.json is written last (after the
-    # dispatch/wire-up/cron-verify phases finish) so a crash mid-run still
+    # dispatch/wire-up/loop-arm phases finish) so a crash mid-run still
     # leaves a partial report with the phases that DID land.
     phase_log: list[dict] = []
     overall = "PASS"
@@ -3807,11 +3865,12 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
                       "ts": utc_now()})
     kunglao_log.emit(ws, actor="init", action="dispatch",
                      exit=final_rc, detail="wire-up complete")
-    # #534: cron-verify phase — heartbeat registration. Loop registration
-    # itself is a human step (the /loop cron), but the init-time file write
-    # is verifiable. Mark PASS on the file write; the orchestrator owns the
-    # actual /loop cron creation.
-    phase_log.append({"name": "cron-verify", "status": "PASS" if final_rc == RC_OK else "FAIL",
+    # loop-arm phase — the wake face is the event loop: init does NOT
+    # arm it (init alone never fakes liveness; the listener must be a
+    # live process whose session id only the session knows). The arm
+    # command is printed in emit_activation_handoff; the phase row marks
+    # the handoff landed.
+    phase_log.append({"name": "loop-arm", "status": "PASS" if final_rc == RC_OK else "FAIL",
                       "ts": utc_now()})
     # #534: exit phase row — the final run() outcome. Written last so the
     # report's overall/exit mirror the actual run() return.

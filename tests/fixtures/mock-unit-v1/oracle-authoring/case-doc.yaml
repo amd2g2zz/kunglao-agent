@@ -1,0 +1,26 @@
+id: case-mock-unit-01
+channel: probe
+target_pq: pq-dispatch
+hypothesis_ref: H-901
+update_map:
+  green_up:
+  - H-901
+  red_up:
+  - H-902
+params:
+  artifact: evidence/blob.bin
+expected:
+- field: artifact_present
+  value: true
+  evidence_refs:
+  - blob.bin
+mutations:
+- field: artifact_present
+  kind: omit
+verification:
+  artifact: artifact file at evidence/blob.bin
+  artifact_kind: address
+  criterion: byte-match
+  threshold:
+    min_hits: 1
+  feeds_decision: dispatch-mode claim promotion

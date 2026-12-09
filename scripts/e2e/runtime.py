@@ -79,10 +79,10 @@ def resolve_task_dir(repo: Path, unit: str) -> Path:
     refuse. The corpus honors KUNGLAO_EVAL_ROOT (the operator-local
     corpus face: eval data is intermediate-process material; the
     blocked-path delta runs outside the repo tree)."""
-    import os  # noqa: PLC0415
+    import runtime_switches  # noqa: PLC0415
     import yaml  # noqa: PLC0415
 
-    override = os.environ.get("KUNGLAO_EVAL_ROOT", "")
+    override = runtime_switches.get_str("KUNGLAO_EVAL_ROOT")
     base = Path(override) / "v1/tasks" if override \
         else Path(repo) / "eval/v1/tasks"
     matches = sorted(p for p in base.glob(f"*/{unit}") if p.is_dir())
@@ -130,11 +130,11 @@ def _prior_claim_ids(ws: Path) -> set:
     the same audit's 1-F6 shows it is machine-global, not a
     workspace-sanctioned claim set.
 
-    #721: rides the consolidated read face (runs/experience.jsonl plus
-    the legacy runs/transitions.jsonl archive during the compat window)
-    — the wipe guard must never silently empty because the ledger moved.
-    A partial deploy without the rlvr core degrades to the legacy path."""
-    # #804 de-compat: the legacy runs/transitions.jsonl path-read
+    #721: rides the consolidated read face — the only face since the
+    issue-1004 R3 schema cutover (the wipe guard must never silently
+    empty because the ledger moved; a partial deploy without the rlvr
+    core is an ImportError LOUD)."""
+    # #804 de-compat + issue-1004 R3: the pre-consolidation path-read
     # fallback is retired — the consolidated read face is the ONE face
     # (the wipe guard must never silently empty because the ledger moved,
     # and a missing rlvr core is an ImportError LOUD).

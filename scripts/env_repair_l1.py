@@ -3,7 +3,7 @@
 """env_repair_l1.py — bounded L1 deterministic environment repair (#475).
 
 The repair ladder's first rung: deterministic, idempotent, orchestrator-run
-(fires heartbeat_tick first if freshness is needed). NOT a worker, NOT an
+(re-runs the env probe first if freshness is needed). NOT a worker, NOT an
 LLM loop — fixed actions with verified outcomes:
 
   adb-reconnect   adb reconnect + re-forward the conventional ports
@@ -50,7 +50,6 @@ except NameError as exc:
     _IMPORT_DEGRADED.append(f"module: {type(exc).__name__}: {exc}")
 
 import json
-import os
 import shutil
 import sys
 from pathlib import Path
@@ -125,7 +124,8 @@ def repair_vm(ws: Path, state: dict) -> dict:
     # vmrun list gives paths, not IPs; the probe side stays env-driven — a
     # host that answers on both ports is the live lease. Re-probe the
     # configured host first, then keep the honest result either way.
-    host = os.environ.get("KUNGLAO_VM_HOST", "")
+    import runtime_switches  # noqa: PLC0415 — lazy leaf import
+    host = runtime_switches.get_str("KUNGLAO_VM_HOST")
     results = []
     ok = False
     if host:

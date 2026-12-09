@@ -75,7 +75,7 @@ EXPECTED_RC: dict[str, frozenset[int]] = {
     # C4 kunglao check-stale
     "C4-entry": frozenset({0}),
     # C5 second tick then `kunglao analysis`
-    "C5-second-tick": frozenset({0}),
+    "C5-listener": frozenset({0}),
     "C5-analysis": frozenset({0}),
     # C6 pre: goal-op validate / env_check / decide DISPATCH / rank
     "C6-goal-op": frozenset({0}),
@@ -503,6 +503,7 @@ class DispatchRequest:
     # act's settle can refuse a stash a re-dispatch has overwritten —
     # runtime-only (never serialized; the envelope stays clean).
     launch_id: str = ""
+    dispatch_id: str = ""  # runtime-only join to the accepted Q-cell observation
 
     def to_dict(self) -> dict:
         emitted_ts = self.emitted_ts or utc_now()

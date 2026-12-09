@@ -359,13 +359,20 @@ def test_check_tier_gate_ignores_terminal_claims(tmp_path):
 
 def _min_paths(ws: Path) -> dict:
     """Minimal pre_check paths dict for a tmp workspace — all other gates
-    fail-open on it (no register / no state / no task_spec / 0 active).
+    fail-open on it (one OPEN seed claim / no state / no task_spec / 0
+    active).
 
-    Only the ws DIRECTORY is created, never the files: pre_check's final
-    register_worker atomic-write needs the dir, while file absence keeps the
-    heartbeat/deadline gates fail-open.
+    The seed claim is what makes the approval point's dispatch
+    transaction commit for real: the store's failure path now rolls the
+    anchor and stash back, so a workspace with no claim would leave the
+    plan-provenance gate nothing to cite.
     """
     ws.mkdir(parents=True, exist_ok=True)
+    from _factories import write_claims_register
+    write_claims_register(ws, [{"id": "C-001", "status": "OPEN",
+                                "dispatch_count": 0}])
+    import event_loop
+    event_loop.register_listener(ws, session='min-t')  # armed for the gate
     return {
         'workspace': str(ws),
         'state': ws / 'analysis_state.txt',
@@ -396,10 +403,12 @@ def test_check_worker_plan_first_dispatch_passes_without_plan(tmp_path):
 
 
 def _seed_prior_dispatch(ws, ts='2026-09-10T01:00:00Z'):
-    """One prior approved dispatch for C-001 (approval-point anchor log)."""
+    """One prior EXECUTED dispatch for C-001: anchor + step evidence."""
     (ws / 'runs').mkdir(parents=True, exist_ok=True)
     (ws / 'runs' / '.dispatch-anchor-C001.jsonl').write_text(
         json.dumps({'ts': ts, 'claim': 'C-001'}) + '\n', encoding='utf-8')
+    from _factories import seed_execution_evidence
+    seed_execution_evidence(ws, 'C-001')
 
 
 def test_check_worker_plan_redispatch_without_plan_rejects(tmp_path):
@@ -559,8 +568,13 @@ def test_pre_check_rejects_redispatch_without_plan(tmp_path, capsys):
     # settles -> the re-dispatch attempt reaches the plan gate).
     from rlvr import step_grain as _sg690
     assert _sg690.settle_step(ws, 'sess-test') is not None
+    # the loop stays armed across the settle (the listener lives with the
+    # orchestrator session; the test pins the PLAN gate, not the gate order)
+    import event_loop
+    event_loop.register_listener(ws, session='min-t')
+    # the second dispatch derives its tier from the attempt history
     rc = pre_check(_dispatch_payload(
-        '{"kunglao_dispatch": {"version": 1, "claim": "C-001", "tier": 1, '
+        '{"kunglao_dispatch": {"version": 1, "claim": "C-001", "tier": 2, '
         '"tools": ["grep"], "agent": "w-test"}}\nfacts-snapshot: 1 facts'),
         paths)
     captured = capsys.readouterr()
@@ -790,7 +804,7 @@ REJECT_NAMES = [
     'tiercons',  # #680: envelope tier == action_tier(claim)
     'selfcap', 'heartbeat', 'drift', 'health', 'backtrack', 'zerooutput',
     'plan',
-    'toolfirst', 'agenttype', 'snapshot', 'devreason', 'envfresh',
+    'toolfirst', 'snapshot', 'devreason', 'envfresh',
     'granularity',  # issue 241: claim granularity discipline
     'methodfamily',  # #432: method-family vocabulary gate
     'stepsettled',  # #690: settle->update->decide sync barrier
@@ -798,6 +812,9 @@ REJECT_NAMES = [
     'batteryreg',  # issue 805: the hook battery registration launch gate
     'envelope',  # P6 guards: tier wall/call/spend envelope TIMEOUT gate
     'readtargets',  # coordinates-first v2 gate: read_targets is required
+    # rollout-worker-topology (#1135): 'agenttype' is RETIRED from the
+    # battery (specialist claim routing retired — the router emits no
+    # worker recommendation, so nothing rejects an agent choice).
 ]
 
 # per-REJECT keyword that proves the guidance is concrete (names the mechanism),
@@ -812,14 +829,13 @@ REJECT_FIX_KEYWORDS = {
     'tier': 'evidence_tier',
     'tiercons': 'action_tier',  # #680: the derived-tier mechanism
     'selfcap': 'time_budget_minutes',
-    'heartbeat': 'heartbeat-on',
+    'heartbeat': 'register',  # the executable repair word (both faces)
     'drift': 'plan_drift_detector',
     'health': 'convergence_health',
     'backtrack': 'backtrack',
     'zerooutput': 'failure_analysis',  # issue 256: tripped thrash circuit repair
     'plan': 'plan-C',
     'toolfirst': 'tool-catalog',
-    'agenttype': 'agent-reasoning',
     'snapshot': 'facts-snapshot',
     'devreason': 'agent-reasoning',
     'envfresh': 'env_repair_l1',   # #475: L1 repair script must be named
@@ -852,8 +868,11 @@ def test_reject_fixes_are_actionable():
 
 
 def _fresh_hb(ws: Path) -> None:
-    """Write a live heartbeat (both timestamps = now) so the heartbeat gate
-    passes unless a scenario explicitly removes it."""
+    """Arm the event loop (a LIVE listener in this process; the seeded
+    open claim supplies refs) so the heartbeat gate passes unless a
+    scenario explicitly removes it."""
+    import event_loop
+    event_loop.register_listener(ws, session='wb-t')
     from datetime import datetime, timedelta as _td, timezone as _tz
     now_dt = datetime.now(_tz.utc)
     now = now_dt.isoformat(timespec='seconds').replace('+00:00', 'Z')
@@ -1019,10 +1038,11 @@ def test_e2e_every_reject_emits_guidance(tmp_path, capsys, monkeypatch):
                               desc='{"kunglao_dispatch": {"version": 1, "claim": "C-001", "tier": 1, "tools": ["grep"]}}\ncap it at 30 min'),
                           _paths_for(ws))))
 
-    # 8 heartbeat — no live heartbeat registered
+    # 8 heartbeat — loop not armed (no live listener)
     ws = _healthy_ws(tmp_path / 'heartbeat')
-    (ws / 'runs' / '.heartbeat.json').unlink()
-    scenarios.append(('heartbeat', 'heartbeat-on',
+    import event_loop
+    event_loop.unregister_listener(ws, session='wb-t')
+    scenarios.append(('heartbeat', 'register',
                       lambda ws=ws: wb.pre_check(_budget_payload(), _paths_for(ws))))
 
     # 9 plan — plan-first gate (issue 239 v2): a RE-DISPATCH beyond the planning
@@ -1032,6 +1052,8 @@ def test_e2e_every_reject_emits_guidance(tmp_path, capsys, monkeypatch):
     (ws / 'runs' / '.dispatch-anchor-C001.jsonl').write_text(
         json.dumps({'ts': '2026-09-10T01:00:00Z', 'claim': 'C-001'}) + '\n',
         encoding='utf-8')
+    from _factories import seed_execution_evidence
+    seed_execution_evidence(ws, 'C-001')
     scenarios.append(('plan', 'plan-C',
                       lambda ws=ws: wb.pre_check(_budget_payload(), _paths_for(ws))))
 
@@ -1057,20 +1079,13 @@ def test_e2e_every_reject_emits_guidance(tmp_path, capsys, monkeypatch):
     scenarios.append(('devreason', 'agent-reasoning',
                       lambda ws=ws: wb.pre_check(_budget_payload(prompt=env_c002), _paths_for(ws))))
 
-    # 12 agenttype — #310: claim statement recommends ghidra-light but the
-    # dispatch sends kunglao-worker with no `agent-reasoning:` (specialist-first
-    # as a mechanical gate; role agents and name-less payloads skip it)
-    ws = _healthy_ws(tmp_path / 'agenttype')
-    _write_register(ws / 'claim-register.yaml', [
-        {'id': 'C-001', 'status': 'OPEN', 'promotion_attempts': 0,
-         'evidence_tier_attempted': 0,  # #680: matches the tier-1 envelope
-         'statement': 'decompile and disassemble the main function'}])
-    payload = _budget_payload()
-    payload['tool_input']['name'] = 'kunglao-worker'
-    scenarios.append(('agenttype', 'agent-reasoning',
-                      lambda ws=ws: wb.pre_check(payload, _paths_for(ws))))
+    # 12 agenttype — rollout-worker-topology (#1135): the specialist-first
+    # gate is RETIRED (specialist claim routing retired — the router emits
+    # no worker recommendation); the acceptance case inverted: a
+    # kunglao-worker dispatch for a ghidra-shaped claim (no
+    # agent-reasoning anywhere) PASSES. Pinned in test_specialist_gate.py.
 
-    assert len(scenarios) == 12
+    assert len(scenarios) == 11
     for name, keyword, run in scenarios:
         _assert_reject_guidance(capsys, run(), name, keyword)
 
@@ -1112,6 +1127,8 @@ def test_main_stdin_reject_emits_context_json(tmp_path):
     (ws / 'runs' / '.dispatch-anchor-C001.jsonl').write_text(
         json.dumps({'ts': '2026-09-10T01:00:00Z', 'claim': 'C-001'}) + '\n',
         encoding='utf-8')
+    from _factories import seed_execution_evidence
+    seed_execution_evidence(ws, 'C-001')
     payload = {
         'hook_event_name': 'PreToolUse',
         'cwd': str(ws),

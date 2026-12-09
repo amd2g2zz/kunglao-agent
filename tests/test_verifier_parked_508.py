@@ -67,7 +67,6 @@ def ctx(_unused, tmp_path):
         llm_mode="auto", started_ts="t", started_monotonic=0.0,
         anchors=dict(ANCHORS))
     runner = ScriptedRunner()
-    runner.on("heartbeat_tick", rc=0, stdout="ok")
     runner.on("convergence_check", rc=2,
               stdout='{"decision": "DISPATCH_VERIFIER", "exit_code": 2}')
     runner.on("priority_ratio", rc=0, stdout="[]")  # PARKed -> unranked

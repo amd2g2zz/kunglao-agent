@@ -220,6 +220,13 @@ DEFAULT_TOOL_SEARCH = Path(__file__).resolve().parent.parent / "tools" / \
     "tool-search.py"
 DEFAULT_AGENTS_DIR = Path(__file__).resolve().parent.parent / "agents"
 
+#: rollout-worker-topology: role agents are dispatched by protocol
+#: position (verify / settle / init / verdict), never by claim routing. They
+#: are excluded from the specialist table BY NAME even when their frontmatter
+#: still carries a `triggers:` block.
+ROLE_AGENTS = frozenset({"kunglao-redteam", "kunglao-settler",
+                         "kunglao-init-worker", "verdict-scorer"})
+
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---", re.DOTALL)
 
 
@@ -271,6 +278,10 @@ def load_specialist_table(agents_dir: Path | None = None) -> list[dict]:
         name = fm.get("name")
         triggers = fm.get("triggers")
         if not name or not isinstance(triggers, dict):
+            continue
+        # rollout-worker-topology: role agents are gate-only — never
+        # claim-routing candidates, whatever their frontmatter says.
+        if name in ROLE_AGENTS:
             continue
         order = triggers.get("pipeline_order")
         out.append({

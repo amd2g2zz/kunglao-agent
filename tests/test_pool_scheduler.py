@@ -258,3 +258,52 @@ def test_wiring_default_order_without_pool_data(tmp_path, monkeypatch):
     monkeypatch.setattr(pool_indexer, "value_table", lambda ws: {})
     ordered = lr._select_task_dirs([str(d) for d in dirs], tier="smoke")
     assert ordered == dirs
+
+
+# ------------------------------------------------- the slots are loud
+# (dark-modules observability card)
+
+def test_slot_refusal_emits_reason(tmp_path, monkeypatch):
+    """A dispatch that gets no slot says WHY: select_batch with a
+    workspace emits one slot_decision row whose refusals carry the
+    per-task reason (tool_in_flight here); the granted/occupied/queued
+    counts ride the same row. Without a workspace the face stays the
+    pure selection (no emit) — additive-only."""
+    import json as _json
+
+    import kunglao_log
+
+    calls: list[dict] = []
+
+    def _fake(ws, actor, action, **kw):
+        calls.append({"actor": actor, "action": action, **kw})
+        return True
+
+    monkeypatch.setattr(kunglao_log, "emit", _fake)
+
+    # t1 ranks first but its tool is already in-flight; t2 is clean
+    t1 = _task("t1", "fam-a", tools=["vm"])
+    t2 = _task("t2", "fam-b")
+    tiers = {"t1": 1, "t2": 1}
+
+    batch = ps.select_batch([t1, t2], 1, deps={}, tiers=tiers,
+                            tool_load={"vm": 1}, ws=tmp_path)
+
+    assert [t["task_id"] for t in batch] == ["t2"], (
+        "the refusal face never changes the selection")
+    rows = [c for c in calls if c["action"] == "slot_decision"]
+    assert len(rows) == 1, "one slot_decision row per select_batch call"
+    detail = _json.loads(rows[0]["detail"])
+    assert detail["granted"] == ["t2"]
+    assert detail["occupied"] == 1
+    assert detail["queued"] == 1, (
+        "the refused t1 stays in the ranked set, not granted")
+    assert {"task_id": "t1", "reason": "tool_in_flight"} in detail[
+        "refusals"], "the refusal names its reason"
+
+    # no workspace -> the pure contract: same batch, no emit
+    calls.clear()
+    batch = ps.select_batch([t1, t2], 1, deps={}, tiers=tiers,
+                            tool_load={"vm": 1})
+    assert [t["task_id"] for t in batch] == ["t2"]
+    assert [c for c in calls if c["action"] == "slot_decision"] == []

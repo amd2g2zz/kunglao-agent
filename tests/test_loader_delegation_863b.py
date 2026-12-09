@@ -86,16 +86,11 @@ WIRING = {
     "scripts/backtrack_gate.py": "load_hooks_lib",
     "scripts/convergence_check.py": "load_hooks_lib",
     "scripts/event_taxonomy.py": "load_hooks_lib",
-    # external_kicker hosted TWO former prologues (hooks-lib protocol
-    # loader + the should_kick drift loader); the drift block's merge into
-    # the hooks lib collapsed both onto the canonical loader.
-    "scripts/external_kicker.py": "load_hooks_lib",
     "scripts/kunglao_status.py": "load_hooks_lib",
     "scripts/progress_report.py": "load_hooks_lib",
     "scripts/reconcile_workers.py": "load_hooks_lib",
     # generic by-path loads route through the util:
     "scripts/references_recall.py": "load_module_by_path",
-    "scripts/heartbeat.py": "load_module_by_path",
     "scripts/kunglao.py": "load_module_by_path",
     "scripts/kunglao_upgrade.py": "load_module_by_path",
     "scripts/release_check_selfcheck.py": "load_module_by_path",

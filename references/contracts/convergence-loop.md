@@ -41,21 +41,20 @@ The agent never checked the MCP's other modes.
 *Ask before escalating*: "Have I tried every mode of this MCP? Read the
 skill's setup.sh? Dispatched a worker to fix it?"
 
-### 2. Specialist agents first; general-purpose is last resort
+### 2. One rollout-chain executor; method playbooks select the approach
 
-- Static decompile → `ghidra-light` (never general-purpose for Ghidra work)
-- x64dbg stepping → the x64dbg-specialist worker (`kunglao-worker` with `tools=x64dbg`)
-- String extraction → `floss-filter`
-- Authenticode / packer → `pefile-signature`
-- Verdict scoring → `verdict_scorer.py` (deterministic; the `verdict-scorer` agent is the corridor residue)
+- Every analysis chain runs through `kunglao-worker`; the chain's method family selects its playbook under `references/methods/` (see `references/methods/_INDEX.md`).
+- Static decompile → the `ghidra-light` playbook (inside the worker, never a separate agent)
+- x64dbg stepping → the x64dbg channel (`kunglao-worker` with `tools=x64dbg`)
+- String extraction → the `floss-filter` playbook
+- Authenticode / packer → the `pefile-signature` playbook
+- Verdict scoring → `verdict_scorer.py` (deterministic; the `verdict-scorer` role agent is the corridor residue)
 
-`general-purpose` is allowed ONLY when no specialist fits.
+There is no stage-specialist roster: the single executor follows the
+chain family's playbook. `general-purpose` is never a claim executor.
 
-*Case evidence*: 2026-07-28 — "kunglao-agent has no dedicated subagents of its own, they are all general-purpose agents".
-The specialists exist; the orchestrator kept picking general-purpose.
-
-*Ask before dispatching*: "Is there a specialist agent whose exact job this
-is? If yes, why am I not using it?"
+*Ask before dispatching*: "Which playbook does this chain's method family
+name, and is the worker following it?"
 
 ### 3. Cost is informational, never a stop reason
 
@@ -113,7 +112,14 @@ the trajectory:
 |---|---|---|---|
 | `HEALTHY` | 0 | open_count trending down | keep going |
 | `STALLED` | 1 | flat 5+ turns OR claim open 3+ turns | diagnose stuck claims before next dispatch |
-| `SPINNING` | 2 | flat 8+ turns OR 5+ facts with open_count held | STOP; pick one intervention |
+| `SPINNING` | 2 | flat 8+ turns over open work (fact growth with open_count held is reported as `churn`, information only) | pick one intervention; the `remedy` dispatch for a stuck claim is admitted at the gate |
+
+The `STALLED` and `SPINNING` verdict JSON both carry a `remedy` block
+(`operator`, `claims`, `dispatch_marker`, `mint_cmd`). `claims` is the
+stuck set (dispatched claims open 3+ turns) — empty when none is stuck. A
+dispatch carrying the `dispatch_marker` line for a stuck claim (or for a
+sub-claim minted from it via `mint_cmd`) is admitted at the gate at either
+verdict; every other dispatch is rejected until the flatline breaks.
 
 Run every 3rd turn, and whenever "busy but stuck":
 ```bash
@@ -125,6 +131,7 @@ python scripts/convergence_health.py <workspace>
 1. **Escalate tier** — T1→T2→T3 if not exhausted
 2. **Reformulate** — rewrite the claim so it's answerable from artifact
 3. **Decompose** — split into 2-3 smaller claims each individually closeable
+   (the `remedy` block's `mint_cmd`, dispatched with its `dispatch_marker`)
 4. **DEFER** — mark terminal with documented rationale (stops the loop cleanly)
 5. **Escalate to user** — genuine "no artifact can answer this", with a specific question
 

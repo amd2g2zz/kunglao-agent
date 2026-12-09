@@ -36,7 +36,7 @@ from rlvr import incremental_reward as ir  # noqa: E402
 from rlvr import ledger as rl  # noqa: E402
 
 RULES_PATH = ROOT / "references" / "contracts" / "reward-rules.yaml"
-LEDGER_REL = Path("runs") / "rollout-ledger.jsonl"
+LEDGER_REL = Path("runs") / "settlement.jsonl"
 
 
 def _ws(tmp_path: Path) -> Path:
@@ -157,10 +157,16 @@ def test_settlement_is_idempotent_byte_identical(tmp_path):
 # ---------- 3: the grader pays (cost_t) -----------------------------------
 
 def test_settler_cost_enters_cost_t(tmp_path):
+    """#1105 FROZEN: the settler-cost booking WAS the transition-ledger
+    write (ir.append_transition with action_type="settle" — the cost_t
+    arithmetic rode r_incr). The trajectory ledger refuses service now,
+    so the settle succeeds and the receipt carries the honest gap
+    (``settler_cost`` None); the receipt shape is unchanged. The pure
+    cost arithmetic stays pinned through the ALIVE pure face."""
     ws = _ws(tmp_path)
     rl.record(ws, kind="task", anchor="C-9",
               signals=[_sig("oracle_verdict", "oracle_runner", "pass")])
-    # the settle act's launch stash — no stash, no cost row (fail-loud)
+    # the settle act's launch stash still writes (the mechanical face)
     assert ir.record_launch(ws, "C-9", "settle-act", phi=0.5,
                              action_type="settle") is not None
     res = bss.settle_blind(
@@ -169,16 +175,14 @@ def test_settler_cost_enters_cost_t(tmp_path):
         oracle_verdict="pass", has_reproducible_evidence=False,
         claim="C-9", cost_tokens=20_000.0, cost_seconds=3_600.0)
     assert res["settled"] is True, res
-    assert res.get("settler_cost"), "the settler's run cost must be booked"
-    rows = ir.read_transitions(ws)
-    assert rows, "the settler's run must land a transition row"
-    row = rows[-1]
-    assert row["action_type"] == "settle"
+    assert res.get("settler_cost") is None, (
+        "the settler-cost booking is FROZEN (#1105) — nothing is booked")
+    assert ir.read_transitions(ws) == []
+    # the pure cost arithmetic the frozen body computed (cost_t =
+    # 20000/10000 + 3600/3600 = 3.0) stays exact on the alive pure face
     phi_after = ir.potential(ws)
     expected = ir.incremental_reward(0.5, phi_after, tokens=20_000.0, seconds=3_600.0)
     zero_cost = ir.incremental_reward(0.5, phi_after)
-    # cost_t = 20000/10000 + 3600/3600 = 3.0 lands in r_incr
-    assert row["r_incr"] == expected
     assert expected == round(zero_cost - 3.0, 6)
 
 
@@ -263,7 +267,8 @@ def test_gate_refuses_aliased_and_escaping_paths(tmp_path):
     # the rules table may live outside the ws, never on a denied face
     with pytest.raises(ValueError, match="excluded"):
         bss.settler_input(ws, claim="C-9", identity="settle-1",
-                          artifact_paths=[], rules_path="notes/worker-report.md")
+                          artifact_paths=["evidence/raw-step.bin"],
+                          rules_path="notes/worker-report.md")
     base = {"schema": bss.SETTLEMENT_INPUT_SCHEMA, "identity": "settle-1",
             "claim": "C-9", "artifacts": []}
     for bad in ("Runs/Method-Family-Log.Jsonl", "runs/../notes/x.md",
@@ -275,12 +280,16 @@ def test_gate_refuses_aliased_and_escaping_paths(tmp_path):
     assert bss.check_blind_input(rules_doc)["ok"] is False
     # the legal repo-side rules table still rides through both doors
     ok = bss.settler_input(ws, claim="C-9", identity="settle-1",
-                           artifact_paths=[], rules_path=RULES_PATH)
+                           artifact_paths=["evidence/raw-step.bin"],
+                           rules_path=RULES_PATH)
     assert bss.check_blind_input(ok)["ok"] is True
 
 
 def test_settler_cost_cannot_double_bill(tmp_path):
-    """The launch stash is the billing guard: first close consumes it."""
+    """#1105 FROZEN: the booking face never bills at all now — the
+    receipt carries ``settler_cost`` None on EVERY settle (there is no
+    first bill to double). The duplicate-settlement refusal below stays
+    pinned: the second settle is refused and writes nothing."""
     ws = _ws(tmp_path)
     rl.record(ws, kind="task", anchor="C-9",
               signals=[_sig("oracle_verdict", "oracle_runner", "pass")])
@@ -292,11 +301,107 @@ def test_settler_cost_cannot_double_bill(tmp_path):
     v = _verdict(1.0, "evidence/raw-step.bin")
     first = bss.settle_blind(ws, "task/C-9", v, **args)
     assert first["settled"] is True, first
-    assert first["settler_cost"]["o"]["status"] == "SUCCESS"
-    # the transition rows land in the consolidated experience file
+    assert first.get("settler_cost") is None, (
+        "the settler-cost booking is FROZEN (#1105) — nothing is booked")
+    # no transition rows land in the consolidated experience file
     trans = ws / "runs" / "experience.jsonl"
     bytes_after_first = trans.read_bytes()
     second = bss.settle_blind(ws, "task/C-9", v, **args)
     assert second["settled"] is False  # duplicate settlement
-    assert second.get("settler_cost") is None  # stash consumed — no bill
+    assert second.get("settler_cost") is None  # nothing is ever billed
     assert trans.read_bytes() == bytes_after_first
+
+
+# ---------- the ruling is loud (dark-modules observability card) ----------
+
+def _capture_emits(monkeypatch) -> list[dict]:
+    """Seam-level capture of kunglao_log.emit (the adopted-face
+    posture: the emitters import lazily at call time, so patching the
+    module attribute is enough)."""
+    import kunglao_log
+
+    calls: list[dict] = []
+
+    def _fake(ws, actor, action, **kw):
+        calls.append({"actor": actor, "action": action, **kw})
+        return True
+
+    monkeypatch.setattr(kunglao_log, "emit", _fake)
+    return calls
+
+
+def test_scored_settlement_emits_rail_class(tmp_path, monkeypatch):
+    """One settlement_ruled row per ruling: a scored settlement carries
+    the verdict's rail tier and the deterministic check states — the
+    blind scorer stops being silent about WHY a score is what it is."""
+    ws = _ws(tmp_path)
+    rl.record(ws, kind="task", anchor="C-9",
+              signals=[_sig("oracle_verdict", "oracle_runner", "pass")])
+    calls = _capture_emits(monkeypatch)
+
+    res = bss.settle_blind(
+        ws, "task/C-9", _verdict(1.0, "evidence/raw-step.bin"),
+        input_doc=_input(ws),
+        oracle_verdict="pass", has_reproducible_evidence=False,
+        claim="C-9")
+
+    assert res["settled"] is True, res
+    rows = [c for c in calls if c["action"] == "settlement_ruled"]
+    assert len(rows) == 1, "exactly one settlement_ruled row per ruling"
+    row = rows[0]
+    assert row["claim"] == "C-9"
+    detail = json.loads(row["detail"])
+    assert detail["settled"] is True
+    assert detail["tier"] == "GOLD", (
+        "the rail class rides the row (credit 1.0 under an oracle pass "
+        "locks GOLD)")
+    assert detail["identity"] == "settle-1", (
+        "the named grader rides the row")
+    assert detail["citation_wall"] == "pass"
+    assert detail["refusal_rail"] is None
+
+
+def test_refused_settlement_names_the_stopping_rail(tmp_path, monkeypatch):
+    """A refusal names WHICH rail stopped it: a blind-gate refusal (an
+    excluded producer face among the artifacts) lands refusal_rail
+    blind_gate with the named exclusion in the reason — a hand-crafted
+    citation-wall failure lands citation_wall."""
+    ws = _ws(tmp_path)
+    rl.record(ws, kind="task", anchor="C-9",
+              signals=[_sig("oracle_verdict", "oracle_runner", "pass")])
+
+    # 1: the blind gate refuses an excluded-face artifact
+    calls = _capture_emits(monkeypatch)
+    gated_doc = _input(ws)
+    gated_doc["artifacts"] = [{"path": "notes/worker-report.md",
+                               "sha256": "0" * 64}]
+    res = bss.settle_blind(
+        ws, "task/C-9", _verdict(1.0, "notes/worker-report.md"),
+        input_doc=gated_doc,
+        oracle_verdict=None, has_reproducible_evidence=False)
+    assert res["settled"] is False
+    rows = [c for c in calls if c["action"] == "settlement_ruled"]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["matched_rule"] == "blind_gate"
+    detail = json.loads(row["detail"])
+    assert detail["refusal_rail"] == "blind_gate"
+    assert "notes" in detail["reason"], "the refusal names the excluded face"
+    assert detail["settled"] is False
+
+    # 2: a hand-crafted verdict citing an unresolvable id stops at the
+    # citation wall
+    calls.clear()
+    bad_verdict = _verdict(1.0, "evidence/never-existed.bin")
+    res = bss.settle_blind(
+        ws, "task/C-9", bad_verdict, input_doc=_input(ws),
+        oracle_verdict=None, has_reproducible_evidence=False,
+        claim="C-9")
+    assert res["settled"] is False
+    rows = [c for c in calls if c["action"] == "settlement_ruled"]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["matched_rule"] == "citation_wall"
+    detail = json.loads(row["detail"])
+    assert detail["refusal_rail"] == "citation_wall"
+    assert detail["citation_wall"] == "fail"

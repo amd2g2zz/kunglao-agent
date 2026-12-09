@@ -54,7 +54,7 @@
 | `kong-select` | 资源选择(独立 CLI: 多路召回+融合排序+组合选择+反馈更新)【修订 2026-08-06 新增】 | 无(新增) | ⏳ |
 | `kong-verify` | 验证(独立 CLI, L1 机械 + L2 redteam 派发) | blind_gate+normalize_trace+content_hash | ⏳ |
 | `kong-record` | 记账(独立 CLI, ledger 幂等) | update_index+reconcile_intents+progress_report | ⏳ |
-| `kong-monitor` | 对账/健康(独立 CLI) | heartbeat_tick+convergence_health | ⏳ |
+| `kong-monitor` | 对账/健康(独立 CLI) | the event loop + convergence_health (the event loop (heartbeat_tick retired) retired) | ⏳ |
 | `kong-digest` | digest 机械生成(独立 CLI) | 无(新增) | ⏳ |
 | `kong-init` | 初始化(独立 CLI, 防二次, §6.7) | Phase 0 手动 | ⏳ |
 | `kong-eval` | 评测(独立 CLI, 三臂) | 无(新增) | ⏳ |
@@ -83,7 +83,7 @@
 | **M2 ACT** | worker_budget + dispatch_gate(注入) + worker_pulse(通知) | 机械执行门(≤3 worker/tier/VM-only/self-cap/heartbeat/自提升防) |
 | **M3 VERIFY** | blind_gate + normalize_trace + content_hash + **kong-redteam(对抗)** + verify-note 契约 | L1 机械重跑 → **L2 kong-redteam 攻击性对抗验证**(§3.4) |
 | **M4 RECORD** | update_index + reconcile_intents + stale_blocker_prune + progress_report + claim 状态迁移 | ledger 写入(幂等); 状态迁移; summary_of_work 聚合 |
-| **M5 MONITOR** | heartbeat_tick + heartbeat_loop_prompt + hooks_selfcheck + hook_activation + active_intervention + backtrack_gate + convergence_health | tick 原子入口; 心跳/对账/卡死检测/健康 |
+| **M5 MONITOR** | the event loop + hooks_selfcheck (tick/prompt faces retired) + hook_activation + active_intervention + backtrack_gate + convergence_health | tick 原子入口; 心跳/对账/卡死检测/健康 |
 
 ## 2.3 删除/保留裁决(基于真实代码核实)
 
@@ -257,7 +257,7 @@ sec_f:  指针表: progress.txt/claim-register/facts 路径(按需读)
 
 ```
 算法: heartbeat(workspace)
-.tick_ts:    仅 cron 驱动的 heartbeat_tick 写(证明监控循环在跑)
+.tick_ts:    已废弃(credential face 随拆除轮退役;活体=listener pid)
 .activity_ts: 任何工具调用写(heartbeat_touch, 观察仅供诊断)
 35-min 门:   只查 tick_ts(worker_budget.check_heartbeat_alive)
              tick_ts 陈旧 → REJECT dispatch(监控失效可检出)

@@ -55,6 +55,17 @@ FAMILY_CONTRACT: dict[str, dict[str, str]] = {
                       "target_surface": "text"},
     "net-verify-license": {"suffix": ".js", "response_language": "JavaScript",
                            "target_surface": "net"},
+    # net-verify-license l3 construction (operator-local release unit):
+    # the target is the packed native license client and the graded
+    # candidate is the Node ESM re-exposure of the whole license
+    # protocol; grading is UNIT-ENTRYPOINT — the unit's own checker
+    # drives the candidate against the checker-hosted Docker license
+    # server and grades the server-side session audit (sever face +
+    # happy face), so the shared replay face has no purchase there.
+    "net-verify-license-hard": {"suffix": ".js",
+                                "response_language": "Node ESM module",
+                                "target_surface": "binary",
+                                "grading": "unit-entrypoint"},
     "req-sign": {"suffix": ".js", "response_language": "JavaScript",
                  "target_surface": "text"},
     # ---- release tier, combat matrix (#518: interpolation holdout) ------

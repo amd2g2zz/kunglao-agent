@@ -21,7 +21,7 @@ completion and captures two event families WITHOUT trusting anyone's memory:
      answers_question, closed_by, authorized_by, or the ledger/oracle
      files). Emits action `violation_sed_tamper` (WARN posture: exit 0 —
      the write itself is NOT blocked here; the RECORD is the deliverable,
-     and the verify-status watch in heartbeat_tick reconciles it against
+     and the verify-status watch reconciles it against
      the disk).
   2. TRACEBACK — the tool output contains a Python Traceback. Emits
      action `env_incident` with the first exception line. Gate-script

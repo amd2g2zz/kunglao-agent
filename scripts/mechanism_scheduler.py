@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""mechanism_scheduler.py — #878 mechanism registry + single-host tick scheduler.
+"""mechanism_scheduler.py — #878 mechanism registry + single-host scheduler.
 
 THE answer to "机制越来越庞大，什么在什么时候跑": every kunglao mechanism is
 declared in ``mechanisms.yaml`` (schema ``kunglao.mechanisms/1``) with its
 trigger, cost class and cockpit signal; the scheduler walks that registry on
-every heartbeat_tick pass. 不入册不许跑 — a mechanism that is not declared
+every event-loop turn (the wake host). 不入册不许跑 — a mechanism that is not declared
 here physically cannot run (the scheduler only ever iterates the registry),
 and the three go-live prerequisites (trigger.gate / cost_class /
 cockpit_signal) are rejected mechanically when missing.
@@ -14,9 +14,9 @@ Design (issue #878):
   1. registry + schema gate   — load_registry / validate_registry; a BROKEN
      registry fails CLOSED (nothing runs, mech_reject lands) — the mirror of
      "not registered => must not run" is "registry invalid => nothing runs".
-  2. single-host tick         — heartbeat_tick is the ONLY in-session time
-     host; it passes its own ``run`` seam in, so per-script wiring tests keep
-     pinning script names + argv byte-identically.
+  2. single-host scheduling   — the event loop is the ONLY in-session time
+     host (the retired periodic tick passed this scheduler's ``run`` seam in
+     before it; the seam is kept so per-script wiring stays pinned).
   3. ledger event bus         — the scheduler (not each mechanism) consumes
      the ledger tail with a persisted byte-offset incremental read (mirrors
      the #883 statusline reader's bounded-window convention); settlement /
@@ -29,6 +29,10 @@ Design (issue #878):
      last_rc for the cockpit health probe.
   5. cockpit health section   — per mechanism {last_run, next_eligible,
      drops} rides the #883 statusline snapshot.
+  6. zero-LLM host face       — run_due(zero_llm=True) is the cheap-only
+     pass (the retired wake-gate wrapper's shape, kept as a host face):
+     cheap-only dispatch + parked-gate exemption; medium/expensive stay
+     WAKE-turn (ceiling skips, not drops).
 
 CONSTITUTIONAL ISOLATION (non-negotiable): the scheduler is a pacemaker, not
 a power center. It dispatches PROPOSAL-class mechanisms declared
@@ -55,7 +59,6 @@ from __future__ import annotations
 # canonical warn: ONE implementation (process-wide dedupe + ledger face)
 from kunglao_log import warn
 import json
-import os
 import sys
 import time
 from datetime import datetime, timezone
@@ -100,9 +103,9 @@ EVENT_CLASS_MAP = {
     "plan_review": "plan_review",    # #822 review ritual verdict face
 }
 
-# #878 migration mapping: scheduler mechanism -> legacy heartbeat_tick report
-# key. The migration moves the TRIGGER, not the report contract — the loop
-# prompt and the per-step wiring tests consume these keys verbatim.
+# #878 migration mapping: scheduler mechanism -> retired tick-report key.
+# The migration moved the TRIGGER, not the report contract — legacy report
+# consumers read these keys verbatim.
 LEGACY_REPORT_KEYS = {
     "env_probe": "env_state",
     "workspace_monitor": "monitor",
@@ -269,6 +272,13 @@ def load_registry(path: Path | None = None) -> tuple[list[dict], list[str]]:
         if not isinstance(argv, list) or \
                 not all(isinstance(a, str) for a in argv):
             errors.append(f"{where}: argv must be a list of strings")
+        # existence validation (demolition round): an entry whose script
+        # is gone from the tree is registry rot — the gate catches it,
+        # never a human eye
+        entry_path = p.parent.parent / str(e.get("entry") or "")
+        if str(e.get("entry")) and not entry_path.is_file():
+            errors.append(f"{where}: entry script missing from the tree: "
+                          f"{e.get('entry')}")
     return [e for e in entries if isinstance(e, dict)], errors
 
 
@@ -366,25 +376,37 @@ def _gate_events_seen(ws: Path, events: set) -> bool:
     return bool(events)
 
 
+def _gate_terminal_pending(ws: Path, events: set) -> bool:
+    """The sweep's OWN pending set (the terminal-trigger slice) — true
+    iff terminal claims still lack their ledger rollup row
+    (rollup.pending_terminal_claims). Replaces the event-bus gate on
+    notes_rollup: a claim born terminal or settled out-of-band never
+    produces a claim_settled row, so the event gate starved the sweep
+    (24 workspaces, 1 ever swept). An EMPTY event batch runs too;
+    nothing pending costs one register read, no subprocess — the H1
+    wall tax stays dead (the sweep itself is idempotent by
+    construction). Gate errors propagate: run_due fails open to
+    candidacy."""
+    import rollup  # noqa: PLC0415 — lazy sibling (heavy import tail)
+    return bool(rollup.pending_terminal_claims(ws))
+
+
 def _gate_loop_unregistered(ws: Path, events: set) -> bool:
-    """True while the /loop cron is not proven registered (#461 marker)."""
+    """True while the event loop is not armed (the retired #461 cron
+    marker's face): armed = a LIVE listener + refs non-empty."""
     try:
-        hb = json.loads((Path(ws) / "runs" / ".heartbeat.json")
-                        .read_text(encoding="utf-8"))
-        return not hb.get("loop_registered")
-    except (OSError, ValueError):
-        return True  # no/unreadable heartbeat -> never registered
+        import event_loop
+        return not event_loop.listening(ws)
+    except Exception:  # noqa: BLE001 — fail-open to candidacy
+        return True
 
 
 def _gate_session_dead(ws: Path, events: set) -> bool:
-    """D1 dead-session judgment, reused from external_kicker (zero rewrite)."""
+    """Dead-session judgment, event-loop face: not armed = dead (no LIVE
+    listener / refs empty)."""
     try:
-        import external_kicker as ek
-        hb = None
-        p = Path(ws) / "runs" / ".heartbeat.json"
-        if p.exists():
-            hb = json.loads(p.read_text(encoding="utf-8"))
-        return ek.session_is_dead(hb, datetime.now(timezone.utc))
+        import event_loop
+        return not event_loop.listening(ws)
     except Exception:  # noqa: BLE001 — a gate must never raise (fail-open)
         return True
 
@@ -404,6 +426,148 @@ def _gate_policy_due(ws: Path, events: set) -> bool:
 
 
 # The persisted noop-hash state — the no-progress breaker's own file. The
+
+# ------------------------------------------------------- noop breaker
+# The no-progress breaker cluster (state fingerprint / premise digest /
+# noop breaker state machine / the workers-waiting exemption) MOVED HERE
+# from the retired cron tick face: the single-host scheduler is their
+# owner now. Consumers: the park conjunction (is_parked below), the
+# mission-stall face, the wait-signal face.
+
+
+def _all_workers_waiting(ws: Path, *, now=None) -> bool:
+    """True when zero workers are active and at least one is WAITING with
+    a FRESH heartbeat (wait-flag mtime within HEARTBEAT_STALE_MINUTES).
+
+    A stable state fingerprint with every worker parked in the wait loop is
+    idle spin-down (delivered workers heartbeat-polling for the next
+    dispatch), not a stuck loop — the breaker must not trip on it. But the
+    wait flag itself is a heartbeat: a fleet whose flags have all gone
+    stale is a DEAD fleet mid-wait, not an idle one — without the
+    freshness guard such a fleet would latch the exemption forever and
+    the breaker would never rc=2 on it. The worker-liveness protocol is
+    loaded by explicit path: the lib_kunglao name has hooks/scripts twins
+    and ambient sys.path order must not decide which one answers. Any
+    failure -> False (the breaker keeps its teeth)."""
+    import datetime
+    from liveness_policy import HEARTBEAT_STALE_MINUTES
+    try:
+        from _hooks_path import load_hooks_lib
+        mod = load_hooks_lib()
+        states = mod.iter_worker_states(ws)
+        active, _stuck = mod.scan_active_workers(ws, states=states)
+        waiting = [s for s in states if s["status"] == mod.WAITING_WORKER_STATUS]
+        if active != 0 or not waiting:
+            return False
+        now = now or datetime.datetime.now(datetime.timezone.utc)
+        cutoff = datetime.timedelta(minutes=HEARTBEAT_STALE_MINUTES)
+        fresh = [s for s in waiting if (now - s["mtime"]) <= cutoff]
+        return len(fresh) > 0
+    except Exception:  # noqa: BLE001 — breaker failure must not fail the tick
+        return False
+
+
+def noop_breaker(ws: Path, current_hash: str,
+                 threshold: int | None = None,
+                 premise_hash: str | None = None) -> dict:
+    """No-progress circuit breaker state machine (the retired cron
+    tick's H1c shape, owner unchanged). Same content hash as the
+    previous pass -> consecutive_noop += 1; any change resets. At >=
+    threshold (env KUNGLAO_NOOP_BREAKER_N, default 6) the breaker trips:
+    rc=2 is a mandatory stop, not a warning. One healthy-freeze exemption:
+    when the freeze is explained by workers WAITING (zero active, >=1
+    waiting) the breaker stays quiet with reason "all-workers-waiting" —
+    idle spin-down, not a stall. Pure state helper — the caller owns
+    persistence+rc.
+
+    H1c (autoresearch thin-base): ``premise_hash`` (premise_digest) rides
+    the persisted state as EVIDENCE of what the loop was metabolizing —
+    it never participates in the equality (premise churn must not reset
+    the no-op counter; see state_fingerprint)."""
+    import json as _json
+    import runtime_switches
+    ws = Path(ws)
+    n = threshold if threshold is not None else \
+        runtime_switches.get_int("KUNGLAO_NOOP_BREAKER_N")
+    state_path = ws / "runs" / ".heartbeat-noop.json"
+    prev = {}
+    try:
+        prev = _json.loads(state_path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 — absent/corrupt -> fresh counter
+        prev = {}
+    if prev.get("hash") == current_hash:
+        count = int(prev.get("count", 0)) + 1
+    else:
+        count = 1
+    # the persisted premise_hash gets a READER — compare the incoming
+    # digest against the previously persisted one and persist the
+    # comparison verdict alongside the evidence. The RETURN shape is
+    # untouched (the silent-except trace contract pins it); the verdict
+    # lives in runs/.heartbeat-noop.json for postmortems. Evidence only:
+    # premise churn must never gate (or reset) the trip.
+    prev_premise = prev.get("premise_hash")
+    premise_changed = bool(prev_premise and premise_hash
+                           and prev_premise != premise_hash)
+    try:
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"hash": current_hash, "count": count}
+        if premise_hash is not None:
+            payload["premise_hash"] = premise_hash
+            payload["premise_changed"] = premise_changed
+        state_path.write_text(_json.dumps(payload), encoding="utf-8")
+    except Exception as exc:  # noqa: BLE001 — telemetry must not break the tick
+        warn("noop_breaker_state_write", f"{type(exc).__name__}: {exc}")
+    if count >= n and _all_workers_waiting(ws):
+        return {"tripped": False, "reason": "all-workers-waiting",
+                "consecutive_noop": count, "threshold": n}
+    return {"tripped": count >= n, "consecutive_noop": count, "threshold": n}
+
+
+def state_fingerprint(ws: Path) -> str:
+    """H1c hash input — the breaker sees OUTPUT, not churn.
+
+    Equality input = claim-register.yaml + facts/_INDEX.md (real output
+    surfaces). runs/mission_ledger.yaml is EXCLUDED (the machinery's own
+    appends would reset the counter), and premise-state is deliberately
+    OUT of the equality input: it is hashed (premise_digest) but only as
+    OBSERVABILITY — metabolizing a blocker is churn, it must not reset
+    the no-op counter; a real state advance (claim-register change)
+    still does."""
+    import hashlib
+    ws = Path(ws)
+    h = hashlib.sha256()
+    for rel in ("claim-register.yaml", "facts/_INDEX.md"):
+        p = ws / rel
+        if p.exists():
+            h.update(rel.encode("utf-8"))
+            h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+def premise_digest(ws: Path) -> str:
+    """The premise-state hash — blockers/*.md contents ONLY
+    (runs/env-state.json was excluded: it churns every cadence pass and
+    carried no signal). Evidence-side only: it rides the persisted
+    breaker state (runs/.heartbeat-noop.json) so a postmortem can see
+    premise churn, and it NEVER participates in the no-op equality."""
+    import hashlib
+    ws = Path(ws)
+    h = hashlib.sha256()
+    bdir = ws / "blockers"
+    if bdir.is_dir():
+        for p in sorted(bdir.glob("*.md")):
+            try:
+                h.update(f"blockers/{p.name}".encode("utf-8"))
+                h.update(p.read_bytes())
+            except OSError as exc:
+                warn("premise_digest_blocker_read",
+                     f"{type(exc).__name__}: {p.name}: {exc}")
+                continue
+    return h.hexdigest()
+
+
+
+
 # park reuses the breaker's fingerprint persistence as its UNCHANGED
 # signal; the breaker stays the sole owner of the write side.
 NOOP_STATE_REL = Path("runs") / ".heartbeat-noop.json"
@@ -445,8 +609,7 @@ def is_parked(ws: Path, *, events: set | None = None) -> bool:
             return False  # cold start: the first pass never parks
         if not isinstance(prev, dict):
             return False
-        import heartbeat_tick
-        return prev.get("hash") == heartbeat_tick.state_fingerprint(ws)
+        return prev.get("hash") == state_fingerprint(ws)
     except Exception as exc:  # noqa: BLE001 — a failed park never parks
         warn("is_parked", f"{type(exc).__name__}: {exc}")
         return False
@@ -476,6 +639,7 @@ def _gate_long_round(ws: Path, events: set) -> bool:
 GATES = {
     "always": _gate_always,
     "events_seen": _gate_events_seen,
+    "terminal_pending": _gate_terminal_pending,
     "long_round": _gate_long_round,
     "loop_unregistered": _gate_loop_unregistered,
     "session_dead": _gate_session_dead,
@@ -489,15 +653,10 @@ GATES = {
 # ---------------------------------------------------------------------------
 
 def _budget_s() -> float:
-    raw = os.environ.get(BUDGET_ENV)
-    if raw:
-        try:
-            v = float(raw)
-            if v >= 0:
-                return v
-        except ValueError as exc:
-            warn("_budget_s", f"{type(exc).__name__}: {exc}")
-    return DEFAULT_BUDGET_S
+    import runtime_switches  # noqa: PLC0415 — lazy leaf import
+    declared = runtime_switches.SWITCHES[BUDGET_ENV]
+    value = runtime_switches.get_float(declared.name)
+    return value if value >= 0 else declared.default
 
 
 def next_eligible_for(entry: dict) -> str:
@@ -553,10 +712,19 @@ def mechanisms_health(ws: Path) -> list[str]:
 
 
 def run_due(ws: Path, *, budget_s: float | None = None, runner=None,
-            now: datetime | None = None) -> dict:
+            now: datetime | None = None, zero_llm: bool = False) -> dict:
     """One scheduling pass: registry traversal, cheap gates, cost-queued
     runs inside the time cap. Purely advisory — never raises, never gates a
-    decision (constitutional isolation)."""
+    decision (constitutional isolation).
+
+    zero_llm=True is the #1086 S20 zero-LLM host face (the wake-gate
+    wrapper's own invocation, no model turn in the loop): dispatch is
+    capped at cost_class 'cheap', and the 'parked' gate is exempt — the
+    pass IS the parked mechanisms' time host, so the cheap clocks (env
+    freshness, premise expiry, rotation induction) keep running through a
+    quiet day. Medium/expensive entries are ceiling SKIPS (WAKE-turn
+    only), never budget drops; the time cap and the cheap-first queue are
+    unchanged."""
     ws = Path(ws)
     now = now or datetime.now(timezone.utc)
     budget = DEFAULT_BUDGET_S if budget_s is None else float(budget_s)
@@ -598,6 +766,7 @@ def run_due(ws: Path, *, budget_s: float | None = None, runner=None,
     skipped: list[str] = []
     state_updates: dict[str, dict] = {}
     candidates: list[tuple[int, int, dict]] = []
+    prev_state = _read_state(ws).get("mechanisms") or {}
 
     for order, e in enumerate(entries):
         name = e["name"]
@@ -612,11 +781,32 @@ def run_due(ws: Path, *, budget_s: float | None = None, runner=None,
                              "stderr": "", "skipped": True}
             state_updates[name] = row
             continue
+        if zero_llm and e.get("cost_class") != "cheap":
+            # #1086 S20: the zero-LLM pass dispatches cheap mechanisms only;
+            # medium/expensive keep their WAKE-turn host. A skip, not a
+            # budget drop — and the persisted row is preserved (the pass
+            # fires all quiet day; erasing last_run/last_rc would hide a
+            # failed mechanism from the cockpit health face).
+            skipped.append(name)
+            results[name] = {"rc": 0,
+                             "stdout": "skipped: cost_class "
+                                       f"{e.get('cost_class')!r} above the "
+                                       "zero-LLM ceiling (cheap) — "
+                                       "WAKE-turn only (#1086 S20)",
+                             "stderr": "", "skipped": True}
+            state_updates[name] = {**(prev_state.get(name) or {}), **row}
+            continue
         gate_id = (e.get("trigger") or {}).get("gate") or "always"
-        try:
-            due = GATES[gate_id](ws, event_classes)
-        except Exception:  # noqa: BLE001 — a broken gate fails open to candidacy
+        if zero_llm and gate_id == "parked":
+            # #1086 S20: the zero-LLM pass is the parked mechanisms' time
+            # host — the parked posture suppresses the expensive tail (the
+            # ceiling above already cut it), not the cheap clocks.
             due = True
+        else:
+            try:
+                due = GATES[gate_id](ws, event_classes)
+            except Exception:  # noqa: BLE001 — a broken gate fails open to candidacy
+                due = True
         if not due:
             skipped.append(name)
             results[name] = {"rc": 0,
@@ -634,7 +824,6 @@ def run_due(ws: Path, *, budget_s: float | None = None, runner=None,
     candidates.sort(key=lambda t: (t[0], t[1]))
 
     dropped: list[dict] = []
-    prev_state = _read_state(ws).get("mechanisms") or {}
     for _rank, _order, e in candidates:
         name = e["name"]
         row = {"next_eligible": next_eligible_for(e)}

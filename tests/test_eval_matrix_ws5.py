@@ -155,18 +155,20 @@ def test_real_registry_declares_the_five_arms():
 
 def test_real_registry_no_l1_arm_declares_the_recall_switch():
     doc = mx.load_config(REAL_CONFIG)
-    arm = {a["id"]: a for a in mx.config_arms(doc)}["kunglao-warm-no-l1"]
-    assert arm["env"] == {"KUNGLAO_RECALL": "0"}
-    # issue 771: recall is default-OFF — every kunglao loop arm opts in
-    # explicitly (KUNGLAO_RECALL=1); the cc-* arms run no kunglao hooks
-    # and stay undeclared.
+    arms = {a["id"]: a for a in mx.config_arms(doc)}
+    arm_env = arms["kunglao-warm-no-l1"]["env"]
+    assert arm_env["KUNGLAO_RECALL"] == "0"
+    # every arm declares the supply/learning defaults explicitly; the
+    # no-L1 arm is the only loop arm that ablates recall.
     for other in mx.config_arms(doc):
+        env = other.get("env") or {}
+        assert "KUNGLAO_RECALL" in env
         if other["id"] == "kunglao-warm-no-l1":
             continue
         if other.get("runner_face") != "loop":
-            assert "KUNGLAO_RECALL" not in (other.get("env") or {})
+            assert env["KUNGLAO_RECALL"] == "0"
         else:
-            assert (other.get("env") or {}).get("KUNGLAO_RECALL") == "1"
+            assert env["KUNGLAO_RECALL"] == "1"
 
 
 def test_real_registry_units_match_the_split_firewall_readonly():
@@ -253,9 +255,15 @@ def test_child_env_store_faces_per_kind(tmp_path):
     cold = mx.child_env(_plan(tmp_path, store_kind="cold", env_extra=()))
     warm = mx.child_env(_plan(tmp_path, store_kind="warm", env_extra=()))
     none = mx.child_env(_plan(tmp_path, store_kind="none", env_extra=()))
-    assert cold[mx.STORE_ENV] == str(tmp_path / "arm" / "u-1" / "store")
-    assert warm[mx.STORE_ENV] == cold[mx.STORE_ENV]
+    # the store is workspace-local: cold/warm stage SEED/EXPORT dirs
+    # (the warm seed is materialized from the configured warm source),
+    # the store root override itself is never set
+    assert cold[mx.SEED_STORE_ENV] == str(tmp_path / "arm" / "u-1" / "store")
+    assert warm[mx.SEED_STORE_ENV] == cold[mx.SEED_STORE_ENV]
+    assert warm[mx.EXPORT_STORE_ENV] == warm[mx.SEED_STORE_ENV]
+    assert mx.STORE_ENV not in cold  # the store root override: never set
     assert mx.STORE_ENV not in none  # cc faces: unset, not defaulted
+    assert mx.SEED_STORE_ENV not in none
 
 
 def test_child_env_corpus_face(tmp_path):
@@ -321,6 +329,27 @@ def test_dry_run_lists_and_never_launches(tmp_path, monkeypatch):
     assert not (out / "a-warm").exists()
 
 
+
+def _admissible_store_rows(family: str = "kdf-chain-reconstruction",
+                           n: int = 4) -> str:
+    """Rows that survive the child's own read + admission faces (keyed,
+    uncensored, coherent, settled solve credit)."""
+    rows = []
+    for i in range(n):
+        rows.append({"schema": "posterior-store/1",
+                     "ts": "2026-01-01T00:00:00Z",
+                     "workspace_id": "donor0000000",
+                     "arm_key": f"{family}|facts_snapshot|none|1",
+                     "method_family": family,
+                     "feature_key": "none",
+                     "fingerprint": "fp000011112222",
+                     "status": "ROUND_CREDIT", "credit": 0.9,
+                     "censored": False, "facts_citing": 1,
+                     "propensity": None, "phi_delta": None,
+                     "provenance": {"dispatch_id": f"C-{i}"}})
+    return "".join(json.dumps(r) + "\n" for r in rows)
+
+
 def test_dry_run_predicts_warm_refusal(tmp_path):
     """A warm arm without a usable store source refuses in the PLAN —
     the dry-run's shape and the launch's behavior never disagree."""
@@ -340,8 +369,23 @@ def test_dry_run_predicts_warm_refusal(tmp_path):
 def test_dry_run_with_warm_source_plans_the_copy(tmp_path):
     src = tmp_path / "warm-src"
     src.mkdir()
-    (src / mx.STORE_FILE).write_text('{"schema": "posterior-store/1"}\n',
-                                     encoding="utf-8")
+    (src / mx.FAMILY_STORE_FILE).write_text(_admissible_store_rows(),
+                                            encoding="utf-8")
+    # an existence-only store (zero admissible rows) refuses in the plan
+    empty = tmp_path / "warm-empty"
+    empty.mkdir()
+    (empty / mx.FAMILY_STORE_FILE).write_text(
+        '{"schema": "posterior-store/1"}\n', encoding="utf-8")
+    cfg_empty = _write_config(tmp_path, _minimal_config())
+    mx.main(["--config", str(cfg_empty), "--dry-run", "--warm-store",
+             str(empty), "--out", str(tmp_path / "m-empty")])
+    progress_empty = json.loads(
+        (tmp_path / "m-empty" / "progress.json").read_text("utf-8"))
+    warm_empty = [r for r in progress_empty["runs"]
+                  if r["arm"] == "a-warm"]
+    assert warm_empty and all(r["status"] == "refused"
+                              and "admissible" in r.get("detail", "")
+                              for r in warm_empty)
     doc = _minimal_config()
     cfg = _write_config(tmp_path, doc)
     mx.main(["--config", str(cfg), "--dry-run", "--warm-store", str(src),
@@ -359,19 +403,21 @@ def test_dry_run_with_warm_source_plans_the_copy(tmp_path):
 def test_materialize_cold_is_empty_warm_is_an_isolated_copy(tmp_path):
     src = tmp_path / "warm-src"
     src.mkdir()
-    (src / mx.STORE_FILE).write_text("rows-here\n", encoding="utf-8")
+    (src / mx.FAMILY_STORE_FILE).write_text(_admissible_store_rows(),
+                                            encoding="utf-8")
     warm_plan = _plan(tmp_path / "m")
     cold_plan = _plan(tmp_path / "m", arm_id="a-cold", store_kind="cold",
                       env_extra=(), run_dir=tmp_path / "m" / "a-cold"
                       / "u-1")
     warm_dir = mx.materialize_store(warm_plan, src)
     cold_dir = mx.materialize_store(cold_plan, None)
-    assert (warm_dir / mx.STORE_FILE).read_text("utf-8") == "rows-here\n"
+    staged = (src / mx.FAMILY_STORE_FILE).read_text("utf-8")
+    assert (warm_dir / mx.FAMILY_STORE_FILE).read_text("utf-8") == staged
     assert cold_dir.is_dir() and list(cold_dir.iterdir()) == []
     # the copy is isolated: writes to the source never reach a run that
     # already materialized (and vice versa)
-    (src / mx.STORE_FILE).write_text("MUTATED\n", encoding="utf-8")
-    assert (warm_dir / mx.STORE_FILE).read_text("utf-8") == "rows-here\n"
+    (src / mx.FAMILY_STORE_FILE).write_text("MUTATED\n", encoding="utf-8")
+    assert (warm_dir / mx.FAMILY_STORE_FILE).read_text("utf-8") == staged
 
 
 def test_materialize_warm_without_source_refuses(tmp_path):
@@ -379,8 +425,14 @@ def test_materialize_warm_without_source_refuses(tmp_path):
         mx.materialize_store(_plan(tmp_path / "m"), None)
     src = tmp_path / "empty-src"
     src.mkdir()
-    with pytest.raises(mx.ConfigError, match=mx.STORE_FILE):
+    with pytest.raises(mx.ConfigError, match=mx.FAMILY_STORE_FILE):
         mx.materialize_store(_plan(tmp_path / "m2"), src)
+    header_only = tmp_path / "header-src"
+    header_only.mkdir()
+    (header_only / mx.FAMILY_STORE_FILE).write_text(
+        '{"schema": "posterior-store/1"}\n', encoding="utf-8")
+    with pytest.raises(mx.ConfigError, match="admissible"):
+        mx.materialize_store(_plan(tmp_path / "m3"), header_only)
 
 
 # ---- (e) the report over synthetic runs ------------------------------------

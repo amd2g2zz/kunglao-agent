@@ -282,8 +282,6 @@ def test_registered_in_wire_up_and_subset_tables():
     assert "rt_read_barrier.py" in wu, "must be in WIRE_UP_HOOK_FILES"
     ha = (ROOT / "scripts" / "hook_activation.py").read_text(encoding="utf-8")
     assert "rt_read_barrier.py" in ha, "register_hooks must wire it"
-    ek = (ROOT / "scripts" / "external_kicker.py").read_text(encoding="utf-8")
-    assert "rt_read_barrier.py" in ek, "must join _KICKER_SKIP_FILES"
     hs = (ROOT / "scripts" / "hooks_selfcheck.py").read_text(encoding="utf-8")
     assert "rt_read_barrier.py" in hs, "must join _KONG_SKIP_FILES"
 

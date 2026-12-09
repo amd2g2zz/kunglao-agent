@@ -56,6 +56,8 @@ def _seed_flag(ws: Path, claim: str = "C-001",
 
 
 def _paths(ws: Path) -> dict:
+    import event_loop
+    event_loop.register_listener(ws, session="integ")  # the gate face
     return {"workspace": str(ws)}
 
 
@@ -162,7 +164,7 @@ def test_none_claim_id_is_never_flagged(tmp_path):
 
 _ENVELOPE = ('{"kunglao_dispatch": {"version": 1, "claim": "C-001", '
              '"tier": 1, "tools": ["grep"], "agent": "w-test", '
-             '"method_family": "static-decompile"}}')
+             '"method_family": "static-decompile", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}}')
 
 
 def _payload(prompt: str) -> dict:
@@ -175,6 +177,8 @@ def test_pre_check_rejects_rotation_flagged_dispatch_without_marker(
     ws = tmp_path / "ws"
     (ws / "runs").mkdir(parents=True)
     _seed_flag(ws)
+    import event_loop
+    event_loop.register_listener(ws, session="341-t")  # the gate face
     rc = pre_check(_payload(f"{_ENVELOPE}\nfacts-snapshot: 2 facts"),
                    {"workspace": str(ws), "state": ws / "analysis_state.txt",
                     "register": ws / "claim-register.yaml",
@@ -192,6 +196,8 @@ def test_pre_check_allows_rotation_flagged_dispatch_with_marker(
     ws = tmp_path / "ws"
     (ws / "runs").mkdir(parents=True)
     _seed_flag(ws)
+    import event_loop
+    event_loop.register_listener(ws, session="341-t2")  # the gate face
     rc = pre_check(_payload(
         f"{_ENVELOPE}\nfacts-snapshot: 2 facts\n"
         f"{ROTATION_MARKER} rotation-characterization"),

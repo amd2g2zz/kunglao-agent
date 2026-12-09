@@ -44,10 +44,9 @@ if SCRIPTS_STR not in sys.path:
 TOP_20_MODULES = (
     # init entry + sub-faces
     ("init", "scripts/kunglao-init.py"),
+    ("event_loop", "scripts/event_loop.py"),
     ("migrate_facts", "scripts/migrate_facts.py"),
     ("update_index", "scripts/update_index.py"),
-    ("heartbeat_tick", "scripts/heartbeat_tick.py"),
-    ("external_kicker", "scripts/external_kicker.py"),
     ("priority_ratio", "scripts/priority_ratio.py"),
     ("retract_claim", "scripts/retract_claim.py"),
     ("refutation_propagate", "scripts/refutation_propagate.py"),
@@ -57,7 +56,6 @@ TOP_20_MODULES = (
     ("loop_state", "scripts/loop_state.py"),
     ("digest_build", "scripts/digest_build.py"),
     ("wire_up_settings", "scripts/wire_up_settings.py"),
-    ("heartbeat_touch", "scripts/heartbeat_touch.py"),
     ("completion_gate", "scripts/completion_gate.py"),
     ("env_check_gate", "scripts/env_check.py"),
     ("hook_activation", "scripts/hook_activation.py"),
@@ -72,6 +70,7 @@ ALLOWED_ACTIONS = frozenset({
     "claim_migrate",
     "converge", "death_verdict_rejected", "dispatch",
     "failure_blocked", "ladder_required", "must_ask", "must_stop",
+    "oracle_client_produced", "oracle_client_refused",
     "plan_stall", "priority_deviation", "stale_plan_on_new_evidence",
     "top1_reject", "verify", "write_blocked",
 })

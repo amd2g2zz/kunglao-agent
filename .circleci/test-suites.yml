@@ -1,0 +1,44 @@
+# Smarter Testing suite (onboarded per the circleci-smarter-testing-onboarding
+# skill): atoms = test FILES under tests/ (the splitter's currency; pytest.ini
+# testpaths=tests pins the dir — this repo keeps tests/ flat).
+#
+# Excluded at discovery:
+# - the fast tier (tests/_tiers.py FAST_MODULES): those files yield zero tests
+#   under this leg's `-m "not fast"` gate, and a timing-split node holding
+#   only fast files would exit pytest-5 as a false red. tests/_tiers.py stays
+#   the single source of truth for tiers — no registry duplicated here. The
+#   4 slow-tier files stay in: the integration leg never skips them.
+# - the whole-suite collection meta-tests (test_tier_census, test_suite_health):
+#   they assert every module on disk reached collection — structurally false
+#   on a file-subset node (observed run be93bdc2: "0 modules >= 100" /
+#   "770 modules never reached collection"). The Actions integration leg runs
+#   the full set in one process and keeps verifying them.
+#
+# Free features this unlocks: timing-based static splitting (with job
+# parallelism), rerun-failed-only, and test uploads (store-test-results —
+# in place of a store_test_results step; never both).
+---
+name: integration
+discover: uv run python -c "import sys,pathlib; sys.path.insert(0,'tests'); from _tiers import FAST_MODULES; SPLIT_GLOBAL={'test_tier_census','test_suite_health'}; print('\n'.join(str(p) for p in sorted(pathlib.Path('tests').glob('test_*.py')) if p.stem not in FAST_MODULES and p.stem not in SPLIT_GLOBAL))"
+# The Actions integration leg's portable subset, mirrored (see
+# .github/workflows/release-check.yml integration step): marker gate, xdist
+# within the node, the host-toolchain module (tests/test_eval_native_332.py)
+# stays on the self-hosted leg. junit_family=legacy keeps per-case `file`
+# attributes — the tests tab and timing data read them. No --cov here: this
+# leg's coverage was never uploaded anywhere (observation-only per #463 and
+# the floor gate lives on the Actions leg).
+#
+# -n 2, not -n auto (run be93bdc2): CircleCI caps the medium container at a
+# 2-vCPU cgroup quota while os.cpu_count() reports the HOST's 30+ cores —
+# -n auto spawned 30+ xdist workers per node and starved every subprocess
+# test (the init-CLI family) into its 120s timeout. 2 workers/node x 4 nodes
+# matches the Actions leg's worker-per-core ratio.
+run: uv run pytest --disable-pytest-warnings --no-header --quiet --tb=short --override-ini=junit_family=legacy -m "not fast" -n 2 --dist loadgroup --deselect tests/test_eval_native_332.py --junit-xml="<< outputs.junit >>" << test.atoms >>
+outputs:
+  junit: test-reports/junit.xml
+options:
+  store-test-results: true
+  # the CI testsuite applies a watchdog (be93bdc2 echoed a default 10m); a
+  # split node carries ~148 files x 2 workers — the Actions full suite is
+  # 37m at 4 workers, so give the node headroom instead
+  timeout: 40m

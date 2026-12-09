@@ -8,13 +8,11 @@ completion gate refuses completion while notes are due. Fail-open when the
 queue is absent. Judge-then-revise doctrine preserved: nothing auto-WRITES the
 note — the queue only makes the obligation impossible to forget.
 
-#629 (adjudicated: feedback step 10 in the tick): heartbeat_tick runs
 feedback.check_stale (report-only).
 """
 from __future__ import annotations
 
 import importlib.util
-import json
 import sys
 from pathlib import Path
 
@@ -109,27 +107,3 @@ def test_completion_gate_passes_when_note_written(tmp_path):
     notes = ws / "notes"; notes.mkdir()
     (notes / "C-900.md").write_text("note\n", encoding="utf-8")
     assert cg.notes_due(ws) == [], "written note clears the obligation"
-
-
-# ---------- #629: feedback step 10 in the tick ----------
-
-def test_tick_runs_feedback_check_stale(monkeypatch, tmp_path):
-    spec = importlib.util.spec_from_file_location(
-        "heartbeat_tick_629", ROOT / "scripts" / "heartbeat_tick.py")
-    ht = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(ht)
-    calls = {}
-
-    def fake_run(script, ws_arg, *extra):
-        calls[script] = calls.get(script, 0) + 1
-        return {"script": script, "rc": 0, "stdout": "", "stderr": ""}
-
-    monkeypatch.setattr(ht, "run", fake_run)
-    monkeypatch.setattr(ht, "_oracle_registered", lambda w: True)
-    ws = tmp_path / "ws"
-    (ws / "runs").mkdir(parents=True)
-    rc = ht.main([str(ws)])
-    assert rc == 0
-    assert calls.get("feedback.py", 0) >= 1, "tick must run feedback.check_stale"
-    report = json.loads((ws / "runs" / ".heartbeat-tick.json").read_text(encoding="utf-8"))
-    assert "feedback" in report

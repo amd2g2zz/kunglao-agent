@@ -37,9 +37,7 @@ WIRING = {
     # quiet + ledger sentinel variant:
     "scripts/convergence_health.py": "resolve_quiet",
     # the #228 hard-error family:
-    "scripts/heartbeat_tick.py": "resolve_strict",
     "scripts/hooks_selfcheck.py": "resolve_strict",
-    "scripts/heartbeat_touch.py": "resolve_strict",
     "scripts/statusline_snapshot.py": "resolve_strict",
     # the util itself must exist where we say it is:
     "scripts/ws_layout.py": "layout_conventions",
@@ -164,8 +162,7 @@ def test_resolve_ws_alias_identity():
     import ws_layout
     quiet = ["convergence_check", "failure_analysis_gate",
              "route_capability"]
-    strict = ["heartbeat_tick", "hooks_selfcheck", "heartbeat_touch",
-              "statusline_snapshot"]
+    strict = ["hooks_selfcheck", "statusline_snapshot"]
     drifted = {}
     for name in quiet:
         if getattr(_import(name), "_resolve_ws", None) is not ws_layout.resolve_quiet:

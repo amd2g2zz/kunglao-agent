@@ -287,3 +287,18 @@ def apply(ws, values: dict) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
+
+
+def oracle_registered(ws) -> bool:
+    """The task-oracle registration probe (single source for the cockpit
+    health face + the hooks selfcheck oracle probe): true iff the
+    workspace carries a non-empty task-oracle.yaml with the init
+    skeleton marker replaced (Phase-0 backfill landed). Fail-open on
+    read errors -> False (reported, never crashes the reader)."""
+    try:
+        p = Path(ws) / "task-oracle.yaml"
+        if not p.exists() or not p.read_text(encoding="utf-8").strip():
+            return False
+        return "pending-user-input-backfill" not in p.read_text(encoding="utf-8")
+    except OSError:
+        return False

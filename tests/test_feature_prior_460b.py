@@ -102,16 +102,13 @@ def _set_flag(value: str | None, monkeypatch):
 
 # --------------------------------------------- 1. flag-gated inertness
 
-def test_flag_defaults_on(monkeypatch):
-    """WS3 (#544) contract change: default ON — the cold-start anchor
-    engages whenever a table + features exist. The explicit opt-out is
-    KUNGLAO_PREDICT_BEFORE_TRY == "0" (exact; everything else is the
-    default-on face)."""
+def test_flag_defaults_off(monkeypatch):
+    """The learning face is OFF by default (an arm must declare it on)."""
     _set_flag(None, monkeypatch)
-    assert fp.enabled() is True
+    assert fp.enabled() is False
 
 
-def test_flag_off_is_exact_zero(monkeypatch):
+def test_flag_declared_values(monkeypatch):
     _set_flag("1", monkeypatch)
     assert fp.enabled() is True
     _set_flag("0", monkeypatch)
@@ -549,5 +546,9 @@ def test_features_from_workspace_degrades_task_kind(tmp_path):
 
 
 def test_default_table_path_is_the_mined_location(tmp_path):
+    # issue-1004 R2c: the mined table lives in the knowledge family
+    # file under the guarded cross-task root (ws accepted-and-ignored —
+    # the family is ws-insensitive by design)
+    import rlvr.consolidated_ledger as _cl
     assert fp.default_table_path(tmp_path) == \
-        tmp_path / "runs" / "feature-table.jsonl"
+        _cl.family_path(tmp_path, "knowledge")

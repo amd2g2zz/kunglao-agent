@@ -16,7 +16,6 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-import pytest
 import yaml
 
 import worker_budget_gates as wbg  # noqa: E402  (hooks/ on pytest path)

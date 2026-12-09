@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import importlib.util as _ilu
 import json
-import sys
 from pathlib import Path
 
 import pytest
@@ -61,7 +60,7 @@ CODE_BATTERY = frozenset({
     "tools", "hostchan", "deadline", "tiercons", "tier", "selfcap",
     "heartbeat", "drift", "health", "envfresh", "envpremise",
     "backtrack", "zerooutput", "plan", "granularity", "toolfirst",
-    "toolsearch", "handroll", "agenttype", "rotation",
+    "toolsearch", "handroll", "rotation",
     "snapshot", "priority", "methodfamily",
 })
 
@@ -268,12 +267,14 @@ class TestPreCheckLaunchWiring:
     def _payload(self, claim: str = "C-001", tools: str = "grep") -> dict:
         envelope = json.dumps({"kunglao_dispatch": {
             "version": 1, "claim": claim, "tier": 1, "tools": [tools],
-            "agent": "w-test", "method_family": "static-decompile"}})
+            "agent": "w-test", "method_family": "static-decompile", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}})
         return {"tool_input": {
             "name": "w-test", "description": "",
             "prompt": f"{envelope}\nfacts-snapshot: 1 facts"}}
 
     def _paths(self, ws: Path) -> dict:
+        import event_loop
+        event_loop.register_listener(ws, session="805-t")  # the gate face
         return {"workspace": str(ws),
                 "state": ws / "analysis_state.txt",
                 "register": ws / "claim-register.yaml",

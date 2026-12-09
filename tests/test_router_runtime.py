@@ -62,39 +62,6 @@ def _make_ws(tmp_path: Path, claims: list[dict] | None = None) -> Path:
     return ws
 
 
-class TestRouterTick:
-    def test_tick_uses_explicit_workspace_and_writes_report(self, tmp_path):
-        """kunglao.py tick <ws> must run the heartbeat chain against <ws>.
-
-        RED before fix: cmd_tick passed hbt.main() no args, so heartbeat_tick
-        resolved sys.argv[1] == "tick" (the router subcommand token) as the
-        workspace — producing a bogus tick/ dir next to cwd and exit 1 with a
-        workspace-misresolution, never touching the caller's workspace.
-        """
-        ws = _make_ws(tmp_path)
-        r = _run_router("tick", str(ws))
-        report = ws / "runs" / ".heartbeat-tick.json"
-        assert report.exists(), (
-            f"tick did not write {report} — workspace arg ignored "
-            f"(rc={r.returncode}, stderr={r.stderr[:300]})"
-        )
-        data = json.loads(report.read_text(encoding="utf-8"))
-        assert data["workspace"] == str(ws.resolve()), (
-            f"report workspace {data['workspace']!r} != requested {str(ws.resolve())!r}"
-        )
-        # Documented tick exit semantics: 0 = all OK, 1 = stale/missing hooks
-        # (attention required) — never argparse's SystemExit 2.
-        assert r.returncode in (0, 1), f"tick rc={r.returncode}: {r.stderr[:300]}"
-
-    def test_tick_does_not_create_bogus_tick_dir_next_to_cwd(self, tmp_path, monkeypatch):
-        """The workspace-misresolution side effect: the broken cmd_tick made
-        heartbeat_tick probe cwd and could materialize ./tick/ when cwd
-        happened to satisfy the probe. After the fix, cwd is never consulted."""
-        ws = _make_ws(tmp_path)
-        monkeypatch.chdir(tmp_path)
-        r = _run_router("tick", str(ws))
-        assert not (tmp_path / "tick").exists(), "router tick created a bogus ./tick dir"
-
 
 class TestRouterDecide:
     def test_decide_human_mode_prints_decision_not_argparse_error(self, tmp_path):

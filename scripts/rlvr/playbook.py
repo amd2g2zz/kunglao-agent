@@ -121,9 +121,3 @@ def compressed_view(ws) -> list[dict]:
                                    for _n, t in kept},
                        "refused": refused})
     return groups
-
-
-def knob_on() -> bool:
-    """The component-ablation switch (the fourth of four knobs)."""
-    import os  # noqa: PLC0415 — leaf face, keeps module import-light
-    return os.environ.get("KUNGLAO_META_PLAYBOOK", "1") != "0"

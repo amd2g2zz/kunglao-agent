@@ -31,7 +31,7 @@ detection]. The record is the resume contract: the claim flips back to OPEN
 (#607 reopen, death-aware history line) and the orchestrator dispatches a
 RESUME claim referencing the artifact list — continue-from, NOT redo-from-
 zero (guidance lives in .stuck-report.md, the decide summary, and
-heartbeat_loop_prompt.py).
+the session constitution).
 
 Anchor resolution (window start, best-effort chain — flagged, never silent):
   1. runs/dispatch-context-<claim>.json dispatch_ts   (dispatch_context.py)

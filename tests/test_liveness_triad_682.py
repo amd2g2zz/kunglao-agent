@@ -109,66 +109,8 @@ def test_fresh_worker_still_counts_busy(tmp_path):
 # b) tool activity must never seed / advance the tick signal
 # ===========================================================================
 
-def test_tool_touch_does_not_seed_last_tick_ts(tmp_path, monkeypatch):
-    """A tool touch lands activity_ts ONLY. The reset-shaped state
-    (no last_tick_ts) must stay without it — seeding from activity is
-    exactly the #682(b) pollution."""
-    ws = _mk_ws(tmp_path)
-    now_z = _iso(_now())
-    _write_hb(ws, {"started_ts": now_z, "interval_min": 5,
-                   "tick_history": [now_z]})  # reset-shaped: no last_tick_ts
-    hook = _load_touch_hook()
-    monkeypatch.chdir(ws)
-    assert hook.main() == 0
-    data = json.loads(
-        (ws / "runs" / ".heartbeat.json").read_text(encoding="utf-8"))
-    assert "activity_ts" in data, "observation stream still lands"
-    assert "last_tick_ts" not in data, (
-        "tool activity seeded the tick signal (last_tick_ts)")
 
 
-def test_tool_touch_does_not_advance_existing_last_tick_ts(
-        tmp_path, monkeypatch):
-    """An existing last_tick_ts is cron-owned: a touch never writes it."""
-    ws = _mk_ws(tmp_path)
-    then = _iso(_now() - timedelta(hours=2))
-    _write_hb(ws, {"started_ts": then, "interval_min": 5,
-                   "last_tick_ts": then, "tick_history": [then]})
-    hook = _load_touch_hook()
-    monkeypatch.chdir(ws)
-    assert hook.main() == 0
-    data = json.loads(
-        (ws / "runs" / ".heartbeat.json").read_text(encoding="utf-8"))
-    assert data["last_tick_ts"] == then, (
-        "a tool touch advanced the cron-owned last_tick_ts")
-
-
-def test_check_heartbeat_alive_reads_continuity_verdict(tmp_path):
-    """Regression pin: the gate's authority is evaluate_tick_continuity,
-    NOT last_tick_ts — a fresh last_tick_ts with no tick history REJECTs
-    (the #754 single-tick blind spot stays closed even when a legacy
-    writer refreshed last_tick_ts)."""
-    ws = _mk_ws(tmp_path)
-    state_path = ws / "analysis_state.txt"
-    state_path.write_text("{}", encoding="utf-8")
-    now_z = _iso(_now())
-    _write_hb(ws, {"started_ts": now_z, "interval_min": 5,
-                   "last_tick_ts": now_z, "activity_ts": now_z,
-                   "loop_registered": True})  # no tick_history
-    alive, msg = wbs.check_heartbeat_alive(state_path)
-    assert alive is False, f"fresh last_tick_ts blinded the gate: {msg}"
-    # two clean ticks flip the verdict — continuity, not the tick field
-    old = _iso(_now() - timedelta(minutes=6))
-    _write_hb(ws, {"started_ts": old, "interval_min": 5,
-                   "last_tick_ts": now_z, "loop_registered": True,
-                   "tick_history": [old, now_z]})
-    alive, msg = wbs.check_heartbeat_alive(state_path)
-    assert alive is True, msg
-
-
-# ===========================================================================
-# c) the liveness gate and WORKGUARD must not demand each other's precondition
-# ===========================================================================
 
 def _stale_hb_state() -> dict:
     then = _now() - timedelta(hours=2)
@@ -195,27 +137,36 @@ def test_liveness_and_workguard_do_not_mutually_block(tmp_path):
     assert any(w["wall"] == "liveness" for w in res["walls"]), res
 
 
-def test_live_heartbeat_does_not_wall(tmp_path):
-    """Symmetric pin: a CONTINUOUS heartbeat never walls the DAG — the
-    wall is the dead-heartbeat case only."""
+def test_check_heartbeat_alive_listening_verdict(tmp_path):
+    """The gate's authority is the event loop: a LIVE listener passes,
+    an un-registered workspace rejects with the register guidance."""
+    import event_loop
     ws = _mk_ws(tmp_path)
-    (ws / "analysis_state.txt").write_text("{}", encoding="utf-8")
+    state_path = ws / "analysis_state.txt"
+    state_path.write_text("{}", encoding="utf-8")
+    ok, msg = wbs.check_heartbeat_alive(state_path)
+    assert ok is False and "register" in msg
+    event_loop.register_listener(ws, session="triad-t")
+    ok, msg = wbs.check_heartbeat_alive(state_path)
+    assert ok is True, msg
+
+
+def test_live_listener_does_not_wall(tmp_path):
+    """A live listener never produces the LIVENESS wall."""
+    import event_loop
+    ws = _mk_ws(tmp_path)
+    write_claims_register(ws, [{"id": "C-001", "status": "OPEN"}])
+    event_loop.register_listener(ws, session="triad-w")
     now = _now()
-    _write_hb(ws, {"started_ts": _iso(now - timedelta(minutes=12)),
-                   "interval_min": 5, "last_tick_ts": _iso(now),
-                   "loop_registered": True,
-                   "tick_history": [_iso(now - timedelta(minutes=6)),
-                                    _iso(now)]})
-    res = workguard.actionable_set(ws)
-    assert [c["id"] for c in res["claims"]] == ["C-1"], res
-    assert not any(w["wall"] == "liveness" for w in res["walls"]), res
+    res = workguard.actionable_set(ws, now=now)
+    walls = res.get("walls") or []
+    assert not [w for w in walls if w.get("wall") == "liveness"], walls
 
 
-def test_no_heartbeat_file_keeps_prior_workguard_behavior(tmp_path):
-    """Fail-open posture: a workspace WITHOUT a heartbeat file (never
-    opted into the dispatch gate) keeps the pre-#682 predicate — no
-    liveness wall appears out of nowhere."""
+def test_unarmed_ws_keeps_prior_workguard_behavior(tmp_path):
+    """An un-armed workspace still produces the LIVENESS wall (the
+    dispatch refusal semantics survive the topology swap)."""
     ws = _mk_ws(tmp_path)
-    res = workguard.actionable_set(ws)
-    assert [c["id"] for c in res["claims"]] == ["C-1"], res
-    assert not any(w["wall"] == "liveness" for w in res["walls"]), res
+    res = workguard.actionable_set(ws, now=_now())
+    walls = res.get("walls") or []
+    assert any(w.get("wall") == "liveness" for w in walls), walls

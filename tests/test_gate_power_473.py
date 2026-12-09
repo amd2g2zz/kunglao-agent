@@ -15,7 +15,6 @@ Sanitized fixture (SYNTHETIC test data, quoted from the issue's 现象段):
 """
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys
@@ -207,55 +206,43 @@ def test_init_does_not_clobber_backfilled_oracle(tmp_path):
 
 
 # ===========================================================================
-# (e) heartbeat tick reports oracle registration
+# (e) oracle registration single source (the tick report face is retired;
+#     the cockpit/selfcheck consumers read oracle_anchors.oracle_registered)
 # ===========================================================================
 
-def _make_tick_ws(tmp_path: Path) -> Path:
+def test_oracle_reports_missing_oracle(tmp_path):
+    from oracle_anchors import oracle_registered
     ws = tmp_path / "tws"
     (ws / "runs").mkdir(parents=True)
-    (ws / "claim-register.yaml").write_text("claims: []\n", encoding="utf-8")
-    return ws
+    assert oracle_registered(ws) is False
+    (ws / "task-oracle.yaml").write_text("", encoding="utf-8")
+    assert oracle_registered(ws) is False
 
 
-def _tick(ws: Path) -> tuple[dict, str]:
-    r = subprocess.run(
-        [sys.executable, str(SCRIPTS / "heartbeat_tick.py"), str(ws)],
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=120,
-    )
-    report = json.loads(
-        (ws / "runs" / ".heartbeat-tick.json").read_text(encoding="utf-8"))
-    return report, r.stdout
-
-
-def test_tick_reports_missing_oracle(tmp_path):
-    ws = _make_tick_ws(tmp_path)
-    report, stdout = _tick(ws)
-    assert report.get("oracle_registered") is False, report
-    assert "task-oracle" in stdout, stdout
-
-
-def test_tick_reports_registered_oracle(tmp_path):
-    ws = _make_tick_ws(tmp_path)
+def test_oracle_registered_after_backfill(tmp_path):
+    from oracle_anchors import oracle_registered
+    ws = tmp_path / "tws"
+    (ws / "runs").mkdir(parents=True)
     (ws / "task-oracle.yaml").write_text(
-        "task_text: 用户提供的原话任务描述（backfill 完成）\nregistered_ts: 2026-08-19T00:00:00Z\n",
-        encoding="utf-8")
-    report, stdout = _tick(ws)
-    assert report.get("oracle_registered") is True, report
-    assert "task-oracle" not in stdout, stdout
+        "task_text: the user's verbatim task\n", encoding="utf-8")
+    assert oracle_registered(ws) is True
 
 
-def test_tick_reports_marker_skeleton_as_unregistered(tmp_path):
-    """#473 review HIGH-1: the init skeleton marker is NOT a registered
-    oracle — backfill pending must keep the nag line firing (otherwise the
-    gate would sit silently unpowered on every freshly-inited workspace)."""
-    ws = _make_tick_ws(tmp_path)
-    (ws / "task-oracle.yaml").write_text(
-        "task_text: pending-user-input-backfill\nregistered_ts: 2026-08-19T00:00:00Z\n",
-        encoding="utf-8")
-    report, stdout = _tick(ws)
-    assert report.get("oracle_registered") is False, report
-    assert "task-oracle" in stdout, stdout
+def test_fault_injection_unreadable_oracle_fails_open_to_unregistered(tmp_path):
+    """注入: oracle 存在但不可读 → oracle_registered 的
+    OSError 防护必须 fail-open 为 False（不 crash 探针）。
+    不可读通道用目录节点而非 chmod 000：macOS Docker bind mount（virtiofs）
+    不执行权限位，chmod 后文件仍可读。IsADirectoryError ⊂ OSError，在一切
+    文件系统上都稳定触发同一条防护路径。"""
+    from oracle_anchors import oracle_registered
+    ws = tmp_path / "tws"
+    (ws / "runs").mkdir(parents=True)
+    (ws / "task-oracle.yaml").mkdir()
+    assert oracle_registered(ws) is False, (
+        "unreadable oracle must fail-open to False, never raise")
+
+
+# ===========================================================================
 
 
 def test_completion_gate_refuses_skeleton_marker():
@@ -286,30 +273,6 @@ def test_skill_md_names_oracle_backfill():
 # 三个通道，验证检测/降级路径诚实：门对损坏输入的行为必须是可观察的，
 # 不是静默通过。每条注入对应一个真实故障面（半写入/截断/权限）。
 # ===========================================================================
-
-def test_fault_injection_empty_oracle_reports_unregistered(tmp_path):
-    """注入: oracle 文件存在但为空（半写入/截断故障）→ tick 必须报
-    oracle_registered=False 并输出催告行（零字节文件不算已注册）。"""
-    ws = _make_tick_ws(tmp_path)
-    (ws / "task-oracle.yaml").write_text("", encoding="utf-8")
-    report, stdout = _tick(ws)
-    assert report.get("oracle_registered") is False, (
-        f"empty oracle must read as unregistered: {report}")
-    assert "task-oracle" in stdout, stdout
-
-
-def test_fault_injection_unreadable_oracle_fails_open_to_unregistered(tmp_path):
-    """注入: oracle 存在但不可读 → _oracle_registered 的
-    OSError 防护必须 fail-open 为 False 并催告（不 crash tick）。
-    不可读通道用目录节点而非 chmod 000：macOS Docker bind mount（virtiofs）
-    不执行权限位，chmod 后文件仍可读，该注入在 kunglao-runner（本机
-    Docker Desktop）上必绿他处必红 = runner 依赖 flake。IsADirectoryError
-    ⊂ OSError，在一切文件系统上都稳定触发同一条防护路径。"""
-    import heartbeat_tick as ht
-    ws = _make_tick_ws(tmp_path)
-    (ws / "task-oracle.yaml").mkdir()
-    assert ht._oracle_registered(ws) is False, (
-        "unreadable oracle must fail-open to False, never raise")
 
 
 def test_fault_injection_detector_survives_malformed_declaration():

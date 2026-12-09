@@ -24,7 +24,7 @@ State file: runs/.verify-watch.json — {"ts": <ISO8601Z>, "stamps":
 {<note relpath>: <status>}}. Fail-open everywhere: this is a WATCH, not a
 gate; any error returns an empty report and never fails the tick.
 
-Usage (from heartbeat_tick, advisory):
+Usage (advisory CLI):
   python verify_status_watch.py <workspace> [--json]
 """
 from __future__ import annotations

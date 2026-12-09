@@ -215,7 +215,6 @@ def test_subset_tables_absorb_the_registry_growth():
     """derive_hook_subset raises at import when a subset table drifts —
     importing both consumers is the assertion."""
     sys.path.insert(0, str(ROOT / "scripts"))
-    import external_kicker  # noqa: F401 — import IS the assertion
     import hooks_selfcheck  # noqa: F401
 
 

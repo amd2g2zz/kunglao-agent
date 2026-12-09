@@ -9,7 +9,6 @@ maker-checker violation, zero signal). Adjudicated fix (target-based + WARN,
 command matches an analysis-binary pattern AND cwd is NOT inside a .wt-*
 worker worktree → signal + kunglao_log event.
 Workers (cwd inside .wt-*) pass silently. Registration: WIRE_UP_HOOK_FILES +
-external_kicker._KICKER_SKIP_FILES (else the kicker import breaks).
 
 POSTURE UPDATE (#57 gate 2, 2026-09): the owner ruling makes orchestrator
 overreach framework-layer — violations REJECT with no opt-out — and the #601
@@ -82,6 +81,3 @@ def test_warn_leaves_event(tmp_path):
 def test_registered_in_wire_up_and_kicker_skip():
     wu = (ROOT / "scripts" / "wire_up_settings.py").read_text(encoding="utf-8")
     assert "orchestrator_tool_guard.py" in wu, "must be wired (PreToolUse/Bash)"
-    ek = (ROOT / "scripts" / "external_kicker.py").read_text(encoding="utf-8")
-    assert "orchestrator_tool_guard.py" in ek, \
-        "must join _KICKER_SKIP_FILES — else kicker import-time registry check breaks"

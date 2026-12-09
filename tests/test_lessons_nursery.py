@@ -95,8 +95,12 @@ def test_aggregate_writes_lesson_as_draft(tmp_path):
     fag = _import_fag()
     ws = tmp_path / "ws"
     ws.mkdir()
-    _write_register(ws, [_claim("C-1", statement="attach C2 by hook")])
+    # the curation floor: a lesson promotes with two independent
+    # observations of one signature
+    _write_register(ws, [_claim("C-1", statement="attach C2 by hook"),
+                         _claim("C-1b", statement="attach C2 by hook")])
     _record_with_precision(ws, "C-1")
+    _record_with_precision(ws, "C-1b")
     lib = tmp_path / "lib"
 
     # Act
@@ -185,8 +189,10 @@ def test_promote_lesson_flips_stage_and_audits(tmp_path):
     fag = _import_fag()
     ws = tmp_path / "ws"
     ws.mkdir()
-    _write_register(ws, [_claim("C-4")])
+    _write_register(ws, [_claim("C-4"), _claim("C-4b")])
     _record_with_precision(ws, "C-4", tool="ghidra.decompile",
+                           err="Cannot LE", family="ghidra.script")
+    _record_with_precision(ws, "C-4b", tool="ghidra.decompile",
                            err="Cannot LE", family="ghidra.script")
     lib = tmp_path / "lib"
     fag.aggregate_lessons(ws, library=lib, reflect_queue=tmp_path / "q.json")
@@ -228,8 +234,9 @@ def test_promote_active_lesson_is_noop(tmp_path):
     fag = _import_fag()
     ws = tmp_path / "ws"
     ws.mkdir()
-    _write_register(ws, [_claim("C-5")])
+    _write_register(ws, [_claim("C-5"), _claim("C-5b")])
     _record_with_precision(ws, "C-5")
+    _record_with_precision(ws, "C-5b")
     lib = tmp_path / "lib"
     fag.aggregate_lessons(ws, library=lib, reflect_queue=tmp_path / "q.json")
     lesson_path = next(lib.glob("lesson-*.md"))
@@ -282,8 +289,9 @@ def test_promote_rejects_demotion(tmp_path):
     fag = _import_fag()
     ws = tmp_path / "ws"
     ws.mkdir()
-    _write_register(ws, [_claim("C-6")])
+    _write_register(ws, [_claim("C-6"), _claim("C-6b")])
     _record_with_precision(ws, "C-6")
+    _record_with_precision(ws, "C-6b")
     lib = tmp_path / "lib"
     fag.aggregate_lessons(ws, library=lib, reflect_queue=tmp_path / "q.json")
     lesson_path = next(lib.glob("lesson-*.md"))

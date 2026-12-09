@@ -12,7 +12,7 @@
 #   entry           script path (repo-relative) — the honest "what runs" answer
 #   channel         host | tick | hooks | os | cli
 #                     host  = the single time host itself (never dispatched)
-#                     tick  = scheduler-dispatched each heartbeat_tick pass
+#                     tick  = scheduler-dispatched each loop-turn pass
 #                     hooks = host lifecycle channel (NOT migrated, issue #878
 #                             explicit exclusion — declaration only)
 #                     os    = OS scheduler channel (schtasks/cron; declaration
@@ -25,7 +25,9 @@
 #                   (subset of event_classes)
 #   cost_class      cheap | medium | expensive — queue order within a tick
 #                   (cheap gates first; expensive mechanisms queue last and
-#                   are sacrificed first when the time cap is hit)
+#                   are sacrificed first when the time cap is hit). The
+#                   zero-LLM gate pass dispatches cheap ONLY; medium and
+#                   expensive keep their WAKE-turn host (#1086 S20).
 #   depth           os | session | workspace | mission
 #   cockpit_signal  THE observable the cockpit/statusline can read — a
 #                   mechanism with no signal is not allowed to go live
@@ -46,22 +48,23 @@ channels: [host, tick, hooks, os, cli]
 depths: [os, session, workspace, mission]
 
 mechanisms:
-  # ---- the single time host (never dispatched by its own scheduler) -------
-  - name: tick_host
-    entry: scripts/heartbeat_tick.py
+  # ---- the wake host (never dispatched by its own scheduler) -------------
+  - name: event_loop_host
+    entry: scripts/event_loop.py
     channel: host
     trigger:
-      type: tick
+      type: event
       gate: always
       host: true
     cost_class: cheap
     depth: session
-    cockpit_signal: "runs/.heartbeat-tick.json (per-tick report + action_taken)"
-    owner: scripts/heartbeat_tick.py
+    cockpit_signal: "runs/.event-loop.json (listeners + event stream + armed)"
+    owner: scripts/event_loop.py
     description: >
-      The ONE-command heartbeat tick (#237 lineage): liveness core
-      (selfcheck/reconcile/renew/heartbeat-check) + registry-driven mechanism
-      traversal. The only in-session time host (#878).
+      The Node-style event-loop wake face: event listeners + the async
+      wake queue + the MDP policy step over the declared action space.
+      Liveness is PROCESS liveness (the loop dies with its process) —
+      the periodic tick host is retired.
 
   # ---- declaration-only channels (execution stays on their own rails) ----
   - name: strategy_compose
@@ -102,34 +105,6 @@ mechanisms:
       (host lifecycle, NOT scheduler-migrated per the #878 exclusion);
       declared here so the cockpit answer stays complete.
 
-  - name: heartbeat_register
-    entry: scripts/heartbeat.py
-    channel: cli
-    trigger:
-      type: manual
-      gate: always
-    cost_class: cheap
-    depth: session
-    cockpit_signal: "runs/.heartbeat.json (last_tick_ts / loop_registered / tick_history)"
-    owner: scripts/heartbeat.py
-    description: >
-      Heartbeat register/verify/stop as verifiable file state (#754 E2
-      continuous-tick liveness). Human/chain-invoked; lifecycle, not cadence.
-
-  - name: loop_birth
-    entry: scripts/heartbeat_loop_prompt.py
-    channel: cli
-    trigger:
-      type: manual
-      gate: loop_unregistered
-    cost_class: cheap
-    depth: session
-    cockpit_signal: "runs/.heartbeat.json (loop_registered marker, #461)"
-    owner: scripts/heartbeat_loop_prompt.py
-    description: >
-      /loop prompt birth — registration born with the loop, verified by
-      --verify (a silently failed cron registration must never stay silent).
-
   - name: liveness_touch
     entry: hooks/heartbeat_touch.py
     channel: hooks
@@ -138,46 +113,12 @@ mechanisms:
       gate: always
     cost_class: cheap
     depth: session
-    cockpit_signal: "runs/.heartbeat.json (activity_ts per tool call, #754 E2)"
+    cockpit_signal: "runs/.kunglao-statusline.json (statusline refresh per tool call, event-driven)"
     owner: hooks/heartbeat_touch.py
     description: >
       PreToolUse/Bash liveness refresh on every tool call. Hooks channel is
       host lifecycle — NOT migrated to the scheduler (issue #878 explicit
       exclusion); registered here so the cockpit answer stays complete.
-
-  - name: dead_session_kicker
-    entry: scripts/external_kicker.py
-    channel: os
-    trigger:
-      type: tick
-      gate: session_dead
-    cost_class: cheap
-    depth: os
-    cockpit_signal: "ledger actor=external_kicker rows + runs/.heartbeat.json revival"
-    owner: scripts/external_kicker.py
-    description: >
-      OS-level dead-session recovery (#39): schtasks/cron cadence, gate
-      session_is_dead (heartbeat missing or both last_tick_ts + activity_ts
-      stale). Out-of-session by definition — host=os, never tick-dispatched.
-
-  - name: wake_gate
-    entry: scripts/heartbeat_tick.py
-    channel: os
-    trigger:
-      type: tick
-      gate: always
-    cost_class: cheap
-    depth: os
-    cockpit_signal: "runs/.heartbeat-tick.json wake face + runs/.wake-gate.json (quiet_streak) + rc3/0 from --wake-gate"
-    owner: scripts/heartbeat_tick.py
-    description: >
-      The pre-LLM wake gate (#801 Face 1): the OS scheduler (cron/schtasks)
-      runs heartbeat_tick.py <ws> --origin cron --wake-gate DIRECTLY — zero
-      LLM. A quiet verdict (watchdog silent, no wake-class bus events, park
-      below expiry) exits 0 and injects NOTHING (idle burn 750k tok/h -> 0);
-      a wake verdict exits 3 and the wrapper injects the loop prompt.
-      Out-of-session like dead_session_kicker — declared here so the
-      cockpit answer stays complete; never tick-dispatched.
 
   - name: decide_cli
     entry: scripts/kunglao-decide.py
@@ -223,7 +164,7 @@ mechanisms:
     owner: scripts/kunglao-monitor.py
     description: >
       M5 MONITOR background advisory (#88 freeze, #620 runtime consumer):
-      heartbeat/stuck/help/health watchers; next is a suggestion, not a gate.
+      loop-armed liveness / stuck / help / health watchers; next is a suggestion, not a gate.
       H1 (autoresearch thin-base): default trigger flipped from tick to the
       ledger event bus (settlement/stall/plan_review) — the tick-cadence
       plan-drift face was forensics wall tax, not liveness.
@@ -238,7 +179,7 @@ mechanisms:
     depth: workspace
     argv: ["stale"]   # #630: feedback.py takes the subcommand positional; the
                       # old ["--check-stale"] never existed -> rc=2 every tick
-    cockpit_signal: "runs/.heartbeat-tick.json (feedback step stdout tail)"
+    cockpit_signal: "runs/logs kunglao-*.jsonl rows (feedback step stdout tail)"
     owner: scripts/feedback.py
     description: >
       feedback.check_stale mechanical caller (#629 — was standalone since
@@ -286,7 +227,7 @@ mechanisms:
     cost_class: cheap
     depth: workspace
     argv: ["--json"]
-    cockpit_signal: "runs/.heartbeat-tick.json (credit_settle stdout tail)"
+    cockpit_signal: "runs/logs kunglao-*.jsonl rows (credit_settle stdout tail)"
     owner: scripts/settle_round_credit.py
     description: >
       #634: the live round-credit settlement feed — per terminal claim,
@@ -312,9 +253,8 @@ mechanisms:
     entry: scripts/rollup.py
     channel: tick
     trigger:
-      type: event
-      gate: events_seen
-      events: [settlement, stall, plan_review]
+      type: tick
+      gate: terminal_pending
     cost_class: cheap
     depth: mission
     argv: ["--sweep-terminal"]
@@ -323,9 +263,15 @@ mechanisms:
     description: >
       Mechanical notes-closure sweep (#762 K1a): every terminal claim gets
       its outcomes -> lessons -> notes-due -> checkpoint write loop.
-      H1 (autoresearch thin-base): default trigger flipped from tick to the
-      ledger event bus (settlement/stall/plan_review) — a sweep at tick
-      cadence re-swept terminal claims with no new settlements (wall tax).
+      H1 (autoresearch thin-base) originally flipped the trigger from tick
+      to the ledger event bus (a sweep at tick cadence re-swept terminal
+      claims with no new settlements — wall tax). #1104 measured the flip
+      starving the sweep: claims born terminal or settled out-of-band never
+      produce a claim_settled row, so the event gate never opened (24
+      workspaces, 1 ever swept). The gate is now the sweep's OWN pending
+      set (terminal claims lacking their rollup row): an empty event batch
+      runs too, and a fully-swept register costs one register read with no
+      subprocess — the wall tax stays dead, the starvation is gone.
 
   - name: think_seat
     entry: scripts/think_seat.py
@@ -341,7 +287,10 @@ mechanisms:
       #759 H1 / #711 E1: the waiting period gets a cognitive action instead
       of an idle action_taken. The seat self-arbitrates waiting internally;
       the parked gate skips the seat entirely while the zero-work park
-      conjunction holds (nothing to think about yet).
+      conjunction holds (nothing to think about yet). WAKE-turn only under
+      #1086 S20: medium cost sits above the zero-LLM gate-pass ceiling —
+      a THINK artifact with no model turn to read it is waste, so the
+      in-session tick (the loop prompt's own line) stays the seat's host.
 
   - name: premise_expiry
     entry: scripts/premise_gate.py
@@ -380,7 +329,7 @@ mechanisms:
       fingerprint / plan_review ritual gate; window aggregation + drift +
       kunglao-decide land as agenda DATA + PROPOSAL lines — never auto-
       executed (constitutional isolation). Migrated from the hand-wired
-      heartbeat_tick line to the scheduler (#878).
+      scheduler line to the loop host (#878).
 
   # ---- scheduler-dispatched mechanisms (channel: tick) --------------------
   - name: rotation_induction

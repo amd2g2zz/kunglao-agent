@@ -45,6 +45,8 @@ def _stderr(capsys) -> str:
 # ---------------------------------------------------------------------------
 
 def _min_paths(ws: Path) -> dict:
+    import event_loop
+    event_loop.register_listener(ws, session="integ")  # the gate face
     """Minimal pre_check paths dict — other gates fail-open on it."""
     ws.mkdir(parents=True, exist_ok=True)
     return {
@@ -73,7 +75,7 @@ def _dispatch_prompt() -> str:
     _without_plan uses)."""
     return ('{"kunglao_dispatch": {"version": 1, "claim": "C-001", '
             '"tier": 1, "tools": ["grep"], "agent": "w-test", '
-            '"method_family": "static-decompile"}}\n'
+            '"method_family": "static-decompile", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}}\n'
             'facts-snapshot: 1 facts')
 
 
@@ -86,11 +88,13 @@ def _write_retry_counter(ws: Path, entries: dict[str, int]) -> None:
 
 
 def _seed_prior_dispatch(ws: Path, ts: str = '2026-09-10T01:00:00Z') -> None:
-    """One prior approved dispatch for C-001 (approval-point anchor log) —
-    arms the plan gate's re-dispatch leg."""
+    """One prior EXECUTED dispatch for C-001 — arms the plan gate's
+    re-dispatch leg (anchor + claim-attributed step evidence)."""
     (ws / 'runs').mkdir(parents=True, exist_ok=True)
     (ws / 'runs' / '.dispatch-anchor-C001.jsonl').write_text(
         json.dumps({'ts': ts, 'claim': 'C-001'}) + '\n', encoding='utf-8')
+    from _factories import seed_execution_evidence
+    seed_execution_evidence(ws, 'C-001')
 
 
 # ---------------------------------------------------------------------------

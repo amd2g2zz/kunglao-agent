@@ -107,23 +107,21 @@ from harness_common import utc_now as _utc_now_dt  # #863 Family F: single sourc
 
 
 def heartbeat_check(ws: Path) -> tuple[str, str]:
-    """M5.2 L382: check runs/.heartbeat.json last_tick_ts (< 35min) → (alive|STALE, detail).
+    """The loop-armed liveness face (the monitor IS the event-wakeup
+    topology's consumer): armed = a LIVE listener process registered AND
+    refs non-empty — process liveness, no clock, no tick continuity.
 
-    Missing/corrupt file → STALE + re-register hint (M5.5 L424-425).
-    """
-    path = ws / HEARTBEAT_FILE
-    if not path.exists():
-        return ("STALE", "no runs/.heartbeat.json — monitoring never registered")
+    Returns (alive|STALE, detail). The legacy runs/.heartbeat.json read
+    is retired here (stage-2 removes the file face)."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        last_str = data.get("last_tick_ts", "")
-        last = datetime.datetime.fromisoformat(last_str.replace("Z", "+00:00"))
-    except Exception as exc:
-        return ("STALE", f".heartbeat.json unreadable ({exc}) — re-register (--heartbeat-on)")
-    age = _utc_now_dt() - last
-    if age > datetime.timedelta(minutes=HEARTBEAT_MAX_MIN):
-        return ("STALE", f"last tick {last_str} ({int(age.total_seconds() // 60)} min > {HEARTBEAT_MAX_MIN})")
-    return ("alive", f"last tick {last_str}")
+        import event_loop
+        if event_loop.armed(ws):
+            return ("alive", "event loop armed (live listener + refs non-empty)")
+        return ("STALE", "event loop UNARMED — register: event_loop.py <ws> "
+                         "register --session <id>")
+    except Exception as exc:  # noqa: BLE001 — a monitor probe never crashes the turn
+        return ("STALE", f"event-loop probe unavailable ({exc}) — register: "
+                         "event_loop.py <ws> register --session <id>")
 
 
 def loop_reconcile(ws: Path) -> dict:
@@ -215,9 +213,9 @@ def decide_next(hb: str, health: dict, help_reqs: list[str], stuck: list[str],
                 gone: list[str], active_workers: int) -> str:
     """M5.4 L418 mechanical next-step inference (priority: heartbeat → health → help → stuck → gone → idle)."""
     if hb == "STALE":
-        return "re-register heartbeat: python hook_activation.py <ws> --heartbeat-on"
+        return "register the event-loop listener: python event_loop.py <ws> register --session <id>"
     if health["verdict"] == "SPINNING":
-        return health["detail"] or "STOP dispatching — spinning (see convergence_health)"
+        return health["detail"] or "dispatch only the remedy from convergence_health — spinning"
     if health["verdict"] == "STALLED":
         return health["detail"] or "diagnose before dispatching — stalled (see convergence_health)"
     if help_reqs:
@@ -274,8 +272,22 @@ def env_drift_watch(ws: Path) -> dict:
     return {"status": "OK", "drifted": [], "detail": "env fresh and passing"}
 
 
+def consume_monitor_events(ws: Path) -> list[dict]:
+    """The monitor as an EVENT CONSUMER (the wake topology): pending
+    monitor.* events are consumed here (marked consumed_by) and ride the
+    tick output — the declared consumption face for the monitor.*
+    taxonomy kinds. Fail-open: a broken registry degrades to an empty
+    list."""
+    try:
+        import event_loop
+        return event_loop.consume(ws, kinds="monitor.")
+    except Exception:  # noqa: BLE001 — a probe never crashes the monitor
+        return []
+
+
 def tick(ws: Path) -> dict:
-    """M5.4 L410-420: heartbeat → loop_reconcile → help/stuck/health → next → TickOutput."""
+    """The loop turn face: loop-armed liveness → loop_reconcile →
+    help/stuck/health → the monitor.* event consumption → next."""
     hb, hb_detail = heartbeat_check(ws)
     ls = loop_reconcile(ws)
     state = ls["state"]
@@ -284,12 +296,14 @@ def tick(ws: Path) -> dict:
     stuck = stuck_watch(ws)
     health = health_check(ws)
     gone = ls["gone_events"]
+    monitor_events = consume_monitor_events(ws)
     return {
         "ts": utc_now(),
         "heartbeat": hb,
         "active_workers": active_workers,
         "stale_agents": state.get("stale") or [],
         "gone_events": gone,
+        "monitor_events": monitor_events,
         "help_requests": help_reqs,
         "stuck": stuck,
         "health": health["verdict"],

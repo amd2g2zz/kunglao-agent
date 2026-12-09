@@ -76,17 +76,13 @@ class TestRegistrationTables:
         assert "workguard_gate" in hook_activation.ALL_HOOKS
 
     def test_subset_skip_tables_account_for_new_files(self):
-        """hooks_selfcheck + external_kicker pin their file sets to the
-        registry via derive_hook_subset — a registry growth without a
-        conscious table update raises at import. Both skip tables must
-        cover the five new files (deployment gates restored by the full
-        wire-up, not the dead-session bootstrap chain)."""
+        """hooks_selfcheck pins its file set to the registry via
+        derive_hook_subset — a registry growth without a conscious table
+        update raises at import. The skip table must cover the five new
+        files (deployment gates restored by the full wire-up)."""
         import hooks_selfcheck
         for f in NEW_HOOK_FILES:
             assert f in hooks_selfcheck._KONG_SKIP_FILES, f
-        import external_kicker
-        for f in NEW_HOOK_FILES:
-            assert f in external_kicker._KICKER_SKIP_FILES, f
 
     def test_register_hooks_writes_all_four_events(self, tmp_path):
         ws = _mk_ws(tmp_path)
@@ -177,7 +173,7 @@ class TestKernelRoundClosure462:
     def test_round_closure_composes_and_versions_the_strategy(
             self, tmp_path, capsys):
         import round_closure
-        import rollout_ledger as rl
+        from rlvr import ledger as rl
         import yaml
         ws = _mk_ws(tmp_path)
         for rid in ("task/k1", "task/k2"):

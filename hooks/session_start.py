@@ -101,8 +101,8 @@ def main_with_payload(payload: dict) -> int:
         renew(ws)
         print("[session_start] renewed TTL")
 
-        import heartbeat_loop_prompt
-        print(heartbeat_loop_prompt.constitution(str(ws)))
+        from convergence_check import constitution
+        print(constitution(str(ws)))
 
         try:
             import strategy_sections

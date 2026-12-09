@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TDD RED — tests for the hooks lib_kunglao.py drift detection + external_kicker.should_kick (#43).
+"""TDD RED — tests for the hooks lib_kunglao.py drift detection + event_loop.loop_stalled (the absorbed #43 face).
 
 Drift = alive-but-stuck: heartbeat fresh + ledger writing + zero state
 progress. Time-based dead-session detection (external_kicker.session_is_dead)
@@ -38,7 +38,7 @@ signature_rotation = _lib.signature_rotation
 workers_progressing = _lib.workers_progressing
 
 sys.path.insert(0, str(SCRIPTS))
-from external_kicker import should_kick, tick  # noqa: E402
+from event_loop import loop_stalled as should_kick  # noqa: E402 (the absorbed face)
 
 def ts(minutes_ago: int = 0) -> str:
     # #375: compute AT CALL TIME — ledger `ts` is excluded from signatures
@@ -277,78 +277,17 @@ def read_receipt(ws: Path) -> dict | None:
     return json.loads(p.read_text(encoding="utf-8"))
 
 
-def test_tick_fresh_heartbeat_drift_kicks(ws, capsys):
-    """Controlled reproduction: 6 frozen rows + fresh heartbeat -> drift receipt."""
+
+
+
+def test_stall_worker_exempt_face(ws):
+    """The absorbed staleness face keeps its worker exemption: 6 frozen
+    rows but a worker just moved -> loop_stalled is False (never kick a
+    session whose workers move)."""
     write_ledger(ws, [row() for _ in range(6)])
-    write_heartbeat(ws)
-    assert should_kick(ws) is True  # the predicate sees the drift
-    rc = tick(ws, dry_run=True)
-    assert rc == 0
-    receipt = read_receipt(ws)
-    assert receipt is not None
-    assert receipt["reason"] == "drift"
-    assert (ws / "runs" / ".kicker-prompt.txt").exists()
-    out = capsys.readouterr().out
-    assert "DRIFT-KICK" in out
-
-
-def test_tick_fresh_heartbeat_no_drift_skips(ws):
-    """No ledger -> rotation 0 -> the alive-skip is preserved."""
-    write_heartbeat(ws)
-    rc = tick(ws, dry_run=True)
-    assert rc == 0
-    assert read_receipt(ws) is None
-
-
-def test_tick_fresh_heartbeat_below_escalation_skips(ws):
-    """5 frozen rows < DRIFT_ESCALATE_ROWS -> cure window, no kick."""
-    write_ledger(ws, [row() for _ in range(5)])
-    write_heartbeat(ws)
-    rc = tick(ws, dry_run=True)
-    assert rc == 0
-    assert read_receipt(ws) is None
-
-
-def test_tick_fresh_heartbeat_progressing_worker_skips(ws):
-    """Fresh-worker race: 6 frozen rows but a worker just moved -> no kick."""
-    write_ledger(ws, [row() for _ in range(6)])
-    write_heartbeat(ws)
     write_worker_status(ws, minutes_ago=5)
-    rc = tick(ws, dry_run=True)
-    assert rc == 0
-    assert read_receipt(ws) is None
+    assert should_kick(ws) is False
 
 
-def test_tick_drift_repeated_ticks_deterministic(ws):
-    """Repeated dry-run ticks: lock released each round, both produce drift receipts."""
-    write_ledger(ws, [row() for _ in range(6)])
-    write_heartbeat(ws)
-    rc1 = tick(ws, dry_run=True)
-    rc2 = tick(ws, dry_run=True)
-    assert rc1 == 0
-    assert rc2 == 0
-    receipt = read_receipt(ws)
-    assert receipt is not None
-    assert receipt["reason"] == "drift"
 
 
-def test_tick_stale_session_receipt_unchanged(ws):
-    """Regression: dead session (no heartbeat) -> stale receipt, no reason key."""
-    write_ledger(ws, [row() for _ in range(6)])
-    rc = tick(ws, dry_run=True)
-    assert rc == 0
-    receipt = read_receipt(ws)
-    assert receipt is not None
-    assert set(receipt) == {"kick_ts", "prompt_file", "pid"}
-    assert "reason" not in receipt
-
-
-def test_tick_lock_held_skips_before_drift(ws):
-    """Regression: a fresh .kicker.lock skips BEFORE any drift evaluation."""
-    write_ledger(ws, [row() for _ in range(6)])
-    write_heartbeat(ws)
-    lock = ws / "runs" / ".kicker.lock"
-    lock.write_text(f"1 {ts()}\n", encoding="utf-8")  # mtime = now -> fresh
-    rc = tick(ws, dry_run=True)
-    assert rc == 0
-    assert read_receipt(ws) is None

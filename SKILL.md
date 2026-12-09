@@ -89,10 +89,12 @@ kunglao-agent subcommands:
 
   CLI face (console scripts — `uv sync` in the repo root installs them;
   the router answers `kunglao --help`):
-    kunglao <sub>    decide | tick | verify | record | health | resume |
-                     check-stale | upgrade | analysis
+    kunglao <sub>    decide | verify | record | health | resume |
+                     check-stale | upgrade | analysis | seal
     standalone       kunglao-init / kunglao-verify / kunglao-upgrade
-                     heartbeat-tick / convergence-check
+                     convergence-check
+    event loop       uv run python <SKILL_DIR>/scripts/event_loop.py <ws>
+                     register | emit | armed | listen
 
 Next steps:
   uninitialized workspace → /kunglao-agent:init

@@ -22,7 +22,6 @@ from worker_budget_core import (  # noqa: F401 — broad re-export surface:
     TOOL_ERRORS_FILE, GENERIC_WORK_AGENT, _SKILL_ROOT,
     _ratio_rank, _EvidenceView, _PRIORITY_AVAILABLE,
     _action_tier,  # #680: action_tier single-sourced from priority_ratio
-    _load_specialist_table, _recommend_agent_type, _AGENTTYPE_AVAILABLE,
     _tep, TOOL_ERROR_POLICY_LOADED, _ha_link, _klog,
     _load_yaml, _run_py, _format_worker, _parse_worker_line,
     read_active_workers, _replace_segment, _atomic_write,
@@ -662,8 +661,8 @@ def check_tier_consistency(reg_path: Path, claim_id: str | None,
     climb (self-deadlock).
 
     Mismatch REJECTs with the correct value in the guidance. A recorded
-    deviation (`agent-reasoning:` prefix — same discipline as the #310
-    agenttype / #496 top-1 faces) passes with a stderr note. Uncheckable
+    deviation (`agent-reasoning:` prefix — same discipline as the #496
+    top-1 face) passes with a stderr note. Uncheckable
     shapes allow: no claim id, claim not in register (fresh claim), or the
     priority_ratio import unavailable (partial deploy — same posture as
     check_priority's _PRIORITY_AVAILABLE skip).
@@ -769,10 +768,11 @@ def check_no_self_cap(description: str, task_spec_path: Path) -> tuple[bool, str
 #   - the FIRST dispatch of a claim is plan-free (nothing to satisfy at
 #     dispatch time — a ghostwritten plan neither satisfies nor blocks it);
 #   - plan-first gates the worker's EXECUTION LOOP instead: a RE-dispatch
-#     (the claim already has a prior approved dispatch in its approval-point
-#     anchor log) requires the plan reference — the worker-authored plan on
-#     disk (content + provenance, #57 gate 3 below) or the plan path in the
-#     dispatch prompt (reserved for re-dispatch continuity).
+#     (a prior dispatch actually EXECUTED — approval anchor plus the
+#     step/transition evidence) requires the plan reference — the
+#     worker-authored plan on disk (content + provenance, #57 gate 3
+#     below) or the plan path in the dispatch prompt (reserved for
+#     re-dispatch continuity).
 
 # #294: the plan-first gate (#239) only checked file EXISTENCE — an empty-shell
 # template (goal:/preflight:/steps:/fallback: with every field bare, no content)
@@ -836,16 +836,18 @@ def check_worker_plan(paths: dict, cid: str | None, prompt: str = '') -> tuple[b
     """Issue #239 (contract v2, owner ruling) + #57 gate 3: dispatch carries
     intent, NOT a plan — planning is the worker's first act of execution.
 
-    FIRST dispatch of the claim (no prior approved dispatch recorded in the
-    claim's approval-point anchor log `runs/.dispatch-anchor-<KEY>.jsonl`):
-    PASSES without any pre-existing plan. The gate does not inspect plan
-    files at all on the first dispatch — an orchestrator-ghostwritten plan
-    neither satisfies nor blocks it. The worker's first sanctioned write is
-    its own plan (kunglao-worker.md golden rule #3), carrying its dispatch
-    anchor as provenance.
+    FIRST dispatch of the claim (no prior dispatch has EXECUTED — the
+    approval-point anchor log `runs/.dispatch-anchor-<KEY>.jsonl` alone is
+    approval evidence, not execution): PASSES without any pre-existing
+    plan. The gate does not inspect plan files at all on the first
+    dispatch — an orchestrator-ghostwritten plan neither satisfies nor
+    blocks it. The worker's first sanctioned write is its own plan
+    (kunglao-worker.md golden rule #3), carrying its dispatch anchor as
+    provenance.
 
-    RE-dispatch (>=1 prior approved dispatch for the claim — execution beyond
-    the planning round): requires the plan reference for THAT claim:
+    RE-dispatch (>=1 prior EXECUTED dispatch for the claim — execution
+    beyond the planning round): requires the plan reference for THAT
+    claim:
       - the on-disk `runs/plan-C<NN>*.md` WITH CONTENT (real-world naming is
         plan-c005.md, claim only, no suffix) and worker-session provenance
         (#57 gate 3 plan_author_violation — a plan authored outside the
@@ -864,10 +866,12 @@ def check_worker_plan(paths: dict, cid: str | None, prompt: str = '') -> tuple[b
     (a gate_error:plan_read warn). The pre-#427 fail-open 'content not
     verified' pass is gone.
 
-    First-dispatch vs re-dispatch is decided ONLY from the approval-point
-    anchor log (what stamp_dispatch_anchor wrote for PRIOR dispatches): the
-    current dispatch's own KUNGLAO_DISPATCH_CONTEXT / context-file nonce is
-    composed pre-dispatch and must never count as a prior dispatch.
+    First-dispatch vs re-dispatch is decided from the approval-point
+    anchor log (what stamp_dispatch_anchor wrote for PRIOR dispatches)
+    AND the execution evidence (a claim-attributed step row or a settled
+    DISPATCH transition row): the current dispatch's own
+    KUNGLAO_DISPATCH_CONTEXT / context-file nonce is composed
+    pre-dispatch and must never count as a prior dispatch.
 
     Returns (ok, reason). ok=False means REJECT the dispatch.
     """
@@ -877,15 +881,18 @@ def check_worker_plan(paths: dict, cid: str | None, prompt: str = '') -> tuple[b
     if not ws:
         return (True, '')  # FAIL_OPEN — mirrors check_workers_lt_3
     key = cid.replace('-', '')  # C-001 -> C001 (claim key inside plan names)
-    # #239 v2: prior approved dispatches ONLY — the approval-point log.
-    if not _anchor_log_ts_list(Path(ws), key):
-        return (True, (f'first dispatch of {cid}: no pre-existing plan '
-                       f'required (dispatch carries intent, not a plan — '
-                       f'planning is the worker\'s first act of execution; '
-                       f'the worker\'s first sanctioned write is '
-                       f'runs/plan-{key}*.md with its dispatch-anchor '
-                       f'provenance line; the plan is required from the '
-                       f'NEXT dispatch on)'))
+    # #239 v2: re-dispatch = a prior dispatch that actually EXECUTED —
+    # the approval anchor alone is not execution (the audit's repeated
+    # approvals with dispatched_ids empty armed this gate on nothing).
+    if not _anchor_log_ts_list(Path(ws), key) \
+            or not _execution_evidence(Path(ws), cid):
+        return (True, (f'first dispatch of {cid} (no prior dispatch has '
+                       f'executed): no pre-existing plan required (dispatch '
+                       f'carries intent, not a plan — planning is the '
+                       f'worker\'s first act of execution; the worker\'s '
+                       f'first sanctioned write is runs/plan-{key}*.md with '
+                       f'its dispatch-anchor provenance line; the plan is '
+                       f'required from the NEXT dispatch on)'))
     # plan discovery: the #239 plan-naming contract, single source (#241).
     from claim_granularity import plan_file
     plan_path = plan_file(ws, cid)
@@ -970,8 +977,9 @@ def check_worker_plan(paths: dict, cid: str | None, prompt: str = '') -> tuple[b
 # pure predicate (granularity_defects) and the split mint
 # (mint_split_claims); this face arms it at the plan-check point of the
 # execution loop — post-#239, on the FIRST dispatch the worker has authored
-# no plan yet, so the gate arms on the approval-point log exactly like the
-# plan-first gate and fires from the NEXT dispatch on.
+# no plan yet, so the gate arms on the approval-point log PLUS the
+# execution evidence (exactly like the plan-first gate) and fires from the
+# NEXT dispatch on.
 
 
 def check_claim_granularity(paths: dict, cid: str | None,
@@ -980,8 +988,9 @@ def check_claim_granularity(paths: dict, cid: str | None,
     gate at the plan-check point of the execution loop.
 
     Post-#239 contract: planning is the worker's first act. On the FIRST
-    dispatch (no prior approved dispatch in the approval-point anchor log)
-    the worker has authored no plan yet and the gate is NOT armed — the
+    dispatch (no prior dispatch has executed — an approval anchor plus a
+    claim-attributed step/transition row is the arming evidence) the
+    worker has authored no plan yet and the gate is NOT armed — the
     same arming discipline as check_worker_plan. From the NEXT dispatch on,
     the worker-authored plan is READ:
       - step count > GRANULARITY_MAX_STEPS (8) -> monolithic; padded or
@@ -996,8 +1005,10 @@ def check_claim_granularity(paths: dict, cid: str | None,
 
     FAIL_OPEN: no claim, no workspace, no plan to inspect (the plan-first
     gate owns the no-plan rejection — one rejection per gate family),
-    unreadable plan. Arming: the approval-point anchor log ONLY (the
-    current dispatch's own context nonce never counts as a prior dispatch).
+    unreadable plan. Arming: the approval-point anchor log PLUS the
+    execution evidence — a claim-attributed step row or a settled
+    DISPATCH transition row (the current dispatch's own context nonce
+    never counts as a prior dispatch).
 
     Returns (ok, reason). ok=False means REJECT the dispatch.
     """
@@ -1007,14 +1018,17 @@ def check_claim_granularity(paths: dict, cid: str | None,
     if not ws:
         return (True, '')  # FAIL_OPEN — mirrors check_worker_plan
     key = cid.replace('-', '')
-    # arming: prior approved dispatches ONLY — the approval-point log
-    # (identical discipline to check_worker_plan's plan-first arming).
-    if not _anchor_log_ts_list(Path(ws), key):
-        return (True, (f'first dispatch of {cid}: granularity gate not '
-                       f'armed (post-#239 the worker has authored no plan '
-                       f'yet — planning is the worker\'s first act; the '
-                       f'gate fires on the plan the worker authored, from '
-                       f'the NEXT dispatch on)'))
+    # arming: a prior dispatch that actually EXECUTED — approval anchor
+    # plus step/transition evidence (identical discipline to
+    # check_worker_plan's plan-first arming).
+    if not _anchor_log_ts_list(Path(ws), key) \
+            or not _execution_evidence(Path(ws), cid):
+        return (True, (f'first dispatch of {cid} (no prior dispatch has '
+                       f'executed): granularity gate not armed (post-#239 '
+                       f'the worker has authored no plan yet — planning is '
+                       f'the worker\'s first act; the gate fires on the '
+                       f'plan the worker authored, from the NEXT dispatch '
+                       f'on)'))
     from claim_granularity import (GRANULARITY_MAX_STEPS, granularity_defects,
                                    plan_file, read_plan, split_guidance)
     plan_path = plan_file(ws, cid)
@@ -1151,6 +1165,62 @@ def _anchor_log_ts_list(ws: Path, key: str) -> list[str]:
         except OSError as exc:
             warn("_anchor_log_ts_list", f"{type(exc).__name__}: {exc}")
     return out
+
+
+#: process-local memo for _execution_evidence — the plan and granularity
+#: gates ask the same question in one dispatch, and the consolidated
+#: experience scan is linear in the append-only file. Keyed by the
+#: ledger's identity so an appended row invalidates it.
+_EXEC_CACHE: dict = {}
+
+
+def _execution_evidence(ws: Path, cid: str) -> bool:
+    """Did a prior DISPATCH of this claim actually EXECUTE?
+
+    The approval anchor proves a dispatch was APPROVED — not that the
+    worker ever ran. The live audit caught the loop approving dispatch
+    after dispatch (anchor rows growing) while ``dispatched_ids`` stayed
+    empty, so the plan gates armed against evidence of nothing.
+
+    Evidence: a claim-attributed completion-grain step row (the graduated
+    ``read_step_grains`` seam) or a SETTLED DISPATCH transition row —
+    other action types (verify / settle / prediction-settle) are not
+    dispatches and must not arm this gate. Unreadable ledgers fail OPEN
+    to False: the gate keeps its pre-arming (planning-round) posture
+    rather than blocking a dispatch on a broken read."""
+    ws = Path(ws)
+    ledger = ws / "runs" / "experience.jsonl"
+    try:
+        st = ledger.stat()
+        sig = (str(ws), cid, st.st_mtime_ns, st.st_size)
+    except OSError:
+        sig = (str(ws), cid, 0, 0)
+    if sig in _EXEC_CACHE:
+        return _EXEC_CACHE[sig]
+    result = _scan_execution_evidence(ws, cid)
+    _EXEC_CACHE[sig] = result
+    return result
+
+
+def _scan_execution_evidence(ws: Path, cid: str) -> bool:
+    try:
+        from rlvr import step_ledger as _sl
+        if any(str(r.get('claim_ref') or '') == cid
+               for r in _sl.read_step_grains(ws)):
+            return True
+    except Exception as exc:  # noqa: BLE001 — telemetry, never the verdict
+        warn("_execution_evidence", f"step ledger unreadable: {exc}")
+        return False
+    try:
+        from rlvr import incremental_reward as _ir
+        return any(
+            str(r.get('action_type') or 'dispatch') == 'dispatch'
+            and (str(r.get('dispatch_id') or '') == cid
+                 or str(r.get('claim_ref') or '') == cid)
+            for r in _ir.read_transitions(ws))
+    except Exception as exc:  # noqa: BLE001 — telemetry, never the verdict
+        warn("_execution_evidence", f"transition ledger unreadable: {exc}")
+        return False
 
 
 def _dispatch_anchor_issued(ws: Path, key: str, prompt: str = '') -> list[str]:
@@ -1820,7 +1890,9 @@ def check_tool_search_citation(paths: dict, cid: str | None,
     (`tool-search: <keywords> -> <hit|none>`); a bare marker is NOT a
     citation (#630 anti-self-attestation shape).
 
-    Arming + fail-open mirror check_claim_granularity: first dispatch passes
+    Arming + fail-open mirror check_claim_granularity's approval-anchor
+    leg (the execution-evidence tightening applied to the plan and
+    granularity gates is not applied here): first dispatch passes
     (the worker has authored no plan yet); no-plan passes (the plan-first
     gate owns that rejection — one rejection per gate family); unreadable
     plan passes. Returns (ok, reason). ok=False REJECTs the dispatch.
@@ -1932,123 +2004,6 @@ def record_tool_search_citations(paths: dict, cid: str | None,
     except Exception as exc:  # noqa: BLE001 — observability never blocks
         warn("record_tool_search_citations", f"{type(exc).__name__}: {exc}")
         return 0
-
-
-# ---------- issue #310: agenttype gate (specialist-first as a MECHANICAL check) ----------
-# Behavior #2 "specialist-first" was an orchestrator soft constraint: a
-# kunglao-worker could silently take a ghidra-type claim (route_capability has
-# a specialist recommendation for it) and complete it with the full tool rack
-# — no failure signal, the specialist's dedicated prompt/strategy/evidence
-# format diluted. Same anti-spoof shape as devreason (v1.9.24): dispatch agent
-# type != route recommendation -> REJECT unless the prompt records
-# `agent-reasoning:`; deviation-with-reasoning passes and is logged. No
-# specialist fits -> silent (kunglao-worker allowed). Role agents
-# (kunglao-redteam / kunglao-init-worker) are dispatched by protocol position,
-# not claim routing -> silent. FAIL_OPEN whenever the router/register/table is
-# unavailable — a broken gate must not block dispatch.
-
-_FEATURE_PROBE_RELS = ('runs/feature-probe.json', 'evidence/feature-probe.json')
-_DIE_LANGUAGE_MARKERS = ('go', 'rust', 'c++', '.net', 'c#', 'delphi')
-
-
-def _scan_die_language_values(data: dict) -> str | None:
-    """DIE JSON shape detects[].values[].name — first known language token."""
-    detects = data.get('detects')
-    if not isinstance(detects, list):
-        return None
-    for det in detects:
-        if not isinstance(det, dict):
-            continue
-        for v in det.get('values') or []:
-            if not isinstance(v, dict):
-                continue
-            name = str(v.get('name') or '').lower()
-            for marker in _DIE_LANGUAGE_MARKERS:
-                if marker in name:
-                    return marker
-    return None
-
-
-def _load_workspace_features(ws) -> dict:
-    """#310: sample features for the router — a captured feature_probe JSON
-    (runs/ or evidence/feature-probe.json) or the language field of
-    evidence/die.json. {} when absent/unreadable (routing falls back to claim
-    intent alone; never raises)."""
-    if not ws:
-        return {}
-    ws = Path(ws)
-    for rel in _FEATURE_PROBE_RELS:
-        p = ws / rel
-        if p.is_file():
-            try:
-                data = json.loads(p.read_text(encoding='utf-8'))
-            except (OSError, ValueError):
-                continue
-            if isinstance(data, dict):
-                return data
-    die = ws / 'evidence' / 'die.json'
-    if not die.is_file():
-        return {}
-    try:
-        data = json.loads(die.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    lang = data.get('language')
-    if not lang:
-        detect = data.get('detect')
-        if isinstance(detect, dict):
-            lang = detect.get('language')
-    if not lang:
-        lang = _scan_die_language_values(data)
-    return {'language': lang} if lang else {}
-
-
-def check_agent_type(paths: dict, cid: str, prompt: str,
-                     agent_name: str) -> tuple[bool, str]:
-    """Issue #310: dispatch agent type vs route_capability recommendation.
-
-    Returns (ok, reason). ok=False means REJECT the dispatch — the claim's
-    task domain (statement) x sample features recommend a specialist agent
-    that the dispatched agent is not, and the prompt records no
-    `agent-reasoning:` deviation.
-    """
-    if not cid or not agent_name:
-        return (True, 'no claim id or no agent name - agenttype skipped')
-    if not _AGENTTYPE_AVAILABLE:
-        return (True, 'route_capability unavailable - agenttype skipped')
-    specialists = _load_specialist_table()
-    if not specialists:
-        return (True, 'no specialist table - agenttype skipped')
-    specialist_names = {s['name'] for s in specialists}
-    if agent_name not in specialist_names and agent_name != GENERIC_WORK_AGENT:
-        return (True, f'{agent_name} is a role agent - claim routing not applied')
-    register = paths.get('register')
-    if not register:
-        return (True, 'no register path - agenttype skipped')
-    claim = read_claim(Path(register), cid)
-    if not claim or not claim.get('statement'):
-        return (True, f'claim {cid} not in register - agenttype skipped')
-    features = _load_workspace_features(paths.get('workspace'))
-    rec, _rationale = _recommend_agent_type(
-        features, claim.get('statement', ''), specialists)
-    if rec is None:
-        return (True, 'no specialist fits - kunglao-worker allowed')
-    if agent_name == rec:
-        return (True, f'agent_type matches recommended specialist {rec}')
-    if 'agent-reasoning:' in (prompt or '').lower():
-        print(f'AGENTTYPE (deviation recorded): {agent_name} dispatched for '
-              f'claim {cid}; route_capability recommends {rec} '
-              f'(agent-reasoning present)', file=sys.stderr)
-        return (True, f'deviation from {rec} recorded via agent-reasoning')
-    return (False, (
-        f'specialist-first violation (#310): route_capability recommends '
-        f'{rec} for claim {cid} but the dispatch sends {agent_name}. Add '
-        f'`agent-reasoning: <why {agent_name} instead of {rec}>` to the '
-        f'dispatch prompt, or dispatch {rec} - the deviation must be '
-        f'recorded, not silently mixed.'
-    ))
 
 
 # ---------- issue #270: REJECT guidance via hookSpecificOutput.additionalContext ----------
@@ -2284,9 +2239,9 @@ def _window_consumption(ws: Path, since: float, claim_id: str | None,
     ``tc_rows=None`` (the battery path: no lawful supplier in the hook
     call chain) keeps tc-sourced calls at 0 — the documented
     unattributed-unavailable posture, exactly like the unattributable
-    cost_events source — and the wall dimension stays the primary kill.
-    runs/cost_events.jsonl carries no worker identity
-    ({"ts","amount","source"}) — it is UNATTRIBUTABLE and is EXCLUDED
+    legacy cost source — and the wall dimension stays the primary kill.
+    The historical cost rows carry no worker identity
+    ({"ts","amount","source"}) — they are UNATTRIBUTABLE and are EXCLUDED
     from per-worker accounting: workspace-wide spend is never silently
     charged to every worker. The envelope's usd dimension fires only
     when a worker-attributed spend source exists (today: none); the

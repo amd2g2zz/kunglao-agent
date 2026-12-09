@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kunglao-agent"
-version = "0.1.6-rc3"
+version = "0.1.6-rc5"
 description = "Convergence-driven reverse-engineering orchestrator — Claude Code skill (issue #80 release contract)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -31,6 +31,8 @@ dependencies = [
     "pillow>=10",
     "claude-agent-sdk>=0.2.174",
     "pandas>=2.3.3",
+    "pydantic>=2.11",  # the credit-key contract models (rlvr.credit_keys;
+    # already in the lock via the agent SDK — now declared directly)
 ]
 
 # Console scripts (issue #416): the `kunglao` CLI family was previously only
@@ -45,7 +47,6 @@ kunglao = "kunglao_agent_cli.kunglao_cli:main"
 kunglao-init = "kunglao_agent_cli.kunglao_init_cli:main"
 kunglao-verify = "kunglao_agent_cli.kunglao_verify_cli:main"
 kunglao-upgrade = "kunglao_agent_cli.kunglao_upgrade_cli:main"
-heartbeat-tick = "kunglao_agent_cli.heartbeat_tick_cli:main"
 convergence-check = "kunglao_agent_cli.convergence_check_cli:main"
 
 # Dev tooling lives in a PEP 735 dependency group, NOT an optional extra:
@@ -117,8 +118,8 @@ max-complexity = 12
 "conftest.py" = ["E501"]
 "devkit/doc_sync.py" = ["C901"]
 "devkit/governance_binding.py" = ["C901"]
-"gc-harness/test_gc.py" = ["E501"]
-"gc-harness/worktree_gc.py" = ["C901"]
+"devkit/gc/test_gc.py" = ["E501"]
+"devkit/gc/worktree_gc.py" = ["C901"]
 "hooks/completion_gate.py" = ["C901"]
 "hooks/dispatch_gate.py" = ["C901", "E501"]
 "hooks/env_check_gate.py" = ["E501"]
@@ -166,8 +167,6 @@ max-complexity = 12
 # scripts/heartbeat.py (pinned detail strings + complexity) to
 # scripts/rlvr/liveness.py — the grandfather rides with the body.
 "scripts/rlvr/liveness.py" = ["C901", "E501"]
-"scripts/heartbeat_loop_prompt.py" = ["E501"]
-"scripts/heartbeat_tick.py" = ["C901", "E501"]
 "scripts/hook_activation.py" = ["C901", "E501"]
 "scripts/hook_exit_codes.py" = ["E501"]
 "scripts/hooks_selfcheck.py" = ["E501"]

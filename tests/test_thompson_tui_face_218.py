@@ -319,31 +319,6 @@ class TestSingleSourceRankFace:
         assert snap["rank"]["stale"] == face["rank"]["stale"] is False
         assert snap["rank_log"] == face["rank_log"]
 
-    def test_tick_report_carries_the_rank_face(self, tmp_path):
-        ws = _make_ws(tmp_path)
-        _touch_heartbeat(ws)
-        # a dispatchable claim: the tick's own rank pass then has a top action
-        (ws / "claim-register.yaml").write_text(
-            "claims:\n  - id: C-1\n    status: OPEN\n    statement: one\n",
-            encoding="utf-8")
-        _seed_rank_event(ws, ranked_order=("C-2",), scores={"C-2": 0.61},
-                         age_s=120)
-        _emit_settlement_event(ws)  # H1a: the rank face is event-gated
-        r = subprocess.run(
-            [sys.executable, str(SCRIPTS / "heartbeat_tick.py"), str(ws)],
-            capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=180)
-        out = ws / "runs" / ".heartbeat-tick.json"
-        assert out.exists(), (
-            f"tick must write the report; rc={r.returncode} "
-            f"stderr={r.stderr[-300:]}")
-        report = json.loads(out.read_text(encoding="utf-8"))
-        face = rank_face.face(ws)
-        assert report["rank"]["claim"] is not None
-        for key in ("claim", "score", "ts", "stale"):
-            assert report["rank"][key] == face["rank"][key]
-        assert report["rank_log"] == face["rank_log"]
-
 
 # ===========================================================================
 # 3. renderer — the rank chip is a pure view over the snapshot

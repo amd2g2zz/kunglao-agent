@@ -174,7 +174,7 @@ ENV_STATE_TTL_MINUTES = 30
 # the kicker's own dead-session bound, deliberately tighter.
 DEFAULT_STALE_MINUTES = 10
 
-# scripts/heartbeat_tick.py (#365): renewal-margin early warning — a tick
+# the renewal-margin early warning (the retired tick lineage): a tick
 # chain that is ALIVE but cadence-mismatched with the 30-min TTL renews
 # just before expiry (the one silent-gate case no other anomaly surfaces).
 # 10 min = a third of the TTL: enough lead time to act before the NEXT tick
@@ -185,7 +185,7 @@ RENEW_MARGIN_LOW_MINUTES = 10
 # Mission-ledger V_m sampling gate (#8)
 # ---------------------------------------------------------------------------
 
-# scripts/heartbeat_tick.py _mission_history_due: mission_ledger.value_m
+# the retired tick face delegated to mission_ledger.value_m
 # appends a V_m history point on EVERY call, and the tick's cockpit block
 # runs every pass — un-gated, the 5-min cadence spams
 # runs/mission_ledger.yaml and flattens d_slope (statusline slopes over the

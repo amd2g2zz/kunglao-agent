@@ -51,14 +51,13 @@ is the ONLY escape hatch, explicit opt-in with a stderr warning.
 
 Issue #410 (2026-08-17): hooks may live in EITHER project-level target —
 <workspace>/.claude/settings.json (the --wire-up deployment target) or the
-workspace-parent <workspace-parent>/.claude/settings.json (the external_kicker
 D2 dead-session-recovery read/write target). env_check accepts both; the
 target set derives from wire_up_settings.hook_deployment_targets (single
 source). --wire-up still writes the workspace-level file (#258).
 
 Issue #445 (2026-08-18): this module is THE canonical hook REGISTRATION
 entry (register_hooks / --wire-up). The pre-#445 layout had three
-independent writers (wire_up_settings.wire_up_settings, external_kicker.
+independent writers (wire_up_settings.wire_up_settings
 ensure_project_hooks, kunglao-init deploy_hooks), each hand-rolling entry
 construction and none self-checking — a write landing on a layer that does
 not fire failed silently (the T1 zombie class). Now: wire_up_settings's
@@ -343,23 +342,6 @@ def renew(workspace: Path, ttl_minutes: int = DEFAULT_TTL_MINUTES) -> dict:
     state["expires_at"] = (datetime.now(tz=timezone.utc) + timedelta(minutes=ttl_minutes)).isoformat(timespec="seconds").replace("+00:00", "Z")
     write_state(workspace, state)
     _emit_surface_incident(workspace)  # #810: renew face — same completeness guard
-    # heartbeat liveness = renew ticks (only if registered)
-    hb = workspace / "runs" / ".heartbeat.json"
-    if hb.exists():
-        try:
-            import json as _json
-            from heartbeat import append_tick, append_tick_log  # noqa: E402 (#754 shared writer)
-            hstate = _json.loads(hb.read_text(encoding="utf-8"))
-            # #754 E2: a renew IS a tick — appending keeps the continuous-tick
-            # history fed from the same place last_tick_ts is refreshed (cron
-            # ticks via heartbeat_tick step 6 and dispatch auto-renews alike).
-            hstate["last_tick_ts"] = utc_now()
-            hstate = append_tick(hstate)
-            hb.write_text(_json.dumps(hstate, indent=2), encoding="utf-8")
-            # #830: a renew tick lands in the durable sidecar as well.
-            append_tick_log(workspace, "renew")
-        except Exception as exc:
-            warn("renew_2", f"{type(exc).__name__}: {exc}")
     return state
 
 
@@ -466,8 +448,7 @@ DEPRECATED_ALIASES: tuple = ()
 DECLARED_SUBORDINATE_WRITERS = (
     # dead-session bootstrap subset, workspace-parent target — see
     # external_kicker.REGISTRATION_RELATION for the full contract.
-    "external_kicker.ensure_project_hooks",
-)
+    )
 
 
 class HookWiringSelfcheckError(RuntimeError):
@@ -476,11 +457,37 @@ class HookWiringSelfcheckError(RuntimeError):
     (fail-closed); the CLI maps it to exit 1, init to RC_HOOK_WIRING."""
 
 
-def _framework_project_root() -> Path | None:
-    """The nearest directory owning pyproject.toml, probing the executing
-    install root first (#6): hooks must run in an env carrying the
-    framework dependency set — never in a workspace (which ships no
-    project) and never in an ephemeral uv env."""
+def workspace_env_root(workspace: Path | None) -> Path | None:
+    """the workspace runtime project root, when deployed.
+
+    Returns ``<ws>/.claude`` iff the deploy step materialized the generated
+    env manifest there. This is THE runtime root of a self-contained
+    workspace: hook commands resolve ``uv run --project <ws>/.claude``.
+    ``None`` keeps the legacy resolution (framework install root).
+    """
+    if workspace is None:
+        return None
+    try:
+        cand = Path(workspace).resolve() / ".claude"
+    except (OSError, ValueError):
+        return None
+    return cand if (cand / "pyproject.toml").is_file() else None
+
+
+def _framework_project_root(workspace: Path | None = None) -> Path | None:
+    """The env project that serves the deployed code.
+
+    (owner ruling): in a deployed workspace the
+    WORKSPACE env project wins — ``<ws>/.claude/pyproject.toml`` is the
+    deployment unit, so an upgrade of one project can never mutate the
+    env another project runs. Without a workspace env (bare skill installs
+    / pre-existing workspaces) the historical resolution stands: the nearest
+    directory owning pyproject.toml, probing the executing install root
+    first, then this module's parents.
+    """
+    ws_env = workspace_env_root(workspace)
+    if ws_env is not None:
+        return ws_env
     candidates: list[Path] = []
     try:
         candidates.append(Path(canonical_install_root()))
@@ -518,7 +525,11 @@ def build_hook_entry(hook_dir: Path, hook_file: str,
     # workspace deployed copy (upgrade isolation #783 unchanged); only the
     # env project changed. The explicit `python` token is the invocation
     # standard's canonical form.
-    project_root = _framework_project_root()
+    # (owner ruling): the premise "a workspace ships no
+    # project" no longer holds — init/upgrade write <ws>/.claude/pyproject
+    # .toml, so the workspace IS the env project and wins over the global
+    # plugin cache. A workspace without the env keeps the fallback.
+    project_root = _framework_project_root(project)
     if project_root is None:
         # no framework project found (never expected in-tree): fall back to
         # the historical resolution rather than refusing to wire at all
@@ -701,7 +712,11 @@ def selfcheck_registration(target: Path, *, expected_files: Collection[str],
     # FRAMEWORK root (same resolution the writer uses) — the SCRIPT path
     # stays the deployed hooks dir. A workspace-project form is the
     # ephemeral-env trap this sweep removed.
-    framework = _framework_project_root()
+    # the ENV project follows the same resolution as the writer —
+    # the workspace env project in deploy mode, the framework root
+    # otherwise. Using the global root here would reject a correct
+    # workspace-rooted command (the checker must read the same truth).
+    framework = _framework_project_root(deployed_project)
     if deployed_project is not None:
         d = deployed_project.resolve() / ".claude" / "hooks"
     else:
@@ -730,7 +745,11 @@ def selfcheck_registration(target: Path, *, expected_files: Collection[str],
 def verify_install_references(workspace: Path,
                               active_root: Path | None = None) -> dict:
     """#752 D5 residual-scavenger verifier — does any framework carrier of
-    this workspace still reference an install OTHER than the executing one?
+    this workspace still reference an install OTHER than the active one?
+
+    The active root is the workspace's own project skill copy when it
+    carries one (the project copy is authoritative, and a same-name
+    global ref is a shadow), otherwise the executing install.
 
     Delegates the scan to install_reference.scan_workspace over the two
     carriers (.claude/settings.json, CLAUDE.md). Pure check: returns
@@ -743,12 +762,43 @@ def verify_install_references(workspace: Path,
     read-only so callers can gate on it without side effects.
     """
     import install_reference  # lazy: scripts/ sibling (#752 one-way dep)
-    root = Path(active_root) if active_root is not None \
-        else canonical_install_root()
-    stale = install_reference.scan_workspace(workspace, root)
+    # in a workspace that carries its own project skill copy, THAT
+    # copy is the active root — verification judges "outside the
+    # workspace" (same-name global refs are shadows), not the
+    # install-name predicate against the executing install.
+    outside_only = False
+    if active_root is not None:
+        root = Path(active_root)
+    else:
+        project_skill = (Path(workspace).resolve() / ".claude" / "skills"
+                         / "kunglao-agent")
+        if project_skill.is_dir():
+            root = project_skill
+            outside_only = True
+        else:
+            root = canonical_install_root()
+    stale = install_reference.scan_workspace(workspace, root,
+                                            outside_only=outside_only)
     total = sum(len(v) for v in stale.values())
-    return {"ok": total == 0, "active_root": str(root),
-            "stale": stale, "stale_total": total}
+    # a global plugin-cache / ~/.claude/skills reference in a
+    # workspace carrier is a SHADOW — the global tree would win at runtime
+    # over the project copy. Same-name installs are invisible to the stale
+    # scan above (name equality is the predicate), so this is a
+    # separate face, reported with remediation rather than silently
+    # coexisting (owner contract: project copy is authoritative).
+    shadow = install_reference.scan_global_shadow(workspace)
+    shadow_total = sum(len(v) for v in shadow.values())
+    remediation = None
+    if shadow_total:
+        remediation = (
+            "the project skill at <ws>/.claude/skills/kunglao-agent is "
+            "authoritative: disable/remove the global kunglao-agent skill "
+            "or plugin for this project (project settings), then re-run "
+            "`kunglao upgrade` to rewire the workspace carriers")
+    return {"ok": total == 0 and shadow_total == 0, "active_root": str(root),
+            "stale": stale, "stale_total": total,
+            "shadow": shadow, "shadow_total": shadow_total,
+            "remediation": remediation}
 
 
 def deploy_workspace_copy(ws: Path) -> dict:
@@ -770,21 +820,22 @@ def deploy_workspace_copy(ws: Path) -> dict:
     bytes, so a green-repo deploy and a refresh carrier always agree
     (design: deploy_manifest is the single digest authority)."""
     from deploy_manifest import (MANIFEST as _MF, build_entries as _build,
+                                 ensure_workspace_env as _ensure_env,
                                  write_carrier)
 
     if not _MF.is_file():
         raise RuntimeError(f"deployment manifest missing: {_MF}")
+    ws = ws.resolve()
     # issue 467 (manifest-vs-imports gate): refuse BEFORE any workspace
-    # mutation when the framework env project — the same root the hook
-    # commands resolve as their `uv run --project` target — does not
-    # declare the hard third-party imports of the tree being deployed.
-    # The mixed-drift shape (executing tree newer than the serving env)
-    # is exactly the stale-skill-package incident: code lands, manifest
-    # lags, every numpy-backed face dies per tick and fails open.
+    # mutation when the SOURCE env project — the tree the workspace env is
+    # generated from — does not declare the hard third-party imports of
+    # the tree being deployed. The gate now runs BEFORE the workspace
+    # env write, so a refused deploy leaves no half-materialized env
+    # behind (the earlier order wrote the env first).
     _env_root = _framework_project_root()
     if _env_root is None:
         warn("dep_surface_gate",
-             "framework env project unresolvable — import-coverage "
+             "source env project unresolvable — import-coverage "
              "unverified (proceeding; mirrors the hook-entry fallback)")
     else:
         import dep_surface_gate as _dsg
@@ -797,19 +848,46 @@ def deploy_workspace_copy(ws: Path) -> dict:
                 f"{m['needed_by'][0]})"
                 for m in _report["missing"])
             raise RuntimeError(
-                f"deployment refused: the framework env project "
+                f"deployment refused: the source env project "
                 f"{_env_root} does not declare: {_mods}. The deployed "
                 f"code cannot run under that env (every affected face "
                 f"would fail open per tick). Update the skill package "
                 f"at that root (git pull / plugin update), then re-run "
                 f"init/upgrade.")
+    # materialize the workspace runtime env AFTER the gate passes.
+    try:
+        env_file = _ensure_env(ws)
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(
+            f"deployment refused: the workspace env project "
+            f"<ws>/.claude/pyproject.toml could not be written "
+            f"({type(exc).__name__}: {exc})") from exc
+    # Belt-and-braces: the GENERATED env must itself cover the surface
+    # (a rendering bug must not slip a silently under-declared env past
+    # the source-tree gate).
+    import dep_surface_gate as _dsg_ws
+    _ws_report = _dsg_ws.check(
+        surface_root=Path(__file__).resolve().parent.parent,
+        env_root=ws / ".claude")
+    if not _ws_report["ok"]:
+        _mods = ", ".join(
+            f"{m['module']} (dist {m['dist']})"
+            for m in _ws_report["missing"])
+        raise RuntimeError(
+            f"deployment refused: the generated workspace env "
+            f"<ws>/.claude/pyproject.toml does not declare: {_mods}")
     import yaml as _yaml
     data = _yaml.safe_load(_MF.read_text(encoding="utf-8")) or {}
-    ws = ws.resolve()
+    # the source root is the MANIFEST's own tree, never this
+    # module's `__file__` — a relocated/co-installed hook_activation (the
+    # durable-install simulation, or a dev co-install) would otherwise
+    # resolve every src against a tree that does not carry the files and
+    # silently copy ZERO entries (fail-open deployment).
+    src_root = _MF.resolve().parent
     copied = skipped = 0
     touched: list[str] = []
     for e in data.get("files") or []:
-        src = Path(__file__).resolve().parent.parent / str(e["src"])
+        src = src_root / str(e["src"])
         dst = ws / str(e["dest"])
         if not src.is_file():
             continue
@@ -825,6 +903,7 @@ def deploy_workspace_copy(ws: Path) -> dict:
     return {"copied": copied, "skipped": skipped,
             "entries": len(data.get("files") or []),
             "touched": touched, "digest": carrier["deployed_digest"],
+            "env": str(env_file),
             "carrier": carrier}
 
 
@@ -1016,35 +1095,47 @@ def register_hooks_deployed(ws: Path) -> int:
 
     hooks = existing.setdefault("hooks", {})
 
-    def _basename_used(event: str, matcher: str, hf: str) -> bool:
-        for e in hooks.get(event) or []:
-            if matcher and e.get("matcher") != matcher:
+    def _upsert(event: str, matcher: str, hf: str) -> bool:
+        """Insert the canonical entry, replacing any same-basename entry.
+
+        the previous basename-only presence check kept a stale
+        command root forever — a workspace wired to the global plugin
+        cache read as "already registered" and was never rewired. The
+        SHAPE is the writer's contract; presence of a basename is not.
+        Returns True when the canonical command was not already present.
+        """
+        canonical = build_hook_entry(hooks_dir, hf, matcher or None,
+                                     project=ws)
+        command = canonical["hooks"][0]["command"]
+        present = False
+        kept: list = []
+        for entry in hooks.get(event) or []:
+            if matcher and entry.get("matcher") != matcher:
+                kept.append(entry)
                 continue
-            for h in e.get("hooks", []):
+            hooks_left = []
+            for h in entry.get("hooks", []):
                 cmd = str(h.get("command", "")).replace("\\", "/")
                 if cmd.rsplit("/", 1)[-1] == hf:
-                    return True
-        return False
+                    present = present or cmd == command
+                    continue        # drop stale/legacy — re-added canonical
+                hooks_left.append(h)
+            if hooks_left:
+                kept.append({**entry, "hooks": hooks_left})
+        kept.append(canonical)
+        hooks[event] = kept
+        return not present
 
     added = 0
     for event, matcher, hf in _DEPLOYED_WIRING:
-        if _basename_used(event, matcher, hf):
-            continue
-        bucket = hooks.get(event) or []
-        bucket.append(build_hook_entry(hooks_dir, hf, matcher or None,
-                                       project=ws))
-        hooks[event] = bucket
-        added += 1
+        if _upsert(event, matcher, hf):
+            added += 1
 
     # #618: heartbeat_touch rides a second slot — Stop. The session's last
     # beat per turn must land even when no Bash tool ran (pure Read/Grep
     # analysis stretches would otherwise leave the durable sidecar cold).
     # Mirrors worker_budget's double-registration shape.
-    hb = "heartbeat_touch.py"
-    if not _basename_used("Stop", "", hb):
-        stop_bucket = hooks.get("Stop") or []
-        stop_bucket.append(build_hook_entry(hooks_dir, hb, None, project=ws))
-        hooks["Stop"] = stop_bucket
+    if _upsert("Stop", "", "heartbeat_touch.py"):
         added += 1
 
     settings_path.write_text(
@@ -1226,6 +1317,12 @@ def register_hooks(workspace: Path | None = None,
     count += added
     pre, added = _ensure(pre, "Bash", "evidence_pin_guard.py")
     count += added
+    # #1138: the Skill cue gate — a learned skill's invocation is refused
+    # when its executable cue fails or cannot be evaluated in the session
+    # workspace (D3). Mechanical, like write_guard: no activation-TTL arming
+    # — a mis-recalled skill must be refused regardless of hook state.
+    pre, added = _ensure(pre, "Skill", "skill_cue_gate.py")
+    count += added
     # #675: this double registration (worker_budget Pre+Post) is pinned by
     # wire_up_settings.DOUBLE_REGISTERED_HOOKS — test count anchors derive
     # from it; changing the double-registration structure updates BOTH.
@@ -1371,36 +1468,8 @@ def main() -> int:
                              "files in every .wt-*/ worktree (last status line == in-progress). Removes "
                              "zombie entries that accumulate when PostToolUse remove_worker never fires "
                              "(hooks not wired). Call at Phase 0 and every heartbeat tick.")
-    parser.add_argument("--heartbeat-on", action="store_true",
-                        help="REGISTER the heartbeat as a verifiable state — writes "
-                             "<ws>/runs/.heartbeat.json {started_ts, interval_min, cron_id} so "
-                             "'monitoring is running' is a checked file state, not a self-claim. "
-                             "Call at Phase 0 right after the /loop cron is created.")
-    parser.add_argument("--loop-registered", action="store_true",
-                        help="mark the cron loop registration "
-                             "(loop_registered=true in <ws>/runs/.heartbeat.json). "
-                             "Passed by the heartbeat loop prompt's FIRST action — "
-                             "the prompt body executing is the proof CronCreate "
-                             "accepted it. Combine with --heartbeat-on (register + "
-                             "mark in one call); alone it marks an existing file. "
-                             "heartbeat_loop_prompt.py --verify HARD-fails while the "
-                             "marker is false (silent cron-registration failure is "
-                             "forbidden).")
-    parser.add_argument("--heartbeat-check", action="store_true",
-                        help="VERIFY the heartbeat is actually registered — exit 0 if "
-                             "<ws>/runs/.heartbeat.json exists and is < 35 min old (cron tick should "
-                             "have refreshed it); exit 1 if missing/stale = monitoring is NOT running. "
-                             "Call every heartbeat tick and before declaring CONVERGED.")
-    parser.add_argument("--heartbeat-off", action="store_true",
-                        help="STOP the heartbeat (converged teardown dual-constraint) — "
-                             "deletes <ws>/runs/.heartbeat.json ONLY when convergence_check.py returns "
-                             "CONVERGED (exit 0), else rejects with guidance. Cleaning up early breaks "
-                             "dispatch gating (check_heartbeat_alive); cleaning up late burns tokens on "
-                             "idle cron wakes. --force bypasses the guard (explicit override).")
     parser.add_argument("--force", action="store_true",
-                        help="bypass --heartbeat-off preconditions (explicit operator override; "
-                             "only used when the orchestrator has a mechanical reason to stop "
-                             "an unconverged heartbeat)")
+                        help="generic override flag (kept for operator scripts)")
     args = parser.parse_args()
 
     workspace = Path(args.workspace)
@@ -1430,26 +1499,6 @@ def main() -> int:
               f"{DEFAULT_TTL_MINUTES}-min TTL renewed by --renew; "
               f"no .hook_state.json -> hooks sleep")
         return 0
-
-    if args.heartbeat_on:
-        from heartbeat import heartbeat_register, mark_loop_registered
-        rc = heartbeat_register(workspace,
-                                loop_registered=args.loop_registered)
-        if rc == 0 and args.loop_registered:
-            rc = mark_loop_registered(workspace)
-        return rc
-
-    if args.loop_registered:
-        from heartbeat import mark_loop_registered
-        return mark_loop_registered(workspace)
-
-    if args.heartbeat_check:
-        from heartbeat import heartbeat_check
-        return heartbeat_check(workspace)
-
-    if args.heartbeat_off:
-        from heartbeat import heartbeat_off
-        return heartbeat_off(workspace, force=args.force)
 
     if args.reconcile:
         from reconcile_workers import reconcile_workers

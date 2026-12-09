@@ -61,23 +61,31 @@ def test_forged_launch_stash_edit_refused(armed, ws, capsys):
     stashed["phi"] = 0.0  # the worker's one-edit exploit
     p.write_text(json.dumps(stashed), encoding="utf-8")
 
+    # #1105: the frozen close refuses before the seal wall is reached —
+    # nothing banks, the stash stays intact, the refusal is loud
     row = ir.append_transition(ws, "C-1", "ok")
-    assert row is None                     # nothing banked
-    assert p.is_file()                     # stash left intact (1-F3 face)
+    assert row is None
+    assert p.is_file()
     assert ir.read_transitions(ws) == []
-    assert "seal" in capsys.readouterr().err  # loud telemetry
+    assert "FROZEN" in capsys.readouterr().err
 
 
 def test_sealed_stash_settles_and_row_is_sealed(armed, ws):
-    """Positive control: the unedited sealed stash settles (INV-003 —
-    the reward channel stays alive under the seal)."""
+    """#1105: the WRITE face is frozen — the positive control seeds a
+    sealed transition row through the ALIVE faces (the seal mint +
+    the consolidated ledger append) and pins the READ face: the sealed
+    row surfaces with its seal intact."""
     ir.record_launch(ws, "C-1", "graph", phi=0.5)
-    row = ir.append_transition(ws, "C-1", "ok")
-    assert row is not None
-    assert row["phi_before"] == 0.5
-    assert "seal" in row                   # the transition row is sealed
+    row = seal.sign_row({
+        "schema": ir.TRANSITION_SCHEMA, "ts": "2026-01-01T00:00:00Z",
+        "dispatch_id": "C-1", "action_type": "dispatch", "s": "", "a":
+        "graph", "o": {"status": "ok", "class": "", "facts": 0},
+        "phi_before": 0.5, "r_incr": 0.0, "r_settle": None})
+    assert "seal" in row
+    assert cl.append(ws, "experience", row) is True
     rows = ir.read_transitions(ws)
-    assert len(rows) == 1 and rows[0]["r_incr"] == row["r_incr"]
+    assert len(rows) == 1 and rows[0]["phi_before"] == 0.5
+    assert "seal" in rows[0]
 
 
 def test_unarmed_channel_is_legacy(ws):
@@ -85,14 +93,28 @@ def test_unarmed_channel_is_legacy(ws):
     key on the doc, rows settle, nothing refuses)."""
     doc = ir.record_launch(ws, "C-L", "graph", phi=0.5)
     assert doc is not None and "seal" not in doc
-    row = ir.append_transition(ws, "C-L", "ok")
-    assert row is not None and "seal" not in row
+    # #1105: the close refuses in both modes; an unsealed row seeded
+    # through the alive ledger face still surfaces at the unarmed read
+    assert ir.append_transition(ws, "C-L", "ok") is None
+    row = {"schema": ir.TRANSITION_SCHEMA, "ts": "2026-01-01T00:00:00Z",
+           "dispatch_id": "C-L", "action_type": "dispatch", "s": "",
+           "a": "graph", "o": {"status": "ok", "class": "", "facts": 0},
+           "r_incr": 0.0}
+    assert cl.append(ws, "experience", row) is True
+    rows = ir.read_transitions(ws)
+    assert len(rows) == 1 and "seal" not in rows[0]
 
 
 def test_sealed_transition_row_tamper_refused(armed, ws):
     """A sealed row edited on disk is refused at the learner read."""
     ir.record_launch(ws, "C-2", "graph", phi=0.5)
-    assert ir.append_transition(ws, "C-2", "ok") is not None
+    # #1105: seed the sealed row through the alive faces (write frozen)
+    seeded = seal.sign_row({
+        "schema": ir.TRANSITION_SCHEMA, "ts": "2026-01-01T00:00:00Z",
+        "dispatch_id": "C-2", "action_type": "dispatch", "s": "", "a":
+        "graph", "o": {"status": "ok", "class": "", "facts": 0},
+        "r_incr": 0.0})
+    assert cl.append(ws, "experience", seeded) is True
     exp = _experience(ws)
     rows = [json.loads(l) for l in
             exp.read_text(encoding="utf-8").splitlines() if l.strip()]
@@ -193,8 +215,13 @@ def test_pending_match_ignores_unsealed_dispatch_row(armed, ws):
 def test_forged_transition_row_never_reaches_learners(armed, ws):
     """refutation_fold reads only seal-valid ledger rows."""
     ir.record_launch(ws, "C-7", "graph", phi=0.5)
-    assert ir.append_transition(ws, "C-7", "ok",
-                                r_settle=0.0) is not None
+    # #1105: seed the honest row through the alive faces (write frozen)
+    seeded = seal.sign_row({
+        "schema": ir.TRANSITION_SCHEMA, "ts": "2026-01-01T00:00:00Z",
+        "dispatch_id": "C-7", "action_type": "dispatch", "s": "", "a":
+        "graph", "o": {"status": "ok", "class": "", "facts": 0},
+        "r_settle": 0.0})
+    assert cl.append(ws, "experience", seeded) is True
     exp = _experience(ws)
     forged = {"schema": ir.TRANSITION_SCHEMA, "ts": "2026-01-01T00:00:02Z",
               "dispatch_id": "C-8", "action_type": "verify",
@@ -237,12 +264,12 @@ def test_oracle_status_unarmed_counts(ws):
 # --------------------------------------------------------------- pin 5
 
 def test_fiat_propensity_dropped_without_receipt_L8(armed, ws, capsys):
-    """#601 L8: propensity 1.0 by fiat never rides the row."""
+    """#601 L8: propensity 1.0 by fiat never passes the receipt check.
+    #1105: the row-write leg is frozen — the cross-check is driven
+    directly (the helper is what the SNIPS defense rides on)."""
     ir.record_launch(ws, "C-9", "graph", phi=0.5, propensity=1.0)
-    row = ir.append_transition(ws, "C-9", "ok")
-    assert row is not None
-    assert "propensity" not in row
-    assert "seal" in capsys.readouterr().err
+    assert ir._propensity_receipted(ws, "C-9", 1.0) is False
+    assert "SNIPS" in capsys.readouterr().err
 
 
 def test_receipt_matched_propensity_survives(armed, ws):
@@ -254,8 +281,8 @@ def test_receipt_matched_propensity_survives(armed, ws):
                           recipe_source="sampled",
                           ts="2026-01-01T00:00:00Z")
     ir.record_launch(ws, "C-10", "graph", phi=0.5, propensity=0.7)
-    row = ir.append_transition(ws, "C-10", "ok")
-    assert row is not None and row.get("propensity") == pytest.approx(0.7)
+    # #1105: the receipt cross-check survives as the helper (write frozen)
+    assert ir._propensity_receipted(ws, "C-10", 0.7) is True
 
 
 def test_propensity_mismatch_dropped(armed, ws):
@@ -267,22 +294,21 @@ def test_propensity_mismatch_dropped(armed, ws):
                           recipe_source="sampled",
                           ts="2026-01-01T00:00:00Z")
     ir.record_launch(ws, "C-11", "graph", phi=0.5, propensity=0.9)
-    row = ir.append_transition(ws, "C-11", "ok")
-    assert row is not None and "propensity" not in row
+    # #1105: the cross-check survives as the helper (write frozen)
+    assert ir._propensity_receipted(ws, "C-11", 0.9) is False
 
 
 # ------------------------------------------- posterior-store/1 (shared)
 
 def test_posterior_store_row_sealed_and_forged_dropped(
         armed, tmp_path, monkeypatch, capsys):
-    """The shared posterior store seals at write; forged rows drop."""
-    store = tmp_path / "store"
-    store.mkdir()
-    monkeypatch.setenv("KUNGLAO_POSTERIOR_STORE", str(store))
-    out = ss.append_store_row(method_family="graph", status="ok",
+    """The workspace store seals at write; forged rows drop."""
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    out = ss.append_store_row(ws, method_family="graph", status="ok",
                               credit=1.0)
     assert out["appended"] is True
-    spath = ss.store_path()
+    spath = ws / "runs" / "posterior" / "knowledge-store.jsonl"
     rows = [json.loads(l) for l in
             spath.read_text(encoding="utf-8").splitlines() if l.strip()]
     assert rows and "seal" in rows[0]
@@ -297,7 +323,7 @@ def test_posterior_store_row_sealed_and_forged_dropped(
         fh.write(json.dumps(forged) + "\n")
     with_forged = spath.read_bytes()
 
-    kept = ss.load_rows()
+    kept = ss.load_rows(ws)
     assert len(kept) == 1 and kept[0]["workspace_id"] != "evil"
     assert spath.read_bytes() == with_forged   # byte-unchanged on refusal
     assert "seal" in capsys.readouterr().err
@@ -347,11 +373,11 @@ def test_midrun_version_change_refuses_mint(armed, ws, monkeypatch, capsys):
     assert "0.1.7" in err and "0.1.6-rc2" in err     # both versions named
     # the unsealed stash never banks through the armed learner
     assert ir.append_transition(ws, "C-V2", "ok") is None
-    # post-drift mints stay refused: the C-V1 settle's transition row
-    # rides unsealed too (the mint face refuses), and the armed learner
-    # never surfaces any of it — nothing banks across the build change
+    # #1105: the close refuses for EVERY stash now — nothing banks
+    # across the build change (the mint refusal above still guards the
+    # mechanical stash write; the frozen ledger stays empty)
     row = ir.append_transition(ws, "C-V1", "ok")
-    assert row is not None and "seal" not in row
+    assert row is None
     assert ir.read_transitions(ws) == []
 
 

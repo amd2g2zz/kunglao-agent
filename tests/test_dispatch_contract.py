@@ -32,7 +32,7 @@ no worker↔worker messaging).
                                             completion whose worker status file
                                             shows a final state (`done`), and
                                             stays silent for `in-progress`
-  6. test_heartbeat_prompt_sendmessage_allowed — scripts/heartbeat_loop_prompt.py
+  6. test_constitution_sendmessage_allowed — convergence_check.constitution
                                             output KEEPS the SendMessage ping
                                             step and carries no agent-team
                                             markers
@@ -311,26 +311,22 @@ def test_worker_pulse_taskstop_reminder(tmp_path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 6-7. SendMessage ping retained in the heartbeat prompt / red-team agent
+# 6-7b. SendMessage ping retained in the session constitution
 # ---------------------------------------------------------------------------
 
-def test_heartbeat_prompt_sendmessage_allowed(tmp_path) -> None:
-    """scripts/heartbeat_loop_prompt.py output KEEPS the SendMessage ping step
-    (orchestrator→worker, smart-ping) with file-state accounting, and carries
-    NO agent-team markers (spec REQ-3 scenario)."""
-    r = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "heartbeat_loop_prompt.py"), str(tmp_path / "ws")],
-        capture_output=True, encoding="utf-8", errors="replace",
-        env={"PYTHONIOENCODING": "utf-8", **os.environ},
-        cwd=str(ROOT), timeout=60,
-    )
-    assert r.returncode == 0, f"heartbeat_loop_prompt.py failed: {r.stderr}"
-    out = r.stdout or ""
-    assert "SendMessage" in out, "heartbeat prompt must keep the SendMessage ping step"
-    assert "ping" in out, "heartbeat prompt missing the ping step"
-    assert ".ping-log.jsonl" in out, "heartbeat prompt missing file-state accounting (.ping-log.jsonl)"
+def test_constitution_sendmessage_allowed(tmp_path) -> None:
+    """The session constitution (convergence_check.constitution — the
+    once-per-session decision-semantics injection) KEEPS the SendMessage
+    ping step (orchestrator→worker, smart-ping) with file-state
+    accounting, and carries NO agent-team markers (spec REQ-3 scenario)."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from convergence_check import constitution
+    out = constitution(str(tmp_path / "ws"))
+    assert "SendMessage" in out, "constitution must keep the SendMessage ping step"
+    assert "ping" in out, "constitution missing the ping step"
+    assert ".ping-log.jsonl" in out, "constitution missing file-state accounting (.ping-log.jsonl)"
     for marker in TEAM_MARKERS:
-        assert marker not in out, f"heartbeat prompt must not carry agent-team markers ({marker})"
+        assert marker not in out, f"constitution must not carry agent-team markers ({marker})"
 
 
 def test_redteam_agent_no_team_features() -> None:

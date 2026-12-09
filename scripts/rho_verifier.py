@@ -92,11 +92,13 @@ def _mission_level(ws):
 
 def get_backend(env=None):
     """Pluggable backend selection: deterministic by default; 'llm' only
-    with explicit endpoint env; anything else falls back deterministically
-    (tests stay green with zero API)."""
+    with an explicit endpoint switch; anything else falls back
+    deterministically (tests stay green with zero API)."""
+    import runtime_switches  # noqa: PLC0415 — lazy leaf import
     env = os.environ if env is None else env
-    if str(env.get(ENV_BACKEND, "")).strip().lower() == "llm" and \
-            os.environ.get("KUNGLAO_RHO_ENDPOINT"):
+    if str(runtime_switches.raw(ENV_BACKEND, mapping=env) or "").strip(
+    ).lower() == "llm" and \
+            runtime_switches.raw("KUNGLAO_RHO_ENDPOINT", mapping=env):
         try:
             from rho_llm_backend import LlmBackend  # optional module
             return LlmBackend()
@@ -158,7 +160,7 @@ def sample_and_pair(ws, z=None, emit=True):
     if z is None and mission and mission.get("n_pqs") and \
             mission["n_answered"] == mission["n_pqs"]:
         z = 1.0
-    # #873: rho_pair 携带真实 cost——cost_events.jsonl 最新 amount
+    # #873: rho_pair 携带真实 cost——最新一笔 cost-event 行的 amount
     # （会话累计口径，与 cost_gate 解析一致）。缺源时置 None 不阻断采样；
     # 学费曲线只认有 cost 的行（duration 代理已废）。
     try:

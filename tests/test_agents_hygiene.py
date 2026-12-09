@@ -75,9 +75,6 @@ def _deny(role: str):
 MATRIX_SPOT = {
     # role: (must-have allow entries, must-have deny entries)
     "verdict-scorer": (["Read", "mcp__sequential-thinking__sequentialthinking"], ["Bash"]),
-    "web-re-worker": (["mcp__camoufox-reverse__*", "mcp__gitnexus__*"],
-                      ["mcp__ghidra__*", "mcp__x64dbg__*",
-                       "mcp__frida__*", "mcp__volatility__*"]),
     "kunglao-worker": (["mcp__ghidra__*", "Skill"],
                        ["NotebookEdit"]),
 }

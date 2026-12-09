@@ -100,15 +100,20 @@ def test_incremental_reward_signs():
     assert ir.incremental_reward(1.0, 0.5) == -0.5
 
 
-# ---- face 3: the ledger ----------------------------------------------------
+# ---- face 3: the ledger (FROZEN #1105) --------------------------------------
+# Owner ruling 2026-11-28: the transition ledger no longer records —
+# append_transition refuses service (None + ONE warn, the fail-open
+# telemetry posture), no row is ever banked, and a refusal consumes
+# nothing (the launch stash stays intact). The mechanical stash write
+# (record_launch) survives for the barrier + settle claim mapping.
 
 def test_launch_settle_roundtrip(tmp_path):
     ws = _ws(tmp_path, facts=(0, 2))
     ir.record_launch(ws, "C-007", action_key="strings-first")
     stash = ws / "runs" / "dispatch-launch-C-007.json"
-    assert stash.is_file()  # launch recorded
+    assert stash.is_file()  # the mechanical launch face still records
 
-    # settle: progress happened (one fact verified meanwhile)
+    # settle: FROZEN — the transition close refuses service
     (ws / "facts" / "F000.md").write_text(
         "---\nid: F000-fact\ntype: fact\ntitle: fact 0\n"
         "created: 2026-10-11\nlast_reviewed: 2026-10-11\n"
@@ -124,18 +129,9 @@ def test_launch_settle_roundtrip(tmp_path):
     row = ir.append_transition(ws, "C-007", "DISPATCHED",
                                status="done", facts=1,
                                seconds=600.0, r_settle=0.5)
-    assert row is not None
-    assert row["a"] == "strings-first"
-    assert row["o"] == {"status": "DISPATCHED", "class": "done",
-                        "facts": 1}
-    assert row["r_settle"] == 0.5
-    # NOTE (issue-796 Φ-v2): fact files no longer move Φ — the tree
-    # carries the progress dim. This settle's r_incr is the pure cost
-    # leg (no tree node resolved between launch and settle here).
-    assert abs(row["r_incr"] - (0.0 - 600.0 / 3600.0)) < 1e-6
-    assert row["phi_regime"] == "phi-tree/1"
-    assert not stash.exists()  # consumed
-    assert ir.read_transitions(ws) == [row]  # ledger has it
+    assert row is None
+    assert ir.read_transitions(ws) == [], "the frozen ledger banks nothing"
+    assert stash.is_file(), "a refusal consumes nothing — stash intact"
 
 
 def test_settle_without_launch_logs_nothing(tmp_path):
@@ -150,6 +146,5 @@ def test_ledger_append_only_two_rows(tmp_path):
         ir.record_launch(ws, claim, action_key="f")
         row = ir.append_transition(ws, claim, "DISPATCHED",
                                    r_settle=1.0)
-        assert row is not None
-    rows = ir.read_transitions(ws)
-    assert [r["dispatch_id"] for r in rows] == ["C-004", "C-005"]
+        assert row is None, "the frozen face refuses every settle"
+    assert ir.read_transitions(ws) == []

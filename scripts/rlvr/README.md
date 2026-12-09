@@ -33,7 +33,8 @@ scripts/rlvr/
 ├── consolidated_ledger.py  # #721 the 4-file consolidation core —
 │                        #   experience/settlement/telemetry under runs/ +
 │                        #   knowledge under the guarded root; append()
-│                        #   (flock, stamp-refusing) / read() (legacy-first,
+│                        #   (flock, stamp-refusing) / read() (family-only
+│                        #   since the issue-1004 R3 schema cutover,
 │                        #   stamp filter) / liveness() / migrate()
 │                        #   (append-only, bytes-archived, idempotent)
 ├── reward.py            # reward_settlement (U2/U3) — band/reward engine
@@ -45,22 +46,28 @@ scripts/rlvr/
 │                        #   probe.py shim (checker.py's trust boundary,
 │                        #   mirrored) + probe_delta (the #954 ΔV seam);
 │                        #   fail-closed, deterministic, oracle-locked
-├── direction.py         # #954 the direction face (Type-3) — Beta
-│                        #   posterior (α, β) per direction over the shared
-│                        #   runs/direction-state.jsonl (sibling rows to the
-│                        #   #958 censor rows), per-step credit =
-│                        #   probe_face.probe_delta (the ΔV seam), racing
-│                        #   elimination gated on posterior collapse (no
-│                        #   failure evidence -> never eliminated);
-│                        #   KUNGLAO_DIRECTION=1, default OFF
 ├── triples.py           # experience_triples — (s, a, r) CSV view + Q report
+├── credit_keys.py       # the single-point credit-key factory — the ONE
+│                        #   dispatch-row key join, the settlement
+│                        #   arm_key/method_choices signal builders, the
+│                        #   production learner draw at the task-open
+│                        #   frozen signature; strict contract models
 ├── winrate.py           # winrate_curve — read-side aggregation face
 ├── state.py             # state_signature — canonical state + V(s) anchor
 ├── posteriors.py        # DTS posterior store, Discounted Thompson
-#                        #   Sampling (issue 428) —
-│                        #   append-only runs/posterior-store.jsonl + fold/read
-│                        #   γ decay + pseudo-count priors + γ schedules
+#                        #   Sampling (issue 428) — append-only store
+#                        #   in the knowledge family file (issue-1004
+#                        #   R2c — the only face since the R3 schema
+#                        #   cutover)
+│                        #   + fold/read γ decay + pseudo-count priors
+│                        #   + γ schedules
 ├── liveness.py          # heartbeat continuity — evaluate_tick_continuity core
+├── orphan_resolver.py   # issue-1005 S7 the orphan launch-sweep resolver —
+│                        #   consumes sweep_orphan_launches' return at the
+│                        #   close path: one orphan-resolution/1 telemetry row
+│                        #   (stash path + sha256 cited) + a quarantine move to
+│                        #   runs/orphan-archive/; refused rows (open claim /
+│                        #   foreign envelope) leave the stash in place
 ├── obstacles.py         # obstacle/1 attribution registry (issue 461
 │                        #   Phase 1) — intervention-born failure-cause
 │                        #   objects as runs/obstacles/OBS-<n>.json,
@@ -86,6 +93,12 @@ scripts/rlvr/
 │                        #   mechanical patch gate (evidence-ref
 │                        #   existence vs ws, shape, budget), fail-closed
 │                        #   (unchanged playbook on any fault)
+├── skill_store.py      # the workspace skill store — candidate staging
+│                        #   (.claude/skill-staging), active skills
+│                        #   (.claude/skills), executable-cue promotion
+│                        #   gate plus the two-workspace evidence floor
+│                        #   read from the settled round-credit ledger,
+│                        #   evidence-triggered demotion with tombstones
 ├── pricing.py           # issue-760 pricing face — the unknown-set
 │                        #   projection (undecided PQs + open obstacles,
 │                        #   pure view over existing keys) + the
@@ -106,7 +119,7 @@ failure, not folklore.
 
 | face | home |
 |---|---|
-| `SCHEMA`, `STORE_REL`, `LOCK_REL`, `row_schema_lint()` | `rlvr.posteriors` (append-only store, ledger-isomorphic with rollout_ledger) |
+| `SCHEMA`, `row_schema_lint()` | `rlvr.posteriors` (append-only store, ledger-isomorphic with rollout_ledger) |
 | `record()`, `read()` | `rlvr.posteriors` (loud-result writes; schema-enforced fail-open reads) |
 | `fold()`, `PosteriorView` | `rlvr.posteriors` (THE γ decay face — replay `(α,β) ← γ·(α,β)+obs` in input order; raw counts never rewritten) |
 | `gamma_constant()`, `OutcomeAdaptiveGamma`, `default_schedule()` | `rlvr.posteriors` (declared schedules; defaults = EX-2-calibrated constants) |
@@ -127,9 +140,10 @@ reverse). `kunglao_log` stays never-raises and outside the package.
 
 | current face | final home |
 |---|---|
-| `SCHEMA`, `LEDGER_REL`, `LOCK_REL` | `rlvr.ledger` (re-exported) |
+| `SCHEMA` | `rlvr.ledger` (re-exported) |
 | `KIND_TASK`, `KIND_SELF_DISTILL`, `KIND_HYBRID_DISTILL`, `ROLLOUT_KINDS` | `rlvr.ledger` |
-| `register_kind()`, `kinds()` | `rlvr.ledger` (the open-enum API) |
+| `REWARD_RAIL_BOUNDED`, `REWARD_RAIL_PROVENANCE`, `REWARD_RANGE_BOUNDED`, `KIND_REWARD_RAILS`, `reward_rail_of()`, `reward_range_of()` | `rlvr.ledger` (the issue-1007 per-kind reward-unit declaration) |
+| `register_kind()`, `kinds()` | `rlvr.ledger` (the open-enum API; `register_kind(kind, note, rail)` records the unit) |
 | `read()`, `fold()`, `settled()` | `rlvr.ledger` — `settled` stays THE one prior/settlement read interface (U4) |
 | `pending_settlement()`, `record()`, `settle()` | `rlvr.ledger` |
 | `row_schema_lint()`, `warn()` | `rlvr.ledger` (warn stays module-local rate-limited stderr) |
@@ -143,6 +157,7 @@ reverse). `kunglao_log` stays never-raises and outside the package.
 | `classify()` (signals → settlement document) | `rlvr.reward` |
 | `settle_workspace()` | `rlvr.reward` |
 | `polarity_of()`, `prior_observations()` | `rlvr.reward` (the U4 prior feed) |
+| `bounded_reward_rows()`, `bounded_prior_observations()` | `rlvr.reward` (the issue-1007 `[0,1]`-only read face: provenance rows excluded + reported, never read as rewards) |
 | `task_signals()`, `self_distill_signals()`, `emit_unified_rows()`, `rollup_face()` | `rlvr.reward` (adapter faces over machine surfaces only) |
 | `snapshot_lessons()`, `resolve_library()` | `rlvr.reward` |
 
@@ -252,6 +267,71 @@ never an obstacle claim.
 | `liveness_policy.*` constants (`STALE_MINUTES`, `CONTINUITY_WINDOW_*`, `TICK_INTERVAL_DEFAULT_MIN`, ...) | `scripts/liveness_policy.py` stays THE constant source (the #597 adjudication); `rlvr.liveness` re-exports, never redefines |
 
 
+## Reward units (issue 1007): `round_credit` is a provenance sum, not a [0,1] reward
+
+The `rollout-ledger/1` schema carries **two reward units**, declared per
+row kind (`rlvr.ledger.KIND_REWARD_RAILS` is the machine face; the
+contract page is `references/contracts/reward-rules.yaml` → `reward_units`):
+
+| unit | kinds | field | range |
+|---|---|---|---|
+| `bounded` | `task`, `self_distill`, `hybrid_distill`, `hypothesis` | `reward` | `[0,1]` |
+| `provenance` | `round_credit` | `credit_units` | unbounded (credit units) |
+| `signed` | `mainline_decision`, `method_memory`, `strategy_memory` | `reward` | unbounded (signed ΔV / attributed reward) |
+
+- **Bounded** rows are settlement scalars (v1 bands, v2 tier scalars, the
+  v4 hypothesis sign indicator). The `[0,1]` rail is enforced by
+  `scalar.clamp_credit` / `rail_of` on the settlement path and by
+  `ledger.row_schema_lint` at the write and read boundaries (a bounded
+  settlement outside the rail is refused at `ledger.settle`, never
+  written-then-hidden).
+- **Provenance** rows are the per-dispatch round credit:
+  `r_i = (full-credit cited artifacts) × 1.0 + (one trace total per
+  demotion class present) × 0.01 − attributed waste`. The observed
+  `2.01` is exactly `2 × 1.0` (two credited artifacts) `+ 1 × 0.01` (one
+  demotion class) `− 0` waste — a formula result in credit units, not a
+  rail violation. The value is deliberately **not clamped** (clamping
+  would erase the difference between citing one and two artifacts). New
+  settlements carry `reward_rail: provenance` + `credit_units`; the kind
+  declaration is authoritative, so legacy rows without the markers read
+  correctly too.
+- **Signed** rows are pre-existing attribution carriers: the
+  `mainline_decision` situation-stream replay settles a signed ΔV, and
+  the review-bridge `method_memory` / `strategy_memory` rows carry signed
+  step / mission rewards. Neither a `[0,1]` scalar nor a credit sum; they
+  are declared here so every registered kind has a unit and the bounded
+  consumer excludes them too.
+
+**The consumer rule.** Any consumer that expects `[0,1]` must call
+`rlvr.ledger.reward_rail_of(row)` and exclude every non-bounded row
+(provenance and signed) explicitly, reporting the exclusion. The prior
+feed is the first such consumer:
+
+```python
+from rlvr import reward
+
+split = reward.bounded_reward_rows(ws)
+#   split["rows"]     -> bounded-rail settled rows only
+#   split["excluded"] -> [{"rollout_id", "kind", "rail", "reward"}, ...]
+doc = reward.bounded_prior_observations(ws)   # {alpha, beta, excluded}
+```
+
+`reward.prior_observations` now counts only bounded-rail rows, and
+`compute_priors` reports every excluded row under
+`sources.rollout_ledger.excluded` (additive-when-present: the key appears
+only when a provenance row exists). A `2.01` is named, never silently
+read as a reward. `scalar.scalar_observations` already filters
+`kind=task` explicitly.
+
+Two more converted faces:
+
+- `rlvr.strategy_store.PosteriorStrategyStore` — the γ-ladder EMA reads
+  only bounded-rail rows; non-bounded rows are excluded and named by
+  `decayed_exclusions()` (`{rollout_id, kind, rail, reward}`), never
+  clamped into a maximum outcome.
+- `scripts/decision_view.py` `just_settled` — the display face carries
+  `reward_rail` next to `reward`, so a `2.01` is labelled `provenance`.
+
 ## The compact index (modules the face map above doesn't cover)
 
 The face map above covers the consolidation wave's homes. Every other
@@ -266,7 +346,6 @@ the one-line pointer (name — the docstring's opening line):
 - `censored_review` — rlvr/censored_review.py — the censored-outcome fairness review
 - `consolidated_ledger` — rlvr/consolidated_ledger.py — the 4-file ledger consolidation core (#721).
 - `distill_dgate` — rlvr/distill_dgate.py — the D-gate three-question note lint (issue #365).
-- `distill_lifecycle` — rlvr/distill_lifecycle.py — the 3-strike optimize-then-remove ladder (issue #365).
 - `distill_rollout` — rlvr/distill_rollout.py — the distill-rollout/1 settlement rows + reward bands + strategy priors (issue #365).
 - `distill_score` — rlvr/distill_score.py — the 0-1 scoring face + the scored playbook view (issue #365).
 - `episode_pool` — rlvr/episode_pool.py — the memory pool's physical layer (`runs/episodes/`) + the three policy gates (issue #824).
@@ -282,15 +361,6 @@ the one-line pointer (name — the docstring's opening line):
   terminal / censored_env / agent_death, mechanical over session returncode +
   timed_out + active env-class blocker files + liveness at exit; agent-death
   prose stays owned by the #447/#497 Type E gate.
-- `censoring` — rlvr/censoring.py — censored posterior semantics (#955 links 4/5):
-  censored rows update NOTHING, per-direction trailing censor streaks, the
-  freeze-at-K predicate, and the #954 integration seam
-  (posterior_observations filter over runs/direction-state.jsonl).
-- `direction` — rlvr/direction.py — the oracle-probe density direction face (#954,
-  Type-3): Beta posterior per direction over the shared direction-state rows,
-  step credit = probe_face.probe_delta (the ΔV seam), racing elimination gated
-  on posterior collapse (zero failure evidence never eliminates), flag-gated
-  KUNGLAO_DIRECTION=1 loop faces (default OFF).
 - `disposition` — rlvr/disposition.py — the episode disposition algebra (#988):
   one evidence-gated disposition per episode (SOLVED / OUT_OF_SCOPE /
   CENSORED_ENV / ATTEMPTED_EXHAUSTED / INFRA / FAILED / SURRENDER) under a
@@ -300,6 +370,40 @@ the one-line pointer (name — the docstring's opening line):
   unified TELEMETRY ledger, and emits the registered
   `disposition_recorded` event. Re-writing the identical row is idempotent;
   a divergent rewrite is refused.
+- `disposition_reward` — rlvr/disposition_reward.py — the disposition reward
+  face (#986): classification evidence normalization (an authorized refusal is
+  SURRENDER, out-of-scope is OUT_OF_SCOPE, CENSORED_ENV needs BOTH session-bound
+  and corroborated wall legs, a timeout is FAILED), the consumer mapping
+  (`reward_for`: SOLVED oracle lock; SURRENDER 0.0 inside [0,1] with a
+  strategic-action failure outcome, TRACE floor with reproducible evidence;
+  ATTEMPTED_EXHAUSTED capability gap; CENSORED_ENV excluded from strategy
+  learning; OUT_OF_SCOPE / INFRA / FAILED reported separately), and the bounded
+  `disposition-signal/1` choice signal (`settle_disposition` /
+  `settle_workspace`) through the unified TELEMETRY ledger plus the registered
+  `disposition_signal` event. `rlvr.episode_settle.settle_mission` is the
+  mission-terminal call site.
+- `disposition_measure` — rlvr/disposition_measure.py — the read-only
+  measurement face over the disposition rows + telemetry mirror: the declared
+  denominator table (capability = SOLVED + SURRENDER, censoring rate over all
+  valid rows, exhausted -> `capability-gap/1` carrying the route-ledger ref,
+  OUT_OF_SCOPE / INFRA / FAILED reported separately), strategy-learning
+  inputs excluding CENSORED_ENV, process metrics (steps / cost / dead-end
+  rate / route-pruning quality) joined per run and per arm only where the
+  sources exist (explicit None + coverage otherwise), and `learning_claim`
+  refusing single-episode verdicts in favour of pre/post or ablation deltas
+  with uncertainty.
+- `disposition_producer` — rlvr/disposition_producer.py — THE runtime writer
+  the algebra shipped without (#988): one evidence-gated row per TERMINAL
+  claim at the mission boundary, assembled from faces the workspace already
+  carries (authorization block, the canonical verification surface resolved
+  through verifier_integrity — the trust mirror is excluded by its own marker
+  and a PROVEN status without a resolved PASS is completion_claimed/FAILED —
+  the interruption wall, the route ledger, the claim's transitions, the
+  strategic-action row). A missing authorization block or an ambiguous
+  multi-target scope writes NO rows and warns once; the ts is derived
+  (settlement stamp, else latest transition) so a re-settle rebuilds the
+  identical row. `rlvr.episode_settle.settle_mission` calls it before the
+  choice-signal face.
 - `parking` — rlvr/parking.py — the PARKED claim state + the minimal escrow stub
   (#955 link 3, escrow_design: #667): provisional mass -> runs/parked-mass.jsonl,
   register status via the ws_yaml single-writer seam, park/unpark round trip.
@@ -311,13 +415,59 @@ the one-line pointer (name — the docstring's opening line):
 - `policy_compare` — rlvr/policy_compare.py — the offline policy comparison (issue #539 PR-2).
 - `prediction_ledger` — rlvr/prediction_ledger.py — the prediction ledger.
 - `reward_signal` — rlvr/reward_signal.py — the A1 learning signal `R = completion + milestone progress − cost` + the settlement hook (issue #824).
+- `rollout_timer` — rlvr/rollout_timer.py — the per-rollout learned deadline
+  timer: `arm` computes `budget = clamp(base x coeff, 15m, 480m)` from the
+  comparable-family median and ONE global coefficient, persists a
+  `rollout-timer/1` row and returns the one-shot wake contract (cron derived
+  from the deadline, off :00/:30, plus the graceful wrap-up prompt); `cancel`
+  retires an early finish and a canceled timer never fires; `fire` records the
+  deadline and returns the graceful-stop contract; `learn` moves the bounded
+  coefficient table (early x0.9, timeout x1.25, on time x0.98, infra/aborted
+  no update, coeff clamp [0.5, 4.0]) and audits every decision as a
+  `rollout-budget/1` row. One global coefficient; the bucket key is recorded
+  but a split waits for n>=5. A deadline stop carries `stop_reason: deadline`
+  and is excluded from strategic learning without adding a disposition.
+  The host faces (rlvr/rollout_timer_host.py: arm-for-dispatch / round-close /
+  deadline-wake) additionally publish one `deadline-fired` row into the
+  scheduler events stream on the FIRST fire of a deadline (an idempotent
+  wake replay never re-lands the event; the stream is the wake channel —
+  the ledger rows stay the truth).
+- `rollout_chain` — rlvr/rollout_chain.py — the rollout chain registry (one subagent session = one chain; `rl-<n>` mint, step-line join, terminal back-fill, folded read view; the N0 index doctrine — references, never content).
+- `route_ledger` — rlvr/route_ledger.py — the route-attempt ledger (#988):
+  `runs/rt-tests/<claim>/routes.json` with the per-claim-kind `routes:`
+  declaration from `references/schemas/machine_check_map.yaml`, per-attempt
+  machine command + content-addressed artifact (sha256 re-derived by the
+  validator), the fixed `ROUTE_ATTEMPT_BUDGET` policy constant, and the
+  classifier-facing `routes`/`attempted`/`budget`/`budget_exhausted` record;
+  a missing, malformed or non-reproducible ledger can never claim
+  ATTEMPTED_EXHAUSTED.
 - `recipe_arms` — recipe_arms.py — issue #695: tool-chain recipe arms (the learned
 - `refutation_fold` — rlvr/refutation_fold.py — the refutation fold (deterministic).
 - `settlement_scorer` — rlvr/settlement_scorer.py — the BLIND settlement entry (issue-687).
+- `signal_arrival` — rlvr/signal_arrival.py — the READ-ONLY signal-arrival report (issue-1005, slice N0): seven counts of how far a learning signal travelled, each a number or `no data` with the reason; standard library only, writes nothing.
 - `source_reliability` — rlvr/source_reliability.py — the learned source-reliability Betas.
 - `step_credit` — rlvr/step_credit.py — step-level ladder credit (#712): dense reward
 - `step_grain` — rlvr/step_grain.py — the settlement grain (#690): step := one
 - `step_ledger` — rlvr/step_ledger.py — the shadow experience substrate (the online
+- `stopping` — rlvr/stopping.py — the externally checkable stop checker (#988):
+  `may_terminate(record)` is pure and True only for route-ledger exhaustion,
+  a corroborated session-bound wall, or a spent declared budget; stagnation /
+  early-failure-prediction / effort surrogates never terminate. The
+  loop-facing call site (`e2e/checkpoints._tick_prelude`) refuses the idle
+  circuit breaker unless the checker passes (refusal recorded as
+  `stop_refused`).
+- `strategic_action` — rlvr/strategic_action.py — the recorded route choice
+  (#988): one `strategic-action/1` row per episode (FIGHT/BYPASS/INVEST
+  derived from the action_space STRATEGIC registry) carrying its propensity,
+  written through the unified experience ledger + the
+  `strategic_action_recorded` event; an absent action reads as SURRENDER.
+  The same module owns the dispatch-DECLARATION face (issue-1005 S5): the
+  dispatch gate's ALLOW tail appends one declaration row per dispatch —
+  `{claim, route, propensity, declared, trace_id, ts}`, a declared route
+  or the explicit gap (`declared: false`, `route: null`) — APPEND history,
+  last row is the live face; `absence_disposition` maps the gap toward
+  SURRENDER through the disposition algebra's own vocabulary, and
+  `disposition_fields` speaks both faces of the stamp.
 - `strategy_store` — strategy_store.py — the REAL compose store adapter (kernel W2-T4 seam,
 - `verification_debt` — rlvr/verification_debt.py — the verification-debt face (deterministic).
 
@@ -424,3 +574,40 @@ on `sys.path` by the harness instead.
   means — each landing green against `tests/test_rlvr_bitexact.py`.
 - The D1 TF-IDF/k-means clustering named in issue #420 has no home in
   v0.1.6's surface; it joins the package only if/when its face lands.
+
+`production_terminal` is called by the final eligible production completion
+Stop. It validates anchored checker evidence and distinct maker identity,
+serializes mission/credit settlement with actual POSIX or Windows process locks,
+and replays durable intent on the next eligible Stop. The read-only operator face
+is `PYTHONPATH=scripts python -m rlvr.production_terminal <workspace>`; it reports
+the checkpoint, episodes, pending ledger rows and terminal-only spans separately.
+Windows runtime locking and durability have not been exercised in this change.
+Dispatch/worker/checker spans and the paired development evaluator remain pending.
+
+Deliverable-use credit (#1068): fact IDs found in `notes/`, `analyses/`,
+`runs/deliverables/`, or passed through the legacy `cited_ids` argument
+remain textual references for audit; by themselves they do not establish
+use. No qualifying record means use is unknown, including for old references.
+The existing question-link and independently verified rule-out paths retain
+their separate semantics.
+
+The delivery skill dispatches a fresh checker for a specific fact and deliverable.
+On an armed learning channel, the Agent completion hook records its result in
+`runs/deliverable-use/`. The hook takes the checker ID from the host event and
+seals the record with its workspace and call identity. Settlement requires
+that seal alongside the full file hashes and the exact shared excerpt.
+
+A successful checker returns a `deliverable-use/1` JSON object with the
+assigned `fact_id` and workspace-relative `deliverable`, the full file
+hashes (`fact_sha256` and `deliverable_sha256`), an exact shared
+`excerpt` of at least 32 characters, `verdict: "used"`, and a `reason`
+explaining how the excerpt contributes to the answer. The checker inspects
+the deliverable in context, distinguishing affirmative use from quoted
+material, rejection, and incidental mentions.
+
+Missing, malformed, stale, self-signed, or unverifiable records leave use
+unknown. Armed workspaces need a new checker receipt for prior unsigned
+records. Unarmed fixture and legacy reads still recognize the existing
+record format. Duplicate receipts do not add credit. Host attribution
+uses the existing learning-seal trust boundary for processes under the
+workspace user's account.

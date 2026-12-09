@@ -23,7 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-import rollout_ledger as rl  # noqa: E402
+from rlvr import ledger as rl  # noqa: E402
+from rlvr import reward as rs  # noqa: E402 — issue 1103 classify face
 
 
 def _sig(type_: str, source: str, value, ts="2026-09-24T00:00:00Z",
@@ -89,14 +90,18 @@ class TestSchemaLint:
     def test_dirty_rows_skipped_on_read(self, tmp_path):
         ws = tmp_path / "ws"
         ws.mkdir()
-        p = ws / "runs" / "rollout-ledger.jsonl"
+        p = ws / "runs" / "settlement.jsonl"
         p.parent.mkdir(parents=True)
         p.write_text('{"rollout_id": "a"}\nnot json at all\n\n'
-                     '{"rollout_id": "b", "kind": "task", "anchor": "a", '
+                     '{"schema": "rollout-ledger/1", "rollout_id": "b", '
+                     '"kind": "task", "anchor": "a", '
                      '"ts": "2026-09-24T00:00:00Z", "signals": [], '
                      '"reward": null, "settlement": null}\n',
                      encoding="utf-8")
         rows = rl.read(ws)
+        # dirty and unstamped rows never surface (the family read is
+        # stamp-filtered — the pre-consolidation rel admitted unstamped
+        # rows via the pre-stamp rule; the cutover closed it)
         assert [r.get("rollout_id") for r in rows] == ["b"]
 
 
@@ -112,7 +117,7 @@ class TestAppendOnly:
                   settlement={"reward": 1.0, "band": "SETTLED_GREEN",
                               "rule_id": "task/oracle-green",
                               "evidence_refs": ["runs/oracle-status.json"]})
-        p = ws / "runs" / "rollout-ledger.jsonl"
+        p = ws / "runs" / "settlement.jsonl"
         after_first = p.read_bytes()
         # a later activity on ANOTHER rollout must only append
         rl.record(ws, kind="task", anchor="C-2",
@@ -125,12 +130,12 @@ class TestAppendOnly:
         ws.mkdir()
         rl.record(ws, kind="self_distill", anchor="lesson-a",
                   signals=[_sig("lesson_written", "rollup", "sig-1")])
-        before = (ws / "runs" / "rollout-ledger.jsonl").read_bytes()
+        before = (ws / "runs" / "settlement.jsonl").read_bytes()
         rl.settle(ws, "self_distill/lesson-a",
                   settlement={"reward": 0.0, "band": "NEUTRAL",
                               "rule_id": "self_distill/pending",
                               "evidence_refs": ["lesson_written"]})
-        data = (ws / "runs" / "rollout-ledger.jsonl").read_bytes()
+        data = (ws / "runs" / "settlement.jsonl").read_bytes()
         assert data.startswith(before)  # append-only: original row intact
         assert len(rl.read(ws)) == 2    # identity row + settlement amendment
 
@@ -155,9 +160,12 @@ class TestAppendOnly:
         assert len({r["rollout_id"] for r in rows}) == n
 
     def test_lock_file_pattern_used(self):
-        """The lock is a .lock file next to the ledger (the repo's pattern)."""
-        assert rl.LOCK_REL.endswith(".lock")
-        assert "runs" in rl.LOCK_REL
+        """The per-module lock rel is RETIRED: the consolidated
+        settlement family's flock (runs/.settlement.lock) is the one
+        writer guard."""
+        assert not hasattr(rl, "LOCK_REL")
+        assert not hasattr(rl, "_locked_append")
+        assert not hasattr(rl, "_lock_path")
 
 
 # ---------- record(): identity append + dedupe ----------
@@ -285,7 +293,7 @@ class TestPersistence:
         ws.mkdir()
         rl.record(ws, kind="task", anchor="C-1",
                   signals=[_sig("s", "src", 1)])
-        p = ws / "runs" / "rollout-ledger.jsonl"
+        p = ws / "runs" / "settlement.jsonl"
         lines = p.read_text(encoding="utf-8").splitlines()
         assert len(lines) == 1
         row = json.loads(lines[0])
@@ -297,7 +305,8 @@ class TestPersistence:
         into the settlement currency's write path (defense in depth — the
         engine-level test lives in test_reward_settlement_366)."""
         import ast
-        tree = ast.parse((SCRIPTS / "rollout_ledger.py").read_text(encoding="utf-8"))
+        tree = ast.parse((SCRIPTS / "rlvr" / "ledger.py").read_text(
+            encoding="utf-8"))
         imported: list[str] = []
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -308,3 +317,40 @@ class TestPersistence:
                   "subprocess", "socket", "urllib", "http")
         bad = [m for m in imported for b in banned if b in m.lower()]
         assert not bad, f"rollout_ledger must stay machine-only, saw {bad}"
+
+
+# ---------- task/oracle-red settles the real failure path (issue 1103) ----------
+
+class TestOracleRedDeferred:
+    """issue 1103: a real failure task rollout records
+    claim_terminal=DEFERRED (the convergence gate defers the claim) +
+    oracle_verdict=fail — NEGATIVE/REFUTED never occur in recorded data.
+    The red rule must match that signal pair via the pure classify face
+    (rules v5 adds DEFERRED to task/oracle-red's claim_terminal.in)."""
+
+    RULES_PATH = ROOT / "references" / "contracts" / "reward-rules.yaml"
+
+    def test_deferred_with_oracle_fail_settles_red(self):
+        doc = rs.load_rules(self.RULES_PATH)
+        res = rs.classify("task", [
+            _sig("claim_terminal", "convergence_check", "DEFERRED"),
+            _sig("oracle_verdict", "oracle_runner", "fail"),
+        ], doc)
+        assert res["band"] == "SETTLED_RED"
+        assert res["rule_id"] == "task/oracle-red"
+        assert res["reward"] == 0.0
+        refs = res["evidence_refs"]
+        assert any(r.startswith("claim_terminal:") for r in refs)
+        assert any(r.startswith("oracle_verdict:") for r in refs)
+
+    def test_red_rule_keeps_dual_signal_shape(self):
+        """The v5 change keeps the two-signal anti-pollution floor (the
+        rule still requires BOTH claim_terminal and oracle_verdict)."""
+        doc = rs.load_rules(self.RULES_PATH)
+        red = next(r for r in doc["rules"]
+                   if r["rule_id"] == "task/oracle-red")
+        types = {str(p.get("type")) for p in red["requires"]}
+        assert types == {"claim_terminal", "oracle_verdict"}
+        terminal = next(p for p in red["requires"]
+                        if p.get("type") == "claim_terminal")
+        assert "DEFERRED" in terminal["in"]

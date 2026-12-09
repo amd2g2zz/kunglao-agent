@@ -331,9 +331,9 @@ def test_already_current_prints_no_reload_hint(up, tmp_path, capsys):
 
 def test_init_success_tail_carries_same_hint():
     """kunglao-init.py prints the same activation hint on its fresh-init
-    success tail (inside the #461 heartbeat-bootstrap function body)."""
+    success tail (inside the loop-arm bootstrap function body)."""
     text = _joined_source(INIT_PATH)
-    marker = "# #461: heartbeat bootstrap — LAST step of the init success path"
+    marker = "(the loop arm itself is the orchestrator's register call)"
     seg = text[text.index(marker):]
     body = seg[:seg.index("\ndef ")]
     assert "bootstrap_observability(" in body

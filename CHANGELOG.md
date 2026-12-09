@@ -6,6 +6,195 @@ versioning follows PEP 440. The internal iteration markers (v1.9.0–v1.9.38)
 used before v0.1 are development-era labels, folded into the v0.1 first
 release (see the mapping table at the end).
 
+## [0.1.6-rc5] - 2026-12-09
+
+Release candidate five: the chain binds to execution — the pending
+decision store, the run_chain action, the rollout relay, and the
+single-worker topology with the specialists' method guidance moved to
+playbooks; the rollout-chain contract stated on the instruction
+surface; the skill crystallization layer (staged admission, cue-gated
+invocation, evidence retirement) shipping default-off with its negative
+A/B result recorded. The known-issues list ships in the GitHub Release
+notes.
+
+### Added
+
+- **The pending decision store (#1135)**: `decide_chain` persists the
+  plan — claim, family, `prior_chains`, decision id, the task-open
+  frozen-anchor signature — BEFORE the dispatch step; the pending
+  family is the authoritative declared family (the dispatch family
+  face consumes it as its declared input; an envelope declaring a
+  different family is recorded as a conflict, the decision wins); the
+  decision draws at the task-open frozen anchor, not a fresh snapshot
+  hash.
+- **The run_chain action (#1135)**: the loop's action space becomes
+  `run_chain / probe / reanchor / env_repair / wait`; the decision
+  executes one `run_chain` step and hands the plan to the executor via
+  the loop state — dispatch is the chain's internal first step, never
+  a policy action.
+- **Decision-attributed chains and completion (#1135)**: chain rows
+  carry `decision_id`; the Stop gate requires the chain of a recorded
+  decision and its retry reason distinguishes DECISION_UNEXECUTED
+  (recorded, never dispatched) from CHAIN_UNSETTLED (dispatched,
+  unsettled); a pending decision expires when its claim leaves the
+  dispatchable set, a newer decision supersedes it, or its chain
+  closes (`decision_consumed` / `decision_stale` /
+  `decision_conflict` rows land in the unified log).
+- **The rollout relay (#1135)**: one relay per rollout id at
+  `runs/rollouts/<rollout-id>.json`, opened when the chain opens —
+  the ONLY continuation path (no orchestrator channel carries the
+  handoff); the loop consults `relay_plan` before producing a new
+  decision — continue (a worker session is alive on the claim) /
+  verify (session ended, claim not terminal) / settle (claim
+  terminal: the settlement pass closes the chains and marks the
+  relay settled).
+- **The single-worker topology (#1135)**: `kunglao-worker` is the
+  single rollout-chain executor; the five specialists' method
+  guidance moves verbatim to `references/methods/` playbooks and the
+  worker picks the playbook its chain's family names; the
+  `ROLE_DISPATCH` roster carries the role agents only.
+- **The workspace skill store (#1138)**: authoring targets
+  `<ws>/.claude/skill-staging/` ONLY (a candidate is invisible to the
+  loader until promoted); promotion = an executable cue that passes in
+  the promoting workspace plus two independent settled outcomes from
+  distinct workspaces; a failed/refuted settled outcome for a chain
+  that used the skill demotes it back to staging with a tombstone row
+  in `runs/skill-tombstones.jsonl`.
+- **The PreToolUse cue gate (#1138)**: Skill invocations resolve in
+  the session workspace and run the skill's executable cue through
+  the store's one cue implementation — the fail-closed verdict matrix
+  (unevaluable payload, missing/failing/timing-out cue, active
+  conflict, ambiguous applicability, internal fault: all DENY); the
+  deployed product package is exempt by structure (the package
+  subtree carrying the router registry keys the exemption, never a
+  name).
+- **The rollout-chain contract on the instruction surface (#1136)**:
+  the six contract points on the orchestrator skill — decision unit,
+  open condition, `run_chain` execution, completion/settlement,
+  next-chain conditioning, seal; the analysis Flow 3 rewrite (each
+  turn reads the recorded `chain_decision` row and executes its
+  claim + family); the docs-contract drift test (positive +
+  negative).
+
+### Changed
+
+- **SUPERSEDES the specialist-agent dispatch topology (#1135)**: the
+  five analysis specialists (floss-filter / ghidra-light / go-symbols
+  / pefile-signature / web-re-worker) are retired from `agents/` —
+  specialist claim routing emits no worker recommendation and the
+  agenttype gate is dormant end to end; role agents stay at their
+  gates.
+- **`subskill_store` retired (#1138)**: one representation — the
+  store's schema, capacity eviction and the subskill card tests are
+  removed with it; the family playbook injection stays the
+  strategy-fact layer.
+- **The skill layer ships default-off (#1138)**: the held-out A/B
+  (skills enabled vs disabled) came back within noise — recorded as
+  a negative result, the layer does not ship enabled by default.
+
+### Fixed
+
+- Init's scaffold seeds no longer trip the drift detector (#1137):
+  `claim_class=scaffold` is exempt at UNVERIFIED_EVIDENCE's single
+  collection site — the three PROVEN scaffold claims init closes by
+  construction no longer make a fresh workspace exit 2 (HARD_PAUSE /
+  dispatch BLOCKED) before any real claim exists; non-scaffold PROVEN
+  still drifts (the #241 guarantee, pinned).
+
+## [0.1.6-rc4] - 2026-12-04
+
+Release candidate four: the event-loop rebuild — the heartbeat topology
+demolished and replaced by the MDP-step loop, the chain-boundary
+planner, the growth loop on the digest line, the unified wake chain,
+the rollout wave, and the consolidated ledger. The known-issues list
+ships in the GitHub Release notes.
+
+### Added
+
+- **The event loop v3 (#1130)**: the loop body is an MDP step — events
+  only update state, dispatch flows solely from the Thompson policy
+  step, terminal is the only stop; the chain-boundary planner handler
+  closes the detect-announce-act gap; the A8-A11 deviation detector
+  lattice (spine-liveness three-zero assertion, repeat signature,
+  spend-vs-yield, plan drift) fails loud on drift.
+- **Recoverable negative knowledge (#1130)**: N1-N5 suppression —
+  context-conditional negative pools, 30-day decay, the exploration
+  floor, and positive-evidence restoration; a suppressed path is a
+  reversible bet, not a permanent block.
+- **The growth loop (#1106)**: `mint.claim` / `mint.oracle` /
+  `negative.recorded` events land in the loop stream and render on the
+  RL digest line's growth segment; the oracle client producer and the
+  mock-layer chain smoke (chain.terminal → planner → mint → digest).
+- **The unified wake chain (#1086)**: the wake gate registered as a
+  gate (not a prompt), the OS-cron wrapper, every BUS B kind mapped
+  onto a BUS A wake class, and cheap mechanisms running in the
+  zero-LLM gate pass.
+- **The rollout wave (#1005)**: the rollout chain (one subagent
+  session, one chain id), the learnable per-family rollout sub-skill,
+  rollout prompt templates, the mock round harness as the release
+  gate's instrument, the judge capped bonus (extra credit only for
+  new, directed progress), and the HUD statusline + TUI chain
+  dashboard.
+- **Chain-level decisions (#1130)**: the loop's decision product is one rollout
+  chain (claim + method family + `prior_chains` evidence, the family
+  drawn by the experience sampler); dispatch is the chain's first step,
+  not the decision itself. The Stop gate refuses completion until a
+  complete, settled chain exists (terminal + at least one step + a
+  settled `round_credit`, or a censored terminal), and every chain row
+  carries the #799 learning seal so a hand-written row is not evidence.
+- **The consolidated ledger (#1004)**: the settlement, telemetry, and
+  knowledge families moved onto the consolidated registry; the #420
+  adapter shims retired with the legacy surfaces.
+- **Session-scope receipts (#1094)**: `bench_tokens` folds the whole
+  session; the per-tick summary row joins the causal chain.
+- **Loop gauges (#1074)**: the signal-arrival report — a read-only
+  gauge of the learning loop; one capability report per eval sample;
+  loop-arm multi-rollout with consumed (unit, round) seed anchors and
+  `KUNGLAO_SCHEDULER=uniform` wired into production sampling (#1005).
+- **The GC harvesters (#1091)**: gc-harness relocated under `devkit/`,
+  keep-alive witness sets binding per symbol to the dispatch face, and
+  the Gate 7 portability sub-check on the two unguarded axes.
+- **The dev standard (#1082)**: the serial handoff chain spec and the
+  chain-state reader reconciling closeout acceptance (#1083).
+- **Project-scoped deployment (#1002)**: skill deployment scoped to
+  the project with the workspace runtime root.
+
+### Changed
+
+- **SUPERSEDES the heartbeat topology (#1130)**: the 2026-11 cron
+  heartbeat ruling is superseded by the event-wakeup topology as the
+  only monitoring face — the MDP-step loop replaces heartbeat-driven
+  polling; the mechanism pass rides settle beats gated behind
+  `KUNGLAO_MECH_PASS_ON_BEAT` (default ON — the registered mechanisms
+  are production behavior; a harness may set an exact 0 to opt out of
+  the subprocess cost).
+- **The third capacity tier (#1133)**: CircleCI Smarter Testing —
+  `circleci testsuite run` replaces the raw integration step with
+  4-node timing-based splitting, failed-only reruns, test uploads, and
+  the uv wheel cache; release-check routes to GitHub-hosted runners
+  only.
+- **Unwired surfaces removed (#989)**: the distill stack that never
+  wired is retired; dead switches and stale facades swept.
+
+### Fixed
+
+- Terminal claims settle and sweep without a live session (#1104): the
+  real failure path settles in task/oracle-red (#1103); RL trajectory
+  surfaces frozen behind explicit refusals (#1105); the sweep no longer
+  needs the session (#1109) and oracle-red settles its own dead ends
+  (#1107).
+- Production terminal settlement authenticated (#1043): credit
+  recovered, and evidence-backed method pivots retained across
+  dispatch rounds (#1044).
+- Claim-keyed transitions admitted and the sampler calibrated (#1034):
+  ties reported, SNIPS rewards aligned with insufficient bootstrap
+  evidence reported (#1048), downstream use credit bound to checker
+  completion (#1072).
+- Learning stores kept inside their own workspaces (#1005): the
+  learning seal provisioned at init, concurrent posterior and knowledge
+  updates preserved, the case amendment made transactional with
+  revocation retries.
+
 ## [0.1.6-rc3] - 2026-11-05
 
 Release candidate three: the post-rc2 development wave — the RL v2/v3

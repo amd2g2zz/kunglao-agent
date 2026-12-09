@@ -26,13 +26,14 @@ WORKFLOW = ROOT / ".github" / "workflows" / "release-check.yml"
 JUNIT = ROOT / "tests" / "fixtures" / "junit-sample.xml"
 
 MANIFEST_AGENTS = {
-    "kunglao-worker.md", "kunglao-redteam.md", "ghidra-light.md", "floss-filter.md",
-    "pefile-signature.md", "go-symbols.md",
+    # rollout-worker-topology (#1135): the single executor + the role agents
+    # — the five stage specialists are references/methods/ playbooks
+    # (shipped under the references/ dir digest, never as agents/).
+    "kunglao-worker.md", "kunglao-redteam.md",
     "verdict-scorer.md", "kunglao-init-worker.md",
-    "web-re-worker.md",  # issue #760 web RE specialist
     "kunglao-settler.md",  # issue-687 blind settlement subagent
 }
-ROUTER_SUBS = ["decide", "tick", "verify", "record", "health"]
+ROUTER_SUBS = ["decide", "verify", "record", "health"]
 
 
 def _manifest() -> dict:
@@ -106,7 +107,7 @@ def test_all_declared_clis_help_exit_zero():
 
 
 def test_router_subcommands_help_exit_zero():
-    """kunglao.py SHALL register decide/tick/verify/record/health (issue #80)."""
+    """kunglao.py SHALL register decide/verify/record/health (issue #80 lineage)."""
     for sub in _manifest()["router_subcommands"]:
         r = _run([sys.executable, str(SCRIPTS / "kunglao.py"), sub, "--help"])
         assert r.returncode == 0, f"kunglao.py {sub} --help exit {r.returncode}: {r.stderr[:300]}"

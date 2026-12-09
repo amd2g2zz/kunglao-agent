@@ -14,17 +14,16 @@ ruling through THIS module (the blind gate -> the validator stack ->
 the ledger), mints the claim through ``claims_store.apply`` (the
 issues-800/809 contract: a PROVEN mint resolves to a PASSED verification
 record), and stamps the ``settlement-wire/1`` liveness rows. The
-unblinded ``settle_step`` judgment is eval-only behind
-``KUNGLAO_EVAL_SETTLE`` (the production stop face defaults to blind
-mode; the mechanical hash-only bookkeeping stays at the boundary in
-every mode).
+unblinded ``settle_step`` judgment has no production reader — the
+production stop face is blind-only; the mechanical hash-only
+bookkeeping stays at the boundary in every mode.
 
 1. THE BLIND INPUT CONTRACT. ``settler_input`` builds from a WHITELIST
    (raw step artifacts as path + sha256, the claim/question, the rules
    table as path + sha256). Producer narrative (notes/, worker-status,
    verification/verify-note records, fact conclusions, the verdict
    conclusion) and the policy learning faces
-   (runs/method-family-log.jsonl, runs/q-cell-log.jsonl, and since #721
+   (the method-family and q-cell learning faces, and since #721
    the consolidated runs/experience.jsonl carrying the q-cell arm
    values) are excluded BY CONSTRUCTION: a refused path raises BEFORE
    any read; a legal build opens exactly the listed artifacts (never
@@ -53,11 +52,13 @@ consumes it — a re-run cannot double-bill).
 """
 from __future__ import annotations
 
+import json
 import posixpath
 from pathlib import Path
 
 from _common import sha256_file
-from rlvr import incremental_reward as ir
+# (the rlvr.incremental_reward import is CUT with the settler-cost
+# booking — #1105: the trajectory ledger is frozen)
 from rlvr import scalar
 
 #: the input-doc schema stamp — settle_blind refuses any other shape
@@ -67,6 +68,20 @@ SETTLEMENT_INPUT_SCHEMA = "blind-settlement-input/1"
 #: cost row's identity) stays scoped away from dispatch/verify stashes
 SETTLE_ACTION_TYPE = "settle"
 
+#: the registered emit word for the ruling face — one row per
+#: settle_blind ruling, settled or refused (observability only)
+RULING_ACTION = "settlement_ruled"
+
+#: the refusal-rail vocabulary: WHICH deterministic rail stopped the
+#: ruling (blind gate before the validator; cost binding before the
+#: ledger; citation wall / verdict-doc shape inside the validator; the
+#: ledger write itself on a duplicate or missing rollout)
+RAIL_BLIND_GATE = "blind_gate"
+RAIL_COST_BINDING = "cost_binding"
+RAIL_CITATION_WALL = "citation_wall"
+RAIL_VERDICT_DOC = "verdict_doc"
+RAIL_LEDGER_WRITE = "ledger_write"
+
 #: excluded faces — mirrored from hooks/rt_read_barrier.py's deny list
 #: (ACT-side there, doc-side here; cross-pin: test_blind_settlement_687)
 EXCLUDED_DIRS = ("facts/", "notes/")
@@ -74,16 +89,26 @@ EXCLUDED_PREFIXES = ("runs/worker-status-", "runs/verification-")
 EXCLUDED_SUFFIXES = ("-verify-note.md",)
 EXCLUDED_FILES = {
     "runs/method-family-log.jsonl": "the method-family learning face",
-    "runs/q-cell-log.jsonl": "the q-cell learning face (arm values)",
-    # #721: the q-cell arm values now ride the consolidated learning
-    # feed — the whole file joins the wall (its transition rows are
-    # reward-bearing policy feedback too)
+    # issue-1004 R3: the q-cell arm values ride the consolidated
+    # learning feed — the whole file joins the wall (its transition
+    # rows are reward-bearing policy feedback too)
     "runs/experience.jsonl": "the consolidated learning feed (#721)",
     "evidence/verdict.json": "the verdict conclusion",
 }
-#: basename view — the rules table may live outside the ws
+#: the pre-consolidation learning faces — denied by BASENAME (the
+#: rt_read_barrier hook's posture): the files still exist on disk until
+#: the R4 retire CLI deletes them, and a citation of either path is
+#: still a learning-face leak. Basename-keyed so ANY location with the
+#: basename refuses, matching the hook's deny list exactly.
+EXCLUDED_LEGACY_BASES = {
+    "q-cell-log.jsonl": "the q-cell learning face (arm values)",
+}
+#: basename view — the rules table may live outside the ws (the derived
+#: view plus the pre-consolidation learning faces, so BOTH faces refuse
+#: the same basename set)
 EXCLUDED_FILE_BASES = {k.rsplit("/", 1)[-1]: v
                        for k, v in EXCLUDED_FILES.items()}
+EXCLUDED_FILE_BASES.update(EXCLUDED_LEGACY_BASES)
 
 
 def _norm_rel(path) -> str:
@@ -128,6 +153,9 @@ def excluded_face(rel) -> str | None:
             return f"{rel} (worker verify note)"
     if low in EXCLUDED_FILES:
         return f"{rel} ({EXCLUDED_FILES[low]})"
+    base = low.rsplit("/", 1)[-1]
+    if base in EXCLUDED_LEGACY_BASES:
+        return f"{rel} ({EXCLUDED_LEGACY_BASES[base]})"
     return None
 
 
@@ -168,10 +196,13 @@ def settler_input(ws, *, claim, artifact_paths, identity,
     """Build the BLIND settler input (path + sha256 artifacts only).
 
     Raises ValueError at the boundary — empty identity, empty claim, an
-    excluded face (case-folded, resolved), an artifact outside the ws or
-    missing on disk, an unreadable rules table. The builder never scans
-    the workspace: it opens exactly the listed artifact paths (after the
-    exclusion check). Deterministic: same arguments -> same bytes."""
+    empty artifact list (nothing to rule over), an excluded face
+    (case-folded, resolved), an artifact outside the ws or missing on
+    disk, an unreadable rules table. The rules pin is the RESOLVED
+    ABSOLUTE path (a slash-stripped normalized string is unresolvable).
+    The builder never scans the workspace: it opens exactly the listed
+    artifact paths (after the exclusion check). Deterministic: same
+    arguments -> same bytes."""
     ident = str(identity or "").strip()
     if not ident:
         raise ValueError("blind settlement input: settler identity "
@@ -191,6 +222,11 @@ def settler_input(ws, *, claim, artifact_paths, identity,
             raise ValueError(
                 f"blind settlement input: artifact missing: {rel}")
         artifacts.append({"path": rel, "sha256": sha256_file(p)})
+    if not artifacts:
+        raise ValueError(
+            "blind settlement input: at least one raw artifact is "
+            "required — an empty window leaves the settler nothing to "
+            "rule over")
     rules = None
     if rules_path:
         # repo-side policy path: face-scan the normalized path (never
@@ -206,7 +242,11 @@ def settler_input(ws, *, claim, artifact_paths, identity,
             raise ValueError(
                 f"blind settlement input: rules table missing: "
                 f"{rules_path}")
-        rules = {"path": norm, "sha256": sha256_file(rp)}
+        # the pin is the RESOLVED ABSOLUTE path: the normalized form
+        # dropped the leading slash, leaving a string that was neither
+        # absolute nor workspace-relative — the settler could not open
+        # the table it is required to rule under.
+        rules = {"path": str(rp.resolve()), "sha256": sha256_file(rp)}
     return {
         "schema": SETTLEMENT_INPUT_SCHEMA,
         "identity": ident,
@@ -218,8 +258,9 @@ def settler_input(ws, *, claim, artifact_paths, identity,
 
 
 def check_blind_input(input_doc) -> dict:
-    """The settlement-side blind re-check: schema, identity, claim, and
-    no excluded face among the artifacts — PATH checks, not string
+    """The settlement-side blind re-check: schema, identity, claim, at
+    least one pinned artifact, and no excluded face among the artifacts —
+    PATH checks, not string
     checks: artifact paths are lexically normalized (dot segments
     collapse; absolute/upward-escaping paths refuse) and case-folded
     before the scan, exactly like the builder's resolution; the rules
@@ -250,6 +291,15 @@ def check_blind_input(input_doc) -> dict:
         if face:
             return {"ok": False,
                     "reason": f"input: {raw} is excluded ({face})"}
+    if not arts:
+        # the trust wall's evidence floor: a zero-artifact doc pins no
+        # bytes, so a ruling over it cites nothing — and an empty
+        # citation list settles full credit (the review probe). The
+        # writer refuses an empty window; the gate must too, or a
+        # hand-crafted doc routes around the writer.
+        return {"ok": False,
+                "reason": "input: at least one artifact is required — a "
+                          "zero-evidence ruling cannot settle"}
     rules = input_doc.get("rules")
     if isinstance(rules, dict) and rules.get("path"):
         norm = _norm_rel(posixpath.normpath(
@@ -268,11 +318,75 @@ def record_settler_cost(ws, claim, *, tokens=0.0, seconds=0.0,
     this row's r_incr, so the grader is priced like any producer act.
     Scoped action_type keeps the settle stash apart from dispatch/verify
     stashes; no stash -> no row (fail-loud), first close consumes the
-    stash — a re-run cannot double-bill. None when nothing was booked."""
-    return ir.append_transition(
-        str(ws), str(claim), str(outcome), tokens=float(tokens),
-        seconds=float(seconds), action_type=SETTLE_ACTION_TYPE,
-        attempt_id=str(attempt_id or ""))
+    stash — a re-run cannot double-bill. None when nothing was booked.
+
+    CUT (#1105, owner ruling 2026-11-28): the transition-ledger booking
+    is part of the trajectory-credit layer and is FROZEN — the
+    ir.append_transition call is removed, nothing is booked. The face
+    stays a no-op so settle_blind's receipt shape is unchanged
+    (``settler_cost: None``)."""
+    return None
+
+
+def _refusal_rail(reason, validation) -> str:
+    """WHICH rail stopped the ruling, from the validator stack's own
+    result: citation-wall errors first, any other validator error next,
+    otherwise the ledger write face (duplicate / unknown rollout)."""
+    errors = [str(e) for e in ((validation or {}).get("errors") or [])]
+    if any("unresolved citations" in e for e in errors):
+        return RAIL_CITATION_WALL
+    if errors:
+        return RAIL_VERDICT_DOC
+    return RAIL_LEDGER_WRITE
+
+
+def _emit_ruling(ws, input_doc, *, settled: bool, reason, refusal_rail,
+                 validation=None) -> None:
+    """One loud row per settlement ruling (observability only).
+
+    The verdict tier (the rail class), the deterministic check states,
+    the settler identity and the refusal reason ride the detail JSON;
+    a refusal also names its rail in ``matched_rule``. Fail-open: a
+    logging failure never changes a score (the envelope mirrors the
+    rlvr fail-open posture; a missing workspace emits nothing)."""
+    if ws is None:
+        return
+    doc = input_doc if isinstance(input_doc, dict) else {}
+    if validation is None:
+        citation_wall = "not_reached"
+    elif any("unresolved citations" in str(e)
+             for e in (validation.get("errors") or [])):
+        citation_wall = "fail"
+    else:
+        citation_wall = "pass"
+    detail = {
+        "settled": bool(settled),
+        "tier": validation.get("tier") if validation else None,
+        "reward": validation.get("reward") if validation else None,
+        "identity": str(doc.get("identity") or ""),
+        "citation_wall": citation_wall,
+        "oracle_locked": bool(validation.get("locked")) if validation
+        else False,
+        "anti_surrender_floor": bool(validation.get("floor_applied"))
+        if validation else False,
+        "rail_clamped": bool(validation.get("capped")) if validation
+        else False,
+        "reason": str(reason) if reason else None,
+        "refusal_rail": refusal_rail,
+    }
+    try:
+        import kunglao_log  # noqa: PLC0415 — lazy: keeps the module import-light
+
+        kunglao_log.emit(ws, "rlvr.settlement_scorer", RULING_ACTION,
+                         claim=str(doc.get("claim") or "") or None,
+                         matched_rule=refusal_rail,
+                         detail=json.dumps(detail, sort_keys=True,
+                                           ensure_ascii=False))
+    except Exception as exc:  # noqa: BLE001 — never breaks the ruling
+        from kunglao_log import warn  # noqa: PLC0415
+
+        warn("rlvr.settlement_scorer",
+             f"{RULING_ACTION} emit failed: {exc}")
 
 
 def settle_blind(ws, rollout_id, verdict_doc, *, input_doc,
@@ -289,16 +403,23 @@ def settle_blind(ws, rollout_id, verdict_doc, *, input_doc,
     the row's outcome names the result (SUCCESS iff the ledger row
     landed, SETTLE-DENIED otherwise) and ``attempt_id`` keeps the
     stale-attempt guard usable. Cost without a claim, and a missing
-    workspace, refuse loudly. Never raises on contract violations."""
+    workspace, refuse loudly. Never raises on contract violations. Every
+    ruling lands one ``settlement_ruled`` row (the refusal names its
+    rail)."""
     if ws is None:
+        # no workspace, no ledger to log into — the refusal stands alone
         return {"settled": False, "reason": "input: workspace required"}
     gate = check_blind_input(input_doc)
     if not gate["ok"]:
+        _emit_ruling(ws, input_doc, settled=False, reason=gate["reason"],
+                     refusal_rail=RAIL_BLIND_GATE)
         return {"settled": False, "reason": gate["reason"]}
     if (cost_tokens or cost_seconds) and not str(claim or "").strip():
-        return {"settled": False,
-                "reason": "input: settler cost requires the claim it "
-                          "settles (a silent drop would hide spend)"}
+        reason = ("input: settler cost requires the claim it "
+                  "settles (a silent drop would hide spend)")
+        _emit_ruling(ws, input_doc, settled=False, reason=reason,
+                     refusal_rail=RAIL_COST_BINDING)
+        return {"settled": False, "reason": reason}
     res = scalar.apply_trajectory_settlement(
         Path(ws), rollout_id, verdict_doc, oracle_verdict=oracle_verdict,
         has_reproducible_evidence=has_reproducible_evidence,
@@ -306,6 +427,12 @@ def settle_blind(ws, rollout_id, verdict_doc, *, input_doc,
                           for a in (input_doc.get("artifacts") or [])
                           if isinstance(a, dict)],
         now=now)
+    _emit_ruling(ws, input_doc, settled=bool(res.get("settled")),
+                 reason=res.get("reason"),
+                 refusal_rail=(None if res.get("settled")
+                               else _refusal_rail(res.get("reason"),
+                                                  res.get("validation"))),
+                 validation=res.get("validation"))
     if str(claim or "").strip() and (cost_tokens or cost_seconds):
         res["settler_cost"] = record_settler_cost(
             ws, claim, tokens=cost_tokens, seconds=cost_seconds,

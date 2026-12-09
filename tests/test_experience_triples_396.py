@@ -19,7 +19,6 @@ All fixtures are SYNTHETIC (privacy rule).
 from __future__ import annotations
 
 import csv
-import json
 import sys
 from pathlib import Path
 
@@ -31,7 +30,8 @@ SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 import experience_triples as xt  # noqa: E402
-import rollout_ledger as rl  # noqa: E402
+from rlvr import consolidated_ledger as _cl  # noqa: E402
+from rlvr import ledger as rl  # noqa: E402
 import scalar_settlement as ss  # noqa: E402
 import state_signature as ssig  # noqa: E402
 
@@ -84,12 +84,9 @@ def _seed_round(ws: Path, dispatch_id: str, r: float, claim="C-5") -> str:
 
 
 def _strategy_row(ws: Path, strategy: str, claim: str) -> None:
-    runs = ws / "runs"
-    runs.mkdir(exist_ok=True)
-    with (runs / "strategy-log.jsonl").open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps({"ts": TS, "event": "dispatch",
-                             "strategy": strategy, "claim": claim,
-                             "attempts_at_snapshot": 0}) + "\n")
+    _cl.append(ws, "telemetry", {"schema": "strategy-log/1", "ts": TS,
+                                 "event": "dispatch", "strategy": strategy,
+                                 "claim": claim, "attempts_at_snapshot": 0})
 
 
 def _read_csv_rows(ws: Path) -> list[dict]:
@@ -250,3 +247,49 @@ class TestQReport:
         assert len(round_cells) == 1
         assert round_cells[0]["n"] == 2
         assert round_cells[0]["mean_r"] == pytest.approx(2.0)
+
+
+# ---------------------------------------------- the regen is loud
+# (dark-modules observability card)
+
+def test_regen_emits_drop_counts(tmp_path, monkeypatch):
+    """One triples_regenerated row per extract(): the extracted row count
+    and the drop counts per drop reason — the a_arm-empty join-miss class
+    (a settled episode with no arm signal and no experience_tuple) is
+    counted, not swallowed. The CSV itself is unchanged."""
+    import json as _json
+
+    import kunglao_log
+
+    calls: list[dict] = []
+
+    def _fake(ws, actor, action, **kw):
+        calls.append({"actor": actor, "action": action, **kw})
+        return True
+
+    monkeypatch.setattr(kunglao_log, "emit", _fake)
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    # one attributed episode (arm signal) + one join miss (no arm anywhere)
+    _seed_episode(ws, arm="arm-crypto")
+    signals = [{"type": "unit_family", "source": "manifest",
+                "value": "kdf", "ts": TS}]
+    rl.record(ws, kind="task", anchor="T-2", signals=signals)
+    st = {"reward": 1.0, "band": "SETTLED_GREEN", "rule_id": "r/1",
+          "evidence_refs": [], "tier": "GOLD", "tier_reward": 1.0,
+          "tier_rule_id": "tier/gold", "tier_dimensions": {},
+          "tier_evidence_refs": [], "tier_settled_ts": TS}
+    res = rl.settle(ws, "task/T-2", st)
+    assert res.get("appended"), res
+
+    out = xt.extract(ws)
+
+    assert out["rows"] == 2
+    rows = [c for c in calls if c["action"] == "triples_regenerated"]
+    assert len(rows) == 1, "exactly one regen row per extract"
+    detail = _json.loads(rows[0]["detail"])
+    assert detail["rows"] == 2, "the extracted row count rides the row"
+    assert detail["dropped"] == {"a_arm_empty": 1}, (
+        "the join-miss episode is counted under its drop reason")
+    assert rows[0]["artifact"].endswith("runs/triples.csv")

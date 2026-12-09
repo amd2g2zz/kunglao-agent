@@ -252,16 +252,16 @@ class TestDeployedDataPlane:
             dm.manifest_digest(manifest["files"]), \
             "deployed closure must be byte-fresh after init"
 
-    def test_heartbeat_tick_writes_snapshot(self, tmp_path):
-        """One heartbeat tick -> <ws>/runs/.kunglao-statusline.json exists."""
+    def test_hook_turn_writes_snapshot(self, tmp_path):
+        """One hook turn (the touch hook) -> <ws>/runs/.kunglao-statusline.json exists."""
         ws = _make_ws(tmp_path)
         _touch_heartbeat(ws)
         r = _run_hook(ws)
         assert r.returncode == 0, r.stderr
         assert (ws / "runs" / ".kunglao-statusline.json").is_file()
 
-    def test_tick_invokes_the_deployed_copy(self, tmp_path):
-        """The tick hook must invoke the DEPLOYED data plane at
+    def test_hook_invokes_the_deployed_copy(self, tmp_path):
+        """The hook must invoke the DEPLOYED data plane at
         <ws>/.claude/scripts/statusline_snapshot.py (workspace-relative),
         not the skill-root original — a sentinel deployed copy proves which
         module actually ran."""
@@ -471,7 +471,6 @@ class TestDataPlaneFaces:
         perf = snap["perf"]
         assert perf["claims"] == {"closed": 2, "total": 3}
         assert perf["win_rate"] is not None and 0 < perf["win_rate"] <= 1
-        assert perf["heartbeat_age_min"] is not None
         assert perf["workers"]["total"] >= 1
 
     def test_progress_tracks_the_live_ledger(self, tmp_path):
@@ -643,7 +642,9 @@ class TestInitBaselines:
         import statusline_snapshot as sls
         snap = sls.build_snapshot(ws)
         assert snap["state"] != "analyzing"
-        assert snap["state"] == "idle"
+        # the loop not listening reads "down" (the armed/listening flip
+        # retired the idle naming) — never a live-analysis state
+        assert snap["state"] == "down"
 
     def test_upgrade_does_not_reopen_seeds(self, tmp_path, fake_home):
         ws = tmp_path / "ws"
@@ -754,6 +755,8 @@ class TestRenderPlaneSegments:
 
     def test_all_segments_absent_minimal_line_valid(self, tmp_path):
         ws = _make_ws(tmp_path)
+        import event_loop
+        event_loop.register_listener(ws, session="212-min")  # idle face
         self._snap(ws, perf=None, difficulty=None, difficulty_src=None,
                    v_hist=[], h_bits=None, now={"claim": None, "op": None},
                    health=None, pq={})

@@ -143,7 +143,7 @@ def test_decide_blocked_unchanged_when_not_all_external(tmp_path):
 
 
 def test_heartbeat_noop_breaker(tmp_path):
-    from heartbeat_tick import noop_breaker
+    from mechanism_scheduler import noop_breaker
     ws = _mk_ws(tmp_path)
     h = "a" * 64
     for i in range(5):
@@ -160,13 +160,8 @@ def test_heartbeat_noop_breaker(tmp_path):
 # ---------- H1c (autoresearch thin-base): breaker sees OUTPUT, not churn ----
 
 def _h1_load_tick():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location(
-        "heartbeat_tick_h1c",
-        Path(__file__).resolve().parents[1] / "scripts" / "heartbeat_tick.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    import mechanism_scheduler
+    return mechanism_scheduler
 
 
 def test_h1c_blocker_rewrite_does_not_reset_noop_counter(tmp_path):

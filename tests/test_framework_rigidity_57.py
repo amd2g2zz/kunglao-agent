@@ -51,7 +51,7 @@ import os
 import subprocess
 import sys
 import textwrap
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -87,25 +87,24 @@ def _make_hb(ws: Path, last_tick_ts: str) -> Path:
     (ROOT / "runs" / ".heartbeat.json").exists(),
     reason="skill-side heartbeat probe would mask the workspace-level absence")
 def test_g1_scheduler_dead_dispatch_rejected_with_start_command(tmp_path):
-    """No .heartbeat.json -> the gate REJECTS and its message carries the
-    concrete start command (hook_activation --heartbeat-on), not a plea."""
+    """No heartbeat credential -> the gate REJECTS and its message carries
+    the concrete start command (heartbeat.py register), not a plea."""
     import worker_budget as wb
     state = tmp_path / "ws" / "loop-state.json"
     state.parent.mkdir(parents=True)
     state.write_text("{}", encoding="utf-8")
     alive, msg = wb.check_heartbeat_alive(state)
-    assert alive is False, "dispatch without a registered heartbeat must reject"
-    assert "hook_activation.py" in msg and "--heartbeat-on" in msg, (
+    assert alive is False, "dispatch without a live listener must reject"
+    assert "event_loop.py" in msg and "register" in msg, (
         f"repair path must carry the exact start command: {msg}")
 
 
 def test_g1_reject_face_carries_concrete_start_command():
     """The #270 additionalContext repair for the heartbeat gate names the
-    exact commands: hook_activation --heartbeat-on + the cron registration."""
+    exact command: the event-loop listener registration."""
     import worker_budget_sinks as sinks
     fix = sinks.REJECT_FIXES["heartbeat"]["additionalContext"]
-    assert "--heartbeat-on" in fix
-    assert "CronCreate" in fix
+    assert "event_loop.py" in fix and "register" in fix
 
 
 def test_g1_gate_is_wired_exactly_once_in_pre_check():
@@ -120,10 +119,14 @@ def test_g1_gate_is_wired_exactly_once_in_pre_check():
 def test_g1_alive_two_tick_history_passes(tmp_path):
     """Compliance pin: a continuous two-tick heartbeat keeps dispatch open."""
     import worker_budget as wb
-    state = _make_hb(tmp_path / "ws",
-                     datetime.now(timezone.utc).isoformat(
-                         timespec="seconds").replace("+00:00", "Z"))
-    alive, msg = wb.check_heartbeat_alive(state)
+    ws = tmp_path / "ws"
+    (ws / "runs").mkdir(parents=True)
+    (ws / "analysis_state.txt").write_text("{}", encoding="utf-8")
+    (ws / "claim-register.yaml").write_text(
+        "claims:\n- id: C-001\n  status: OPEN\n", encoding="utf-8")
+    import event_loop
+    event_loop.register_listener(ws, session="57-armed")
+    alive, msg = wb.check_heartbeat_alive(ws / "analysis_state.txt")
     assert alive, msg
 
 
@@ -263,6 +266,9 @@ def _seed_anchor_log(ws: Path, key: str, *ts_list: str) -> Path:
     p = ws / "runs" / f".dispatch-anchor-{key}.jsonl"
     p.write_text("".join(json.dumps({"ts": ts, "claim": "C-001"}) + "\n"
                          for ts in ts_list), encoding="utf-8")
+    # the gates arm on EXECUTION evidence, not the approval anchor alone
+    from _factories import seed_execution_evidence
+    seed_execution_evidence(ws, "C-001")
     return p
 
 
@@ -405,6 +411,8 @@ def test_g3_approval_point_stamps_the_anchor(tmp_path, capsys):
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "runs").mkdir()
+    import event_loop
+    event_loop.register_listener(ws, session="57-g3")  # the gate face
     (ws / "runs" / "plan-C001.md").write_text(
         "goal: decode strings\nsteps:\nfallback:\n", encoding="utf-8")
     payload = {
@@ -413,7 +421,11 @@ def test_g3_approval_point_stamps_the_anchor(tmp_path, capsys):
             "description": "",
             "prompt": '{"kunglao_dispatch": {"version": 1, "claim": "C-001", '
                       '"tier": 1, "tools": ["grep"], "agent": "w-test", '
-                      '"method_family": "static-decompile"}}\n'
+                      '"method_family": "static-decompile", '
+                      '"action_type": "static_re", '
+                      '"context_recipe": "facts_snapshot", '
+                      '"verification_mode": "replay", '
+                      '"control": "orchestrator"}}\n'
                       "facts-snapshot: 1 facts",
         },
     }
@@ -422,6 +434,11 @@ def test_g3_approval_point_stamps_the_anchor(tmp_path, capsys):
         "register": ws / "claim-register.yaml",
         "deps": ws / "claim_deps.yaml", "task_spec": ws / "task_spec.yaml",
     }
+    # the approval-point transaction registers a real claim: an OPEN row
+    # makes the store commit succeed and stamp the anchor this test reads
+    from _factories import write_claims_register
+    write_claims_register(ws, [{"id": "C-001", "status": "OPEN",
+                                "dispatch_count": 0}])
     rc = sinks.pre_check(payload, paths)
     assert rc == 0, capsys.readouterr().err
     anchor_log = ws / "runs" / ".dispatch-anchor-C001.jsonl"
