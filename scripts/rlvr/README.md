@@ -275,12 +275,13 @@ contract page is `references/contracts/reward-rules.yaml` → `reward_units`):
 
 | unit | kinds | field | range |
 |---|---|---|---|
-| `bounded` | `task`, `self_distill`, `hybrid_distill`, `hypothesis` | `reward` | `[0,1]` |
+| `bounded` | `task`, `self_distill`, `hybrid_distill`, `hypothesis`, `member_credit` | `reward` | `[0,1]` |
 | `provenance` | `round_credit` | `credit_units` | unbounded (credit units) |
 | `signed` | `mainline_decision`, `method_memory`, `strategy_memory` | `reward` | unbounded (signed ΔV / attributed reward) |
 
 - **Bounded** rows are settlement scalars (v1 bands, v2 tier scalars, the
-  v4 hypothesis sign indicator). The `[0,1]` rail is enforced by
+  v4 hypothesis sign indicator, the issue-1064 `member_credit`
+  component). The `[0,1]` rail is enforced by
   `scalar.clamp_credit` / `rail_of` on the settlement path and by
   `ledger.row_schema_lint` at the write and read boundaries (a bounded
   settlement outside the rail is refused at `ledger.settle`, never

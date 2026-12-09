@@ -389,6 +389,15 @@ def _emit_ruling(ws, input_doc, *, settled: bool, reason, refusal_rail,
              f"{RULING_ACTION} emit failed: {exc}")
 
 
+def assigned_artifacts(input_doc: dict) -> dict:
+    """The parked artifact map ``{path: sha256}`` the assignment vouches
+    for. Non-mapping entries are dropped — a contract-violating doc is
+    the blind gate's loud refusal, never a raise from this face."""
+    return {str(a.get("path") or ""): a.get("sha256")
+            for a in (input_doc.get("artifacts") or ())
+            if isinstance(a, dict)}
+
+
 def settle_blind(ws, rollout_id, verdict_doc, *, input_doc,
                  oracle_verdict, has_reproducible_evidence,
                  claim="", cost_tokens=0.0, cost_seconds=0.0,
@@ -423,9 +432,8 @@ def settle_blind(ws, rollout_id, verdict_doc, *, input_doc,
     res = scalar.apply_trajectory_settlement(
         Path(ws), rollout_id, verdict_doc, oracle_verdict=oracle_verdict,
         has_reproducible_evidence=has_reproducible_evidence,
-        extra_resolvable=[str(a.get("path") or "")
-                          for a in (input_doc.get("artifacts") or [])
-                          if isinstance(a, dict)],
+        assigned_dispatch_ids=input_doc.get("dispatch_ids") or (),
+        extra_resolvable=assigned_artifacts(input_doc),
         now=now)
     _emit_ruling(ws, input_doc, settled=bool(res.get("settled")),
                  reason=res.get("reason"),
