@@ -272,7 +272,12 @@ def test_mean_face_reads_the_shared_posterior_store(tmp_path):
 
 def test_exploration_slot_default_off(tmp_path):
     """Default EXPLORE_EVERY_N_ROUNDS = 0: no exploration face exists and
-    the ranking is the pure value order."""
+    the ranking is the pure value order.
+
+    Issue 1077: this pin is the review lock — enabling the slot means
+    editing this test in the same change, so a nonzero constant can
+    never land as a silent one-line tuning edit.
+    """
     ws = _posteriors_ws(tmp_path, cases=LINKED_CASES)
     out = pr.priority_ratio([dict(c) for c in MIXED_CLAIMS], _deps(),
                             _evidence(ws), round_no=7)
