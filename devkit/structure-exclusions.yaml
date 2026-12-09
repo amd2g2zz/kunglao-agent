@@ -1,0 +1,12 @@
+# devkit/structure-exclusions.yaml — axiom-pinned duplicate groups (Issue 1093 —).
+#
+# A duplicate group whose collapsed difference is load-bearing is NOT
+# merge waste. Add one entry with the group's FULL member set
+# (path::qualname or path::Class.method) and a non-empty reason naming
+# the axiom that pins the difference (ordering / determinism / the
+# fail-closed arm). The audit then reports the group under "excluded"
+# with the reason, and never ranks it as a merge candidate or baselines
+# it. A stale entry (no current group with that member set) is reported
+# as a note; an entry without a reason fails `structure_audit.py check`.
+schema: structure-exclusions/1
+exclusions: []
