@@ -206,11 +206,11 @@ files:
   scripts/harness_common.py:
     r1: 1
   scripts/hook_activation.py:
-    r1: 79
+    r1: 80
   scripts/hook_exit_codes.py:
     r1: 6
   scripts/hooks_selfcheck.py:
-    r1: 39
+    r1: 40
   scripts/hypothesis_bridge.py:
     r1: 3
   scripts/hypothesis_seeder.py:
@@ -460,6 +460,8 @@ files:
     r1: 3
   scripts/rlvr/signal_guard.py:
     r1: 1
+  scripts/rlvr/skill_store.py:
+    r1: 1
   scripts/rlvr/state.py:
     r1: 5
   scripts/rlvr/step_credit.py:
@@ -489,7 +491,7 @@ files:
   scripts/script_harvest.py:
     r1: 4
   scripts/settle_round_credit.py:
-    r1: 3
+    r1: 4
   scripts/shell_defaults.py:
     r1: 1
   scripts/slot_monitor.py:
@@ -554,7 +556,7 @@ files:
   scripts/winrate_curve.py:
     r1: 3
   scripts/wire_up_settings.py:
-    r1: 30
+    r1: 31
   scripts/worker_death.py:
     r1: 9
   scripts/workguard.py:
@@ -992,7 +994,7 @@ files:
   tests/test_entry_sweep_585.py:
     r1: 2
   tests/test_env_check.py:
-    r1: 32
+    r1: 33
   tests/test_env_check_gate.py:
     r1: 8
   tests/test_env_dotenv.py:
@@ -1170,7 +1172,7 @@ files:
   tests/test_hook_registration_entry.py:
     r1: 8
   tests/test_hook_registry_singlesource.py:
-    r1: 22
+    r1: 24
   tests/test_hooks_resolve_workspace_delegation_865.py:
     r1: 3
     r2: 1
@@ -1715,10 +1717,16 @@ files:
     r1: 2
   tests/test_skill_contract.py:
     r1: 1
+  tests/test_skill_cue_gate_1138.py:
+    r1: 1
   tests/test_skill_invocation.py:
     r1: 9
+  tests/test_skill_lifecycle_docs_1138.py:
+    r1: 1
   tests/test_skill_md_contract_537.py:
     r1: 8
+  tests/test_skill_retirement_1138.py:
+    r1: 1
   tests/test_skill_subcommand_ux.py:
     r1: 3
     r2: 1

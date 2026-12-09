@@ -49,12 +49,7 @@ def _live_ws(tmp_path: Path) -> Path:
     (ws / "runs" / "telemetry.jsonl").write_text(
         json.dumps({"schema": "strategy-log/1", "event": "dispatch",
                     "strategy": "sampled",
-                    "claim": "C-001"}) + "\n" +
-        # rollout chain Card C: the sub-skill bank's admitted-write row
-        # (the subskill-bank-admitted fingerprint's fired evidence)
-        json.dumps({"schema": "rollout-subskill-distill/1",
-                    "family": "tf-snake", "ops": 1,
-                    "observations": 2, "version": "0123456789abcdef"}) + "\n",
+                    "claim": "C-001"}) + "\n",
         encoding="utf-8")
     (logs / "kunglao-2026-10-18.jsonl").write_text(
         json.dumps({"action": "dispatch", "admitted": ["dispatch/C-001"],

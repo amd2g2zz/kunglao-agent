@@ -1008,6 +1008,7 @@ def run(ws: Path, *, dry_run: bool = False) -> dict:
     if not dry_run:
         from rlvr import rollout_chain as _rc_chain
         from rlvr import rollout_relay as _rc_relay
+        from rlvr import skill_store as _skill_store
         for d in dispatches:
             cid = str(d.get("dispatch_id") or "")
             route_kind = (routes.get(cid) or (None,))[0]
@@ -1020,6 +1021,12 @@ def run(ws: Path, *, dry_run: bool = False) -> dict:
             # is ONE canonical warn — never silent, never a blocked
             # settle pass.
             _rc_relay.mark_settled_for_claim(ws, cid)
+            # #1138 5.2: retirement rides the same wire — a failed or
+            # refuted settled outcome demotes every active skill whose
+            # use evidence names this claim (fail-open inside the store
+            # face: one canonical warn, never a settle-pass death)
+            _skill_store.demote_failed_uses(ws, cid,
+                                            str(d.get("status") or ""))
     from rlvr import scalar as _sc
     out["censored"] = sorted(cid for cid, route in routes.items()
                              if route[0] == _sc.ROUTE_CENSORED)

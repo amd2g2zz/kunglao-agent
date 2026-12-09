@@ -15,6 +15,7 @@ files:
   hooks/round_closure.py: 15
   hooks/rt_read_barrier.py: 2
   hooks/session_start.py: 7
+  hooks/skill_cue_gate.py: 2
   hooks/state_anchor.py: 12
   hooks/step_record_capture.py: 2
   hooks/user_signal_capture.py: 3
@@ -135,9 +136,9 @@ files:
   scripts/goal_operationalization.py: 2
   scripts/guardian_kpi.py: 5
   scripts/harness_common.py: 2
-  scripts/hook_activation.py: 134
+  scripts/hook_activation.py: 135
   scripts/hook_exit_codes.py: 10
-  scripts/hooks_selfcheck.py: 62
+  scripts/hooks_selfcheck.py: 63
   scripts/hypothesis_bridge.py: 34
   scripts/hypothesis_seeder.py: 21
   scripts/hypothesis_store.py: 14
@@ -270,6 +271,7 @@ files:
   scripts/rlvr/scalar.py: 33
   scripts/rlvr/settlement_scorer.py: 5
   scripts/rlvr/signal_guard.py: 1
+  scripts/rlvr/skill_store.py: 1
   scripts/rlvr/state.py: 24
   scripts/rlvr/step_credit.py: 5
   scripts/rlvr/step_grain.py: 26
@@ -285,7 +287,7 @@ files:
   scripts/runtime_facts.py: 3
   scripts/scalar_settlement.py: 2
   scripts/script_harvest.py: 5
-  scripts/settle_round_credit.py: 5
+  scripts/settle_round_credit.py: 6
   scripts/shell_defaults.py: 4
   scripts/signals_stream.py: 3
   scripts/silent_except_lint.py: 1
@@ -323,7 +325,7 @@ files:
   scripts/wait_dispose.py: 8
   scripts/watchdog_interval.py: 7
   scripts/winrate_curve.py: 5
-  scripts/wire_up_settings.py: 59
+  scripts/wire_up_settings.py: 60
   scripts/worker_death.py: 9
   scripts/workguard.py: 6
   scripts/write_gate.py: 12

@@ -144,11 +144,6 @@ NATIVE_SCHEMAS: dict[str, tuple[str, ...]] = {
                   # the issue-801-shaped probe-consumption account; a
                   # dead writer must read 0, never absent)
                   "probe-price/1",
-                  # rollout chain Card C: the sub-skill funnel's ADMITTED
-                  # write row (emitted by the eval_loop_runner face;
-                  # pre-seeded so a dead face reads 0, never absent —
-                  # the orphan-resolution precedent)
-                  "rollout-subskill-distill/1",
                   # the judge capped-bonus face (script-primary reward
                   # + judge extra bonus): the per-grading telemetry row
                   # (the saturation detector's only state) and the

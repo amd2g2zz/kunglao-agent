@@ -84,6 +84,7 @@ _KONG_SKIP_FILES = frozenset({
     "evidence_pin_guard.py",  # evidence sha-pin freeze — env_check scans it
     "step_record_capture.py",  # shadow step ledger (#670) — env_check scans it (#683)
     "cost_input_capture.py",   # cost input capture (#873) — env_check scans it (#683)
+    "skill_cue_gate.py",       # Skill cue gate (#1138) — env_check scans it
 })
 
 # #381: validate the subset tables against the registry (raises on drift) —

@@ -53,6 +53,7 @@ assets:
     - hooks/rt_read_barrier.py        # #652 RT read barrier (PreToolUse + UserPromptSubmit arming)
     - hooks/step_record_capture.py    # shadow step ledger capture (PostToolUse)
     - hooks/evidence_pin_guard.py     # #652 evidence sha-pin freeze (Write|Edit|MultiEdit + Bash)
+    - hooks/skill_cue_gate.py          # #1138 PreToolUse Skill cue gate (cue-gated invocation)
   templates:
     # #952: the oracle+units deny-read/write sandbox profile TEMPLATE
     - templates/sandbox-denying-units.sb.tmpl
