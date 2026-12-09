@@ -137,12 +137,12 @@ excludes `done` workers from `[active_workers]`.
 ## kunglao-monitor runs in the background
 
 `scripts/kunglao-monitor.py` (M5 MONITOR) runs as a BACKGROUND process. Its
-output (TickOutput) is advisory: it never blocks the loop's scheduled tick
-actions — re-dispatch / verify / TaskStop NEVER wait on monitor output. The
-tick proceeds on file state (`worker-status-*.md` freshness,
-`.heartbeat.json`), and the monitor's `next` verdict is a suggestion, not a
-gate. Do not design the tick loop around monitor results, and never block a
-scheduled action waiting for the monitor process to produce output.
+output (TickOutput) is advisory: it never blocks the loop's wake actions —
+re-dispatch / verify / TaskStop NEVER wait on monitor output. The wake
+proceeds on file state (`worker-status-*.md` freshness + the event that
+fired) and the monitor's `next` verdict is a suggestion, not a gate. Do not
+design the wake loop around monitor results, and never block a scheduled
+action waiting for the monitor process to produce output.
 
 ## Liveness thresholds single source (#597)
 

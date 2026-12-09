@@ -210,7 +210,7 @@ files:
   scripts/hook_exit_codes.py:
     r1: 6
   scripts/hooks_selfcheck.py:
-    r1: 40
+    r1: 38
   scripts/hypothesis_bridge.py:
     r1: 3
   scripts/hypothesis_seeder.py:
@@ -276,14 +276,12 @@ files:
   scripts/lint_facts.py:
     r1: 26
   scripts/liveness_policy.py:
-    r1: 29
+    r1: 27
   scripts/log_setup.py:
     r1: 1
   scripts/loop_holds.py:
     r1: 1
   scripts/loop_state.py:
-    r1: 3
-  scripts/loop_watchdog.py:
     r1: 3
   scripts/mcp_probe.py:
     r1: 27
@@ -503,7 +501,7 @@ files:
   scripts/status_defs.py:
     r1: 4
   scripts/statusline_snapshot.py:
-    r1: 48
+    r1: 47
   scripts/structural_check.py:
     r1: 2
   scripts/summary_discriminator.py:
@@ -551,8 +549,6 @@ files:
     r1: 2
   scripts/wait_dispose.py:
     r1: 5
-  scripts/watchdog_interval.py:
-    r1: 2
   scripts/winrate_curve.py:
     r1: 3
   scripts/wire_up_settings.py:
@@ -1954,8 +1950,6 @@ files:
     r1: 1
   tests/test_warn_delegation_863f.py:
     r1: 1
-  tests/test_watchdog_interval_770.py:
-    r1: 2
   tests/test_web_chain_793.py:
     r1: 1
   tests/test_web_knowledge_761.py:

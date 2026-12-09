@@ -120,7 +120,7 @@ uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/hook_activation.py <WORK
 uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/event_loop.py <WORKSPACE> register --session <orchestrator-session>  # the wake registration: THIS process is the listener
 ```
 
-MUSTs: `--renew` every 30 min; `--reconcile` every turn (self-heals zombie workers); loop-armed acceptance HARD — `event_loop.py <WORKSPACE> armed` non-zero = no LIVE listener process (armed = process liveness AND refs non-empty: pending workers or open claims; the loop dies with its process — never build a cron to pass this gate). The legacy `runs/.heartbeat.json` dispatch-gate credential stays fresh via `heartbeat.py <WORKSPACE> register` where the gate still reads it (stage-2 retires the file). A PASSING dispatch auto-renews the TTL, flips phase to DISPATCH, and writes the dispatch event.
+MUSTs: `--renew` every 30 min; `--reconcile` every turn (self-heals zombie workers); loop-armed acceptance HARD — `event_loop.py <WORKSPACE> armed` non-zero = no LIVE listener process (armed = process liveness AND refs non-empty: pending workers or open claims; the loop dies with its process — never build a cron to pass this gate). The dispatch gate (`worker_budget_sinks.check_heartbeat_alive`, name kept) probes `event_loop.listening()` — the registration above IS the credential; there is no `heartbeat.py`/`.heartbeat.json` step. A PASSING dispatch auto-renews the TTL, flips phase to DISPATCH, and writes the dispatch event.
 
 ### 1.2 Oracle backfill (gate power-on)
 
@@ -142,7 +142,7 @@ The session IS the listener: register at entry (`event_loop.py <WORKSPACE> regis
 
 - **THINK seat**: during a waiting period, `think_seat.py <WORKSPACE>` writes `runs/.think-<ts>.md` — filling its three sections IS that turn's action (EMPTY forbidden); execute `suggested_searches` as the NEXT action.
 - **Premise expiry**: an env-class blocker unverified >12 turns drops out; a premise contradicting a liveness PASS is SUSPECT → one-shot re-probe, the probe wins.
-- **Teardown**: converge first. The event loop needs no teardown — it dies with its process. The legacy dispatch-gate credential (`runs/.heartbeat.json`) is removed only at convergence via heartbeat.py's guarded teardown face — unconverged teardown is rejected.
+- **Teardown**: converge first. The event loop needs no teardown — it dies with its process, and there is no heartbeat credential file to remove.
 
 ## Rollout chain — the unit of work
 
@@ -289,7 +289,7 @@ Isolation-first: `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` is never enabled — no 
    Put the normal `facts-snapshot:` checkpoint on the next line. Give the checker the workspace and exact fact file. Ask it to inspect the deliverable in context and compute SHA-256 over the bytes of both files. When the fact contributes to the answer, the checker returns a single raw JSON object directly as its final response, without a Markdown fence or hand-back summary. Include `schema: "deliverable-use/1"`, the assigned `fact_id` and `deliverable`, `fact_sha256`, `deliverable_sha256`, an exact shared `excerpt` of at least 32 characters, `verdict: "used"`, and a `reason` explaining the contribution. For incidental mentions, rejection, or uncertain use, return `verdict: "unknown"`. The completion hook records and seals a positive result using the host checker identity when the learning seal is armed.
    The hook supplies `verifier_id` from the completed Agent result. After a checker receipt appears in `<WORKSPACE>/runs/deliverable-use/`, run `uv run --project <SKILL_DIR> python <WORKSPACE>/.claude/scripts/settle_round_credit.py <WORKSPACE>` to reconcile the original producer's credit. This review is optional for completion.
    If Claude Code's fork mode prevents a foreground result, the review needs a session launched with `CLAUDE_CODE_FORK_SUBAGENT=0`. Background results and hand-back summaries leave use unknown. [Claude Code foreground subagents](https://code.claude.com/docs/en/sub-agents#let-claude-wait-for-a-subagent).
-3. **Teardown**: converge first; the event loop dies with its process, and the legacy credential file is removed only at convergence (heartbeat.py guarded teardown) — unconverged teardown is rejected.
+3. **Teardown**: converge first; the event loop dies with its process and leaves no heartbeat credential file behind.
 4. **Receipt**: `scripts/release_receipt.py` + downstream contract — see `references/_INDEX.md`.
 
 **System boundary**: In = orchestrator + workers + modules + fact base + state files + verify loop + dual hook + Phase 0. Out = hr-report (downstream), report generation, symbol recovery as an end, CTI re-query.
