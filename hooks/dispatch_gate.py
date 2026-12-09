@@ -2047,7 +2047,7 @@ def _supply_admission(ws: Path, claim_id: str, payload: dict,
         f"and wired but never fed; a claim with zero rival explanations "
         f"is how edge findings get chased as major ones).",
         f"file the birth stub: `python scripts/hypothesis_bridge.py "
-        f"--ensure-stub {ws} {claim_id}` (or mint the family arms via "
+        f"{ws} --ensure-stub {claim_id}` (or mint the family arms via "
         f"`hypothesis_bridge.py --mint`), then re-dispatch. The stub "
         f"carries the claim's stated mechanism as H1 — name the rival(s) "
         f"and the discriminating observation before the first dispatch "
