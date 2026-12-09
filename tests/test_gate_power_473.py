@@ -258,6 +258,54 @@ def test_completion_gate_refuses_skeleton_marker():
 
 
 # ===========================================================================
+# Order-dependent shard isolation — the completion_gate import flake:
+# AttributeError: module 'completion_gate' has no attribute 'judge'
+# ===========================================================================
+
+def test_polluting_suite_leaves_completion_gate_scripts_surface_intact(
+        tmp_path):
+    """One-process replay of the order-dependent shard defect (mirrors
+    tests/test_env_check.py::test_ghidra_home_probe_restores_module_default):
+    a polluting test ran first in the shard process and LEAKED a hooks/
+    entry onto sys.path[0] (an insert with no restore); this suite's fresh
+    bare `import completion_gate` then resolved to hooks/completion_gate.py
+    — the twin that has no `judge` — and died with AttributeError.
+
+    After ANY suite that touches the gate chain runs, the bare name must
+    still resolve to scripts/completion_gate.py and expose the real
+    judge surface."""
+    import importlib
+
+    import test_crystallization_686 as crys
+
+    saved_mod = sys.modules.pop("completion_gate", None)
+    snap = list(sys.path)
+    # this module's own import-time prologue (line 27 above): the scripts
+    # root is declared BEFORE any test executes
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        # the defect sequence: polluter tests run after collection and
+        # leak a hooks/ entry above every scripts/ entry
+        crys.test_worker_outcome_derives_from_status_log(tmp_path / "d")
+        crys.test_worker_outcome_reads_retry_suffixed_log(tmp_path / "r")
+
+        cg = importlib.import_module("completion_gate")
+        assert Path(cg.__file__).resolve() == (
+            SCRIPTS / "completion_gate.py").resolve(), (
+                f"bare completion_gate rebound to {cg.__file__} — an "
+                "un-restored hooks/ sys.path entry outranked the scripts "
+                "root (#770 class): restore the insert or drop it (the "
+                "pytest.ini pythonpath provides hooks/)")
+        assert callable(cg.judge), "the scripts twin must expose judge()"
+    finally:
+        sys.path[:] = snap
+        if saved_mod is not None:
+            sys.modules["completion_gate"] = saved_mod
+        else:
+            sys.modules.pop("completion_gate", None)
+
+
+# ===========================================================================
 # SKILL.md contract — Phase 1 carries the oracle backfill step
 # ===========================================================================
 

@@ -35,10 +35,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 HOOKS = ROOT / "hooks"
 
-# Sibling modules under hooks/ need each other + scripts/ on sys.path
-# (hooks/lib_kunglao.py uses on_path() at call time; this guard covers
-# the test's own import path).
-sys.path.insert(0, str(HOOKS))
+# hooks/ and scripts/ both ride the pytest.ini pythonpath — the ini is the
+# ONLY sanctioned insertion point; a top-level hooks/ insert here would
+# outrank the scripts/ root of every later-collected suite and rebind the
+# bare completion_gate twin onto the hooks side.
 sys.path.insert(0, str(ROOT / "scripts"))
 
 

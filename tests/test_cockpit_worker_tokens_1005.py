@@ -27,14 +27,12 @@ Faces pinned here:
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOKS = ROOT / "hooks"
-sys.path.insert(0, str(HOOKS))
 
 import cost_input_capture as cic  # noqa: E402
 

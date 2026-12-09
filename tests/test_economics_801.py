@@ -25,7 +25,6 @@ SCRIPTS = ROOT / "scripts"
 HOOKS = ROOT / "hooks"
 RUNNER = SCRIPTS / "experiments" / "rc1_econ_replay.py"
 sys.path.insert(0, str(SCRIPTS))
-sys.path.insert(0, str(HOOKS))
 
 from _factories import write_hook_state  # noqa: E402
 
