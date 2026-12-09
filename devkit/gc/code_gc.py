@@ -1,4 +1,4 @@
-# devkit/gc/code_gc.py — the code rot sweep leg (#735 v1, #1091 witness fix).
+# devkit/gc/code_gc.py — the code rot sweep leg (#735 v1, Issue 1091 — witness fix).
 # Report-only: scan writes nothing, deletes nothing, edits nothing — there is
 # no apply flag to remove. Identity/status/linkage fields only (no scores, no
 # embeddings — the spec-of-record prohibition list).
@@ -9,7 +9,7 @@
 #                               finding is a candidate.
 #   C unwired_module SUSPECT    a scripts/tools/hooks module that NO dispatch
 #                               witness names and that NO production module
-#                               imports. #1091: the witness SET was wrong —
+#                               imports. Issue 1091 — the witness SET was wrong —
 #                               deploy-manifest.yaml (deployment), tests/**
 #                               (coverage) and the inventory/catalog rows
 #                               (registration) say an artifact is KNOWN, never
@@ -21,12 +21,20 @@
 #                               module never uses as an identifier (a log-tag
 #                               string is not a call site), and whose GitNexus
 #                               incoming-call probe is no witness (absent/stale
-#                               index fails open — evidence only, never a DEAD
-#                               input on its own). #1091: keep-alive is
-#                               SYMBOL-level now — a witnessed file no longer
-#                               keeps every symbol inside it alive (84% of the
-#                               old verdicts rested on one manifest row).
+#                               index never clears — it downgrades the probe to
+#                               evidence and labels the report). Issue 1091 — keep-
+#                               alive is SYMBOL-level now — a witnessed file no
+#                               longer keeps every symbol inside it alive (84%
+#                               of the old verdicts rested on one manifest row).
 #   D                           out of scope in v1 (named follow-up).
+#
+# Index freshness gate (Issue 1091 —): the GitNexus observer reads the index
+# commit from .gitnexus metadata and compares it with the scanned tree's HEAD.
+# Only a FRESH index may clear a symbol; a stale / missing / unverifiable
+# index is stated on every report (JSON `index` block + a text `index:` line)
+# and its probes are skipped with an explicit per-verdict label, so the scan
+# can never emit an unlabelled verdict built on a stale index.
+
 from __future__ import annotations
 
 import argparse
@@ -51,9 +59,11 @@ _SELF_PREFIX = "devkit/gc/"
 RUFF_SELECT = ("F401", "F841")
 RUFF_TIMEOUT = 300
 GITNEXUS_TIMEOUT = 60
-#: the per-symbol GitNexus observer is one subprocess per probe: cap it and
+#: per-symbol GitNexus observer is one subprocess per probe: cap it and
 #: say so (S24 replaces this with a single index census + freshness gate)
 GITNEXUS_PROBE_CAP = 25
+#: the index's own metadata: the indexed commit lives in `lastCommit`
+INDEX_META_RELS = (".gitnexus/meta.json", ".gitnexus/gitnexus.json")
 IDENT_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 #: dispatch witnesses — a hit here means something at runtime REACHES the
@@ -72,7 +82,7 @@ DEFAULT_LIVENESS_SURFACES = (
 )
 
 #: declaration witnesses — deployment / registration / coverage evidence,
-#: ordered so the likeliest row is found first. Never a keep-alive (#1091);
+#: ordered so the likeliest row is found first. Never a keep-alive (Issue 1091 —);
 #: reported as the "declared:" attribution so disposal reads in one line.
 DEFAULT_DECLARATION_SURFACES = (
     "deploy-manifest.yaml",
@@ -282,7 +292,7 @@ def _declared_in(root: Path, rel: str, patterns: tuple[str, ...]) -> str:
     """First declaration witness (registration/deployment/coverage row).
 
     Read lazily in pattern order and never returned as a keep-alive: it is
-    disposal context only (#1091).
+    disposal context only (Issue 1091 —).
     """
     tokens = _module_tokens(rel)
     for pattern in patterns:
@@ -388,10 +398,39 @@ def _reference_index(facts: dict[str, dict]) -> dict[str, set[str]]:
     return index
 
 
+def _observer(root: Path, name: str, trusted: bool,
+              probes: int) -> tuple[str, str, int]:
+    """GitNexus observer for one symbol: (verdict, commit, probes_used).
+    A non-fresh index never probes — it yields the explicit `skipped` label."""
+    if not trusted:
+        return "skipped", "", 0
+    if probes >= GITNEXUS_PROBE_CAP:
+        return "unavailable", "", 0
+    verdict, commit = _gitnexus_probe(root, name)
+    return verdict, commit, 1
+
+
+def _dead_evidence(commit: str, verdict: str, index_status: str) -> str:
+    evidence = "no caller, no dispatch mention"
+    if commit:
+        evidence += f"; gitnexus index {commit[:12]}"
+    if verdict == "skipped":
+        evidence += f"; gitnexus=skipped (index {index_status})"
+    else:
+        evidence += f"; gitnexus={verdict}"
+    return evidence
+
+
 def class_a(root: Path, live: Liveness, facts: dict[str, dict],
-            liveness_tokens: set[str]) -> tuple[list[dict], list[str], dict, list[str]]:
+            liveness_tokens: set[str],
+            index: dict) -> tuple[list[dict], list[str], dict, list[str]]:
     """Per-symbol keep-alive over the LIVE modules only — an unwired module is
-    already reported once by class C, so its faces are not enumerated."""
+    already reported once by class C, so its faces are not enumerated.
+
+    The GitNexus observer is consulted only when `index["status"] == "fresh"`;
+    otherwise each would-be probe is recorded as `gitnexus=skipped (index
+    <status>)` and the symbol stays SUSPECT. A stale index therefore labels
+    evidence, never clears a symbol."""
     refs = _reference_index(facts)
     candidates: list[dict] = []
     ok_lines: list[str] = []
@@ -399,6 +438,12 @@ def class_a(root: Path, live: Liveness, facts: dict[str, dict],
              "internal_use": 0, "gitnexus": 0}
     notes: list[str] = []
     probes = 0
+    index_status = str(index.get("status") or "missing")
+    trusted = index_status == "fresh"
+    if not trusted:
+        notes.append(f"note: gitnexus index {index_status} "
+                     f"({index.get('label') or index_status}) — gitnexus "
+                     "witnesses downgraded (labelled, never clearing)")
     for rel in sorted(live):
         kind, witness = live[rel]
         symbols = facts[rel]["symbols"]
@@ -419,25 +464,20 @@ def class_a(root: Path, live: Liveness, facts: dict[str, dict],
                 tally["internal_use"] += 1
                 alive += 1
                 continue
-            verdict, commit = ("unavailable", "")
-            if probes < GITNEXUS_PROBE_CAP:
-                probes += 1
-                verdict, commit = _gitnexus_probe(root, name)
+            verdict, commit, used = _observer(root, name, trusted, probes)
+            probes += used
             if verdict == "witness":
                 tally["gitnexus"] += 1
                 alive += 1
                 continue
-            evidence = "no caller, no dispatch mention"
-            if commit:
-                evidence += f"; gitnexus index {commit[:12]}"
             candidates.append({
                 "class": "dead_symbol", "tier": "SUSPECT",
                 "path": rel, "line": lineno, "symbol": name,
-                "evidence": f"{evidence}; gitnexus={verdict}",
+                "evidence": _dead_evidence(commit, verdict, index_status),
             })
         ok_lines.append(f"ok: {rel} {alive}/{len(symbols)} symbols alive "
                         f"(witness: {kind} {witness})")
-    if probes >= GITNEXUS_PROBE_CAP:
+    if trusted and probes >= GITNEXUS_PROBE_CAP:
         notes.append(f"note: gitnexus incoming-call observer capped at "
                      f"{GITNEXUS_PROBE_CAP} probes this run — uncaptured "
                      "candidates stay SUSPECT (S24 census replaces it)")
@@ -449,6 +489,59 @@ def class_a(root: Path, live: Liveness, facts: dict[str, dict],
 def _head(root: Path) -> str:
     r = C.git(root, "rev-parse", "HEAD")
     return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def index_freshness(root: Path) -> dict:
+    """Compare the GitNexus index's commit against the scanned tree's HEAD.
+
+    Statuses: fresh (identical), stale (indexed commit is an ancestor of HEAD,
+    or not resolvable/ancestor in this tree), missing (no readable metadata /
+    no commit recorded), unverifiable (no readable HEAD). Only `fresh` may
+    clear a symbol; every scan states the status on its report."""
+    head = _head(root)
+    meta: dict = {}
+    source = ""
+    for rel in INDEX_META_RELS:
+        p = root / rel
+        if not p.is_file():
+            continue
+        source = rel
+        try:
+            loaded = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+            meta = loaded if isinstance(loaded, dict) else {}
+        except (OSError, ValueError):
+            meta = {}
+        break
+    indexed = str(meta.get("lastCommit") or "").strip().lower()
+    base = {"indexed_commit": indexed, "head": head, "source": source,
+            "behind": None}
+    if not source:
+        return {**base, "status": "missing",
+                "label": "missing (no .gitnexus index metadata for this tree)"}
+    if not indexed:
+        return {**base, "status": "missing",
+                "label": f"missing ({source} carries no lastCommit)"}
+    if not head:
+        return {**base, "status": "unverifiable",
+                "label": f"unverifiable (no readable HEAD; {source})"}
+    short = f"indexed {indexed[:12]}, HEAD {head[:12]}"
+    if indexed == head:
+        return {**base, "status": "fresh", "behind": 0,
+                "label": f"fresh ({short})"}
+    known = C.git(root, "cat-file", "-e", f"{indexed}^{{commit}}")
+    if known.returncode != 0:
+        return {**base, "status": "stale",
+                "label": f"stale ({short}, indexed commit not in this tree)"}
+    ancestor = C.git(root, "merge-base", "--is-ancestor", indexed, head)
+    if ancestor.returncode != 0:
+        return {**base, "status": "stale",
+                "label": f"stale ({short}, indexed commit not an ancestor)"}
+    count = C.git(root, "rev-list", "--count", f"{indexed}..{head}")
+    behind = int(count.stdout.strip()) if (
+        count.returncode == 0 and count.stdout.strip().isdigit()) else None
+    behind_txt = f", behind {behind}" if behind is not None else ""
+    return {**base, "status": "stale", "behind": behind,
+            "label": f"stale ({short}{behind_txt})"}
 
 
 def _seed_candidates(root: Path, cfg: dict) -> list[dict]:
@@ -481,6 +574,9 @@ def _seed_candidates(root: Path, cfg: dict) -> list[dict]:
 
 def scan(root: Path, as_json: bool) -> int:
     cfg = C.load_config(root)
+    # The freshness gate runs before any GitNexus observer: a stale or
+    # missing index may supply evidence, never an unlabelled keep-alive.
+    index = index_freshness(root)
     liveness_pats = _surface_key(cfg, "liveness_surfaces",
                                  DEFAULT_LIVENESS_SURFACES)
     decl_pats = _surface_key(cfg, "declaration_surfaces",
@@ -509,7 +605,7 @@ def scan(root: Path, as_json: bool) -> int:
     suspects_c, live, notes_c = class_c(root, inventory, facts, liveness, decl_pats)
     notes.extend(notes_c)
     suspects_a, ok_lines, face_tally, notes_a = class_a(
-        root, live, facts, liveness_tokens)
+        root, live, facts, liveness_tokens, index)
     notes.extend(notes_a)
 
     candidates = seed_candidates + confirmed + suspects_c + suspects_a
@@ -537,12 +633,13 @@ def scan(root: Path, as_json: bool) -> int:
         print(json.dumps({
             "leg": LEG, "generated": C.today(), "head": _head(root),
             "scopes": list(CODE_SUBDIRS), "candidates": candidates,
-            "counts": counts, "keepalive": keepalive,
+            "counts": counts, "keepalive": keepalive, "index": index,
         }, indent=2))
         for note in notes:
             print(note, file=sys.stderr)
         return 0
 
+    print(f"index: {index['label']}")
     for c in confirmed:
         rule = str(c["evidence"]).rsplit(" ", 1)[-1]
         print(f"CONFIRMED: {c['path']}:{c['line']} {c['symbol']} ({rule})")
