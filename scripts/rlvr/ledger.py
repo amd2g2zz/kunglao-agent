@@ -86,10 +86,10 @@ ROLLOUT_KINDS: dict[str, str] = {
     KIND_HYBRID_DISTILL: "hybrid distill rollout — producer is the distill engine",
     KIND_HYPOTHESIS: "hypothesis resolution/churn rollout — the Φ-tree "
                      "economy (#796)",
-    # Issue 1064 — the individually verified member's credit component
-    # (one per original dispatch). A component row, never a second task
-    # rollout: claim-level task readers (prior feed, tier scalar, cards)
-    # count the claim once through its task rollout.
+    # The individually verified member's credit component (one per
+    # original dispatch). A component row, never a second task rollout:
+    # claim-level task readers (prior feed, tier scalar, cards) count
+    # the claim once through its task rollout.
     KIND_MEMBER_CREDIT: "individually verified member-credit component",
 }
 

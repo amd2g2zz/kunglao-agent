@@ -1491,7 +1491,7 @@ files:
   - src: scripts/rlvr/ledger.py
     dest: .claude/scripts/rlvr/ledger.py
     kind: scaffold
-    sha256: bec2789224c63e2f10e18e6d215141b0b9cfdd076f156c438f2efd29b02b3bc7
+    sha256: 845cf2dfa71c490b2319bf0ca662e7c3852daff40be6d5b54227361a97976509
   - src: scripts/rlvr/marl.py
     dest: .claude/scripts/rlvr/marl.py
     kind: scaffold

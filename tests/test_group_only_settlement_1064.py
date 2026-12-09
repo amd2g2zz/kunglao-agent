@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """Group measurements through the real parked settlement path.
 
 Issue 1064 — group-only settlement (S3): a verified group result records
