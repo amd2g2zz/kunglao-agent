@@ -305,7 +305,7 @@ _register(
           "none (temporal) — event-first wakes change WHEN the loop runs, "
           "never what it concludes",
           "orchestrator (wake decision)",
-          references=("loop_watchdog (missed-event predicate)",),
+          references=("event_loop wake queue (event-first predicate)",),
           scheduling=True),
     _spec("probe", ORCHESTRATION, 2,
           "an active worker whose liveness is undecided — ask for status "

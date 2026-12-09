@@ -36,9 +36,9 @@ produced by `scripts/kunglao_resume.py` (also `uv run --project <SKILL_DIR> pyth
 resume <workspace> [--json]`) and covers:
 
 - **health** — claim-register presence, loop-armed liveness
-  (`runs/.event-loop.json` listener rows + refs; the legacy
-  `runs/.heartbeat.json` credential where the dispatch gate still
-  reads it), activation TTL (`.hook_state.json`), blockers
+  (`runs/.event-loop.json` listener rows + refs — process liveness,
+  no heartbeat credential file), activation TTL (`.hook_state.json`),
+  blockers
 - **state summary** — open claims / PARTIAL facts / in-flight workers /
   last ledger snapshot; the decision comes VERBATIM from
   `convergence_check.decide` (the state machine — resume never
