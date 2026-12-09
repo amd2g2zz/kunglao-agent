@@ -144,6 +144,15 @@ The session IS the listener: register at entry (`event_loop.py <WORKSPACE> regis
 - **Premise expiry**: an env-class blocker unverified >12 turns drops out; a premise contradicting a liveness PASS is SUSPECT → one-shot re-probe, the probe wins.
 - **Teardown**: converge first. The event loop needs no teardown — it dies with its process. The legacy dispatch-gate credential (`runs/.heartbeat.json`) is removed only at convergence via heartbeat.py's guarded teardown face — unconverged teardown is rejected.
 
+## Rollout chain — the unit of work
+
+The loop's decision product is ONE rollout chain plan — never a bare action. `scripts/event_loop.py` records it as a `chain-decision/1` row (claim + method family + `prior_chains`, the terminal chains' evidence) BEFORE execution; the session consumes that row: execute its claim + family as one `run_chain` step — the single `kunglao-worker` runs the chain, and dispatch is the chain's internal first step, never the decision itself.
+
+- **One open chain** — at most one open chain exists; while a chain is open the turn works INSIDE it on the step-action policy (`ACTION_SPACE`, `scripts/event_loop.py`: dispatch / probe / reanchor / env_repair / wait), and a new chain decision is legal only when no chain is open and a dispatchable claim exists.
+- **Completion** — a chain counts as complete only when terminal (not open), carrying at least one executed step, and settled: a settled `round_credit` row for its claim, or a censored terminal. The Stop gate (`rlvr/production_terminal._require_chain_contract`) refuses a session whose recorded `chain_decision` produced no complete chain — an unexecuted decision is a retry reason, never a completion.
+- **Next-chain conditioning** — the next chain's family is drawn by the experience sampler conditioned on the settled credit of `prior_chains` (a Thompson draw, never mean-argmax); with no candidate support the draw falls back to the registered method-family vocabulary under the Beta(1,1) prior and records `prior_source: cold_registry`.
+- **Seal** — chain rows carry the learning seal; an unsealed or tampered row is not evidence — the decision, settlement and completion faces ignore it.
+
 ## Phase 2 Dispatch Loop
 
 **Convergence check first, every turn** — before anything else:
@@ -168,7 +177,7 @@ Act on the decision + exit code — it is a command, not a suggestion:
 
 **Settler drain first** — on any tick (CONVERGED included) when the decision carries `pending_settlements`, dispatch `kunglao-settler` for the FIRST entry as a background task; carry the `facts-snapshot: <N> facts` marker in its prompt (the dispatch gate applies to it). The settler counts toward the ≤3 in-flight cap and the step barrier rejects it while any worker step is unsettled: drain in a no-open-step window, never alongside a worker dispatch in the same turn. Input `runs/settlement-input-<claim>.json`; its ruling `runs/settlement-verdict-<claim>.json` is what lets the SubagentStop settlement run.
 
-**Rollout deadline timer** — every dispatch commit arms a ONE-SHOT deadline (`runs/rollout-timer-wake.json` carries one wake contract per armed rollout). MUSTs: after each dispatch, read YOUR rollout's entry and `CronCreate` its `cron` exactly once (never a `*/5` loop); a worker finishing early → `CronDelete` that job (the round-closure hook cancels the timer and learns the outcome); the deadline wake runs `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/rollout_timer_wake.py <WORKSPACE> --wake <rollout_id>` and then performs the graceful wrap-up ONLY — persist evidence → settle → cancel → learn → arm next. It must NOT start, dispatch, resume, or expand any claim.
+**Rollout deadline timer** — the rollout this timer guards is one chain (`Rollout chain — the unit of work`); every dispatch commit arms a ONE-SHOT deadline (`runs/rollout-timer-wake.json` carries one wake contract per armed rollout). MUSTs: after each dispatch, read YOUR rollout's entry and `CronCreate` its `cron` exactly once (never a `*/5` loop); a worker finishing early → `CronDelete` that job (the round-closure hook cancels the timer and learns the outcome); the deadline wake runs `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/rollout_timer_wake.py <WORKSPACE> --wake <rollout_id>` and then performs the graceful wrap-up ONLY — persist evidence → settle → cancel → learn → arm next. It must NOT start, dispatch, resume, or expand any claim.
 
 Manual fallback (script unavailable): scan `claim-register.yaml` for OPEN/PARTIALLY-VERIFIED, confirm `active_workers < 3`, scan `facts/_INDEX.md` for PARTIAL facts. DISPATCH and DISPATCH_VERIFIER act before the turn ends — background launches, never awaited inline.
 
@@ -290,6 +299,8 @@ Isolation-first: `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` is never enabled — no 
 Monitor from disk — no live server: `kunglao-status.py <WORKSPACE>` renders the claims board + active workers + progress; every action appends a JSON line to `<WORKSPACE>/runs/logs/kunglao-<date>.jsonl` — `kunglao_log.py --tail <WORKSPACE> [N]` is the one-command diagnostic (action words from the controlled vocabulary `event_taxonomy.EMIT_ACTIONS`).
 
 ## RL learning system (rl-v2)
+
+**Unit**: the rollout chain — `Rollout chain — the unit of work` above; the protocol below runs over that unit.
 
 The learning layer runs OVER the convergence loop, not beside it: one pass of the decision protocol per dispatch — `select → assign → execute → terminate → settle → credit → belief` (faces under `experiments/learning-loop/`, wired by `loop.py`; local-only source tree, never deployed):
 
