@@ -1123,6 +1123,14 @@ def check(workspace: Path, active_only: bool = False) -> int:
     low_confidence_ids = extract_low_confidence_claim_ids(workspace / "facts")
     for c in claims:
         cid = c.get("id")
+        # Scaffold claims (init's lane/type/material seeds) are PROVEN
+        # by construction at init time and carry no analysis — the
+        # reality-check demand behind this class has no red-team dispatch
+        # for them by design. Exempt them regardless of status, same
+        # comparison as convergence_check.py:556; every other drift class
+        # keeps evaluating them normally.
+        if str(c.get("claim_class") or "").lower() == "scaffold":
+            continue
         if (c.get("status") or "").upper() not in UNVERIFIED_CHECK_STATUSES:
             continue
         if cid not in verified_ids:

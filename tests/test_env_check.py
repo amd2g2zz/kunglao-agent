@@ -105,6 +105,9 @@ def _write_settings(target_root: Path) -> Path:
     # (read/search/bash faces + the Agent re-delegation face).
     pre.append({"matcher": "Read|Glob|Grep|Bash|Agent", "hooks": [
         {"type": "command", "command": "python hooks/rt_read_barrier.py"}]})
+    # #1138: the Skill cue gate rides the Skill matcher row.
+    pre.append({"matcher": "Skill", "hooks": [
+        {"type": "command", "command": "python hooks/skill_cue_gate.py"}]})
     stop = [{"hooks": [
         {"type": "command", "command": "python hooks/completion_gate.py"},
         {"type": "command",

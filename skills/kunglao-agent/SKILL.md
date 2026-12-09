@@ -102,7 +102,7 @@ Run in order; any FAIL blocks the next step.
 | --- | --- |
 | Skill location | `<SKILL_DIR>` (repo root via `$CLAUDE_SKILL_DIR`, or `skills/kunglao-agent/` parent chain up 2) |
 | Workspace pattern | `<WORKSPACE_ROOT>/samples/<YYYY-MM-DD>/malware-analysis-workspace/` |
-| Pre-installed agents | kunglao-worker, ghidra-light, go-symbols, pefile-signature, floss-filter, verdict-scorer |
+| Pre-installed agents | kunglao-worker (the single rollout-chain executor) + role agents kunglao-redteam, kunglao-settler, kunglao-init-worker, verdict-scorer; method playbooks under `references/methods/` |
 | Hook wire-up | Auto-installed by init (HARD acceptance, self-check enforced); manual `hook_activation.py --wire-up` only for repair |
 | Hard prohibition #5 | x64dbg / Frida host-channel FORBIDDEN |
 
@@ -144,6 +144,15 @@ The session IS the listener: register at entry (`event_loop.py <WORKSPACE> regis
 - **Premise expiry**: an env-class blocker unverified >12 turns drops out; a premise contradicting a liveness PASS is SUSPECT → one-shot re-probe, the probe wins.
 - **Teardown**: converge first. The event loop needs no teardown — it dies with its process. The legacy dispatch-gate credential (`runs/.heartbeat.json`) is removed only at convergence via heartbeat.py's guarded teardown face — unconverged teardown is rejected.
 
+## Rollout chain — the unit of work
+
+The loop's decision product is ONE rollout chain plan — never a bare action. `scripts/event_loop.py` records it as a `chain-decision/1` row (claim + method family + `prior_chains`, the terminal chains' evidence) BEFORE execution; the session consumes that row: execute its claim + family as one `run_chain` step — the single `kunglao-worker` runs the chain, and dispatch is the chain's internal first step, never the decision itself.
+
+- **One open chain** — at most one open chain exists; while a chain is open the turn works INSIDE it on the step-action policy (`ACTION_SPACE`, `scripts/event_loop.py`: dispatch / probe / reanchor / env_repair / wait), and a new chain decision is legal only when no chain is open and a dispatchable claim exists.
+- **Completion** — a chain counts as complete only when terminal (not open), carrying at least one executed step, and settled: a settled `round_credit` row for its claim, or a censored terminal. The Stop gate (`rlvr/production_terminal._require_chain_contract`) refuses a session whose recorded `chain_decision` produced no complete chain — an unexecuted decision is a retry reason, never a completion.
+- **Next-chain conditioning** — the next chain's family is drawn by the experience sampler conditioned on the settled credit of `prior_chains` (a Thompson draw, never mean-argmax); with no candidate support the draw falls back to the registered method-family vocabulary under the Beta(1,1) prior and records `prior_source: cold_registry`.
+- **Seal** — chain rows carry the learning seal; an unsealed or tampered row is not evidence — the decision, settlement and completion faces ignore it.
+
 ## Phase 2 Dispatch Loop
 
 **Convergence check first, every turn** — before anything else:
@@ -168,7 +177,7 @@ Act on the decision + exit code — it is a command, not a suggestion:
 
 **Settler drain first** — on any tick (CONVERGED included) when the decision carries `pending_settlements`, dispatch `kunglao-settler` for the FIRST entry as a background task; carry the `facts-snapshot: <N> facts` marker in its prompt (the dispatch gate applies to it). The settler counts toward the ≤3 in-flight cap and the step barrier rejects it while any worker step is unsettled: drain in a no-open-step window, never alongside a worker dispatch in the same turn. Input `runs/settlement-input-<claim>.json`; its ruling `runs/settlement-verdict-<claim>.json` is what lets the SubagentStop settlement run.
 
-**Rollout deadline timer** — every dispatch commit arms a ONE-SHOT deadline (`runs/rollout-timer-wake.json` carries one wake contract per armed rollout). MUSTs: after each dispatch, read YOUR rollout's entry and `CronCreate` its `cron` exactly once (never a `*/5` loop); a worker finishing early → `CronDelete` that job (the round-closure hook cancels the timer and learns the outcome); the deadline wake runs `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/rollout_timer_wake.py <WORKSPACE> --wake <rollout_id>` and then performs the graceful wrap-up ONLY — persist evidence → settle → cancel → learn → arm next. It must NOT start, dispatch, resume, or expand any claim.
+**Rollout deadline timer** — the rollout this timer guards is one chain (`Rollout chain — the unit of work`); every dispatch commit arms a ONE-SHOT deadline (`runs/rollout-timer-wake.json` carries one wake contract per armed rollout). MUSTs: after each dispatch, read YOUR rollout's entry and `CronCreate` its `cron` exactly once (never a `*/5` loop); a worker finishing early → `CronDelete` that job (the round-closure hook cancels the timer and learns the outcome); the deadline wake runs `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/rollout_timer_wake.py <WORKSPACE> --wake <rollout_id>` and then performs the graceful wrap-up ONLY — persist evidence → settle → cancel → learn → arm next. It must NOT start, dispatch, resume, or expand any claim.
 
 Manual fallback (script unavailable): scan `claim-register.yaml` for OPEN/PARTIALLY-VERIFIED, confirm `active_workers < 3`, scan `facts/_INDEX.md` for PARTIAL facts. DISPATCH and DISPATCH_VERIFIER act before the turn ends — background launches, never awaited inline.
 
@@ -195,13 +204,15 @@ The shape is fixed: a **v1 canonical JSON envelope** opening the dispatch prompt
 
 Workers land their `shelf-miss` marker the moment full-shelf selection fails; distillation frequency is budget-governed, never prohibited.
 
+**Learned-skill authoring (lifecycle contract)** — a chain that needs a new procedure skill authors it INSIDE the chain via the existing `skill-create` capability, targeting `<WORKSPACE>/.claude/skill-staging/<name>/` ONLY — never straight into `.claude/skills/` (a candidate is invisible to the loader until promoted; no policy action is added — authoring is tool use inside a chain, the action space is untouched). Promotion is evidence-gated, never rank: the candidate's `SKILL.md` declares an executable `cue` that must pass in the workspace, plus at least two independent settled outcomes (distinct workspaces). A candidate touching gates, tools, credentials or the harness requires owner approval before promotion. Retirement is evidence-triggered: a failed/refuted settled outcome for a chain that used the skill demotes it back to staging with a tombstone row (the settle pass wires this).
+
 **Tool-first**: the toolfirst gate is ADVISORY (REJECT demoted) — a keyword hit without a marker only logs a `toolfirst_advisory` ledger row and proceeds, it never rejects. The citation contract stands: a dispatch whose task matches a registered `tools/_INDEX.yaml` capability carries `tool-catalog: <tool-name>` (or `tool-catalog: none (reasoning: ...)`). **T1_DIRECT (the affirmative)**: if a registered tool directly covers the task, execute it first before any decomposition (`tool-catalog: <name>` if applicable) — the same line the eval loop prompt injects; production dispatch paths take it from this contract.
 
 **Rotation-flagged claims**: when `rotation_induction` fired, a re-hook-and-retry dispatch is REJECTED — the prompt carries `rotation-experiment: rotation-characterization` per `references/re-library/dynamic/rotation-characterization.md`.
 
 **Ghidra jobs**: single sweeps via `ghidra-recon`/`ghidra-decompile-functions`; long runs async via `ghidra_job` (keep ticking); two-sample diffing via `ghidra_diff`.
 
-**Specialist-first (mechanical)**: run `route_capability.py --features-file <probe.json> --claim <C-NN> --workspace <WORKSPACE> --json` and inject the recommendation (`agent_type:` + tool chain) into the dispatch prompt. Deviating from the recommendation requires `agent-reasoning:` in the prompt (the agenttype gate REJECTS without). No specialist fits → `kunglao-worker` silently allowed. Role agents (kunglao-redteam / kunglao-init-worker) skip the gate.
+**Playbook-first (topology)**: every analysis chain runs through `kunglao-worker`; the chain's method family (from the recorded chain decision) selects its playbook in `references/methods/_INDEX.md`, and the worker's plan names it. `route_capability.py` still suggests a tool chain but emits no worker recommendation — there is no specialist roster and no agenttype gate. A different approach mid-chain is a NEW chain, never a fork.
 
 **Isolation-first**: never enable agent teams (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` is never set — teammates share a task list and mailbox, breaking subagent isolation); workers are isolated subagents reporting only to the orchestrator and never message each other. SendMessage orchestrator↔worker pings stay the sanctioned channel (`[ping HH:MM] step? stuck? eta?`). Delivery = TaskStop: TaskStop a delivered worker before any further dispatch/verify action.
 
@@ -224,7 +235,7 @@ Four rules: (1) repair AT the failed layer N — jumping to another tool on a la
 ### The 5 behaviors
 
 1. **Self-recovery on tool failure** — L1 same-MCP-other-mode / L2 read skill setup.sh / L3 dispatch env-fix worker; escalate only after L1-L3 fail.
-2. **Specialist agents first** — ghidra-light, floss-filter, pefile-signature, go-symbols, verdict-scorer; general-purpose only when no specialist fits. Mechanical: the worker_budget agenttype gate compares the dispatched agent against `route_capability.py`'s recommendation and REJECTS a deviation without `agent-reasoning:` in the prompt.
+2. **One rollout-chain executor** — every analysis chain runs through `kunglao-worker`, which follows the method playbook its chain's family names under `references/methods/`; role agents (kunglao-redteam / kunglao-settler / kunglao-init-worker / verdict-scorer) act only at their own gates. `route_capability.py` emits no worker recommendation; the retired agenttype gate does not exist.
 3. **Cost is informational, never a stop reason** — `cost_override=true` in `analysis_state.txt` on request.
 4. **Poll every worker, don't wait** — `cat worker-status-*.md` for ALL workers each turn.
 5. **The false-completion trap** — committing / updating `_INDEX.md` / progress.txt RECORDS state, doesn't CHANGE it. Open-claim count is the truth. When a fact lands, the `facts/_INDEX.md` row goes through `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/update_index.py upsert` (the single sanctioned writer — its validator refuses malformed rows) — never hand-written: hand-written rows drift in shape and vocabulary, and the convergence probe stops seeing them.
@@ -289,6 +300,8 @@ Monitor from disk — no live server: `kunglao-status.py <WORKSPACE>` renders th
 
 ## RL learning system (rl-v2)
 
+**Unit**: the rollout chain — `Rollout chain — the unit of work` above; the protocol below runs over that unit.
+
 The learning layer runs OVER the convergence loop, not beside it: one pass of the decision protocol per dispatch — `select → assign → execute → terminate → settle → credit → belief` (faces under `experiments/learning-loop/`, wired by `loop.py`; local-only source tree, never deployed):
 
 **Disposition** — every rollout ends in exactly one evidence-gated `disposition/1` row (`SOLVED > OUT_OF_SCOPE > CENSORED_ENV > ATTEMPTED_EXHAUSTED > INFRA > FAILED > SURRENDER`, first match wins), written by `rlvr/disposition.write_row` to `runs/disposition/<episode>.json`, mirrored into the telemetry ledger and announced by `disposition_recorded`. Consumers read that row, never a second classifier; a refusal without a corroborated wall is `SURRENDER`, never `CENSORED_ENV`.
@@ -314,7 +327,7 @@ Read `references/orchestration/failure-modes/failure-modes.md` (index; 18 F-rows
 | Pings only the last-dispatched worker (F3) | Enumerate ALL workers every turn | convergence_check.py |
 | Doesn't re-plan after worker return (F4) | Re-read worker output + re-run `priority_ratio.py` | priority audit |
 | Dead-worker / zombie wait (F5) | Cross-check active_workers + TaskList | `--reconcile` |
-| General-purpose instead of stage agent (F6) | Use the stage-specific agent | worker_budget agenttype gate |
+| General-purpose instead of the family playbook (F6) | Execute the chain's family via its references/methods/ playbook in kunglao-worker; a new approach is a new chain | rollout-worker-topology (no specialist roster) |
 | Inference written as fact | Worker plans as its first act; plan reference required | plan-to-execute gate |
 | `expected` self-computed by maker | F3 anchor source gate | kunglao_verify lint |
 | Plan stale vs reality | Drift reality check | plan_drift_detector.py |

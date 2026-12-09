@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 
 from rlvr import episode_pool, episode_settle, ledger
@@ -158,28 +159,119 @@ def _has_chain_decision(ws: Path) -> bool:
     return False
 
 
+def _decision_row_ids(detail) -> tuple[str, str] | None:
+    """(claim, decision_id) off one chain_decision row's plan detail —
+    None when the row carries no readable id (the rc4-era shape keeps
+    the legacy any-complete-chain requirement). The loop emits the plan
+    with ``decision_id``/``claim`` at its head, so a detail truncated at
+    the emit cap still yields both by scan."""
+    if not isinstance(detail, str):
+        return None
+    plan = None
+    try:
+        plan = json.loads(detail)
+    except ValueError:
+        plan = None
+    if isinstance(plan, dict):
+        did = str(plan.get("decision_id") or "").strip()
+        claim = str(plan.get("claim") or "").strip()
+        if did and claim:
+            return claim, did
+        return None
+    did = re.search(r'"decision_id"\s*:\s*"([^"]+)"', detail)
+    claim = re.search(r'"claim"\s*:\s*"([^"]+)"', detail)
+    if did and claim:
+        return claim.group(1), did.group(1)
+    return None
+
+
+def _recorded_chain_decisions(ws: Path) -> dict[str, str]:
+    """The newest decision id per claim off the unified log's
+    chain_decision rows — the decision product's append-only record
+    (supersession is last-row-per-claim wins). Id-less rows are
+    skipped: the rc4-era face (any complete chain) stays theirs."""
+    out: dict[str, str] = {}
+    logs = Path(ws) / "runs" / "logs"
+    for p in sorted(logs.glob("kunglao-*.jsonl")):
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(row, dict) \
+                    or row.get("action") != "chain_decision":
+                continue
+            ids = _decision_row_ids(row.get("detail"))
+            if ids:
+                out[ids[0]] = ids[1]
+    return out
+
+
+def _chain_complete(ws: Path, chain: dict) -> bool:
+    """complete: terminal (not open), at least one executed step, and
+    settled round_credit — or a censored terminal."""
+    from rlvr import rollout_chain
+    status = str(chain.get("status") or "open")
+    if status == "open" or not (chain.get("steps") or []):
+        return False
+    if status == "censored":
+        return True
+    return rollout_chain._settled_credit(
+        Path(ws), str(chain.get("claim") or "")) is not None
+
+
+def _require_any_complete_chain(ws: Path) -> None:
+    """The rc4-era face: a recorded decision with no readable id is
+    satisfied by ANY complete chain."""
+    from rlvr import rollout_chain
+    chains = rollout_chain.chains(Path(ws))
+    if any(_chain_complete(ws, c) for c in chains):
+        return
+    raise SettlementIncomplete(
+        "CHAIN_UNEXECUTED: a chain_decision is recorded but no rollout "
+        "chain is complete — dispatch the decision's claim+family, let "
+        "the chain reach terminal, then settle")
+
+
 def _require_chain_contract(ws: Path) -> None:
     """The rollout chain is the unit of work: a recorded chain decision
-    must have been EXECUTED. Completion requires at least one complete
-    chain — terminal (not open), at least one executed step, and (for
-    solved/failed) a settled round_credit row in the consolidated
-    ledger. No recorded decision = no requirement."""
-    if not _has_chain_decision(ws):
+    must have been EXECUTED — and completion is attributed to the
+    recorded decision's chain. Per claim, the chain row carrying the
+    NEWEST decision id must be complete — terminal (not open), at
+    least one executed step, and (for solved/failed) a settled
+    round_credit row in the consolidated ledger; censored needs no
+    credit. A recorded decision with no chain carrying its id is
+    refused as unexecuted, distinct from a dispatched chain that is
+    unsettled. Decision rows without a readable id (pre-binding rc4
+    logs) keep the any-complete-chain requirement; no recorded
+    decision = no requirement."""
+    decisions = _recorded_chain_decisions(ws)
+    if not decisions:
+        if not _has_chain_decision(ws):
+            return
+        _require_any_complete_chain(ws)
         return
     from rlvr import rollout_chain
     chains = rollout_chain.chains(Path(ws))
-    complete = [
-        c for c in chains
-        if str(c.get("status") or "open") != "open"
-        and (c.get("steps") or [])
-        and (str(c.get("status")) == "censored"
-             or rollout_chain._settled_credit(
-                 Path(ws), str(c.get("claim") or "")) is not None)]
-    if not complete:
-        raise SettlementIncomplete(
-            "CHAIN_UNEXECUTED: a chain_decision is recorded but no rollout "
-            "chain is complete — dispatch the decision's claim+family, let "
-            "the chain reach terminal, then settle")
+    for claim, did in decisions.items():
+        carrying = [c for c in chains
+                    if str(c.get("decision_id") or "") == did]
+        if not carrying:
+            raise SettlementIncomplete(
+                f"DECISION_UNEXECUTED: decision {did} (claim {claim}) is "
+                "recorded but no rollout chain carries its decision id — "
+                "dispatch the decision's claim+family, let the chain reach "
+                "terminal, then settle")
+        if not any(_chain_complete(ws, c) for c in carrying):
+            raise SettlementIncomplete(
+                f"CHAIN_UNSETTLED: the chain carrying decision {did} "
+                f"(claim {claim}) is not complete — terminal, at least one "
+                "step and settled round_credit (or censored) — let it reach "
+                "terminal and settle")
 
 
 def settle_stop(ws) -> dict:

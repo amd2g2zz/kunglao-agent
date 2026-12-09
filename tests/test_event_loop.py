@@ -354,19 +354,19 @@ def test_worker_terminal_then_policy_step_self_starts_dispatch(tmp_path):
                      "detail": {"credit": 1.0}})
     policy.observe(*obs)
     snap = st.snapshot()
-    assert "dispatch" in policy.legal(snap)
+    assert "run_chain" in policy.legal(snap)
 
 
 def test_zero_credit_sequence_shifts_sampling_to_unstick(tmp_path):
     policy = event_loop.ThompsonPolicy(seed=5)
     for _ in range(8):
-        policy.observe("dispatch", 0.0)  # mechanically-settled failures
+        policy.observe("run_chain", 0.0)  # mechanically-settled failures
     state = {"dispatchable": 0, "workers_active": 1, "stall": 8}
     picks = [policy.sample(state) for _ in range(400)]
     unstick = sum(1 for a in picks if a in event_loop.UNSTICK_ARMS)
     assert unstick / 400 > 0.5, (
         "a zero-credit sequence must drive sampling toward the unstick arms")
-    assert policy.posterior_mean("dispatch") < 0.2
+    assert policy.posterior_mean("run_chain") < 0.2
 
 
 def test_same_seed_same_state_replays_same_actions():
@@ -399,14 +399,14 @@ def test_terminal_three_conditions(tmp_path):
 
 def test_unexecuted_action_refuses_loud():
     actions = dict(event_loop.ACTIONS)
-    actions["dispatch"] = {"executor_fn": None, "module": "x",
-                           "policy": "unexecuted"}
+    actions["run_chain"] = {"executor_fn": None, "module": "x",
+                            "policy": "unexecuted"}
     errs = event_loop.validate_actions(actions)
     assert errs == []  # declared-unexecuted is a LEGAL manifest state
     ws = "/nonexistent-ws"
     st = event_loop.LoopState(Path(ws))
     with pytest.raises(RuntimeError):
-        event_loop.execute(ws, "dispatch", st, {})
+        event_loop.execute(ws, "run_chain", st, {})
 
 
 def test_default_executors_resolve():
@@ -485,15 +485,15 @@ def test_chain_decision_cold_start_samples_the_registry(tmp_path):
     assert plan["receipt"]["prior_source"] == "cold_registry"
 
 
-def test_decide_chain_records_and_executes_the_dispatch_step(
+def test_decide_chain_records_and_executes_the_run_chain_step(
         tmp_path, monkeypatch):
     ws = _decision_ws(tmp_path)
     st = event_loop.LoopState(ws)
     st.dispatchable = 1
     calls: list[str] = []
-    executors = {"dispatch": lambda w, a, s: calls.append(a)}
+    executors = {"run_chain": lambda w, a, s: calls.append(a)}
     assert event_loop.decide_chain(ws, st, executors) is True
-    assert calls == ["dispatch"]
+    assert calls == ["run_chain"]
     rows = []
     for p in (ws / "runs" / "logs").glob("kunglao-*.jsonl"):
         rows += [json.loads(ln) for ln in p.read_text().splitlines()
@@ -503,7 +503,7 @@ def test_decide_chain_records_and_executes_the_dispatch_step(
 
 def test_mdp_step_produces_a_chain_decision(tmp_path):
     """The loop's decision step records a rollout-chain plan and
-    executes dispatch as the chain's first step."""
+    executes run_chain — dispatch is the chain's internal first step."""
     ws = _decision_ws(tmp_path)
     st = event_loop.LoopState(ws)
     policy = event_loop.ThompsonPolicy(seed=1)
@@ -511,7 +511,7 @@ def test_mdp_step_produces_a_chain_decision(tmp_path):
     calls: list[str] = []
     executors = {a: (lambda w, a, s: None)
                  for a in event_loop.ACTION_SPACE}
-    executors["dispatch"] = lambda w, a, s: calls.append(a)
+    executors["run_chain"] = lambda w, a, s: calls.append(a)
     event = {"kind": "gate.passed", "detail": {"gate": "TICK_GATE"},
              "ts": "2026-12-04T00:00:00Z", "origin": "external"}
     assert asyncio.run(event_loop._mdp_step(
@@ -519,12 +519,146 @@ def test_mdp_step_produces_a_chain_decision(tmp_path):
     # a duplicate delivery of the same file row is a no-op
     assert asyncio.run(event_loop._mdp_step(
         ws, event, st, policy, emitter, executors)) is None
-    assert calls == ["dispatch"]
+    assert calls == ["run_chain"]
     rows = []
     for p in (ws / "runs" / "logs").glob("kunglao-*.jsonl"):
         rows += [json.loads(ln) for ln in p.read_text().splitlines()
                  if '"chain_decision"' in ln]
     assert len(rows) == 1
+
+
+def test_chain_decision_persisted_before_the_dispatch_step(tmp_path):
+    """The decision's only hand-off to execution: the pending record is
+    on disk with its decision_id, claim, family, prior chains and the
+    task-open signature BEFORE the run_chain executor is invoked."""
+    ws = _decision_ws(tmp_path)
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+    seen: dict = {}
+
+    def executor(w, action, s):
+        p = Path(w) / "runs" / ".chain-decisions" / "pending-C-002.json"
+        seen["action"] = action
+        seen["exists_at_dispatch"] = p.is_file()
+        seen["doc"] = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
+
+    assert event_loop.decide_chain(ws, st, {"run_chain": executor}) is True
+    assert seen["action"] == "run_chain"
+    assert seen["exists_at_dispatch"] is True, (
+        "the pending decision must be persisted before the dispatch step")
+    doc = seen["doc"]
+    assert doc["schema"] == "chain-decision-pending/1"
+    assert doc["claim"] == "C-002"
+    assert doc["family"] in ("static-decompile", "dynamic-trace")
+    assert doc["prior_chains"] == []
+    assert doc["decision_id"].startswith("cd-")
+    assert doc["consumed_by"] is None
+    from rlvr import q_cells
+    assert doc["signature"] == q_cells.task_open_signature(ws)
+
+
+def test_chain_decision_draws_at_the_task_open_signature(tmp_path, monkeypatch):
+    """The decision samples at the task-open frozen anchor — the cell the
+    learning bank keys — never a fresh state snapshot hash."""
+    ws = _decision_ws(tmp_path)
+    from rlvr import key_freeze
+    from rlvr import state as ssig
+    anchor = key_freeze.task_signature(ws)
+    assert anchor
+    # drift the state AFTER the task opened: a fresh snapshot hash moves,
+    # the frozen anchor does not
+    (ws / "facts").mkdir(exist_ok=True)
+    (ws / "facts" / "F001.md").write_text("# F001\nstatus: DRAFT\n",
+                                          encoding="utf-8")
+    fresh = ssig.signature_hash(ssig.snapshot(ws))
+    assert fresh != anchor
+    seen: dict = {}
+    from rlvr.strategy_store import PosteriorStrategyStore
+
+    def fake_sample(self, fingerprint, arm_context=None):
+        seen["fp"] = fingerprint
+        return {"family": "static-decompile", "prior_source": "store"}
+
+    monkeypatch.setattr(PosteriorStrategyStore, "method_sample", fake_sample)
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+    plan = event_loop.chain_decision(ws, st)
+    assert plan is not None
+    assert seen["fp"] == anchor
+    assert seen["fp"] != fresh
+    assert plan["signature"] == anchor
+
+
+def test_decide_chain_emits_the_relay_step_instead_of_a_second_decision(
+        tmp_path):
+    """The loop consults relay_plan FIRST: an open chain yields its relay
+    step through run_chain — never a second decision (no new
+    chain_decision row lands while a chain is open)."""
+    ws = _decision_ws(tmp_path)
+    from rlvr import rollout_chain as rc
+    out = rc.open(ws, claim="C-002", method_family="static-decompile",
+                  action="dispatch", params=None, dispatch_id="d-1",
+                  agent="kunglao-worker")
+    assert out["appended"] is True
+    # a live worker on the chain's claim: the segment continues
+    (ws / "runs" / "worker-status-C-002.md").write_text(
+        "status: in-progress\n", encoding="utf-8")
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+    seen: dict = {}
+
+    def executor(w, action, s):
+        seen["action"] = action
+        seen["plan"] = dict(s.chain_plan or {})
+
+    assert event_loop.decide_chain(ws, st, {"run_chain": executor}) is True
+    assert seen["action"] == "run_chain"
+    assert seen["plan"]["step"] == "continue"
+    assert seen["plan"]["rollout_id"] == "rl-1"
+    assert seen["plan"]["claim"] == "C-002"
+    # no second decision: no chain_decision row landed this turn
+    rows = []
+    for p in (ws / "runs" / "logs").glob("kunglao-*.jsonl"):
+        rows += [json.loads(ln) for ln in p.read_text().splitlines()
+                 if '"chain_decision"' in ln]
+    assert rows == []
+
+
+def test_the_default_executor_prints_the_run_chain_line(tmp_path, capsys):
+    """7.3/D7: the run_chain default print is actionable — a new chain
+    names claim, family, decision id and the pending-file path; a relay
+    step names the rollout, step and handoff file; a bare run_chain turn
+    keeps the generic policy line."""
+    ws = _ws(tmp_path, claims=1)
+    st = event_loop.LoopState(ws)
+    st.chain_plan = {"claim": "C-001", "family": "static-symbolic",
+                     "decision_id": "cd-1"}
+    event_loop.default_executor(ws, "run_chain", st)
+    out = capsys.readouterr().out
+    assert "run_chain" in out
+    assert "C-001" in out
+    assert "static-symbolic" in out
+    assert "cd-1" in out
+    assert "pending-C-001.json" in out
+    # the relay step line
+    st2 = event_loop.LoopState(ws)
+    st2.chain_plan = {"rollout_id": "rl-1", "claim": "C-001",
+                      "step": "continue"}
+    event_loop.default_executor(ws, "run_chain", st2)
+    out = capsys.readouterr().out
+    assert "rl-1" in out
+    assert "continue" in out
+    assert "rollouts" in out
+    # a bare run_chain turn (no plan riding the state) keeps the generic
+    # policy line
+    st3 = event_loop.LoopState(ws)
+    event_loop.default_executor(ws, "run_chain", st3)
+    out = capsys.readouterr().out
+    assert "[event_loop] policy action: run_chain" in out
+    # other actions are untouched
+    event_loop.default_executor(ws, "wait", st3)
+    out = capsys.readouterr().out
+    assert "[event_loop] policy action: wait" in out
 
 
 # ------------------------------------------------------- the tick gate

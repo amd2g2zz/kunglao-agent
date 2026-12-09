@@ -610,7 +610,7 @@ wheels = [
 
 [[package]]
 name = "kunglao-agent"
-version = "0.1.6rc4"
+version = "0.1.6rc5"
 source = { editable = "." }
 dependencies = [
     { name = "capstone" },

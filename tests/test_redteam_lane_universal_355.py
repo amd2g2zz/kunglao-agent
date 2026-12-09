@@ -138,53 +138,44 @@ def test_role_agents_declare_no_lane():
         assert _load_gate_module()._agent_lane_declaration(name) == ()
 
 
-# ------------------------------------------ 3. maker lane-gating unchanged
+# ------------------------------------------ 3. maker lane-gating after the retirement
 
-def test_ghidra_light_still_refused_on_web(tmp_path):
-    """Regression pin (issue 342 / 208 intent): a malware-lane maker stays
-    refused outside its declared lane."""
+# rollout-worker-topology (#1135): the stage specialists (ghidra-light /
+# web-re-worker) are references/methods/ playbooks — no agents/<name>.md
+# exists, so a dispatch of those names has NO lane binding to violate. The
+# lane corridor still fires only on an agent definition; the redteam
+# lane-universal contract above is untouched by that.
+
+def test_retired_maker_name_has_no_lane_binding_on_web(tmp_path):
+    """A retired specialist name carries no agent definition: the lane
+    corridor has nothing to gate (issue-342 intent — a malware-lane MAKER
+    was refused outside its lane — now lives in the playbook's material
+    contract, not in a dispatchable agent)."""
     ws = _write_lane_ws(tmp_path, "web")
     r = _run_dispatch_gate(tmp_path, ws, "ghidra-light")
-    # #801: format-class demotion — refusal verdict stays, call proceeds.
-    assert r.returncode == 0, \
-        f"ghidra-light must stay malware-only (demoted): {r.stdout}{r.stderr}"
-    assert "lane_routing" in r.stdout + r.stderr
+    assert r.returncode == 0, f"retired name must stay admitted: {r.stderr}"
+    assert "lane_routing" not in r.stdout + r.stderr
 
 
-def test_ghidra_light_allowed_on_malware_lane(tmp_path):
-    ws = _write_lane_ws(tmp_path, "malware")
-    r = _run_dispatch_gate(tmp_path, ws, "ghidra-light")
-    assert r.returncode == 0, f"declared lane must allow: {r.stderr}"
-
-
-def test_web_re_worker_contract_unchanged_lane_absent(tmp_path):
-    """web-re-worker is a lane-ABSENT maker (it has never declared a
-    `lane:` — verified across its full git history): its admission face is
-    unchanged by issue 355 on every lane, malware included. Gating it would be
-    a maker lane-contract change — explicitly out of issue-355 scope."""
-    fm = _frontmatter(ROOT / "agents" / "web-re-worker.md")
+def test_web_re_playbook_contract_stays_lane_absent(tmp_path):
+    """web-re-worker is a references/methods/ playbook now; its historical
+    lane-absence (no `lane:` in frontmatter, ever) stays true at the
+    playbook home."""
+    fm = _frontmatter(ROOT / "references" / "methods" / "web-re-worker.md")
     assert "lane" not in fm
-    for lane in ("malware", "web"):
-        ws = _write_lane_ws(tmp_path, lane)
-        r = _run_dispatch_gate(tmp_path, ws, "web-re-worker")
-        assert r.returncode == 0, \
-            f"web-re-worker (lane-absent) must pass lane: {lane}: {r.stderr}"
 
 
 # ------------------------------- 4. the payload cannot dodge the gate
 
-def test_plugin_qualified_maker_id_cannot_dodge(tmp_path):
-    """A plugin-qualified subagent_type resolves to the same
-    agents/<bare>.md frontmatter (the _waiting_target_id bare-segment
-    convention): 'kunglao-agent:ghidra-light' on a web workspace must be
-    REFUSED, not silently admitted through an unresolvable filename."""
+def test_plugin_qualified_retired_maker_id_stays_quiet(tmp_path):
+    """The plugin-qualified specialist id resolves to the same absent
+    agents/<bare>.md (the _waiting_target_id bare-segment convention): no
+    definition, no lane binding, no lane_routing verdict."""
     ws = _write_lane_ws(tmp_path, "web")
     r = _run_dispatch_gate(tmp_path, ws, "kunglao-agent:ghidra-light")
-    # #801: format-class demotion — dodge attempt still named, unblocked.
     assert r.returncode == 0, \
-        f"plugin-qualified maker id must not dodge the lane gate (demoted): " \
-        f"{r.stdout}{r.stderr}"
-    assert "lane_routing" in r.stdout + r.stderr
+        f"qualified retired id must stay admitted: {r.stdout}{r.stderr}"
+    assert "lane_routing" not in r.stdout + r.stderr
 
 
 def test_plugin_qualified_role_id_stays_universal(tmp_path):

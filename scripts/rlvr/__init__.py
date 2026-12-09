@@ -80,12 +80,14 @@ from . import review_windows
 from . import rollout_timer
 from . import rollout_timer_host
 from . import rollout_chain
+from . import rollout_relay
 from . import route_ledger
 from . import scalar
 from . import settlement_scorer
 from . import settlement_wire
 from . import signal_arrival
 from . import signal_guard
+from . import skill_store
 from . import source_reliability
 from . import state
 from . import step_credit
@@ -95,7 +97,6 @@ from . import step_record
 from . import stopping
 from . import strategic_action
 from . import strategy_store
-from . import subskill_store
 from . import termination
 from . import timeout_triage
 from . import triples
@@ -172,9 +173,11 @@ __all__ = [
     "reward_signal",
     "review_windows",
     "rollout_chain",
+    "rollout_relay",
     "rollout_timer",
     "rollout_timer_host",
     "signal_guard",
+    "skill_store",
     "route_ledger",
     "scalar",
     "settlement_wire",
@@ -187,7 +190,6 @@ __all__ = [
     "stopping",
     "strategic_action",
     "strategy_store",
-    "subskill_store",
     "termination",
     "timeout_triage",
     "triples",

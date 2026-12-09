@@ -92,23 +92,13 @@ scripts/rlvr/
 │                        #   (claude -p bench seam, stub-injectable),
 │                        #   mechanical patch gate (evidence-ref
 │                        #   existence vs ws, shape, budget), fail-closed
-│                        #   (unchanged playbook on any fault); Card C:
-│                        #   the same call's contract carries optional
-│                        #   per-op target fields ("playbook" default /
-│                        #   "subskill"), shares split BEFORE the gate
-│                        #   and each gates against its own store
-├── subskill_store.py   # rollout chain Card C — the learnable rollout
-│                        #   sub-skill store, schema rollout-subskill/1
-│                        #   (reuses family_playbook's types/reader/
-│                        #   culling by import), per-FAMILY file,
-│                        #   observation ledger (observations.jsonl,
-│                        #   one row per family x workspace), admission
-│                        #   funnel (MIN_INDEPENDENT_OBSERVATIONS=2,
-│                        #   the #1105 minimal rule; family grain =
-│                        #   novelty), session_block whole-file init
-│                        #   injection, version read face; NO model
-│                        #   call here (the frequency restraint is
-│                        #   hard — one call per terminal total)
+│                        #   (unchanged playbook on any fault)
+├── skill_store.py      # the workspace skill store — candidate staging
+│                        #   (.claude/skill-staging), active skills
+│                        #   (.claude/skills), executable-cue promotion
+│                        #   gate plus the two-workspace evidence floor
+│                        #   read from the settled round-credit ledger,
+│                        #   evidence-triggered demotion with tombstones
 ├── pricing.py           # issue-760 pricing face — the unknown-set
 │                        #   projection (undecided PQs + open obstacles,
 │                        #   pure view over existing keys) + the

@@ -78,6 +78,7 @@ WIRE_UP_HOOK_WIRING = (
     ("PreToolUse", "Read|Glob|Grep|Bash|Agent", "rt_read_barrier.py"),
     ("PreToolUse", "Edit|Write|MultiEdit", "evidence_pin_guard.py"),
     ("PreToolUse", "Bash", "evidence_pin_guard.py"),  # mutation idioms
+    ("PreToolUse", "Skill", "skill_cue_gate.py"),  # #1138 cue-gated invocation
     ("PostToolUse", "Agent", "worker_budget.py"),   # #675 double registration
     ("PostToolUse", "Agent", "worker_pulse.py"),
     ("PostToolUse", "Agent", "state_anchor.py"),

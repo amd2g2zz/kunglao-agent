@@ -109,14 +109,24 @@ positional argument, so there is no separate partial-argument flow.
 2. **Read the operative contract** — load the full orchestration contract
    from `skills/kunglao-agent/SKILL.md` (Phases 1-5: activate → dispatch →
    verify → completion transaction → delivery) and follow it exactly.
-3. **Convergence loop** — each tick is one mechanical decision (DISPATCH /
-   DISPATCH_VERIFIER / SATURATED / BLOCKED / CONVERGED) driven by
-   `scripts/convergence_check.py`; drain `pending_settlements` via
-   `kunglao-settler` (carry the `facts-snapshot:` marker; it counts toward
-   the ≤3 cap and needs a no-open-step window) before the worker dispatch;
-   run `scripts/convergence_health.py` every 3rd turn.
+3. **Convergence loop** — each turn is ONE MDP step from the event loop
+   (`skills/kunglao-agent/SKILL.md` §1.4 Turn binding): an event arrives →
+   the policy step samples the action → execute. Read the recorded
+   `chain_decision` row (`runs/logs/kunglao-*.jsonl`, action
+   `chain_decision` — claim + method family) and execute that claim +
+   family as the chain's work; a new chain comes only from that recorded
+   decision, never a bare dispatch. The turn's claim-level decisions
+   (in-chain dispatch / verify ranking) are `scripts/convergence_check.py`;
+   drain `pending_settlements` via `kunglao-settler` (carry the
+   `facts-snapshot:` marker; it counts toward the ≤3 cap and needs a
+   no-open-step window) before the worker dispatch; run
+   `scripts/convergence_health.py` every 3rd turn.
 4. **Delivery** — the loop exits 0 on CONVERGED and builds the report from
    `claim-register.yaml` + `facts/` + `evidence/_index.json`.
+
+## Learned-skill lifecycle
+
+Skill authoring inside the loop is tool use, not a new action: a chain that needs a procedure skill writes a candidate with the existing `skill-create` capability into `<workspace>/.claude/skill-staging/` ONLY — never straight into `.claude/skills/` (a candidate is invisible to the loader until promoted). Promotion is evidence-gated: an executable cue that passes in the workspace plus at least two independent settled outcomes (distinct workspaces); a candidate touching gates, tools, credentials or the harness requires owner approval. A failed/refuted settled outcome for a chain that used the skill demotes it back to staging with a tombstone row (the settle pass wires this — never rank-based).
 
 ## Examples
 

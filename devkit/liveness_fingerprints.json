@@ -404,19 +404,6 @@
    }
   },
   {
-   "id": "battery-check-agenttype",
-   "face": "the dispatch battery ran with the agenttype check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "agenttype",
-    "min": 1
-   }
-  },
-  {
    "id": "battery-check-rotation",
    "face": "the dispatch battery ran with the rotation check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
    "ledger": "runs/gate-telemetry.jsonl",
@@ -769,18 +756,6 @@
      "round-verdict/1",
      "\"S1\""
     ]
-   }
-  },
-  {
-   "id": "subskill-bank-admitted",
-   "face": "the terminal distill's sub-skill funnel ADMITTED content for a family (rollout chain Card C — the >=2 independent settled observations floor passed; the row lands only on an admitted write, silence below the floor is the designed cold state; wiring: eval_loop_runner.playbook_distill_face -> _emit_subskill_row, the KUNGLAO_PLAYBOOK=1 channel)",
-   "ledger": "runs/telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "schema": "rollout-subskill-distill/1"
-    },
-    "min": 1
    }
   }
  ]

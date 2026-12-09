@@ -60,7 +60,7 @@ CODE_BATTERY = frozenset({
     "tools", "hostchan", "deadline", "tiercons", "tier", "selfcap",
     "heartbeat", "drift", "health", "envfresh", "envpremise",
     "backtrack", "zerooutput", "plan", "granularity", "toolfirst",
-    "toolsearch", "handroll", "agenttype", "rotation",
+    "toolsearch", "handroll", "rotation",
     "snapshot", "priority", "methodfamily",
 })
 

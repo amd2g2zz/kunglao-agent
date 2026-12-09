@@ -37,11 +37,11 @@ PROVEN without independent verification.
 ```
 
 ### `<tool-recommendations no-enforcement="true">` — tool suggestions
-Producer: tool-first/agenttype PASS-face suggestion text (when one is injected;
+Producer: tool-first PASS-face / route toolkit suggestion text (the agenttype face is retired; when one is injected;
 none exists yet — REJECT faces are `<gate-verdict>`, not recommendations).
 Attribute `no-enforcement="true"` REQUIRED: lighting, the agent may ignore.
 ```xml
-<tool-recommendations no-enforcement="true">route_capability suggests ghidra-light for C-7</tool-recommendations>
+<tool-recommendations no-enforcement="true">route_capability suggests static:disasm tools for C-7</tool-recommendations>
 ```
 
 ### `<case-hints>` — case-bank / similar-experience hints

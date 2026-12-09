@@ -52,6 +52,9 @@ raise into the dispatch/stop/settle callers.
 """
 from __future__ import annotations
 
+import json
+import re
+
 from kunglao_log import warn  # canonical warn: ONE implementation
 from pathlib import Path
 
@@ -110,10 +113,212 @@ def _open_rows(ws) -> list[dict]:
             and str(r.get("chain_id") or "") not in closed]
 
 
+# ------------------------------------------------ the pending decision store
+#: The decision's only hand-off to execution (chain-decision-execution-
+#: binding D1): ONE record per claim at runs/.chain-decisions/
+#: pending-<claim>.json, written atomically by the decision BEFORE the
+#: dispatch step runs. A newer write replaces the older record (newest
+#: wins) and carries its id as ``supersedes``.
+PENDING_SCHEMA = "chain-decision-pending/1"
+PENDING_DIR_REL = "runs/.chain-decisions"
+
+#: claim statuses a pending decision can still execute against — the
+#: same open set the loop's chain decision binds.
+_PENDING_OPEN_STATUSES = frozenset({"OPEN", "IN_PROGRESS"})
+
+
+def _pending_path(ws, claim: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", str(claim).strip()) or "claim"
+    return Path(ws) / PENDING_DIR_REL / f"pending-{safe}.json"
+
+
+def _write_record(path: Path, record: dict) -> bool:
+    """Atomic record write (same-directory tmp + rename). Fail-open: a
+    failed write is one canonical warn, never a raise."""
+    from _common import atomic_write_text  # noqa: PLC0415 — lazy (host face)
+    try:
+        atomic_write_text(path, json.dumps(record, ensure_ascii=False,
+                                           sort_keys=True), unique=True)
+        return True
+    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+        warn("rlvr.rollout_chain.pending", f"{type(exc).__name__}: {exc}")
+        return False
+
+
+def read_pending(ws, claim) -> dict | None:
+    """The newest pending decision record for the claim (one record per
+    claim; a newer write replaced any older one). Absent, unreadable or
+    foreign-schema docs return None."""
+    c_claim = _clean(claim, "claim")
+    if not c_claim:
+        return None
+    try:
+        doc = json.loads(_pending_path(ws, c_claim).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(doc, dict) or doc.get("schema") != PENDING_SCHEMA:
+        return None
+    if str(doc.get("claim") or "") != c_claim:
+        return None
+    return doc
+
+
+def write_pending(ws, *, decision_id, claim, family, prior_chains=None,
+                  signature=None, created_ts=None) -> dict:
+    """Persist the decision's pending record (newest wins) BEFORE the
+    dispatch step. Returns ``{"written", "reason", "superseded",
+    "decision_id", "path"}``; the replaced record's id rides
+    ``superseded`` (the supersession mark)."""
+    try:
+        c_dec = _clean(decision_id, "decision_id")
+        c_claim = _clean(claim, "claim")
+        c_family = _clean(family, "family")
+        if not c_dec or not c_claim or not c_family:
+            warn("rlvr.rollout_chain.write_pending",
+                 "refused: decision_id/claim/family must be non-empty "
+                 f"strings (got decision_id={decision_id!r}, "
+                 f"claim={claim!r}, family={family!r})")
+            return {"written": False, "reason": "invalid-input",
+                    "superseded": None, "decision_id": None}
+        older = read_pending(ws, c_claim)
+        superseded = (str(older.get("decision_id") or "") or None
+                      if older and older.get("decision_id") != c_dec else None)
+        record = {"schema": PENDING_SCHEMA, "decision_id": c_dec,
+                  "claim": c_claim, "family": c_family,
+                  "prior_chains": (list(prior_chains)
+                                   if isinstance(prior_chains, (list, tuple))
+                                   else []),
+                  "signature": str(signature) if signature else None,
+                  "created_ts": created_ts or _now_z(),
+                  "consumed_by": None}
+        if superseded:
+            record["supersedes"] = superseded
+        path = _pending_path(ws, c_claim)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not _write_record(path, record):
+            return {"written": False, "reason": "write-failed",
+                    "superseded": superseded, "decision_id": c_dec}
+        return {"written": True, "reason": None, "superseded": superseded,
+                "decision_id": c_dec, "path": str(path)}
+    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+        warn("rlvr.rollout_chain.write_pending", f"{type(exc).__name__}: {exc}")
+        return {"written": False, "reason": f"error:{type(exc).__name__}",
+                "superseded": None, "decision_id": None}
+
+
+def _claim_dispatchable(ws, claim: str) -> bool:
+    """Whether the claim is still in the decision's open set (the same
+    OPEN/IN_PROGRESS set the loop binds). A missing/unreadable register
+    is not evidence of expiry (fail-open: the dispatch gates own register
+    integrity); a claim absent from a readable register has left the set."""
+    try:
+        import yaml  # noqa: PLC0415 — lazy (the store stays import-light)
+        data = yaml.safe_load((Path(ws) / "claim-register.yaml")
+                              .read_text(encoding="utf-8")) or []
+    except ImportError:
+        return True
+    except Exception as exc:  # noqa: BLE001 — fail-open on a dirty register
+        warn("rlvr.rollout_chain.dispatchable", f"{type(exc).__name__}: {exc}")
+        return True
+    rows = data if isinstance(data, list) else data.get("claims") or []
+    for row in rows:
+        if isinstance(row, dict) and str(row.get("id") or "") == claim:
+            return (str(row.get("status") or "OPEN").upper()
+                    in _PENDING_OPEN_STATUSES)
+    return False
+
+
+def _terminal_for_dispatch(ws, dispatch_id: str) -> bool:
+    """Whether the chain minted for the dispatch id reached a terminal."""
+    try:
+        rows = _rows(ws)
+        cid = next((str(r.get("chain_id") or "") for r in rows
+                    if r.get("status") == STATUS_OPEN
+                    and str(r.get("dispatch_id") or "") == dispatch_id), None)
+        if not cid:
+            return False
+        return any(r.get("status") in TERMINAL_STATUSES
+                   and str(r.get("chain_id") or "") == cid for r in rows)
+    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+        warn("rlvr.rollout_chain.terminal", f"{type(exc).__name__}: {exc}")
+        return False
+
+
+def mark_pending_stale(ws, claim, reason) -> bool:
+    """Mark the record stale in place (one atomic rewrite; idempotent)."""
+    rec = read_pending(ws, claim)
+    if rec is None:
+        return False
+    if rec.get("stale"):
+        return True
+    rec["stale"] = True
+    rec["stale_reason"] = str(reason or "stale")
+    rec["stale_ts"] = _now_z()
+    ok = _write_record(_pending_path(ws, str(rec.get("claim") or claim)), rec)
+    if ok:
+        warn("rlvr.rollout_chain.pending",
+             f"{rec.get('claim')}: expired ({rec['stale_reason']})")
+    return ok
+
+
+def pending_decision(ws, claim) -> dict | None:
+    """The LIVE pending decision for a claim: the newest record that is
+    not stale, not consumed, and whose claim is still dispatchable. An
+    expired record is marked stale in place and returns None (the
+    dispatch falls through to the legacy declared/sampled path)."""
+    rec = read_pending(ws, claim)
+    if rec is None or rec.get("stale"):
+        return None
+    reason = None
+    if rec.get("consumed_by"):
+        reason = ("chain-terminal"
+                  if _terminal_for_dispatch(ws, str(rec["consumed_by"]))
+                  else "consumed")
+    elif not _claim_dispatchable(ws, str(rec.get("claim") or claim)):
+        reason = "claim-not-dispatchable"
+    if reason:
+        mark_pending_stale(ws, claim, reason)
+        return None
+    return rec
+
+
+def mark_pending_consumed(ws, claim, dispatch_id) -> bool:
+    """One-shot consumption: stamp ``consumed_by`` on the live record.
+    Refuses an absent, stale or already-consumed record (a second
+    dispatch of the same claim never reuses the decision)."""
+    c_did = _clean(dispatch_id, "dispatch_id")
+    if not c_did:
+        return False
+    rec = pending_decision(ws, claim)
+    if rec is None:
+        return False
+    rec["consumed_by"] = c_did
+    rec["consumed_ts"] = _now_z()
+    return _write_record(_pending_path(ws, str(rec.get("claim") or claim)), rec)
+
+
 # ------------------------------------------------------------ the mint
 
+def _relay_open_face(ws, chain_id, claim, family, decision_id) -> None:
+    """chain-decision-execution-binding 7.1: opening a chain opens its
+    relay — the continuation
+    record at ``runs/rollouts/<chain id>.json`` (schema
+    ``rollout-relay/1``) holding the chain's segment handoffs. Fail-open:
+    the relay's own faces never raise; this cage converts even an
+    import/cycle failure into ONE canonical warn — never a broken
+    mint."""
+    try:
+        from rlvr import rollout_relay  # noqa: PLC0415 — lazy (sibling)
+        rollout_relay.open_relay(ws, chain_id, claim=claim,
+                                 family=family, decision_id=decision_id)
+    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+        warn("rlvr.rollout_chain.relay_open",
+             f"{chain_id}: {type(exc).__name__}: {exc}")
+
+
 def open(ws, claim, method_family, action, params,
-         dispatch_id, agent, plan=None, ts=None) -> dict:
+         dispatch_id, agent, plan=None, ts=None,
+         decision_id=None) -> dict:
     """Mint one chain at the dispatch ALLOW tail: a fresh ``rl-<n>``
     id off the open-row count, one ``open`` row into the chains family.
 
@@ -121,7 +326,12 @@ def open(ws, claim, method_family, action, params,
     ``dispatch_id`` refuses the mint and returns that row's id
     (``reason: "duplicate-dispatch"``). Garbage input refuses with
     ``reason`` naming the field. Fail-open: never raises into the
-    dispatch caller."""
+    dispatch caller.
+
+    ``decision_id`` — the pending chain decision this dispatch consumed
+    (the gate view's binding key): stamped on the open row so the chain
+    names its decision and Stop can attribute completion to it. A chain
+    opened without a decision carries no decision id."""
     try:
         c_claim = _clean(claim, "claim")
         c_family = _clean(method_family, "method_family")
@@ -144,15 +354,24 @@ def open(ws, claim, method_family, action, params,
         minted = sum(1 for r in _rows(ws)
                      if r.get("status") == STATUS_OPEN)
         chain_id = f"rl-{minted + 1}"
+        c_dec = _clean(decision_id, "decision_id")
         row: dict = {"schema": SCHEMA, "chain_id": chain_id,
                      "ts": ts or _now_z(), "claim": c_claim,
                      "family": c_family, "action": c_action,
                      "params_effective": params_effective,
                      "dispatch_id": c_did, "agent": c_agent,
                      "status": STATUS_OPEN}
+        if c_dec:
+            row["decision_id"] = c_dec
         if plan is not None:
             row["plan"] = plan
         if _cl.append(ws, FAMILY, _seal.sign_row(row)):
+            # chain-decision-execution-binding 7.1: opening a chain
+            # opens its relay (the
+            # continuation record keyed by the chain id). Fail-open
+            # inside — never a broken mint.
+            _relay_open_face(ws, chain_id, claim=c_claim,
+                             family=c_family, decision_id=c_dec)
             return {"appended": True, "chain_id": chain_id,
                     "reason": None}
         return {"appended": False, "chain_id": None,
@@ -320,7 +539,8 @@ def chains(ws, status=None) -> list[dict]:
             terminal = terminals.get(cid)
             view = {k: head[k] for k in
                     ("chain_id", "ts", "claim", "family", "action",
-                     "params_effective", "dispatch_id", "agent")
+                     "params_effective", "dispatch_id", "agent",
+                     "decision_id")
                     if k in head}
             if "plan" in head:
                 view["plan"] = head["plan"]

@@ -26,10 +26,11 @@ WORKFLOW = ROOT / ".github" / "workflows" / "release-check.yml"
 JUNIT = ROOT / "tests" / "fixtures" / "junit-sample.xml"
 
 MANIFEST_AGENTS = {
-    "kunglao-worker.md", "kunglao-redteam.md", "ghidra-light.md", "floss-filter.md",
-    "pefile-signature.md", "go-symbols.md",
+    # rollout-worker-topology (#1135): the single executor + the role agents
+    # — the five stage specialists are references/methods/ playbooks
+    # (shipped under the references/ dir digest, never as agents/).
+    "kunglao-worker.md", "kunglao-redteam.md",
     "verdict-scorer.md", "kunglao-init-worker.md",
-    "web-re-worker.md",  # issue #760 web RE specialist
     "kunglao-settler.md",  # issue-687 blind settlement subagent
 }
 ROUTER_SUBS = ["decide", "verify", "record", "health"]

@@ -41,7 +41,7 @@ workers ≥3?
 ## 4. 5 behaviors (one line each)
 
 1. **self-recovery** — on tool failure, self-recover first: L1 same MCP in a different mode → L2 read the owning skill's setup.sh → L3 dispatch an env-fix worker; escalate for help only after all three levels fail.
-2. **specialist-first** — dispatch the specialist agent when one exists: ghidra-light / floss-filter / go-symbols / pefile-signature / verdict-scorer; general-purpose is the last resort.
+2. **single-worker** — every analysis chain runs through kunglao-worker, following the method playbook its family names under references/methods/; role agents act only at their own gates.
 3. **cost-is-noise** — cost notices are information, not a stop reason; when the user says "ignore cost", write cost_override=true into analysis_state.txt and treat all further notices as noise.
 4. **poll-workers** — cat every worker's status file every round; a stuck or waiting worker is your intervention signal, not just the latest one.
 5. **false-completion-trap** — commit / updating _INDEX / writing progress.txt only records state, it does not change it; the open-claim count is the truth.

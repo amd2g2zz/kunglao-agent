@@ -495,16 +495,21 @@ def test_stub_lane_check_set_is_documented_in_lane_spec(lane):
                                                f"{lane}_material")
 
 
-# ------------------------------ 6. malware-only agents are gated at dispatch
+# ------------------------------ 6. malware-lane material contracts are gated at dispatch
 
 # Issue-355: kunglao-redteam left MALWARE_ONLY_AGENTS — the checker is
 # lane-universal (adversarial verification is a function, not a domain),
 # declares no `lane:` and is admitted on every lane; it joins the
-# lane-agnostic list. Maker lane contracts are unchanged.
-MALWARE_ONLY_AGENTS = ("pefile-signature", "floss-filter", "go-symbols",
-                       "ghidra-light")
+# lane-agnostic list.
+# rollout-worker-topology: the four malware-lane MAKER specialists
+# are references/methods/ playbooks — never dispatchable agents. Their
+# `lane: malware` material contract moved WITH them (the playbooks keep the
+# frontmatter verbatim); no agents/ file declares a lane binding anymore,
+# and the lane-routing corridor stays armed for any future lane-bound agent.
+MALWARE_LANE_PLAYBOOKS = ("pefile-signature", "floss-filter", "go-symbols",
+                          "ghidra-light")
 LANE_AGNOSTIC_AGENTS = ("kunglao-worker", "kunglao-init-worker",
-                        "verdict-scorer", "web-re-worker",
+                        "kunglao-settler", "verdict-scorer",
                         "kunglao-redteam")
 
 
@@ -534,21 +539,31 @@ def _run_dispatch_gate(root: Path, ws: Path, subagent_type: str,
         cwd=str(ROOT), errors="replace")
 
 
-def test_agent_frontmatter_lane_bindings():
-    """The four malware-only maker agents declare `lane: malware`; the
-    lane-agnostic agents (incl. the issue-355 lane-universal checker) do not
-    (issue 208 gating data; issue 355 moved kunglao-redteam to the
-    lane-agnostic list)."""
-    for name in MALWARE_ONLY_AGENTS:
-        text = (ROOT / "agents" / f"{name}.md").read_text(encoding="utf-8")
+def test_lane_material_contracts():
+    """The four malware-lane MAKER definitions (playbooks since the
+    single-worker topology) declare `lane: malware`; the lane-agnostic
+    roster (worker + role agents) does not."""
+    methods = ROOT / "references" / "methods"
+    for name in MALWARE_LANE_PLAYBOOKS:
+        text = (methods / f"{name}.md").read_text(encoding="utf-8")
         head = text.split("---", 2)[1]
         assert re.search(r"^lane:\s*malware\b", head, re.M), \
-            f"agents/{name}.md must declare lane: malware"
+            f"references/methods/{name}.md must keep its lane: malware contract"
     for name in LANE_AGNOSTIC_AGENTS:
         text = (ROOT / "agents" / f"{name}.md").read_text(encoding="utf-8")
         head = text.split("---", 2)[1]
         assert not re.search(r"^lane:\s*malware\b", head, re.M), \
             f"agents/{name}.md must not be lane-bound"
+
+
+def test_no_dispatchable_agent_declares_a_lane():
+    """After the specialist retirement no agents/*.md file carries a lane
+    binding — the corridor fires only on an agent definition, and the
+    playbook lane contracts are reference material, not dispatch gates."""
+    for p in (ROOT / "agents").glob("*.md"):
+        head = p.read_text(encoding="utf-8").split("---", 2)[1]
+        assert not re.search(r"^lane:\s*malware\b", head, re.M), \
+            f"agents/{p.name}: an unexpected lane binding returned"
 
 
 def test_hook_lane_enum_matches_lane_spec():
@@ -563,31 +578,36 @@ def test_hook_lane_enum_matches_lane_spec():
     assert mod.MALWARE_LANE == lane_spec.DEFAULT_LEGACY
 
 
-@pytest.mark.parametrize("agent", MALWARE_ONLY_AGENTS)
-def test_malware_only_agent_refused_on_non_malware_lane(tmp_path, agent):
-    """A malware-lane-only agent dispatched into an algorithm workspace is
-    REJECTed with a structured message naming agent + lane. #801
-    SUPERSESSION: lane-routing refusal is admission discipline (format
-    class) — DEMOTED rc 0; the corrective guidance rides the tool result."""
+@pytest.mark.parametrize("agent", MALWARE_LANE_PLAYBOOKS)
+def test_retired_specialist_name_has_no_lane_binding_to_violate(
+        tmp_path, agent):
+    """rollout-worker-topology: the specialist names are retired as
+    agents — dispatching one finds no agents/<name>.md, so the lane corridor
+    has no binding to violate: the dispatch is admitted with NO
+    lane_routing verdict (the corridor fires only on an agent definition).
+    A maker needing the malware material contract follows the playbook."""
     ws = _write_lane_ws(tmp_path, "algorithm")
     r = _run_dispatch_gate(tmp_path, ws, agent)
     assert r.returncode == 0, \
-        f"{agent} must be refused on lane=algorithm (demoted, #801): {r.returncode}: {r.stdout}{r.stderr}"
-    assert "lane_routing" in r.stdout + r.stderr
-    assert "algorithm" in r.stdout + r.stderr
-    assert agent in r.stdout + r.stderr
+        f"{agent}: dispatch must stay admitted (no definition, no binding): " \
+        f"{r.returncode}: {r.stdout}{r.stderr}"
+    assert "lane_routing" not in r.stdout + r.stderr
 
 
-def test_malware_agent_allowed_on_malware_lane(tmp_path):
+def test_malware_playbook_lane_contract_on_malware_lane(tmp_path):
+    """The material contract lives on in the playbook: dispatching the
+    single executor (kunglao-worker) for malware-lane material is admitted
+    on the malware lane (the executor is lane-agnostic; the PLAYBOOK
+    carries the material contract)."""
     ws = _write_lane_ws(tmp_path, "malware")
-    r = _run_dispatch_gate(tmp_path, ws, "ghidra-light")
-    assert r.returncode == 0, f"malware lane must allow it: {r.stderr}"
+    r = _run_dispatch_gate(tmp_path, ws, "kunglao-worker")
+    assert r.returncode == 0, f"malware lane must allow the executor: {r.stderr}"
 
 
-def test_malware_agent_allowed_when_lane_undeclared(tmp_path):
+def test_malware_playbook_lane_contract_when_lane_undeclared(tmp_path):
     """Legacy contract (no lane field) = today's behavior — never blocked."""
     ws = _write_lane_ws(tmp_path, None)
-    r = _run_dispatch_gate(tmp_path, ws, "ghidra-light")
+    r = _run_dispatch_gate(tmp_path, ws, "kunglao-worker")
     assert r.returncode == 0, f"legacy lane-less workspace must pass: {r.stderr}"
 
 
@@ -600,11 +620,12 @@ def test_lane_agnostic_agent_allowed_on_non_malware_lane(tmp_path):
 def test_lane_gate_is_pre_activation(tmp_path):
     """The lane binding is a structural routing contract (fires even when
     the hooks are dormant) — the same structural corridor as the tool
-    rack and MCP-prefix faces."""
+    rack and MCP-prefix faces. The retired specialist name carries no
+    definition, so the corridor stays quiet for it (the #355 qualified-id
+    face resolves to the same absent file)."""
     ws = _write_lane_ws(tmp_path, "data")
-    r = _run_dispatch_gate(tmp_path, ws, "pefile-signature")
-    # #801: the corridor still fires pre-activation — demoted rc 0, the
-    # REJECT verdict + guidance on stderr/stdout prove it ran.
+    r = _run_dispatch_gate(tmp_path, ws, "kunglao-agent:pefile-signature")
     assert r.returncode == 0, \
-        f"lane routing must not wait for hook activation: {r.stdout}{r.stderr}"
-    assert "REJECT lane_routing" in r.stdout + r.stderr
+        f"a retired specialist id must not trip the lane corridor: " \
+        f"{r.stdout}{r.stderr}"
+    assert "REJECT lane_routing" not in r.stdout + r.stderr
