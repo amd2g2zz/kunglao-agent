@@ -583,7 +583,6 @@ def test_dispatch_pending_and_settlement_credit_share_the_fold(tmp_path):
 def test_dispatch_lifecycle_records_q_cell_observation(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    sys.path.insert(0, str(ROOT / "hooks"))
     try:
         import worker_budget_sinks as wbs
     finally:
@@ -604,7 +603,6 @@ def test_dispatch_lifecycle_records_q_cell_observation(tmp_path):
 def test_dispatch_lifecycle_recording_is_fail_open(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
-    sys.path.insert(0, str(ROOT / "hooks"))
     import worker_budget_sinks as wbs
     # a broken workspace (file where the dir belongs) must not raise
     bad = tmp_path / "not-a-ws"
