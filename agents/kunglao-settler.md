@@ -112,6 +112,14 @@ The writer mints the harness seal over the doc (additive — never emit a
 refusal (schema/claim/identity wall) prints its reason on stderr and
 exits non-zero.
 
+- A parked `dispatch_ids` list binds the producing dispatches. When a
+  multi-dispatch assignment supplies a `review_id`, echo it unchanged in the verdict.
+  When only the group result is supported, emit `"actions": []` and
+  `"attribution": {"scope": "group", "dispatch_ids": [...], "evidence": [...]}`.
+  Copy the assigned IDs in order and cite the raw artifacts that establish
+  the group result. The group receives trajectory credit; individual
+  posteriors receive no update. For a separately verified member, name
+  its actual dispatch ID in the action and cite the individual evidence.
 - `credit` per action in [0, 1] — the entry clamps out-of-range values
   into the declared rails (clamped, never rejected, for range only).
 - `trajectory_credit` in [0, 1] — the oracle verdict locks/caps it

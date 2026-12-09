@@ -131,7 +131,7 @@ files:
   - src: agents/kunglao-settler.md
     dest: .claude/agents/kunglao-settler.md
     kind: agent
-    sha256: f4b97f8818f4e26bb2e58d921f79c2d8e0bac180f7937b887ce503ec9730cc39
+    sha256: e1ce2859820a8332af41190af334ead5948df808d56d4a1cec56e11f2cdace44
   - src: agents/kunglao-worker.md
     dest: .claude/agents/kunglao-worker.md
     kind: agent
@@ -1491,7 +1491,7 @@ files:
   - src: scripts/rlvr/ledger.py
     dest: .claude/scripts/rlvr/ledger.py
     kind: scaffold
-    sha256: 56335d02d6f71c67e7b13d2588d5796fda46ad153cc98eb875dc4cfb4368ad45
+    sha256: bec2789224c63e2f10e18e6d215141b0b9cfdd076f156c438f2efd29b02b3bc7
   - src: scripts/rlvr/marl.py
     dest: .claude/scripts/rlvr/marl.py
     kind: scaffold
@@ -1623,15 +1623,15 @@ files:
   - src: scripts/rlvr/scalar.py
     dest: .claude/scripts/rlvr/scalar.py
     kind: scaffold
-    sha256: ccee7c436efc29971032d6c20c1c1fb86095599fc607ee793086578e792c17f4
+    sha256: fef3dae09a390561d2db1b0f0d7fa4247a3057ed18c8693351d991b5f521009d
   - src: scripts/rlvr/settlement_scorer.py
     dest: .claude/scripts/rlvr/settlement_scorer.py
     kind: scaffold
-    sha256: e668da0fca0c2d7c54618facadedc759c8adc7ad37e18b87fbfba86d7caff938
+    sha256: 3c615f871487e9caa81b0bad68557e930f6b27760b65f674d9df9f5dcb9e3ca6
   - src: scripts/rlvr/settlement_wire.py
     dest: .claude/scripts/rlvr/settlement_wire.py
     kind: scaffold
-    sha256: 94d7b38f2cf20ed6fcb31dd6c3a94d4ac4cb4c082ee61f5a87134c7b98b45af7
+    sha256: 025525f42365738926d80dfd01dcdf25406709967d7038edb33d487b91a0c521
   - src: scripts/rlvr/signal_arrival.py
     dest: .claude/scripts/rlvr/signal_arrival.py
     kind: scaffold
@@ -1827,7 +1827,7 @@ files:
   - src: references/contracts/reward-rules.yaml
     dest: .claude/references/contracts/reward-rules.yaml
     kind: asset
-    sha256: 690335e223706bc557d730b7dc4acb74dbaf95b68daab2a4472c9fce2165c165
+    sha256: af95385f9a91e753ccd4731b9f22461f1fe83a8dc95228dddc86a2705f1a70a6
   - src: references/contracts/rubrics/llm-eval-grading-rubric.md
     dest: .claude/references/contracts/rubrics/llm-eval-grading-rubric.md
     kind: asset
