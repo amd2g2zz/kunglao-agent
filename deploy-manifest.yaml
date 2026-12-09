@@ -119,7 +119,7 @@ files:
   - src: hooks/battery.yaml
     dest: .claude/hooks/battery.yaml
     kind: hook
-    sha256: 5bf218e41d0a65a98e5e42b312e6d5419207cd68c647f07ad9d6e8cdda2ebaf6
+    sha256: ad39a4591405bf08ac47e89010367d49e2bc6c3cd0f813e566f627ed4e57c42e
   - src: agents/kunglao-init-worker.md
     dest: .claude/agents/kunglao-init-worker.md
     kind: agent
@@ -295,7 +295,7 @@ files:
   - src: scripts/claims_store.py
     dest: .claude/scripts/claims_store.py
     kind: scaffold
-    sha256: 398c11f94bf88f00e946554e57102319c92e0dfe38777c5fd49f83d64acca064
+    sha256: fbe24236965d7135d6f2359f9ff2d4f30702b9f93ba591d2d3d4527ac4e314b3
   - src: scripts/claims_view.py
     dest: .claude/scripts/claims_view.py
     kind: scaffold
@@ -319,7 +319,7 @@ files:
   - src: scripts/consolidate_ledgers.py
     dest: .claude/scripts/consolidate_ledgers.py
     kind: scaffold
-    sha256: 0f263a065939e31b7eead364779c534a4adda6349daea10d3ed9d657f3496b1e
+    sha256: cdb1e1aa9f05b07062e3f39d4db036f447bf6feef7d9fc9b2d5b15486605842c
   - src: scripts/content_hash.py
     dest: .claude/scripts/content_hash.py
     kind: scaffold
@@ -487,7 +487,7 @@ files:
   - src: scripts/eval_loop_runner.py
     dest: .claude/scripts/eval_loop_runner.py
     kind: scaffold
-    sha256: 1a9b9ee155d2f9e07b26dbcdf4a87b28f92af48a8a3f69735bde76d888172d92
+    sha256: 307c3d6f1c1318dbc8dd8f053b084633a0c15b40c8e6b6b0a18f85b44a4a9272
   - src: scripts/eval_matrix_report.py
     dest: .claude/scripts/eval_matrix_report.py
     kind: scaffold
@@ -831,7 +831,7 @@ files:
   - src: scripts/method_families.py
     dest: .claude/scripts/method_families.py
     kind: scaffold
-    sha256: 14cd74ae3946b2eae716bcd95fc3e78b743991d17679608c01fc248f3a73d2fb
+    sha256: 0e0ad935779820110427ab9ffc732529a7f202e930ae874d9b19e2dfcae16505
   - src: scripts/migrate_facts.py
     dest: .claude/scripts/migrate_facts.py
     kind: scaffold
@@ -1359,7 +1359,7 @@ files:
   - src: scripts/rlvr/censored_review.py
     dest: .claude/scripts/rlvr/censored_review.py
     kind: scaffold
-    sha256: 681688dce2049748893a06c4861973250fef384170e532e648e2a0bd83544e48
+    sha256: 569678350fa569c324564397d2fd69056317e94a035ace1f4f07a8fc00469370
   - src: scripts/rlvr/commit_semantics.py
     dest: .claude/scripts/rlvr/commit_semantics.py
     kind: scaffold
@@ -1371,7 +1371,7 @@ files:
   - src: scripts/rlvr/consolidated_ledger.py
     dest: .claude/scripts/rlvr/consolidated_ledger.py
     kind: scaffold
-    sha256: 52e5eaac6986b16ffddd12bf4773842c2c19ec47dc67d0a52c954832e4183540
+    sha256: 31d1b7e7a60a024dd85bd26f6c85a4ff72cd5fcbeeea87204c44fd5eae80208e
   - src: scripts/rlvr/constants_ref.py
     dest: .claude/scripts/rlvr/constants_ref.py
     kind: scaffold
@@ -1383,7 +1383,7 @@ files:
   - src: scripts/rlvr/crystallize.py
     dest: .claude/scripts/rlvr/crystallize.py
     kind: scaffold
-    sha256: d929dfda1035443b248ad548d09b3c826a030af0b55f36f91c67c6fb8507ff61
+    sha256: 3d66304ab982ba820f7fdec06dd1985bffdfe4269e7dae98a9844013bce37c8b
   - src: scripts/rlvr/dashboard.py
     dest: .claude/scripts/rlvr/dashboard.py
     kind: scaffold
@@ -1627,7 +1627,7 @@ files:
   - src: scripts/rlvr/settlement_scorer.py
     dest: .claude/scripts/rlvr/settlement_scorer.py
     kind: scaffold
-    sha256: 3c615f871487e9caa81b0bad68557e930f6b27760b65f674d9df9f5dcb9e3ca6
+    sha256: df580ce2fa330c5b93dab541569d6c7a8deebfa0368596410af4f9f2038d03f5
   - src: scripts/rlvr/settlement_wire.py
     dest: .claude/scripts/rlvr/settlement_wire.py
     kind: scaffold
@@ -1711,7 +1711,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 9b1ac35bda84ba00f779100393f4db1297aa9d15f3625eed460ac8a817ede135
+    sha256: 4206ab34b118cfaf3ee1820d70a37974cfb37c11a289ffbf58ddb0a708c397cf
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -2359,7 +2359,7 @@ files:
   - src: tools/_INDEX.ext.yaml
     dest: .claude/tools/_INDEX.ext.yaml
     kind: asset
-    sha256: d04ff34cf759289d49340a179bb0c7bb135de784092e0f27542e1f9ad8922fd3
+    sha256: 10ccefd1112a5bd578fd4772612e0d6834a0d1f7efc0b2fc1d9764efb04de113
   - src: tools/_INDEX.md
     dest: .claude/tools/_INDEX.md
     kind: asset

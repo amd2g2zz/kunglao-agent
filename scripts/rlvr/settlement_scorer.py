@@ -88,7 +88,6 @@ EXCLUDED_DIRS = ("facts/", "notes/")
 EXCLUDED_PREFIXES = ("runs/worker-status-", "runs/verification-")
 EXCLUDED_SUFFIXES = ("-verify-note.md",)
 EXCLUDED_FILES = {
-    "runs/method-family-log.jsonl": "the method-family learning face",
     # issue-1004 R3: the q-cell arm values ride the consolidated
     # learning feed — the whole file joins the wall (its transition
     # rows are reward-bearing policy feedback too)
@@ -96,12 +95,13 @@ EXCLUDED_FILES = {
     "evidence/verdict.json": "the verdict conclusion",
 }
 #: the pre-consolidation learning faces — denied by BASENAME (the
-#: rt_read_barrier hook's posture): the files still exist on disk until
-#: the R4 retire CLI deletes them, and a citation of either path is
+#: rt_read_barrier hook's posture): the files may still exist on disk
+#: until the retire CLI deletes them, and a citation of either path is
 #: still a learning-face leak. Basename-keyed so ANY location with the
 #: basename refuses, matching the hook's deny list exactly.
 EXCLUDED_LEGACY_BASES = {
     "q-cell-log.jsonl": "the q-cell learning face (arm values)",
+    "method-family-log.jsonl": "the method-family learning face",
 }
 #: basename view — the rules table may live outside the ws (the derived
 #: view plus the pre-consolidation learning faces, so BOTH faces refuse

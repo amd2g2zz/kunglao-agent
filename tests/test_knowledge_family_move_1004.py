@@ -903,14 +903,13 @@ class TestRevokeScoping:
         assert not [r for r in rows if r.get("claim") == "C-gone"]
 
 
-class TestMigrateArchiveNaming:
-    def test_knowledge_rels_archive_without_collision(
+class TestRetireCollision:
+    def test_both_posterior_store_rels_retire_without_double_count(
             self, tmp_path, monkeypatch):
         """The knowledge family registers BOTH posterior-store rels
-        (the pre-move guarded-root rel + the ws-local rel) — the same
-        file name. migrate() must archive them under DISTINCT names,
-        never land ``copied-unarchived`` (rows in the family file AND
-        the rel left on disk = a permanent double-count)."""
+        (the pre-move store rel + the ws-local rel) — the same file
+        name. The retire appends each row EXACTLY once and deletes both
+        rels; no runs/archive is created."""
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
         _write_rows(ws / "posterior-store.jsonl", [
@@ -934,24 +933,18 @@ class TestMigrateArchiveNaming:
         statuses = {rel: entry["status"]
                     for rel, entry in report["knowledge"].items()}
         assert statuses == {
-            "posterior-store.jsonl": "migrated",
+            "posterior-store.jsonl": "retired",
             "marl-negative.jsonl": "absent",
             "runs/feature-table.jsonl": "absent",
-            "runs/posterior-store.jsonl": "migrated"}
+            "runs/posterior-store.jsonl": "retired"}
         # both rels gone from their pre-move locations
         assert not (ws / "posterior-store.jsonl").exists()
         assert not (ws / "runs" / "posterior-store.jsonl").exists()
         # the family read returns each row EXACTLY once (no
-        # double-count from a copied-unarchived rel)
+        # double-count from an un-deleted rel)
         rows = cl.read(ws, "knowledge", schema_prefix="posterior-store")
         assert len(rows) == 3
-        # distinct archive names, both under the archive dir — the two
-        # same-named rels both take the family-qualified form (each sees
-        # the other's flat name as taken), never one flat + one lost
-        archived = sorted(p.name for p in
-                          (ws / "runs" / "archive").iterdir())
-        assert archived == ["knowledge__posterior-store.jsonl",
-                            "knowledge__runs__posterior-store.jsonl"]
+        assert not (ws / "runs" / "archive").exists()
 
 
 class TestBreakerSeriesSealed:

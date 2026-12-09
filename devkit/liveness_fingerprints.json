@@ -458,7 +458,7 @@
   {
    "id": "battery-face-settle",
    "face": "the round-closure settle face aggregated a completion-grain step-record/2 row (issue 805 registry: rlvr.step_grain.settle_step via hooks/round_closure)",
-   "ledger": "runs/step-ledger.jsonl",
+   "ledger": "runs/experience.jsonl",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
