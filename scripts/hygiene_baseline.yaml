@@ -1278,7 +1278,7 @@ files:
   tests/test_lane_profile_791.py:
     r1: 3
   tests/test_lane_routing_208.py:
-    r1: 2
+    r1: 1
   tests/test_late_arm_oracle_730.py:
     r1: 2
   tests/test_launch_schema_wall_654.py:
@@ -1511,7 +1511,7 @@ files:
   tests/test_redteam_face_501.py:
     r1: 3
   tests/test_redteam_lane_universal_355.py:
-    r1: 2
+    r1: 1
   tests/test_reference_index_build.py:
     r1: 2
   tests/test_reference_link_walk.py:
@@ -1730,7 +1730,7 @@ files:
   tests/test_specialist_contract_expansion.py:
     r1: 8
   tests/test_specialist_gate.py:
-    r1: 5
+    r1: 3
   tests/test_stale_workspace_gate_748.py:
     r1: 1
   tests/test_stalled_remedy_full_cycle_249.py:
@@ -1955,7 +1955,7 @@ files:
   tests/test_web_labs_type_728.py:
     r1: 4
   tests/test_web_lane_verifier_342.py:
-    r1: 4
+    r1: 2
   tests/test_windowed_stalker_template.py:
     r1: 2
   tests/test_windows_reserved_names.py:

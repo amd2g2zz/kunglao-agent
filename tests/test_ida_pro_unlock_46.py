@@ -31,9 +31,11 @@ GREEN shape:
     capability ida:decompile — mirroring the ghidra:decompile shape)
   - tools/validate_index.py _CAPABILITY_TAGS admits ida:decompile
   - tools/_index-static.md carries the #339 contract entry
-  - agents/{kunglao-worker,kunglao-redteam,ghidra-light}.md allowedTools
+  - agents/{kunglao-worker,kunglao-redteam}.md allowedTools
     carry mcp__ida-pro-mcp__* (the decompiler-capable rack — every agent
-    whose allowedTools already grant mcp__ghidra__*)
+    whose allowedTools already grants mcp__ghidra__*; the retired
+    specialists' racks stay pinned at their references/methods/
+    playbooks)
 """
 from __future__ import annotations
 
@@ -51,15 +53,29 @@ import worker_budget_gates as wbg  # noqa: E402
 IDA_TOOL = "ida-decompile"
 IDA_MCP_WILDCARD = "mcp__ida-pro-mcp__*"
 
+# rollout-worker-topology: the four RE specialists are references/
+# methods/ playbooks (frontmatter verbatim, rack data intact) — their rack
+# pins read the playbook home; worker + role agents stay in agents/.
+_PLAYBOOK_AGENTS = ("ghidra-light", "floss-filter", "pefile-signature",
+                    "go-symbols", "web-re-worker")
+
+
+def _def_dir(agent: str) -> Path:
+    if agent in _PLAYBOOK_AGENTS:
+        return ROOT / "references" / "methods"
+    return ROOT / "agents"
+
+
 # agents whose allowedTools already grant the sibling decompiler MCP
-# (mcp__ghidra__*) — the decompiler-capable rack. Agents that DISALLOW
+# (mcp__ghidra__*) — the decompiler-capable rack. Role agents that DISALLOW
 # ghidra (floss-filter, pefile-signature, verdict-scorer, web-re-worker,
-# kunglao-init-worker) are deliberately untouched.
-DECOMPILER_RACK_AGENTS = ("kunglao-worker", "kunglao-redteam", "ghidra-light")
+# kunglao-init-worker — playbook/agent definitions) are deliberately
+# untouched.
+DECOMPILER_RACK_AGENTS = ("kunglao-worker", "kunglao-redteam")
 
 
 def _agent_allowedtools(agent: str) -> list[str]:
-    text = (ROOT / "agents" / f"{agent}.md").read_text(encoding="utf-8")
+    text = (_def_dir(agent) / f"{agent}.md").read_text(encoding="utf-8")
     fm = text.split("---", 2)[1]
     data = yaml.safe_load(fm) or {}
     return [str(t).strip() for t in (data.get("allowedTools") or [])]

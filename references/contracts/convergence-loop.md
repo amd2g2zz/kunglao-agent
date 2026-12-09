@@ -41,21 +41,20 @@ The agent never checked the MCP's other modes.
 *Ask before escalating*: "Have I tried every mode of this MCP? Read the
 skill's setup.sh? Dispatched a worker to fix it?"
 
-### 2. Specialist agents first; general-purpose is last resort
+### 2. One rollout-chain executor; method playbooks select the approach
 
-- Static decompile → `ghidra-light` (never general-purpose for Ghidra work)
-- x64dbg stepping → the x64dbg-specialist worker (`kunglao-worker` with `tools=x64dbg`)
-- String extraction → `floss-filter`
-- Authenticode / packer → `pefile-signature`
-- Verdict scoring → `verdict_scorer.py` (deterministic; the `verdict-scorer` agent is the corridor residue)
+- Every analysis chain runs through `kunglao-worker`; the chain's method family selects its playbook under `references/methods/` (see `references/methods/_INDEX.md`).
+- Static decompile → the `ghidra-light` playbook (inside the worker, never a separate agent)
+- x64dbg stepping → the x64dbg channel (`kunglao-worker` with `tools=x64dbg`)
+- String extraction → the `floss-filter` playbook
+- Authenticode / packer → the `pefile-signature` playbook
+- Verdict scoring → `verdict_scorer.py` (deterministic; the `verdict-scorer` role agent is the corridor residue)
 
-`general-purpose` is allowed ONLY when no specialist fits.
+There is no stage-specialist roster: the single executor follows the
+chain family's playbook. `general-purpose` is never a claim executor.
 
-*Case evidence*: 2026-07-28 — "kunglao-agent has no dedicated subagents of its own, they are all general-purpose agents".
-The specialists exist; the orchestrator kept picking general-purpose.
-
-*Ask before dispatching*: "Is there a specialist agent whose exact job this
-is? If yes, why am I not using it?"
+*Ask before dispatching*: "Which playbook does this chain's method family
+name, and is the worker following it?"
 
 ### 3. Cost is informational, never a stop reason
 

@@ -4,7 +4,7 @@ The 18 failure modes are split into 3 domain files (progressive disclosure):
 
 | Domain | F-rows | File |
 |---|---|---|
-| Lifecycle (dispatch / heartbeat / stage agents) | F1-F6 | [`failure-modes-lifecycle.md`](failure-modes-lifecycle.md) |
+| Lifecycle (dispatch / heartbeat / single worker / playbook) | F1-F6 | [`failure-modes-lifecycle.md`](failure-modes-lifecycle.md) |
 | Monitoring (worker help / self-doubt / state discipline) | F7-F13 | [`failure-modes-monitoring.md`](failure-modes-monitoring.md) |
 | State (plan-files / blockers / drift) | F14-F18 | [`failure-modes-state.md`](failure-modes-state.md) |
 
@@ -25,7 +25,7 @@ The 18 failure modes are split into 3 domain files (progressive disclosure):
 | F3 | Only pings last-dispatched worker | did you check ALL registered workers, not just last-dispatched? (for worker in registry, no short-circuit) | - | B1d |
 | F4 | Doesn't re-plan based on subagent return | did you re-read worker output + re-run priority_ratio.py? (every worker return -> re-plan) | - | B1b |
 | F5 | Dead-worker / zombie wait | did you cross-check worker_budget active_workers + TaskList? (dead worker = post_check missing + liveness gone) | - | B1c |
-| F6 | Discards stage-specific agents, uses general-purpose | is this really a general-purpose dispatch? (claim matches stage agent -> use stage-specific) | - | (self-violation) |
+| F6 | Discards the chain's family playbook, forks methods mid-chain | does the plan name the family's references/methods/ playbook, and is a different approach routed to a NEW chain? | - | (self-violation) |
 | F7 | Orchestrator ignores worker help_request | has the worker been waiting >5 min without your response? (active_intervention.py gate) | - | B1d |
 | F8 | Self-confident false PROVEN | verifier_id != worker_id? (no self-stamp; F-8 anti-pattern) | - | B1g |
 | F9 | Cost warning interrupts workflow | are you at tier=advisory / pause_non_essential / HARD_PAUSE? (cost_gate.py output) | - | B1h |

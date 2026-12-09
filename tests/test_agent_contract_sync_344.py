@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """tests/test_agent_contract_sync_344.py — contract-sync pins for maker-type
-agent files (issue 344, pure contract resync of agents/web-re-worker.md).
+definition files (issue 344, pure contract resync of web-re-worker).
 
 agents/kunglao-worker.md is the canonical contract carrier: dispatch envelope
 + tier table (D1), plan dispatch-anchor + per-step if-fails (D2), four-field
 failure block (D3), LEARN→TRY→ESCALATE ladder (D4), trace echo (D5),
-recall_useful + tool-catalog markers (D6). web-re-worker.md historically
+recall_useful + tool-catalog markers (D6). web-re-worker historically
 drifted off those sections; this file pins the marker set mechanically on
-BOTH files so future drift fails CI instead of surfacing as an unequipped
-specialist worker.
+BOTH definitions so future drift fails CI instead of surfacing as an
+unequipped specialist worker.
+
+rollout-worker-topology: web-re-worker is a references/methods/
+playbook (the single executor is kunglao-worker) — the pin reads the
+playbook at its new home, markers intact.
 
 Also pins the D8 phrasing fix: the jsvmp_triage verdict rule is "any two of
 three features" (tools/web/jsvmp_triage.py: `votes = int(f1) + int(f2) +
 int(f3); confident = votes >= 2`; F3 votes only when a case table exists).
-The backwards coinage "three-of-two" must not reappear in agent files.
-
-Scope note: ghidra-light / go-symbols / pefile-signature / floss-filter
-legitimately lack parts of this marker set today. Extending the pin to them
-is deliberate follow-up work — this card does NOT mass-edit specialist files.
+The backwards coinage "three-of-two" must not reappear in either file.
 """
 
 from __future__ import annotations
@@ -29,9 +29,17 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 AGENTS_DIR = REPO_ROOT / "agents"
+METHODS_DIR = REPO_ROOT / "references" / "methods"
 
 # The two files this card touches: the canonical carrier + the resync target.
 PINNED_AGENT_FILES = ("kunglao-worker.md", "web-re-worker.md")
+
+#: rollout-worker-topology: the retired specialists live as
+#: references/methods/ playbooks; the worker + role agents stay in agents/.
+DEF_PATHS = {
+    "kunglao-worker.md": AGENTS_DIR / "kunglao-worker.md",
+    "web-re-worker.md": METHODS_DIR / "web-re-worker.md",
+}
 
 FAILURE_FIELDS = (
     "method_assumption",
@@ -42,8 +50,8 @@ FAILURE_FIELDS = (
 
 
 def _text(name: str) -> str:
-    path = AGENTS_DIR / name
-    assert path.exists(), f"missing agent definition: {path}"
+    path = DEF_PATHS[name]
+    assert path.exists(), f"missing definition: {path}"
     return path.read_text(encoding="utf-8")
 
 

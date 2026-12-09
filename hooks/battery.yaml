@@ -247,15 +247,6 @@ entries:
     liveness_fingerprint: battery-check-handroll
     description: the >50-line hand-roll WARN floor (#243)
 
-  - name: agenttype
-    battery: dispatch
-    entry: worker_budget_gates:check_agent_type
-    trigger: {type: event, gate: dispatch}
-    cost_class: cheap
-    telemetry_word: worker_budget.agenttype
-    liveness_fingerprint: battery-check-agenttype
-    description: specialist-first routing gate (#310)
-
   - name: rotation
     battery: dispatch
     entry: worker_budget_gates:check_rotation_experiment

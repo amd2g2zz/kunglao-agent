@@ -22,7 +22,6 @@ from worker_budget_core import (  # noqa: F401 — broad re-export surface:
     TOOL_ERRORS_FILE, GENERIC_WORK_AGENT, _SKILL_ROOT,
     _ratio_rank, _EvidenceView, _PRIORITY_AVAILABLE,
     _action_tier,  # #680: action_tier single-sourced from priority_ratio
-    _load_specialist_table, _recommend_agent_type, _AGENTTYPE_AVAILABLE,
     _tep, TOOL_ERROR_POLICY_LOADED, _ha_link, _klog,
     _load_yaml, _run_py, _format_worker, _parse_worker_line,
     read_active_workers, _replace_segment, _atomic_write,
@@ -662,8 +661,8 @@ def check_tier_consistency(reg_path: Path, claim_id: str | None,
     climb (self-deadlock).
 
     Mismatch REJECTs with the correct value in the guidance. A recorded
-    deviation (`agent-reasoning:` prefix — same discipline as the #310
-    agenttype / #496 top-1 faces) passes with a stderr note. Uncheckable
+    deviation (`agent-reasoning:` prefix — same discipline as the #496
+    top-1 face) passes with a stderr note. Uncheckable
     shapes allow: no claim id, claim not in register (fresh claim), or the
     priority_ratio import unavailable (partial deploy — same posture as
     check_priority's _PRIORITY_AVAILABLE skip).
@@ -2005,123 +2004,6 @@ def record_tool_search_citations(paths: dict, cid: str | None,
     except Exception as exc:  # noqa: BLE001 — observability never blocks
         warn("record_tool_search_citations", f"{type(exc).__name__}: {exc}")
         return 0
-
-
-# ---------- issue #310: agenttype gate (specialist-first as a MECHANICAL check) ----------
-# Behavior #2 "specialist-first" was an orchestrator soft constraint: a
-# kunglao-worker could silently take a ghidra-type claim (route_capability has
-# a specialist recommendation for it) and complete it with the full tool rack
-# — no failure signal, the specialist's dedicated prompt/strategy/evidence
-# format diluted. Same anti-spoof shape as devreason (v1.9.24): dispatch agent
-# type != route recommendation -> REJECT unless the prompt records
-# `agent-reasoning:`; deviation-with-reasoning passes and is logged. No
-# specialist fits -> silent (kunglao-worker allowed). Role agents
-# (kunglao-redteam / kunglao-init-worker) are dispatched by protocol position,
-# not claim routing -> silent. FAIL_OPEN whenever the router/register/table is
-# unavailable — a broken gate must not block dispatch.
-
-_FEATURE_PROBE_RELS = ('runs/feature-probe.json', 'evidence/feature-probe.json')
-_DIE_LANGUAGE_MARKERS = ('go', 'rust', 'c++', '.net', 'c#', 'delphi')
-
-
-def _scan_die_language_values(data: dict) -> str | None:
-    """DIE JSON shape detects[].values[].name — first known language token."""
-    detects = data.get('detects')
-    if not isinstance(detects, list):
-        return None
-    for det in detects:
-        if not isinstance(det, dict):
-            continue
-        for v in det.get('values') or []:
-            if not isinstance(v, dict):
-                continue
-            name = str(v.get('name') or '').lower()
-            for marker in _DIE_LANGUAGE_MARKERS:
-                if marker in name:
-                    return marker
-    return None
-
-
-def _load_workspace_features(ws) -> dict:
-    """#310: sample features for the router — a captured feature_probe JSON
-    (runs/ or evidence/feature-probe.json) or the language field of
-    evidence/die.json. {} when absent/unreadable (routing falls back to claim
-    intent alone; never raises)."""
-    if not ws:
-        return {}
-    ws = Path(ws)
-    for rel in _FEATURE_PROBE_RELS:
-        p = ws / rel
-        if p.is_file():
-            try:
-                data = json.loads(p.read_text(encoding='utf-8'))
-            except (OSError, ValueError):
-                continue
-            if isinstance(data, dict):
-                return data
-    die = ws / 'evidence' / 'die.json'
-    if not die.is_file():
-        return {}
-    try:
-        data = json.loads(die.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    lang = data.get('language')
-    if not lang:
-        detect = data.get('detect')
-        if isinstance(detect, dict):
-            lang = detect.get('language')
-    if not lang:
-        lang = _scan_die_language_values(data)
-    return {'language': lang} if lang else {}
-
-
-def check_agent_type(paths: dict, cid: str, prompt: str,
-                     agent_name: str) -> tuple[bool, str]:
-    """Issue #310: dispatch agent type vs route_capability recommendation.
-
-    Returns (ok, reason). ok=False means REJECT the dispatch — the claim's
-    task domain (statement) x sample features recommend a specialist agent
-    that the dispatched agent is not, and the prompt records no
-    `agent-reasoning:` deviation.
-    """
-    if not cid or not agent_name:
-        return (True, 'no claim id or no agent name - agenttype skipped')
-    if not _AGENTTYPE_AVAILABLE:
-        return (True, 'route_capability unavailable - agenttype skipped')
-    specialists = _load_specialist_table()
-    if not specialists:
-        return (True, 'no specialist table - agenttype skipped')
-    specialist_names = {s['name'] for s in specialists}
-    if agent_name not in specialist_names and agent_name != GENERIC_WORK_AGENT:
-        return (True, f'{agent_name} is a role agent - claim routing not applied')
-    register = paths.get('register')
-    if not register:
-        return (True, 'no register path - agenttype skipped')
-    claim = read_claim(Path(register), cid)
-    if not claim or not claim.get('statement'):
-        return (True, f'claim {cid} not in register - agenttype skipped')
-    features = _load_workspace_features(paths.get('workspace'))
-    rec, _rationale = _recommend_agent_type(
-        features, claim.get('statement', ''), specialists)
-    if rec is None:
-        return (True, 'no specialist fits - kunglao-worker allowed')
-    if agent_name == rec:
-        return (True, f'agent_type matches recommended specialist {rec}')
-    if 'agent-reasoning:' in (prompt or '').lower():
-        print(f'AGENTTYPE (deviation recorded): {agent_name} dispatched for '
-              f'claim {cid}; route_capability recommends {rec} '
-              f'(agent-reasoning present)', file=sys.stderr)
-        return (True, f'deviation from {rec} recorded via agent-reasoning')
-    return (False, (
-        f'specialist-first violation (#310): route_capability recommends '
-        f'{rec} for claim {cid} but the dispatch sends {agent_name}. Add '
-        f'`agent-reasoning: <why {agent_name} instead of {rec}>` to the '
-        f'dispatch prompt, or dispatch {rec} - the deviation must be '
-        f'recorded, not silently mixed.'
-    ))
 
 
 # ---------- issue #270: REJECT guidance via hookSpecificOutput.additionalContext ----------

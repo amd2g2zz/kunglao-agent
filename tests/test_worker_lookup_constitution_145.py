@@ -35,9 +35,13 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 AGENT_DIR = REPO_ROOT / "agents"
+METHODS_DIR = REPO_ROOT / "references" / "methods"
 
-# Worker-facing agent files (issue #145 target set, pinned — additions to
-# agents/ do NOT auto-enter this registry; extend explicitly).
+# Worker-facing definition files (issue #145 target set, pinned — additions
+# do NOT auto-enter this registry; extend explicitly).
+# rollout-worker-topology: the single executor stays in agents/; the
+# retired stage specialists are references/methods/ playbooks — the
+# front-loading constitution applies unchanged wherever the file lives.
 WORKER_FILES = (
     "kunglao-worker.md",
     "ghidra-light.md",
@@ -46,6 +50,13 @@ WORKER_FILES = (
     "pefile-signature.md",
     "web-re-worker.md",
 )
+
+_PLAYBOOK_FILES = {"ghidra-light.md", "go-symbols.md", "floss-filter.md",
+                   "pefile-signature.md", "web-re-worker.md"}
+
+
+def _def_path(name: str) -> Path:
+    return (METHODS_DIR if name in _PLAYBOOK_FILES else AGENT_DIR) / name
 
 # Byte-stable block headings (sync markers).
 MARKER = "## Reference lookup (aids, not mandates)"
@@ -101,7 +112,7 @@ def _marker_idx(body: list[str], name: str) -> int:
 
 @pytest.mark.parametrize("name", WORKER_FILES)
 def test_block_within_first_n_body_lines(name: str) -> None:
-    body = _body_lines(AGENT_DIR / name)
+    body = _body_lines(_def_path(name))
     idx = _marker_idx(body, name)
     assert idx < MAX_MARKER_BODY_LINE, (
         f"{name}: block heading at body line {idx + 1} — not front-loaded "
@@ -113,7 +124,7 @@ def test_block_within_first_n_body_lines(name: str) -> None:
 def test_identity_precedes_block(name: str) -> None:
     """Owner position ruling: the H1 identity title comes BEFORE the block
     (the agent learns who it is before where to look)."""
-    body = _body_lines(AGENT_DIR / name)
+    body = _body_lines(_def_path(name))
     marker_idx = _marker_idx(body, name)
     h1_idx = next(
         (i for i, line in enumerate(body) if line.lstrip().startswith("# ")),
@@ -131,7 +142,7 @@ def test_block_precedes_existing_first_heading(name: str) -> None:
     """Position: the block closes the opening identity/role prose — it sits
     before the file's pre-existing first `##` section heading (its own two
     headings do not count)."""
-    body = _body_lines(AGENT_DIR / name)
+    body = _body_lines(_def_path(name))
     marker_idx = _marker_idx(body, name)
     section_idx = next(
         (
@@ -152,13 +163,13 @@ def test_block_precedes_existing_first_heading(name: str) -> None:
 
 @pytest.mark.parametrize("name", WORKER_FILES)
 def test_closing_line_present(name: str) -> None:
-    text = (AGENT_DIR / name).read_text(encoding="utf-8")
+    text = (_def_path(name)).read_text(encoding="utf-8")
     assert CLOSING in text, f"{name}: closing line missing: {CLOSING!r}"
 
 
 @pytest.mark.parametrize("name", WORKER_FILES)
 def test_rule_slice_present(name: str) -> None:
-    text = (AGENT_DIR / name).read_text(encoding="utf-8")
+    text = (_def_path(name)).read_text(encoding="utf-8")
     missing = [m for m in RULE_SLICE_MARKERS if m not in text]
     assert not missing, f"{name}: rule-slice lines missing: {missing}"
 
@@ -166,6 +177,6 @@ def test_rule_slice_present(name: str) -> None:
 @pytest.mark.parametrize("name", WORKER_FILES)
 def test_no_rejected_form(name: str) -> None:
     """The owner-rejected first-draft wording must not reappear."""
-    text = (AGENT_DIR / name).read_text(encoding="utf-8")
+    text = (_def_path(name)).read_text(encoding="utf-8")
     hits = [r for r in REJECTED_FORMS if r in text]
     assert not hits, f"{name}: owner-rejected wording reappeared: {hits}"

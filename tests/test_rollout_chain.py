@@ -871,3 +871,293 @@ def test_chain_contract_block_is_a_mandatory_prompt_section():
     prompt = lr.build_loop_prompt(
         Path("."), task, "runs/deliverables/x", include_t1_direct=False)
     assert "CHAIN_CONTRACT (MANDATORY" in prompt
+
+
+# ------------------------------------------------ pending chain decisions
+
+def test_pending_write_is_one_record_per_claim_newest_wins(tmp_path):
+    """The pending store keeps ONE record per claim: the second write
+    replaces the first atomically, carrying the superseded decision id."""
+    ws = _bare_ws(tmp_path)
+    first = rc.write_pending(ws, decision_id="dec-1", claim="C-001",
+                             family="aes-kdf", prior_chains=[],
+                             signature="sig-1")
+    assert first["written"] is True and first["superseded"] is None
+    second = rc.write_pending(ws, decision_id="dec-2", claim="C-001",
+                              family="strings-first", prior_chains=[],
+                              signature="sig-2")
+    assert second["written"] is True
+    assert second["superseded"] == "dec-1"
+    path = ws / "runs" / ".chain-decisions" / "pending-C-001.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    assert doc["schema"] == "chain-decision-pending/1"
+    assert doc["decision_id"] == "dec-2"
+    assert doc["claim"] == "C-001"
+    assert doc["family"] == "strings-first"
+    assert doc["signature"] == "sig-2"
+    assert doc["supersedes"] == "dec-1"
+    assert doc["consumed_by"] is None
+    assert rc.read_pending(ws, "C-001")["decision_id"] == "dec-2"
+
+
+def test_pending_refuses_invalid_input(tmp_path):
+    ws = _bare_ws(tmp_path)
+    out = rc.write_pending(ws, decision_id="", claim="C-001",
+                           family="aes-kdf")
+    assert out["written"] is False and out["reason"] == "invalid-input"
+    assert rc.read_pending(ws, "C-001") is None
+
+
+def test_pending_decision_expires_when_claim_not_dispatchable(tmp_path):
+    """A claim that left the open set expires its decision: the record is
+    marked stale in place and returns None (the dispatch falls through)."""
+    ws = _bare_ws(tmp_path)
+    rc.write_pending(ws, decision_id="dec-1", claim="C-001",
+                     family="aes-kdf", signature="sig-1")
+    _register(ws, [{"id": "C-001", "status": "PROVEN"}])
+    assert rc.pending_decision(ws, "C-001") is None
+    stored = rc.read_pending(ws, "C-001")
+    assert stored["stale"] is True
+    assert stored["stale_reason"] == "claim-not-dispatchable"
+    assert stored["consumed_by"] is None
+
+
+def test_pending_decision_is_consumed_once(tmp_path):
+    """One-shot consumption: after the dispatch marks consumed_by, the
+    record is stale for every later dispatch."""
+    ws = _bare_ws(tmp_path)
+    rc.write_pending(ws, decision_id="dec-1", claim="C-001",
+                     family="aes-kdf", signature="sig-1")
+    assert rc.pending_decision(ws, "C-001")["decision_id"] == "dec-1"
+    assert rc.mark_pending_consumed(ws, "C-001", "d-1") is True
+    assert rc.pending_decision(ws, "C-001") is None
+    stored = rc.read_pending(ws, "C-001")
+    assert stored["consumed_by"] == "d-1"
+    assert stored["stale_reason"] == "consumed"
+    assert rc.mark_pending_consumed(ws, "C-001", "d-2") is False
+
+
+def test_pending_decision_expires_when_its_chain_is_terminal(tmp_path):
+    """A consumed decision whose chain reached terminal is expired with
+    the chain-terminal reason (never re-consumed)."""
+    ws = _bare_ws(tmp_path)
+    rc.write_pending(ws, decision_id="dec-1", claim="C-001",
+                     family="aes-kdf", signature="sig-1")
+    assert rc.mark_pending_consumed(ws, "C-001", "d-1") is True
+    opened = rc.open(ws, claim="C-001", method_family="aes-kdf",
+                     action="dispatch", params=None, dispatch_id="d-1",
+                     agent="w")
+    assert opened["appended"] is True
+    assert rc.close(ws, opened["chain_id"], "censored") is True
+    assert rc.pending_decision(ws, "C-001") is None
+    stored = rc.read_pending(ws, "C-001")
+    assert stored["stale_reason"] == "chain-terminal"
+
+
+# --------------------------------------------- decision id on chains (s2)
+
+def test_open_row_carries_the_consumed_decision_id(tmp_path):
+    """A chain opened by a dispatch that consumed a pending decision
+    carries that decision id on its open row and its folded view."""
+    ws = _bare_ws(tmp_path)
+    out = rc.open(ws, claim="C-001", method_family="aes-kdf",
+                  action="dispatch", params=None, dispatch_id="d-1",
+                  agent="kunglao-worker", decision_id="cd-1")
+    assert out == {"appended": True, "chain_id": "rl-1", "reason": None}
+    rows = cl.read(ws, "chains")
+    assert rows[0]["decision_id"] == "cd-1"
+    (view,) = rc.chains(ws)
+    assert view["decision_id"] == "cd-1"
+
+
+def test_open_row_without_a_decision_carries_no_id(tmp_path):
+    """A chain opened without a decision carries NO decision id key —
+    the legacy row stays byte-identical (no null, no empty string)."""
+    ws = _bare_ws(tmp_path)
+    rc.open(ws, claim="C-001", method_family="aes-kdf",
+            action="dispatch", params=None, dispatch_id="d-1",
+            agent="kunglao-worker")
+    rows = cl.read(ws, "chains")
+    assert "decision_id" not in rows[0]
+    (view,) = rc.chains(ws)
+    assert "decision_id" not in view
+
+
+def test_the_dispatch_view_opens_a_chain_carrying_its_decision_id(
+        tmp_path):
+    """The chain-open face threads the gate view's decision id (the s1
+    contract keys) into the chain mint: a dispatch whose view carries
+    decision_id opens a chain naming the decision; a view without it
+    keeps the chain id-free."""
+    ws = _bare_ws(tmp_path)
+    out = worker_budget_sinks._qcell_record_dispatch(
+        {"workspace": str(ws)}, _envelope_prompt("C-001", "aes-kdf"),
+        "C-001", "kunglao-worker", dispatch_id="d-9",
+        sampler_view={"actual_method_family": "aes-kdf",
+                      "decision_id": "cd-9",
+                      "decision_consumed_by": "d-9"})
+    assert out is True
+    out2 = worker_budget_sinks._qcell_record_dispatch(
+        {"workspace": str(ws)}, _envelope_prompt("C-001", "aes-kdf"),
+        "C-001", "kunglao-worker", dispatch_id="d-10",
+        sampler_view={"actual_method_family": "aes-kdf"})
+    assert out2 is True
+    views = rc.chains(ws)
+    assert [v.get("decision_id") for v in views] == ["cd-9", None]
+
+
+# -------------------------------------- decision-attributed completion (s2)
+
+def _decision_log_row(ws: Path, claim: str = "C-001",
+                      decision_id: str | None = "cd-1") -> None:
+    """One unified-log chain_decision row carrying the plan detail the
+    loop emits (decision_id=None writes the rc4-era id-less shape)."""
+    plan = {"schema": "chain-decision/1", "claim": claim,
+            "family": "aes-kdf", "prior_chains": [],
+            "signature": "sig-1", "receipt": {}}
+    if decision_id is not None:
+        plan["decision_id"] = decision_id
+    logs = ws / "runs" / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    with (logs / "kunglao-2026-12-09.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"action": "chain_decision",
+                             "actor": "event_loop",
+                             "detail": json.dumps(plan)}) + "\n")
+
+
+def _settle_the_round_credit(ws: Path, claim: str = "C-001") -> None:
+    rl.record(ws, kind="round_credit", anchor=claim, signals=[
+        {"type": "round_credit_signal", "source": "scalar_settlement",
+         "value": {"credited": 0, "demoted": 0, "waste": 0.0},
+         "ts": "2026-12-01T00:00:00Z"}])
+    rl.settle(ws, f"round_credit/{claim}", {
+        "reward": 2.01, "band": "SETTLED_GREEN",
+        "rule_id": "ladder-test",
+        "reward_rail": rl.REWARD_RAIL_PROVENANCE,
+        "credit_units": 2.01,
+        "evidence_refs": [f"creator:{claim}"], "credited": [],
+        "demoted": [], "waste": 0.0, "round": 1, "untraced": []})
+
+
+def test_a_recorded_decision_without_its_chain_is_refused_as_unexecuted(
+        tmp_path):
+    """A recorded decision with no chain carrying its decision id is
+    refused as unexecuted — even when a complete chain for the claim
+    exists, opened by a decision-less dispatch."""
+    from rlvr import production_terminal as pt
+    ws = _bare_ws(tmp_path)
+    _decision_log_row(ws, decision_id="cd-1")
+    rc.open(ws, claim="C-001", method_family="aes-kdf", action="dispatch",
+            params=None, dispatch_id="d-1", agent="kunglao-worker")
+    assert rc.append_step(ws, "rl-1", {"step_id": "st-1"}) is True
+    _settle_the_round_credit(ws)
+    assert rc.close(ws, "rl-1", "solved") is True
+    with pytest.raises(pt.SettlementIncomplete) as exc:
+        pt._require_chain_contract(ws)
+    assert "DECISION_UNEXECUTED" in str(exc.value)
+    assert "cd-1" in str(exc.value)
+
+
+def test_a_complete_chain_does_not_satisfy_a_different_decision(tmp_path):
+    """A complete chain carrying decision A satisfies A only: another
+    claim's decision, with no chain of its own, is still refused as
+    unexecuted."""
+    from rlvr import production_terminal as pt
+    ws = _bare_ws(tmp_path)
+    _register(ws, [{"id": "C-001", "status": "OPEN"},
+                   {"id": "C-002", "status": "OPEN"}])
+    _decision_log_row(ws, claim="C-001", decision_id="cd-1")
+    _decision_log_row(ws, claim="C-002", decision_id="cd-2")
+    rc.open(ws, claim="C-001", method_family="aes-kdf", action="dispatch",
+            params=None, dispatch_id="d-1", agent="kunglao-worker",
+            decision_id="cd-1")
+    assert rc.append_step(ws, "rl-1", {"step_id": "st-1"}) is True
+    _settle_the_round_credit(ws)
+    assert rc.close(ws, "rl-1", "solved") is True
+    with pytest.raises(pt.SettlementIncomplete) as exc:
+        pt._require_chain_contract(ws)
+    assert "DECISION_UNEXECUTED" in str(exc.value)
+    assert "cd-2" in str(exc.value)
+
+
+def test_a_censored_decision_chain_satisfies_completion(tmp_path):
+    """A censored terminal chain carrying the decision id satisfies the
+    decision's completion without settled credit."""
+    from rlvr import production_terminal as pt
+    ws = _bare_ws(tmp_path)
+    _decision_log_row(ws, decision_id="cd-1")
+    rc.open(ws, claim="C-001", method_family="aes-kdf", action="dispatch",
+            params=None, dispatch_id="d-1", agent="kunglao-worker",
+            decision_id="cd-1")
+    assert rc.append_step(ws, "rl-1", {"step_id": "st-1"}) is True
+    assert rc.close(ws, "rl-1", "censored") is True
+    pt._require_chain_contract(ws)  # censored + a step = complete
+
+
+def test_a_dispatched_chain_that_never_settled_is_chain_unsettled(
+        tmp_path):
+    """The dispatched chain exists but is still open: distinct from an
+    unexecuted decision — the refusal names the unsettled chain."""
+    from rlvr import production_terminal as pt
+    ws = _bare_ws(tmp_path)
+    _decision_log_row(ws, decision_id="cd-1")
+    rc.open(ws, claim="C-001", method_family="aes-kdf", action="dispatch",
+            params=None, dispatch_id="d-1", agent="kunglao-worker",
+            decision_id="cd-1")
+    assert rc.append_step(ws, "rl-1", {"step_id": "st-1"}) is True
+    with pytest.raises(pt.SettlementIncomplete) as exc:
+        pt._require_chain_contract(ws)
+    assert "CHAIN_UNSETTLED" in str(exc.value)
+
+
+def test_a_terminal_chain_without_settled_credit_is_chain_unsettled(
+        tmp_path):
+    """Terminal + a step but no settled round_credit: the decision's
+    chain is dispatched but unsettled — refused as CHAIN_UNSETTLED."""
+    from rlvr import production_terminal as pt
+    ws = _bare_ws(tmp_path)
+    _decision_log_row(ws, decision_id="cd-1")
+    rc.open(ws, claim="C-001", method_family="aes-kdf", action="dispatch",
+            params=None, dispatch_id="d-1", agent="kunglao-worker",
+            decision_id="cd-1")
+    assert rc.append_step(ws, "rl-1", {"step_id": "st-1"}) is True
+    assert rc.close(ws, "rl-1", "solved") is True
+    with pytest.raises(pt.SettlementIncomplete) as exc:
+        pt._require_chain_contract(ws)
+    assert "CHAIN_UNSETTLED" in str(exc.value)
+
+
+def test_the_newest_decision_per_claim_is_demanded(tmp_path):
+    """Supersession reaches completion: when a newer decision for the
+    same claim is recorded, the complete chain of the OLDER decision
+    does not satisfy the newest."""
+    from rlvr import production_terminal as pt
+    ws = _bare_ws(tmp_path)
+    _decision_log_row(ws, decision_id="cd-1")
+    _decision_log_row(ws, decision_id="cd-2")
+    rc.open(ws, claim="C-001", method_family="aes-kdf", action="dispatch",
+            params=None, dispatch_id="d-1", agent="kunglao-worker",
+            decision_id="cd-1")
+    assert rc.append_step(ws, "rl-1", {"step_id": "st-1"}) is True
+    _settle_the_round_credit(ws)
+    assert rc.close(ws, "rl-1", "solved") is True
+    with pytest.raises(pt.SettlementIncomplete) as exc:
+        pt._require_chain_contract(ws)
+    assert "DECISION_UNEXECUTED" in str(exc.value)
+    assert "cd-2" in str(exc.value)
+
+
+def test_a_legacy_decision_row_keeps_the_any_complete_chain_requirement(
+        tmp_path):
+    """Read-side tolerance: a pre-binding chain_decision row carries no
+    decision id — the rc4-era any-complete-chain requirement stands (a
+    complete chain satisfies it regardless of chain ids)."""
+    from rlvr import production_terminal as pt
+    ws = _bare_ws(tmp_path)
+    _decision_log_row(ws, decision_id=None)
+    rc.open(ws, claim="C-001", method_family="aes-kdf", action="dispatch",
+            params=None, dispatch_id="d-1", agent="kunglao-worker")
+    assert rc.append_step(ws, "rl-1", {"step_id": "st-1"}) is True
+    _settle_the_round_credit(ws)
+    assert rc.close(ws, "rl-1", "solved") is True
+    pt._require_chain_contract(ws)  # any complete chain satisfies rc4 rows

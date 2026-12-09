@@ -804,7 +804,7 @@ REJECT_NAMES = [
     'tiercons',  # #680: envelope tier == action_tier(claim)
     'selfcap', 'heartbeat', 'drift', 'health', 'backtrack', 'zerooutput',
     'plan',
-    'toolfirst', 'agenttype', 'snapshot', 'devreason', 'envfresh',
+    'toolfirst', 'snapshot', 'devreason', 'envfresh',
     'granularity',  # issue 241: claim granularity discipline
     'methodfamily',  # #432: method-family vocabulary gate
     'stepsettled',  # #690: settle->update->decide sync barrier
@@ -812,6 +812,9 @@ REJECT_NAMES = [
     'batteryreg',  # issue 805: the hook battery registration launch gate
     'envelope',  # P6 guards: tier wall/call/spend envelope TIMEOUT gate
     'readtargets',  # coordinates-first v2 gate: read_targets is required
+    # rollout-worker-topology (#1135): 'agenttype' is RETIRED from the
+    # battery (specialist claim routing retired — the router emits no
+    # worker recommendation, so nothing rejects an agent choice).
 ]
 
 # per-REJECT keyword that proves the guidance is concrete (names the mechanism),
@@ -833,7 +836,6 @@ REJECT_FIX_KEYWORDS = {
     'zerooutput': 'failure_analysis',  # issue 256: tripped thrash circuit repair
     'plan': 'plan-C',
     'toolfirst': 'tool-catalog',
-    'agenttype': 'agent-reasoning',
     'snapshot': 'facts-snapshot',
     'devreason': 'agent-reasoning',
     'envfresh': 'env_repair_l1',   # #475: L1 repair script must be named
@@ -1077,20 +1079,13 @@ def test_e2e_every_reject_emits_guidance(tmp_path, capsys, monkeypatch):
     scenarios.append(('devreason', 'agent-reasoning',
                       lambda ws=ws: wb.pre_check(_budget_payload(prompt=env_c002), _paths_for(ws))))
 
-    # 12 agenttype — #310: claim statement recommends ghidra-light but the
-    # dispatch sends kunglao-worker with no `agent-reasoning:` (specialist-first
-    # as a mechanical gate; role agents and name-less payloads skip it)
-    ws = _healthy_ws(tmp_path / 'agenttype')
-    _write_register(ws / 'claim-register.yaml', [
-        {'id': 'C-001', 'status': 'OPEN', 'promotion_attempts': 0,
-         'evidence_tier_attempted': 0,  # #680: matches the tier-1 envelope
-         'statement': 'decompile and disassemble the main function'}])
-    payload = _budget_payload()
-    payload['tool_input']['name'] = 'kunglao-worker'
-    scenarios.append(('agenttype', 'agent-reasoning',
-                      lambda ws=ws: wb.pre_check(payload, _paths_for(ws))))
+    # 12 agenttype — rollout-worker-topology (#1135): the specialist-first
+    # gate is RETIRED (specialist claim routing retired — the router emits
+    # no worker recommendation); the acceptance case inverted: a
+    # kunglao-worker dispatch for a ghidra-shaped claim (no
+    # agent-reasoning anywhere) PASSES. Pinned in test_specialist_gate.py.
 
-    assert len(scenarios) == 12
+    assert len(scenarios) == 11
     for name, keyword, run in scenarios:
         _assert_reject_guidance(capsys, run(), name, keyword)
 

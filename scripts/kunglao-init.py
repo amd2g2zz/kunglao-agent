@@ -1915,7 +1915,7 @@ def mcp_rows(project_type: str | None) -> str:
 # definition must land with its dispatch entry, never a table hole).
 ROLE_DISPATCH: dict[str, str] = {
     "kunglao-worker":
-        "default executor for any claim without a stage-specific agent",
+        "the single rollout-chain executor (one chain = one method family)",
     "kunglao-init-worker":
         "workspace init, env repair, handbook cultivation",
     "kunglao-redteam":
@@ -1924,16 +1924,6 @@ ROLE_DISPATCH: dict[str, str] = {
         "score verdict.json against task_spec primary_questions",
     "kunglao-settler":
         "blind step settlement from raw artifacts (never producer narrative)",
-    "web-re-worker":
-        "web/browser JS claims (unpack, deobfuscate, signed parameters)",
-    "ghidra-light":
-        "light static recon for Go/Rust/OLLVM/C/C++/.NET local samples",
-    "go-symbols":
-        "Go symbol recovery when die.json reports language=Go",
-    "pefile-signature":
-        "authenticode + packer family identification on PE samples",
-    "floss-filter":
-        "de-noise flare-floss output into per-category string evidence",
 }
 
 # Table-cell budget for the derived responsibility text.

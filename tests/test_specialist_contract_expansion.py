@@ -33,7 +33,7 @@ DEVKIT_DIR = REPO_ROOT / "devkit"
 sys.path.insert(0, str(DEVKIT_DIR))
 import agents_lint as al  # noqa: E402  (devkit is not a package; sibling of test_agents_lint)
 
-# The 7 specialists #494 expands. kunglao-worker is the TEMPLATE (already at
+# The 7 contract spans #494 expanded. kunglao-worker is the TEMPLATE (already at
 # 12+6+2) and is deliberately out of scope.
 SPECIALISTS = (
     "ghidra-light",
@@ -44,6 +44,18 @@ SPECIALISTS = (
     "kunglao-init-worker",
     "kunglao-redteam",
 )
+
+# rollout-worker-topology: the four RE specialists are references/
+# methods/ playbooks (never dispatchable agents) — their contract spans are
+# read at the playbook home; the role agents stay in agents/.
+_METHODS_SPECIALISTS = ("ghidra-light", "go-symbols", "floss-filter",
+                       "pefile-signature")
+
+
+def _def_path(agent: str) -> Path:
+    if agent in _METHODS_SPECIALISTS:
+        return REPO_ROOT / "references" / "methods" / f"{agent}.md"
+    return REPO_ROOT / "agents" / f"{agent}.md"
 
 # RE-domain specialists point their third discovery check at
 # references/re-library/; the two non-RE roles (init / verdict) use the
@@ -127,7 +139,8 @@ def _span_text(agent: str, element: str) -> str:
     semantics identical to Gate 6 (HTML-comment lines stripped before
     assertions).
     """
-    path = REPO_ROOT / "agents" / f"{agent}.md"
+    path = _def_path(agent)
+    assert path.is_file(), f"missing definition: {path}"
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
     markers = al._marker_spans(lines)

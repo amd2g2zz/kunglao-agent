@@ -110,16 +110,6 @@ except Exception:  # pragma: no cover - hook stays usable if the scorer moves
     _PRIORITY_AVAILABLE = False
     _action_tier = None  # #680: tiercons gate skips when the scorer is gone
 
-# ---------- issue #310: specialist trigger table (imports route_capability) ----------
-try:
-    from route_capability import (  # noqa: F401 — re-exported via gates surface
-        load_specialist_table as _load_specialist_table,
-        recommend_agent_type as _recommend_agent_type,
-    )
-    _AGENTTYPE_AVAILABLE = True
-except Exception:  # pragma: no cover - hook stays usable if the router is moved
-    _AGENTTYPE_AVAILABLE = False
-
 GENERIC_WORK_AGENT = 'kunglao-worker'
 
 # ---------- #475: tool_error_policy wiring (the missing consumer, #309 debt) ----------
