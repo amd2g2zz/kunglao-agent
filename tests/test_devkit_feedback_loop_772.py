@@ -273,9 +273,11 @@ def _live_ws(tmp_path: Path) -> Path:
     (ws / "runs" / "gate-telemetry.jsonl").write_text(
         json.dumps({"gate": "worker_battery", "rc": 0, "msg": checks})
         + "\n", encoding="utf-8")
-    (ws / "runs" / "step-ledger.jsonl").write_text(
-        json.dumps({"schema": "step-record/2", "claim_ref": "C-001",
-                    "outcome": "completed"}) + "\n", encoding="utf-8")
+    with (ws / "runs" / "experience.jsonl").open("a",
+                                                 encoding="utf-8") as fh:
+        fh.write(json.dumps({"schema": "step-record/2",
+                             "claim_ref": "C-001",
+                             "outcome": "completed"}) + "\n")
     strategy = ws / "runs" / "round-strategy"
     strategy.mkdir(parents=True)
     (strategy / "tick-0001.yaml").write_text(

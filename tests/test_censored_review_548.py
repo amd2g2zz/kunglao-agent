@@ -34,6 +34,7 @@ def _row(claim: str, family: str, status: str, *, facts: int = 0,
          r_incr: float = 0.0, credit: float | None = 0.0,
          censored: bool | None = None) -> dict:
     row = {
+        "schema": "transition/1",
         "ts": "2026-10-07T00:00:00Z",
         "dispatch_id": claim,
         "s": "",
@@ -51,11 +52,11 @@ def _row(claim: str, family: str, status: str, *, facts: int = 0,
 
 
 def _write_ws(tmp_path: Path, name: str, lines: list[str]) -> Path:
-    """One workspace whose runs/transitions.jsonl holds exactly `lines`."""
+    """One workspace whose runs/experience.jsonl holds exactly `lines`."""
     ws = tmp_path / name
     runs = ws / "runs"
     runs.mkdir(parents=True)
-    (runs / "transitions.jsonl").write_text(
+    (runs / "experience.jsonl").write_text(
         "\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
     return ws
 
@@ -212,7 +213,10 @@ def test_malformed_rows_skipped_and_counted(tmp_path):
     ws = _write_ws(tmp_path, "ws-messy", raw_lines)
     report = cr.review([ws])
     assert report["rows_total"] == 1
-    assert report["skipped_malformed"] == 5
+    # the three parse/unusable-row lines count; the two non-dict JSON
+    # lines ([] and 42) are non-transition rows — skipped silently like
+    # any other foreign schema in the consolidated file
+    assert report["skipped_malformed"] == 3
     fam_entry = report["families"][fam]
     assert fam_entry["censored_with_facts"]["count"] == 1
 
@@ -304,13 +308,13 @@ def test_main_prints_report_and_json_flag_writes_file(tmp_path, capsys):
     assert file_report == stdout_report
 
 
-def test_find_transition_files_requires_runs_component(tmp_path):
+def test_find_ledger_files_requires_runs_component(tmp_path):
     hits = _write_ws(tmp_path, "ws-find", [])
     stray = tmp_path / "loose"
     stray.mkdir()
-    (stray / "transitions.jsonl").write_text("", encoding="utf-8")
-    found = cr.find_transition_files([tmp_path])
-    assert found == [hits / "runs" / "transitions.jsonl"]
+    (stray / "experience.jsonl").write_text("", encoding="utf-8")
+    found = cr.find_ledger_files([tmp_path])
+    assert found == [hits / "runs" / "experience.jsonl"]
 
 
 def test_experience_file_scanned_and_archive_skipped(tmp_path):
@@ -322,19 +326,18 @@ def test_experience_file_scanned_and_archive_skipped(tmp_path):
     runs = ws / "runs"
     runs.mkdir(parents=True)
     row = _row("C-1", "web-re", "TIMEOUT", facts=1)
-    row["schema"] = "transition/1"
     obs = {"schema": "q-cell-obs/1", "ts": "2026-10-07T00:00:00Z",
            "credit": 1.0, "source": "settlement"}
     (runs / "experience.jsonl").write_text(
         json.dumps(row) + "\n" + json.dumps(obs) + "\n", encoding="utf-8")
     (runs / "archive").mkdir()
-    (runs / "archive" / "transitions.jsonl").write_text(
+    (runs / "archive" / "experience.jsonl").write_text(
         json.dumps(row) + "\n", encoding="utf-8")
     nested = runs / "archive" / "2026-q1"
     nested.mkdir()
-    (nested / "transitions.jsonl").write_text(
+    (nested / "experience.jsonl").write_text(
         json.dumps(row) + "\n", encoding="utf-8")  # nested archive too
-    found = cr.find_transition_files([ws])
+    found = cr.find_ledger_files([ws])
     assert [f.name for f in found] == ["experience.jsonl"]
     rows, stats = cr.read_ledger(found)
     assert len(rows) == 1                   # the q-cell row is not a row

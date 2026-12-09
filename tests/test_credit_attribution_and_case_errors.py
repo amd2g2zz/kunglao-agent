@@ -97,12 +97,6 @@ def _trace_experience(ws: Path, cid: str) -> None:
     assert out["appended"] is True
 
 
-def _trace_q_cell_log(ws: Path, cid: str) -> None:
-    _append(ws / "runs" / "q-cell-log.jsonl",
-            {"schema": "q-cell-obs/1", "source": "dispatch", "claim": cid,
-             "method_family": "red-team-verification", "dispatch_id": None})
-
-
 def _trace_provenance(ws: Path, cid: str) -> None:
     _append(ws / "runs" / "claims-provenance.jsonl",
             {"schema": "claims-provenance/1", "claim": cid, "event": "dispatch",
@@ -114,7 +108,6 @@ TRACES = {
     "register": _trace_register,
     "ledger": _trace_ledger,
     "experience": _trace_experience,
-    "q_cell_log": _trace_q_cell_log,
     "provenance": _trace_provenance,
 }
 
@@ -222,13 +215,11 @@ def test_dispatch_attempts_unions_every_trace_source(tmp_path):
     _trace_ledger(ws, "C-B")
     _trace_provenance(ws, "C-B")
     _trace_experience(ws, "C-C")
-    _trace_q_cell_log(ws, "C-C")
     _append_raw(ws / "runs" / "dispatch-ledger.jsonl", "not json\n[1]\n")
-    _append_raw(ws / "runs" / "q-cell-log.jsonl", "\n{broken\n")
     assert claims_store.dispatch_attempts(ws) == {
         "C-A": ["register"],
         "C-B": ["ledger", "provenance"],
-        "C-C": ["experience", "q_cell_log"],
+        "C-C": ["experience"],
     }
 
 
@@ -276,10 +267,6 @@ def _dirty_trace(source: str, ws: Path, claim) -> None:
         _append(ws / "runs" / "experience.jsonl",
                 {"schema": "q-cell-obs/1", "source": "dispatch",
                  "claim": claim, "method_family": "static-symbolic"})
-    elif source == "q_cell_log":
-        _append(ws / "runs" / "q-cell-log.jsonl",
-                {"schema": "q-cell-obs/1", "source": "dispatch",
-                 "claim": claim, "method_family": "red-team-verification"})
     elif source == "provenance":
         _append(ws / "runs" / "claims-provenance.jsonl",
                 {"schema": "claims-provenance/1", "claim": claim,
@@ -307,7 +294,7 @@ DIRTY_CLAIMS = [
 def test_dirty_claim_rows_are_skipped_not_stringified(
         tmp_path, source, dirty):
     """A trace row whose claim value is not a usable id must never mint a
-    phantom key, whichever of the five sources it lands in."""
+    phantom key, whichever of the four sources it lands in."""
     ws = _settle_ws(tmp_path, [{"id": "C-REAL", "status": "PROVEN"}])
     _trace_register(ws, "C-REAL")
     _dirty_trace(source, ws, dirty)
@@ -343,7 +330,7 @@ def test_mixed_dirty_and_real_rows_across_sources(tmp_path):
     _trace_ledger(ws, "C-2")
     _trace_provenance(ws, "C-2")
     _dirty_trace("ledger", ws, ["phantom"])
-    _dirty_trace("q_cell_log", ws, {"phantom": 1})
+    _dirty_trace("experience", ws, {"phantom": 1})
     _dirty_trace("provenance", ws, "not a claim!")
     assert claims_store.dispatch_attempts(ws) == {
         "C-2": ["ledger", "provenance"]}

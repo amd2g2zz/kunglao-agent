@@ -530,23 +530,22 @@ def test_case_observation_during_case_correction_is_preserved(tmp_path):
 
 # ---------- 7. discovery mirrors revoke's pre-move window --------------------
 
-def test_pre_move_stale_row_is_discovered_and_retried(
+def test_stale_family_row_is_discovered_and_retried(
         tmp_path, monkeypatch):
-    """The R4 pre-move window: a stale derived row sitting in a pre-move
-    knowledge rel (not yet migrated) must read PENDING to the discovery
-    face, or a revoke that failed before reaching it stays silent until
-    migration resurrects the row."""
+    """A stale derived row sitting in the knowledge FAMILY file must
+    read PENDING to the discovery face, or a revoke that failed before
+    reaching it stays silent until the next settlement re-derives over
+    it (the family file is the one revocation face)."""
     ws = _ws(tmp_path, [{"id": "C-1", "status": "PROVEN",
                          "answers_question": "q2"}])
     _arm_case(ws, "case-q2", "q2")
     _observe(ws, "case-q2", "C-1", True)
     _flip_register(ws, "C-1", "q2", "REFUTED")
-    import consolidate_ledgers as _migrate_cli
     from rlvr.strategy_store import workspace_id_of
 
-    rel = "marl-negative.jsonl"
-    assert rel in _migrate_cli.LEGACY_SOURCES["knowledge"]
-    (ws / rel).write_text(json.dumps({
+    store = cl.family_path(ws, "knowledge")
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text(json.dumps({
         "schema": "marl-negative/1", "ts": "2026-11-17T00:00:00Z",
         "signature_class": "unknown", "agent_type": None,
         "method_family": "upx-unpack", "tool_chain": "upx", "fails": 1,
@@ -560,14 +559,14 @@ def test_pre_move_stale_row_is_discovered_and_retried(
     out1 = src.reconcile_case_settlements(ws)
     assert out1["case_amendments"] == 1, out1
     assert out1.get("case_revocations_error"), out1   # PENDING is loud
-    assert (ws / rel).is_file()                       # sweep never ran
+    assert store.is_file()                            # sweep never ran
 
-    # healed: the sweep removes the pre-move row (no resurrection)
+    # healed: the sweep removes the stale row (no re-derivation over it)
     monkeypatch.undo()
     out2 = src.reconcile_case_settlements(ws)
     assert out2.get("revoked_claims") == ["C-1"], out2
     assert not out2.get("case_revocations_error"), out2
-    assert not (ws / rel).exists()
+    assert not store.exists()
 
 
 # ---------- 8. mixed land/refuse counts per entry ----------------------------
@@ -750,17 +749,16 @@ def test_unavailable_revocation_is_reported_once_across_stops(tmp_path):
 
 # ---------- 11. an unreadable knowledge store through the real entry ---------
 
-def _stale_negative_in_a_pre_move_file(tmp_path) -> tuple[Path, Path, bytes]:
-    """A pending correction whose stale negative sits in a pre-move
-    knowledge file. Returns the workspace, that file and its bytes."""
+def _stale_negative_in_the_family_file(tmp_path) -> tuple[Path, Path, bytes]:
+    """A pending correction whose stale negative sits in the knowledge
+    family file. Returns the workspace, that file and its bytes."""
     ws = _ws(tmp_path, [{"id": "C-1", "status": "PROVEN",
                          "answers_question": "q2"}])
     _arm_case(ws, "case-q2", "q2")
     _observe(ws, "case-q2", "C-1", True)
     _seed_negative(ws, "C-1")
     _flip_register(ws, "C-1", "q2", "REFUTED")
-    target = ws / "marl-negative.jsonl"
-    cl.family_path(ws, "knowledge").rename(target)
+    target = cl.family_path(ws, "knowledge")
     return ws, target, target.read_bytes()
 
 
@@ -779,18 +777,25 @@ def _reject_knowledge_reads(monkeypatch, target: Path) -> None:
 
 def test_unreadable_knowledge_is_reported_and_kept_by_the_settlement_entry(
         tmp_path, monkeypatch):
-    ws, target, original = _stale_negative_in_a_pre_move_file(tmp_path)
+    ws, target, _original = _stale_negative_in_the_family_file(tmp_path)
 
     with monkeypatch.context() as fault:
         _reject_knowledge_reads(fault, target)
         out = src.run(ws)
 
     assert "injected knowledge read error" in out["case_observations_error"]
-    assert target.read_bytes() == original
+    # the stale negative survives the pass (the settlement's own family
+    # appends may land beside it; the row the revoke could not read is
+    # never dropped)
+    kept = [json.loads(ln) for ln in target.read_text(encoding="utf-8")
+            .splitlines() if ln.strip()]
+    assert [r for r in kept
+            if r.get("schema") == "marl-negative/1"
+            and r.get("claim_ref") == "C-1"], kept
 
 
 def test_next_settlement_revokes_knowledge_that_was_unreadable(tmp_path, monkeypatch):
-    ws, target, _original = _stale_negative_in_a_pre_move_file(tmp_path)
+    ws, target, _original = _stale_negative_in_the_family_file(tmp_path)
     with monkeypatch.context() as fault:
         _reject_knowledge_reads(fault, target)
         src.run(ws)                      # the pass that could not read it
@@ -798,7 +803,7 @@ def test_next_settlement_revokes_knowledge_that_was_unreadable(tmp_path, monkeyp
     out = src.run(ws)
 
     assert (out["case_amendments"], out.get("case_observations_error")) == (0, None)
-    assert not target.exists() and _neg_rows(ws) == [] and len(_amendment_rows(ws)) == 1
+    assert _neg_rows(ws) == [] and len(_amendment_rows(ws)) == 1
 
 
 # ---------- 12. the knowledge lock ------------------------------------------

@@ -1681,7 +1681,7 @@ def _family_usage_counts(source: Path, lines: list[str]) -> dict:
     """green/total per family from the consolidated experience dispatch
     rows (the usage-merge columns): total = dispatches per family, green =
     settled credits > 0.5 for the family the dispatch declared (the
-    former latent-dead read of runs/method-family-log.jsonl counted
+    former latent-dead read of the retired usage side-ledger counted
     fields that shape never carried). A cold/corrupt store renders cold
     (note appended to ``lines``, empty counts returned)."""
     fams: dict[str, list[int]] = {}
@@ -1715,8 +1715,8 @@ def warm_context_block(source_ws: Path) -> str:
     """The CC+warm-context arm's context: the SAME train-derived material
     the K-warm loop reads, rendered as plain text — pattern/anti-hint
     cards (runs/strategy-cards/, rendered by the compose face's own
-    render_card_block) and the method-family log's family summary
-    (runs/method-family-log.jsonl).
+    render_card_block) and the method-family usage summary (the retired
+    side-ledger's series, now riding the consolidated experience rows).
 
     The arm's question (the experiment doc §5): is K-warm's edge RL, or
     just extra context? This arm gets the frozen TEXT; K-warm samples
@@ -1729,7 +1729,7 @@ def warm_context_block(source_ws: Path) -> str:
     experience dispatch rows (the usage-ledger columns ride them) —
     total = dispatches per family, green = settled credits > 0.5 for
     the family the dispatch declared (the former latent-dead read of
-    runs/method-family-log.jsonl counted fields that shape never
+    the retired usage side-ledger counted fields that shape never
     carried)."""
     from rlvr.compose import load_cards, render_card_block
 
