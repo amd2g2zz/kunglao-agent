@@ -299,7 +299,7 @@ class TestRealRepo:
             "kunglao-settler.md", "verdict-scorer.md",
         }
         assert expected <= names, f"missing agent files: {expected - names}"
-        # rollout-worker-topology (#1135): the stage specialists are
+        # rollout-worker-topology: the stage specialists are
         # references/methods/ playbooks — no specialist analysis agent file
         for retired in ("ghidra-light.md", "go-symbols.md",
                         "floss-filter.md", "pefile-signature.md",

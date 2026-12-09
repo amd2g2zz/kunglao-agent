@@ -53,7 +53,7 @@ import worker_budget_gates as wbg  # noqa: E402
 IDA_TOOL = "ida-decompile"
 IDA_MCP_WILDCARD = "mcp__ida-pro-mcp__*"
 
-# rollout-worker-topology (#1135): the four RE specialists are references/
+# rollout-worker-topology: the four RE specialists are references/
 # methods/ playbooks (frontmatter verbatim, rack data intact) — their rack
 # pins read the playbook home; worker + role agents stay in agents/.
 _PLAYBOOK_AGENTS = ("ghidra-light", "floss-filter", "pefile-signature",

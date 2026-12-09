@@ -10,10 +10,10 @@ Sections (added per task, TDD order):
      references/orchestration/operational-mechanics.md (capability mismatch -> ESCALATE).
   3. I3 — macos project type: VALID_TYPES x3 layers, WARN-only toolchain face,
      OS_SECTIONS template, guidance-string union sync, Mach-O feature routing.
-  4. I4 — references/methods/web-re-worker.md (rollout-worker-topology #1135:
+  4. I4 — references/methods/web-re-worker.md (rollout-worker-topology:
      the web specialist is a method playbook, never a dispatchable agent).
 
-rollout-worker-topology (#1135): the router recommends no worker — the I3
+rollout-worker-topology: the router recommends no worker — the I3
 routing pin and the I4 routing class are repointed to that retirement
 contract (macho signals route to nothing; web claims route to the single
 executor kunglao-worker, never a specialist).
@@ -172,7 +172,7 @@ class TestI1ToolsContract:
 
     def test_mcp_wildcard_family_match(self, tmp_path) -> None:
         """mcp__ghidra__decompile satisfies kunglao-worker's mcp__ghidra__*
-        pattern; combined with Write the rack passes both checks (#1135:
+        pattern; combined with Write the rack passes both checks (rollout-worker-topology:
         the wildcard-family pin runs against the single executor — the
         specialist racks live in the playbooks)."""
         root = tmp_path / "h"
@@ -405,7 +405,7 @@ class TestI3MacosTemplateAndCli:
         assert "otool" in claudemd
 
     def test_feature_routing_macho_signals_hit_no_specialist(self):
-        # rollout-worker-topology (#1135): the router recommends no worker —
+        # rollout-worker-topology: the router recommends no worker —
         # mach-o signals route to NOTHING (the single executor is
         # kunglao-worker, the specialists are playbooks).
         table = rc.load_specialist_table(AGENTS_DIR)
@@ -416,7 +416,7 @@ class TestI3MacosTemplateAndCli:
 
 # ==========================================================================
 # 4. I4 — web-re-worker (#760; a references/methods/ playbook since
-#    rollout-worker-topology #1135 — never a dispatchable agent)
+#    rollout-worker-topology — never a dispatchable agent)
 # ==========================================================================
 
 WEB_WORKER = METHODS_DIR / "web-re-worker.md"
@@ -471,7 +471,7 @@ class TestI4WebReWorkerStructure:
         assert report["ok"] is True, report["violations"]
 
     def test_registered_in_release_manifest_roster(self):
-        # rollout-worker-topology (#1135): the playbook ships under the
+        # rollout-worker-topology: the playbook ships under the
         # references/ directory digest (whole-dir sha256), never as an
         # agents/ roster entry.
         manifest = yaml.safe_load(
@@ -485,7 +485,7 @@ class TestI4WebReWorkerStructure:
 
 
 class TestI4WebReWorkerRouting:
-    """rollout-worker-topology (#1135): the router recommends no worker —
+    """rollout-worker-topology: the router recommends no worker —
     every web claim routes to the single executor (agent None from the
     router; kunglao-worker executes every chain)."""
 

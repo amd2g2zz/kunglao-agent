@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""tests/test_rollout_worker_topology_1135.py — issue #1135: the single-worker
+"""tests/test_rollout_worker_topology_1135.py — chain-decision-execution-binding: the single-worker
 execution topology (openspec rollout-worker-topology).
 
 The owner ruling (2026-12-05) the change implements:

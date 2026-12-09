@@ -38,11 +38,11 @@ maker route, blind_gate semantics — is unchanged and still green.
 Contract pinned here:
   1. kunglao-redteam on a lane: web workspace passes the lane gate (rc=0)
   2. kunglao-redteam on algorithm/protocol/data/app is still refused (rc=2)
-  3. rollout-worker-topology (#1135) successor of the agenttype item: the
+  3. rollout-worker-topology successor of the agenttype item: the
      agenttype battery entry is retired (router emits no worker
      recommendation; nothing rejects a kunglao-worker dispatch — see
      test_specialist_gate.py)
-  4. rollout-worker-topology (#1135) successor of the maker-route item: the
+  4. rollout-worker-topology successor of the maker-route item: the
      web-lane maker EXECUTOR is kunglao-worker (web-re-worker is a
      references/methods/ playbook — the router recommends no worker)
   5. blind_gate semantics are lane-agnostic and unchanged: a web-lane claim
@@ -188,7 +188,7 @@ def test_redteam_passes_lane_gate_on_malware_and_legacy(tmp_path):
 
 
 def test_malware_lane_playbook_contract_moved_with_the_playbook(tmp_path):
-    """rollout-worker-topology (#1135): the malware-lane maker contract
+    """rollout-worker-topology: the malware-lane maker contract
     (ghidra-light) lives at the references/methods/ playbook — the agent is
     retired, so the dispatch of its name has no lane binding to refuse on
     the web lane (the corridor fires only on an agent definition)."""
@@ -229,7 +229,7 @@ def _paths(ws: Path) -> dict:
 
 
 def test_agenttype_retirement_admits_the_verifier_and_executor(tmp_path):
-    """rollout-worker-topology (#1135): the agenttype battery entry is
+    """rollout-worker-topology: the agenttype battery entry is
     retired — BOTH the verifier dispatch (kunglao-redteam, formerly the
     role-agent skip) and the web-lane executor dispatch (kunglao-worker,
     formerly deviating from web-re-worker) pass pre_check with no
@@ -266,7 +266,7 @@ def test_agenttype_retirement_admits_the_verifier_and_executor(tmp_path):
 
 
 def test_route_capability_recommends_no_web_maker(tmp_path):
-    """rollout-worker-topology (#1135): the web-lane maker EXECUTOR is
+    """rollout-worker-topology: the web-lane maker EXECUTOR is
     kunglao-worker (the single rollout-chain executor) — web-re-worker is
     a references/methods/ playbook and the router recommends NO worker for
     web-lane claims (redteam stays out of the maker table as a role

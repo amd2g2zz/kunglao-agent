@@ -45,7 +45,7 @@ SPECIALISTS = (
     "kunglao-redteam",
 )
 
-# rollout-worker-topology (#1135): the four RE specialists are references/
+# rollout-worker-topology: the four RE specialists are references/
 # methods/ playbooks (never dispatchable agents) — their contract spans are
 # read at the playbook home; the role agents stay in agents/.
 _METHODS_SPECIALISTS = ("ghidra-light", "go-symbols", "floss-filter",

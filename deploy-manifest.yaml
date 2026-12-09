@@ -1099,7 +1099,7 @@ files:
   - src: scripts/route_capability.py
     dest: .claude/scripts/route_capability.py
     kind: scaffold
-    sha256: 6f48f556f5a533803d297aee20ea47b20df11adf6cf8305086b60260a6678b7a
+    sha256: ce4e0f88ce7653afc0d7a9c7dda3f5a31726b759845cd81c1fd1c1ff233e7579
   - src: scripts/runtime_facts.py
     dest: .claude/scripts/runtime_facts.py
     kind: scaffold
@@ -1715,7 +1715,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 613b18092d49078c0eb682e691d01e058e3e765de3d0363b5e4dbc36ac0130d1
+    sha256: 11b78ccc8ce40873ec3c2fdd6d4c360d8c0f77bc08c9b05aa8d61053ae612aec
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -1739,11 +1739,11 @@ files:
   - src: references/_INDEX.md
     dest: .claude/references/_INDEX.md
     kind: asset
-    sha256: 11d9f6b40b640b5b92a54b8c5e43461facdd479f39576b8d8c16f729629a9442
+    sha256: 40036b8ff43309d7d8c304db6d66848acbd935189fe007ed559f6641be22e48b
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: 024ae4c6158c3590a7cf09dacc780088f12731cd1b9adc5db410c740858f535e
+    sha256: 98f9eec8b8bef3e5b553471b33239fd8c954b9d5bd1db66834f440526f77a5d9
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset

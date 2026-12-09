@@ -11,7 +11,7 @@ drifted off those sections; this file pins the marker set mechanically on
 BOTH definitions so future drift fails CI instead of surfacing as an
 unequipped specialist worker.
 
-rollout-worker-topology (#1135): web-re-worker is a references/methods/
+rollout-worker-topology: web-re-worker is a references/methods/
 playbook (the single executor is kunglao-worker) — the pin reads the
 playbook at its new home, markers intact.
 
@@ -34,7 +34,7 @@ METHODS_DIR = REPO_ROOT / "references" / "methods"
 # The two files this card touches: the canonical carrier + the resync target.
 PINNED_AGENT_FILES = ("kunglao-worker.md", "web-re-worker.md")
 
-#: rollout-worker-topology (#1135): the retired specialists live as
+#: rollout-worker-topology: the retired specialists live as
 #: references/methods/ playbooks; the worker + role agents stay in agents/.
 DEF_PATHS = {
     "kunglao-worker.md": AGENTS_DIR / "kunglao-worker.md",

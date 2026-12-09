@@ -501,7 +501,7 @@ def test_stub_lane_check_set_is_documented_in_lane_spec(lane):
 # lane-universal (adversarial verification is a function, not a domain),
 # declares no `lane:` and is admitted on every lane; it joins the
 # lane-agnostic list.
-# rollout-worker-topology (#1135): the four malware-lane MAKER specialists
+# rollout-worker-topology: the four malware-lane MAKER specialists
 # are references/methods/ playbooks — never dispatchable agents. Their
 # `lane: malware` material contract moved WITH them (the playbooks keep the
 # frontmatter verbatim); no agents/ file declares a lane binding anymore,
@@ -581,7 +581,7 @@ def test_hook_lane_enum_matches_lane_spec():
 @pytest.mark.parametrize("agent", MALWARE_LANE_PLAYBOOKS)
 def test_retired_specialist_name_has_no_lane_binding_to_violate(
         tmp_path, agent):
-    """rollout-worker-topology (#1135): the specialist names are retired as
+    """rollout-worker-topology: the specialist names are retired as
     agents — dispatching one finds no agents/<name>.md, so the lane corridor
     has no binding to violate: the dispatch is admitted with NO
     lane_routing verdict (the corridor fires only on an agent definition).

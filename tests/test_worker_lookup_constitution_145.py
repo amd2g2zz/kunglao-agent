@@ -39,7 +39,7 @@ METHODS_DIR = REPO_ROOT / "references" / "methods"
 
 # Worker-facing definition files (issue #145 target set, pinned — additions
 # do NOT auto-enter this registry; extend explicitly).
-# rollout-worker-topology (#1135): the single executor stays in agents/; the
+# rollout-worker-topology: the single executor stays in agents/; the
 # retired stage specialists are references/methods/ playbooks — the
 # front-loading constitution applies unchanged wherever the file lives.
 WORKER_FILES = (
