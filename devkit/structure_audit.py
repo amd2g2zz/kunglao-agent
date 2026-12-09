@@ -66,6 +66,20 @@ from pathlib import Path
 
 import yaml
 
+# Canonical warn (#459): this devkit CLI has no scripts/ import surface by
+# default, so bootstrap it for the exclusion-config warning face. A partial
+# deploy degrades to the fail-open stderr lifeline.
+_SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+try:
+    from kunglao_log import warn  # noqa: E402
+except Exception:  # noqa: BLE001 — partial-deploy lifeline
+    def warn(op: str, reason: str) -> None:
+        print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
+              file=sys.stderr)
+
+
 LEG = "structure_audit"
 SCOPES = ("scripts", "hooks")
 SHARED_MODULES = ("scripts/_common.py", "scripts/kunglao_log.py",
@@ -651,7 +665,7 @@ def _emit_notes(notes: list[str]) -> None:
 def scan(root: Path, as_json: bool = False, limit: int = 10) -> int:
     report = _analyze(root)
     for error in report["exclusion_errors"]:
-        print(f"  [warn] {error}", file=sys.stderr)
+        warn("structure_audit.exclusions", error)
     if as_json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
         _emit_notes(report["notes"])

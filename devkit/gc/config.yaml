@@ -11,7 +11,7 @@ worktree:
   merged_days: 7
   abandoned_days: 14
 
-# code leg — witness sets (#1091). The old single list conflated two things:
+# code leg — witness sets (Issue 1091 —). The old single list conflated two things:
 # it let a deployment row, an inventory row and a test reference each prove
 # that code is REACHED. They do not. liveness_surfaces is the dispatch face
 # (the agent/runtime reads these to know what to run) plus the CI/devkit
@@ -56,3 +56,33 @@ budget:
   max_new_spec: 1
   max_new_test: 5
   max_new_files: 20
+
+# reconciliation leg (Issue 1091 —): declared event kinds vs production
+# emitters, declared config keys vs production readers, and declared
+# consumers (mechanism entry/owner, hook wiring, event producers) vs the
+# files on disk. Report-only.
+reconcile:
+  taxonomy: scripts/event_loop.py
+  taxonomy_var: EVENTS
+  mechanisms: scripts/mechanisms.yaml
+  hook_wiring: scripts/wire_up_settings.py
+  hook_wiring_var: WIRE_UP_HOOK_WIRING
+  config_surfaces:
+    - docs/design/*.yaml
+  # schema stamps are validated by the reader's schema gate, not by a
+  # literal key lookup — not "read" keys.
+  config_key_ignore:
+    - schema
+    - schema_version
+
+# semantic-staleness census (Issue 1091 —): the terms NOMINATE lines; a line
+# carrying a prohibition / negative-ruling marker is kept, never proposed for
+# removal. Report-only; the leg has no apply or deletion path.
+semantic:
+  terms:
+    - ε-greedy
+    - critic
+  surfaces:
+    - docs/**/*.md
+    - scripts/**/*.py
+    - agents/*.md

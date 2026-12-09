@@ -307,8 +307,11 @@ def test_json_report_shape(tmp_path: Path) -> None:
     payload = json.loads(r.stdout)
     assert set(payload) == {
         "leg", "generated", "head", "scopes", "candidates", "counts",
-        "keepalive"}
+        "keepalive", "index"}
     assert payload["leg"] == "code_gc"
+    # the scanned fixture carries no .gitnexus metadata: the report must say
+    # so explicitly (a non-fresh index never yields an unlabelled verdict)
+    assert payload["index"]["status"] == "missing"
     assert payload["generated"]
     assert len(payload["head"]) == 40
     assert payload["scopes"] == ["scripts", "tools", "hooks", "devkit/gc"]
