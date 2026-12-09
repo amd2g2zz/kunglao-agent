@@ -27,7 +27,7 @@ files:
   - src: hooks/dispatch_gate.py
     dest: .claude/hooks/dispatch_gate.py
     kind: hook
-    sha256: 12caa703b0fab3ab3201a660a0aea9a867b81a6dccbf66d216c9e525b41af76a
+    sha256: 332e9acc430c7364f00fd5653bc380797148f85e5e50b8689aaf3b91c84aefe3
   - src: hooks/env_check_gate.py
     dest: .claude/hooks/env_check_gate.py
     kind: hook
