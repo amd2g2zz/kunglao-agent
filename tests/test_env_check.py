@@ -493,14 +493,47 @@ def test_ghidra_check_uses_platform_analyze_headless_name(monkeypatch, tmp_path)
     support.mkdir(parents=True)
     headless = support / platform_paths.analyze_headless_name()
     headless.write_text("", encoding="utf-8")
+    saved_default = env_check.GHIDRA_DEFAULT
     monkeypatch.setenv("GHIDRA_HOME", str(ghidra_home))
-    importlib.reload(env_check)  # recompute module-level GHIDRA_DEFAULT from env
+    try:
+        importlib.reload(env_check)  # recompute module-level GHIDRA_DEFAULT from env
 
-    assert env_check.GHIDRA_DEFAULT == headless, \
-        f"GHIDRA_DEFAULT must use the platform analyzeHeadless name: {env_check.GHIDRA_DEFAULT}"
-    ok, detail = env_check.check_ghidra()
-    assert ok is True, detail
-    assert platform_paths.analyze_headless_name() in detail
+        assert env_check.GHIDRA_DEFAULT == headless, \
+            f"GHIDRA_DEFAULT must use the platform analyzeHeadless name: {env_check.GHIDRA_DEFAULT}"
+        ok, detail = env_check.check_ghidra()
+        assert ok is True, detail
+        assert platform_paths.analyze_headless_name() in detail
+    finally:
+        # monkeypatch restores the env, not module globals: put the shared
+        # module back or the tmp fixture leaks into later same-process checks.
+        env_check.GHIDRA_DEFAULT = saved_default
+
+
+def test_ghidra_home_probe_restores_module_default(monkeypatch, tmp_path):
+    """The GHIDRA_HOME probe recomputes the module-level GHIDRA_DEFAULT by
+    reloading env_check. monkeypatch restores the ENV at teardown but not
+    module globals, so an unrestored reload leaves the probe's tmp fixture
+    installed for every later same-process check — a registered-MCP supply
+    check then resolves the fake analyzeHeadless instead of the registry.
+    Replay the probe, then assert the module default survived it."""
+    import env_check
+    before = env_check.GHIDRA_DEFAULT
+
+    with monkeypatch.context() as scoped:
+        test_ghidra_check_uses_platform_analyze_headless_name(scoped, tmp_path)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / ".mcp.json").write_text(json.dumps(
+        {"mcpServers": {"ida-pro-mcp": {
+            "type": "http", "url": "http://127.0.0.1:8745/mcp"}}}),
+        encoding="utf-8")
+    status, msg = env_check.check_ghidra_typed(ws, "linux")
+
+    assert env_check.GHIDRA_DEFAULT == before, (
+        "GHIDRA_HOME probe leaked into env_check.GHIDRA_DEFAULT: "
+        f"{env_check.GHIDRA_DEFAULT!r} != {before!r}")
+    assert status == "PASS", (status, msg)
+    assert "ida-pro-mcp" in msg, msg
 
 
 def test_venv_probe_dispatches_through_uv_project(monkeypatch, tmp_path):
