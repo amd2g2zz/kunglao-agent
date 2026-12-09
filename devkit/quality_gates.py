@@ -32,7 +32,10 @@ Gate semantics:
   2. Regression Safety — `pytest -q` must exit 0. Baseline failures
      are tracked separately (devkit/docs/defect_escape_rate.md).
   3. Engineering Quality — `pytest --collect-only -q` must succeed
-     (import errors, syntax errors, missing modules all fail).
+     (import errors, syntax errors, missing modules all fail), and the
+     structure ratchet (devkit/structure_audit.py, Issue 1093 —) must pass:
+     maintainability + reuse findings are ranked report-only, while NEW
+     debt beyond devkit/structure-baseline.json fails.
   4. Test Effectiveness — a committed, FRESH mutation baseline exists
      (devkit/mutation-baseline.json, recorded by
      devkit/mutation_baseline.py --record, #663): schema valid, real
@@ -139,17 +142,33 @@ def _gate2_regression_safety(verbose: bool = True) -> bool:
 
 
 def _gate3_engineering_quality(verbose: bool = True) -> bool:
-    """`pytest --collect-only` must succeed.
+    """`pytest --collect-only` must succeed, then the structure ratchet.
 
     Cheapest signal for "all modules import cleanly". Import errors /
     syntax errors / missing modules all fail here before any test runs.
+
+    Issue 1093 — the same gate carries the structure audit's ratchet
+    (devkit/structure_audit.py): oversized files/functions and duplicate
+    groups are reported with ranked lists, and only NEW debt beyond
+    devkit/structure-baseline.json fails. Riding this existing gate keeps
+    the check on the surfaces that already run (dev pre-commit set and the
+    release-check CI lane) — no new always-on mechanism.
     """
     cmd = [sys.executable, "-m", "pytest", "--collect-only", "-q"]
     if verbose:
         print(f"  [run] {' '.join(cmd)}")
     r = subprocess.run(cmd, cwd=REPO_ROOT,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return r.returncode == 0
+    if r.returncode != 0:
+        return False
+    try:
+        sys.path.insert(0, str(REPO_ROOT / "devkit"))
+        from structure_audit import check as _structure_check
+    except Exception as exc:
+        print(f"  [fail] structure_audit import error: {exc!r}",
+              file=sys.stderr)
+        return False
+    return bool(_structure_check(REPO_ROOT, verbose=verbose) == 0)
 
 
 def _gate4_test_effectiveness(verbose: bool = True,
