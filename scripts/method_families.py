@@ -28,8 +28,9 @@ health signals rendered at the existing Q/report face
   usage         the dispatch observation row IS the usage record (the
                 #804 usage merge closed the side-ledger write)
                 (rlvr.q_cells — the #804 usage merge: the former
-                runs/method-family-log.jsonl is a retired archive, a
-                projection read only, never a scan target); the
+                method-family usage side-ledger is retired into the
+                consolidated experience family, a projection read only,
+                never a scan target); the
                 unified-log dispatch row carries method_family=<token>
                 so legacy logs replay-re-index
   re-index      reindex(root) — scan a campaign/workspaces root for
@@ -368,8 +369,8 @@ def reindex(root) -> dict:
     usage-ledger columns ride them since the merge); a workspace WITH
     an experience file skips the unified-log face (no double count).
     The unified-log face covers legacy/replay workspaces only.
-    Archived usage logs (runs/method-family-log.jsonl) index NOTHING —
-    the archive is never a scan target."""
+    The retired usage side-ledger indexes NOTHING — it is never a scan
+    target."""
     root = Path(root)
     from rlvr import consolidated_ledger as _cl  # noqa: PLC0415 — lazy
     cells: Counter = Counter()

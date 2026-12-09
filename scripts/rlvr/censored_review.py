@@ -10,8 +10,8 @@ wall time ALONE — if timed-out acts had already moved the state forward
 the slow-but-correct routes the hard tasks need.
 
 The review face over one or more run directories (each scanned
-recursively for the transition ledger — since #721, the consolidated
-`runs/experience.jsonl`; migration archives are skipped):
+recursively for the consolidated `runs/experience.jsonl`; migration
+archives are skipped):
 
   per method family (the row's `a` field), settlement rows
   (`r_settle` present) fall into:
@@ -79,10 +79,12 @@ from kunglao_log import warn
 SCHEMA = "censored-review/1"
 SCOPE = "rlvr.censored_review"
 
-TRANSITIONS_NAME = "transitions.jsonl"   # matched only inside a runs/ dir
-EXPERIENCE_NAME = "experience.jsonl"     # #721: the consolidated live ledger
-LEDGER_NAMES = (TRANSITIONS_NAME, EXPERIENCE_NAME)
-AUDIT_REL = ("logs", "e2e-audit.jsonl")  # sibling of the transitions file
+#: the consolidated live ledger — the ONE scanned name (the pre-move
+#: transition rels belong to the retire CLI alone; a production reader
+#: never names them)
+EXPERIENCE_NAME = "experience.jsonl"
+LEDGER_NAMES = (EXPERIENCE_NAME,)
+AUDIT_REL = ("logs", "e2e-audit.jsonl")  # sibling of the ledger file
 
 SUCCESS_STATUS = "DISPATCHED"   # the producer's binary-success word
 CENSORED_STATUS = "TIMEOUT"     # the producer's censoring word
@@ -303,13 +305,12 @@ def _is_transition_row(row: object) -> bool:
     return not stamp or stamp.startswith("transition")
 
 
-def find_transition_files(run_dirs: list[str | Path]) -> list[Path]:
-    """Every transitions.jsonl (or #721 experience.jsonl) under a `runs`
-    path component within the given run directories (the `find <dirs>
-    -name transitions.jsonl -path '*/runs/*'` face, stdlib-only).
+def find_ledger_files(run_dirs: list[str | Path]) -> list[Path]:
+    """Every consolidated ``experience.jsonl`` under a `runs` path
+    component within the given run directories (stdlib-only).
     Deterministic order; a missing run dir warns loudly and contributes
-    nothing. Migration archives (runs/archive/) are skipped — their rows
-    live in the consolidated file after the migration."""
+    nothing. Migration archives (``runs/archive/``) are skipped — their
+    rows live in the consolidated file after the migration."""
     found: list[Path] = []
     for raw in run_dirs:
         root = Path(raw)
@@ -338,11 +339,11 @@ def find_transition_files(run_dirs: list[str | Path]) -> list[Path]:
 
 
 def read_ledger(paths: list[Path]) -> tuple[list[dict], dict]:
-    """Read every transitions.jsonl / #721 experience.jsonl into
-    (settlement + pending rows, stats). Malformed lines are skipped AND
-    counted — never silently dropped. In the consolidated file only
-    transition-stamped rows are ledger rows (other schemas belong to
-    other consumers — skipped without inflating the malformed count)."""
+    """Read every consolidated experience ledger into (settlement +
+    pending rows, stats). Malformed lines are skipped AND counted —
+    never silently dropped. Only transition-stamped rows are ledger
+    rows (other schemas belong to other consumers — skipped without
+    inflating the malformed count)."""
     rows: list[dict] = []
     stats = {"files_scanned": len(paths), "rows_total": 0,
              "rows_settlement": 0, "rows_non_settlement": 0,
@@ -382,7 +383,7 @@ def read_ledger(paths: list[Path]) -> tuple[list[dict], dict]:
 
 def review(run_dirs: list[str | Path]) -> dict:
     """The censored-review/1 report over the given run directories."""
-    files = find_transition_files(run_dirs)
+    files = find_ledger_files(run_dirs)
     rows, stats = read_ledger(files)
     settlements = [r for r in rows if _classify(r) == "settlement"]
     km = _km_face([f.parent.joinpath(*AUDIT_REL) for f in files])

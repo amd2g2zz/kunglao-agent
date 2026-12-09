@@ -30,14 +30,15 @@ Row contracts (unchanged, now enforced HERE):
     fcntl is unavailable (single writes stay atomic, CI is single-tenant);
   - identity ts lives on the rows — this module adds nothing to a row.
 
-Post-cutover read contract (issue-1004 R3): the compat window is GONE.
+Post-cutover read contract: the compat window is GONE.
 Every writer was moved onto the family files by R2a/R2b/R2c, so
 ``read()`` returns exactly one consolidated file's rows — no legacy
-branch, no ``include_legacy`` flag, chronology IS file order. The one
+branch, no legacy include flag, chronology IS file order. The one
 remaining legacy face is ``migrate()``: its per-rel SOURCE LIST is
 explicit (``sources``), owned by the R4 retire CLI
 (scripts/consolidate_ledgers.py), which appends the historical rows into
-the family files and deletes the legacy rels.
+the family files, verifies the row counts + native stamps, and then
+DELETES the legacy rel and its ledger lock — never archives.
 
 Fail-open + warn, house style: reads tolerate absent/dirty files ([]);
 appends refuse loudly (ONE warn) but never raise into a producer.
@@ -46,6 +47,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -103,6 +105,9 @@ NATIVE_SCHEMAS: dict[str, tuple[str, ...]] = {
                    "transition/1", "q-cell-obs/1",
                    "step-record/1", "step-record/2",
                    "evidence-item/1", "credit-amendment/1",
+                   # the pre-move method-family usage side-ledger
+                   # (retired into this family by the R4 CLI)
+                   "method-family-usage/1",
                    # the live family writers' stamps (registered so a
                    # dead writer reads 0, never absent): the censored
                    # row (q_cells, the #955 link-12 face) and the
@@ -262,15 +267,26 @@ def family_lock(ws, family: str):
             fd.close()
 
 
-def _locked_append(p: Path, data: bytes) -> bool:
+def _locked_append(p: Path, data: bytes, *, locked: bool = False) -> bool:
     """Append one chunk under the file lock. The knowledge family takes
     the strict platform lock it shares with the revocation rewrite: when
     no real lock can be taken the append is refused (False, one warn).
     The other families keep flock (POSIX) with an unlocked O_APPEND
     fallback where fcntl is unavailable (the rollout-ledger pattern).
+    ``locked=True`` is the retire path's internal face: the caller
+    already holds ``family_lock``, so the chunk is O_APPEND-written
+    without re-acquiring the same lock (a nested flock would deadlock).
     Never raises."""
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
+        if locked:
+            fd_append = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+                                0o644)
+            try:
+                os.write(fd_append, data)
+            finally:
+                os.close(fd_append)
+            return True
         lock = _lock_path(p)
         if p.name == KNOWLEDGE_REL:
             from platform_matrix import exclusive_file_lock
@@ -439,37 +455,38 @@ def _stamp_row(row: dict, schemas: tuple[str, ...]) -> dict:
     return row
 
 
-def _archive_dst(ws, archive_dir: str, family: str, rel: str,
-                 src: Path, family_rels) -> Path:
-    """One rel's archive destination. Flat ``<archive>/<src.name>``
-    where the family's rel names are unique; when two registered rels
-    share a file name (the knowledge family's guarded-root store rel
-    and its ws-scoped ``runs/`` sibling are ONE such colliding-basename
-    pair), the
-    flat name would collide and the second migration would land
-    ``copied-unarchived`` (rows in the family file AND the rel left on
-    disk: a permanent double-count). Colliding rels archive under a
-    family-qualified, path-distinct name instead."""
-    name = src.name
-    others = [Path(r).name for r in family_rels if r != rel]
-    if name in others:
-        name = f"{family}__{rel.replace('/', '__')}"
-    return Path(ws) / archive_dir / name
+def _retire_lock_path(src: Path) -> Path:
+    """The legacy rel's own ledger lock (the house ``.<stem>.lock``
+    pattern) — retired with the rel."""
+    return src.parent / f".{src.stem}.lock"
 
 
-def _append_verbatim(target: Path, row: dict) -> bool:
+def _native_stamp(row: dict, schemas: tuple[str, ...]) -> bool:
+    """Retire verification, stamp face: a stamped row must carry a stamp
+    registered for its rel (prefix match — ``step-record`` catches /1
+    and /2); an unstamped row is allowed only as the multi-schema rel's
+    sanctioned verbatim anomaly (``_stamp_row`` already stamped every
+    single-schema row)."""
+    stamp = str(row.get("schema") or "")
+    if not stamp.strip():
+        return len(schemas) > 1
+    return any(stamp.startswith(s) for s in schemas)
+
+
+def _append_verbatim(target: Path, row: dict, *,
+                     locked: bool = False) -> bool:
     """MIGRATION-ONLY bypass of the append() stamp gate: a row whose
     stamp cannot be inferred (its rel registers multiple schemas) is
-    copied VERBATIM — the archive's bytes are the truth, and history is
-    never dropped. ONE loud warn names the anomaly; liveness counts the
-    row under ``(no-schema)``, so it stays visible. The public append()
-    contract is unchanged."""
+    copied VERBATIM — history is never dropped and never guessed. ONE
+    loud warn names the anomaly; liveness counts the row under
+    ``(no-schema)``, so it stays visible. The public append() contract
+    is unchanged."""
     warn("rlvr.consolidated_ledger.migrate",
          f"copied an UNSTAMPED row verbatim into {target.name} — its rel "
          f"registers multiple schemas, no stamp can be inferred; the row "
          f"will count under {NO_SCHEMA} in liveness")
     data = (json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8")
-    return _locked_append(target, data)
+    return _locked_append(target, data, locked=locked)
 
 
 def _existing_counts(target: Path) -> dict[str, int]:
@@ -480,87 +497,197 @@ def _existing_counts(target: Path) -> dict[str, int]:
     return counts
 
 
+def _read_source_rows(p: Path) -> tuple[list[dict] | None, int]:
+    """STRICT migration-source read: every non-blank line must parse to a
+    JSON object. Returns ``(rows, nonblank_lines)``, or ``(None, n)``
+    when the file is unreadable or any line is malformed — the caller
+    REFUSES the rel, because deleting a source whose lines were dropped
+    would lose history (the live target reads stay tolerant; a deletion
+    authorization does not)."""
+    try:
+        # strict decode: replacement characters would let a corrupted
+        # value parse and then ride the delete — a deletion
+        # authorization never rewrites bytes silently
+        text = p.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        warn("rlvr.consolidated_ledger.migrate",
+             f"{p}: unreadable ({type(exc).__name__}: {exc}) — rel NOT "
+             f"retired")
+        return None, 0
+    rows: list[dict] = []
+    bad = 0
+    nonblank = 0
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        nonblank += 1
+        try:
+            row = json.loads(line)
+        except ValueError:
+            bad += 1
+            continue
+        if not isinstance(row, dict):
+            bad += 1
+            continue
+        rows.append(row)
+    if bad:
+        warn("rlvr.consolidated_ledger.migrate",
+             f"{p}: {bad} malformed line(s) — rel NOT retired (deleting it "
+             f"would drop history)")
+        return None, nonblank
+    return rows, nonblank
+
+
+def _append_plan(stamped: list[dict], target: Path) -> list[dict]:
+    """The rows still missing from the target (canonical-JSON multiset —
+    an already-migrated row is not re-appended, so a crash-rerun is
+    idempotent)."""
+    existing = _existing_counts(target)
+    to_append: list[dict] = []
+    for row in stamped:
+        key = _canonical(row)
+        if existing.get(key, 0) > 0:
+            existing[key] -= 1
+        else:
+            to_append.append(row)
+    return to_append
+
+
+def _append_all(target: Path, rows: list[dict]) -> list[bool]:
+    """Append the planned rows under the caller-held family lock; an
+    unstamped row (the multi-schema rel anomaly) copies verbatim."""
+    results = []
+    for row in rows:
+        if str(row.get("schema") or "").strip():
+            data = (json.dumps(row, ensure_ascii=False)
+                    + "\n").encode("utf-8")
+            results.append(_locked_append(target, data, locked=True))
+        else:
+            results.append(_append_verbatim(target, row, locked=True))
+    return results
+
+
+def _missing_from_target(stamped: list[dict], target: Path) -> dict:
+    """Verification: every source row's multiset count is present in the
+    target. A non-empty result refuses the delete."""
+    expected = Counter(_canonical(row) for row in stamped)
+    actual = _existing_counts(target)
+    return {key: need - actual.get(key, 0)
+            for key, need in expected.items()
+            if actual.get(key, 0) < need}
+
+
+def _delete_source(src: Path) -> bool:
+    """Delete the legacy rel and its ledger lock (lock first: a failed
+    lock delete leaves the rel for the idempotent re-run)."""
+    try:
+        lock = _retire_lock_path(src)
+        if lock.exists():
+            lock.unlink()
+        src.unlink()
+        return True
+    except OSError as exc:
+        warn("rlvr.consolidated_ledger.migrate",
+             f"{src}: delete failed ({type(exc).__name__}: {exc}) — "
+             f"rows are in the family file, the rel stays")
+        return False
+
+
+def _retire_rel(ws, family: str, rel: str, schemas,
+                target: Path, dry_run: bool) -> dict | None:
+    """One rel's retire step (None = absent). The caller holds the
+    family lock except on the dry-run report."""
+    src = legacy_path(ws, family, rel)
+    if not src.is_file():
+        return None
+    legacy_rows, nonblank = _read_source_rows(src)
+    if legacy_rows is None:
+        return {"status": "unverified", "rows": nonblank, "appended": 0}
+    stamped = [_stamp_row(row, schemas) for row in legacy_rows]
+    if not all(_native_stamp(row, schemas) for row in stamped):
+        warn("rlvr.consolidated_ledger.migrate",
+             f"{src}: a row carries a stamp this rel does not register "
+             f"{schemas} — rel NOT retired, nothing appended")
+        return {"status": "unverified", "rows": len(legacy_rows),
+                "appended": 0}
+    to_append = _append_plan(stamped, target)
+    if dry_run:
+        return {"status": "dry-run", "rows": len(legacy_rows),
+                "appended": len(to_append)}
+    results = _append_all(target, to_append)
+    if not all(results):
+        return {"status": "partial", "rows": len(legacy_rows),
+                "appended": sum(1 for r in results if r)}
+    missing = _missing_from_target(stamped, target)
+    if missing:
+        warn("rlvr.consolidated_ledger.migrate",
+             f"{src}: {len(missing)} row(s) missing from the family file "
+             f"after the append — rel NOT retired")
+        return {"status": "unverified", "rows": len(legacy_rows),
+                "appended": len(to_append)}
+    if not _delete_source(src):
+        return {"status": "partial", "rows": len(legacy_rows),
+                "appended": len(to_append)}
+    return {"status": "retired", "rows": len(legacy_rows),
+            "appended": len(to_append)}
+
+
+def _retire_family(ws, family: str, rels, target: Path,
+                   dry_run: bool) -> dict[str, dict]:
+    """The per-rel retire loop; the caller holds the family lock (the
+    read -> append -> verify -> delete span is one critical section, so
+    a concurrent revocation rewrite cannot slip between the read and the
+    append)."""
+    fam: dict[str, dict] = {}
+    for rel, schemas in rels.items():
+        entry = _retire_rel(ws, family, rel, schemas, target, dry_run)
+        fam[rel] = entry if entry is not None else {
+            "status": "absent", "rows": 0, "appended": 0}
+    return fam
+
+
 def migrate(ws, families=None, *,
             sources: dict[str, dict[str, tuple[str, ...]]],
-            dry_run: bool = False,
-            archive_dir: str = "runs/archive") -> dict:
-    """The one-time issue-721 migration, per rel: every source row is
+            dry_run: bool = False) -> dict:
+    """The one-time retire migration, per rel: every source row is
     APPENDED into the family's consolidated file (values preserved; a
-    missing stamp added per ``_stamp_row``), then the rel is MOVED into
-    ``<ws>/runs/archive/`` — bytes intact, never deleted, and the live
-    read face can never double-count it. Idempotent: rows the target
-    already carries (canonical-JSON multiset) are not re-appended, so a
-    re-run appends nothing. ``dry_run`` reports without writing.
-    ``sources`` is the EXPLICIT per-family source list (family ->
-    {rel: the stamps its rows may carry}) — the registry lives in the
-    R4 CLI surface (scripts/consolidate_ledgers.LEGACY_SOURCES) since
-    the issue-1004 R3 schema cutover deleted the in-core compat
-    window; ``families`` narrows the run (None = every family).
-    Returns {family: {rel: {status, rows, appended, archived}}} with
-    status in absent|dry-run|migrated|partial|copied-unarchived."""
+    missing stamp added per ``_stamp_row``), the append is VERIFIED —
+    every source row present in the target multiset, every stamp native
+    to the rel — and then the legacy rel AND its ledger lock are
+    DELETED. No ``runs/archive`` is ever created. Idempotent: rows the
+    target already carries are not re-appended, and a re-run over a
+    retired rel reports ``absent``. ``dry_run`` reports without writing
+    or deleting. The whole per-family span holds ``family_lock``, so a
+    concurrent revocation rewrite cannot resurrect a revoked row into
+    the append. ``sources`` is the EXPLICIT per-family source list
+    (family -> {rel: the stamps its rows may carry}) — the registry
+    lives in the R4 CLI surface
+    (scripts/consolidate_ledgers.LEGACY_SOURCES). ``families`` narrows
+    the run (None = every family).
+    Returns {family: {rel: {status, rows, appended}}} with status in
+    absent|dry-run|retired|unverified|partial."""
     report: dict[str, dict] = {}
     for family in (families or FAMILIES):
-        fam: dict[str, dict] = {}
-        family_rels = sources.get(family, {})
-        for rel, schemas in family_rels.items():
-            src = legacy_path(ws, family, rel)
-            if not src.is_file():
-                fam[rel] = {"status": "absent", "rows": 0, "appended": 0,
-                            "archived": None}
-                continue
-            legacy_rows = _read_rows(src)
-            stamped = [_stamp_row(row, schemas) for row in legacy_rows]
-            existing = _existing_counts(family_path(ws, family))
-            to_append: list[dict] = []
-            for row in stamped:
-                key = _canonical(row)
-                if existing.get(key, 0) > 0:
-                    existing[key] -= 1  # an already-copied row (re-run)
-                else:
-                    to_append.append(row)
-            if dry_run:
-                fam[rel] = {"status": "dry-run", "rows": len(legacy_rows),
-                            "appended": len(to_append), "archived": None}
-                continue
-            results = []
-            for row in to_append:
-                if str(row.get("schema") or "").strip():
-                    results.append(append(ws, family, row))
-                else:  # the multi-schema-rel anomaly — verbatim + warn
-                    results.append(_append_verbatim(family_path(ws, family),
-                                                    row))
-            if not all(results):
-                # append-only refusal: NEVER archive a rel whose rows did
-                # not fully land (a re-run retries the missing ones)
-                fam[rel] = {"status": "partial", "rows": len(legacy_rows),
-                            "appended": sum(1 for r in results if r),
-                            "archived": None}
-                continue
-            dst = _archive_dst(ws, archive_dir, family, rel, src,
-                               family_rels)
-            if dst.exists():
-                warn("rlvr.consolidated_ledger.migrate",
-                     f"{dst} already exists — never overwriting an "
-                     f"existing archive; {src} left in place (its rows "
-                     f"are in the consolidated file)")
-                fam[rel] = {"status": "copied-unarchived",
-                            "rows": len(legacy_rows),
-                            "appended": len(to_append), "archived": None}
-                continue
-            try:
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                src.replace(dst)  # a MOVE — bytes intact, never deleted
-            except OSError as exc:
-                warn("rlvr.consolidated_ledger.migrate",
-                     f"archive move failed for {src}: "
-                     f"{type(exc).__name__}: {exc} — rows are in the "
-                     f"consolidated file, the legacy rel stays")
-                fam[rel] = {"status": "copied-unarchived",
-                            "rows": len(legacy_rows),
-                            "appended": len(to_append), "archived": None}
-                continue
-            fam[rel] = {"status": "migrated", "rows": len(legacy_rows),
-                        "appended": len(to_append),
-                        "archived": str(dst)}
-        report[family] = fam
+        rels = sources.get(family, {})
+        if not rels:
+            report[family] = {}
+            continue
+        target = family_path(ws, family)
+        present = [rel for rel in rels
+                   if legacy_path(ws, family, rel).is_file()]
+        if dry_run or not present:
+            report[family] = _retire_family(ws, family, rels, target,
+                                            dry_run=dry_run)
+            continue
+        try:
+            with family_lock(ws, family):
+                report[family] = _retire_family(ws, family, rels, target,
+                                                dry_run=False)
+        except OSError as exc:
+            warn("rlvr.consolidated_ledger.migrate",
+                 f"{family}: family lock unavailable "
+                 f"({type(exc).__name__}: {exc}) — nothing migrated for "
+                 f"this family")
+            report[family] = {rel: {"status": "partial", "rows": 0,
+                                    "appended": 0} for rel in rels}
     return report

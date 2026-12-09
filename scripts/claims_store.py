@@ -82,8 +82,7 @@ MISSING_ROLLOUT_AUDIT_REL = Path("runs") / ".missing-rollout-audit.json"
 _Q_CELL_STAMP = "q-cell-obs"
 
 #: the trace kinds ``dispatch_attempts`` reports, in report order
-DISPATCH_TRACE_KINDS = ("ledger", "register", "experience", "q_cell_log",
-                        "provenance")
+DISPATCH_TRACE_KINDS = ("ledger", "register", "experience", "provenance")
 
 #: the shape of a claim id a trace row may name. Same family as
 #: incremental_reward._STASH_TOKEN_RE. A value outside this shape is a
@@ -588,26 +587,6 @@ def _register_dispatch_claims(ws) -> list:
             if isinstance(c, dict) and _positive_count(c.get("dispatch_count"))]
 
 
-def _legacy_q_cell_rel() -> Path | None:
-    """The retired q-cell log's rel, taken from the migration registry —
-    the only sanctioned naming site for a retired rel. None when the
-    registry is unavailable (that trace is skipped; the other four
-    stand)."""
-    try:
-        from consolidate_ledgers import LEGACY_SOURCES
-    except Exception as exc:  # noqa: BLE001 — trace reader, never the caller
-        print(f"[kunglao-agent] claims_store WARN (fail-open): "
-              f"migration registry unavailable ({type(exc).__name__}: {exc})",
-              file=sys.stderr)
-        return None
-    rels = LEGACY_SOURCES.get("experience") or {}
-    for rel, stamps in rels.items():
-        stamps = stamps if isinstance(stamps, (list, tuple)) else (stamps,)
-        if any(str(s).startswith(_Q_CELL_STAMP) for s in stamps):
-            return Path(str(rel))
-    return None
-
-
 def _attempt_traces(ws):
     """Yield ``(kind, claim)`` for every persisted trace of a dispatch
     attempt, one pair per trace row."""
@@ -620,12 +599,6 @@ def _attempt_traces(ws):
                                         schema_prefix=_Q_CELL_STAMP):
         if row.get("source") == "dispatch":
             yield "experience", row.get("claim")
-    legacy_rel = _legacy_q_cell_rel()
-    if legacy_rel is not None:
-        for row in _jsonl_dicts(Path(ws) / legacy_rel):
-            if (str(row.get("schema") or "").startswith(_Q_CELL_STAMP)
-                    and row.get("source") == "dispatch"):
-                yield "q_cell_log", row.get("claim")
     for row in _jsonl_dicts(Path(ws) / PROVENANCE_REL):
         if row.get("event") in ("dispatch", "abort_dispatch"):
             yield "provenance", row.get("claim")
@@ -633,14 +606,13 @@ def _attempt_traces(ws):
 
 def dispatch_attempts(ws) -> dict:
     """Claim id -> the trace kinds showing a dispatch of the claim was
-    attempted, for every claim with at least one. The union of five
+    attempted, for every claim with at least one. The union of four
     persisted traces, because no single one survives every workspace
     generation:
 
       ledger      runs/dispatch-ledger.jsonl, a row of ANY state
       register    claim-register.yaml ``dispatch_count`` > 0
       experience  runs/experience.jsonl q-cell rows with source=dispatch
-      q_cell_log  the retired q-cell log (named by the migration registry)
       provenance  runs/claims-provenance.jsonl, event dispatch/abort_dispatch
 
     A committed dispatch is itself an attempt (ledger kind); a caller
@@ -649,7 +621,7 @@ def dispatch_attempts(ws) -> dict:
     ``DISPATCH_TRACE_KINDS`` order. Tolerant: absent files read as empty,
     a row whose claim is not a usable id (wrong shape or out-of-token
     text) is skipped — never stringified into a phantom key — and a
-    failed register read leaves the other four traces standing."""
+    failed register read leaves the other three traces standing."""
     found: dict = {}
     for kind, claim in _attempt_traces(ws):
         cid = _claim_token(claim)

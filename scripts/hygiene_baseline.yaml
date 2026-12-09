@@ -383,7 +383,7 @@ files:
   scripts/rlvr/attribution.py:
     r1: 2
   scripts/rlvr/censored_review.py:
-    r1: 6
+    r1: 3
   scripts/rlvr/commit_semantics.py:
     r1: 1
   scripts/rlvr/compose.py:

@@ -255,14 +255,11 @@ def _rewrite_without(path: Path, drop) -> int:
 
 
 def knowledge_paths(ws):
-    """Live and pre-move sources in which an attributed row can survive."""
+    """The one knowledge face an attributed row can live in: the family
+    file. The pre-move rels belong to the retire CLI alone — every
+    production read/write face is family-only after the cutover."""
     from rlvr import consolidated_ledger as _cl
-    import consolidate_ledgers
-
-    rels = consolidate_ledgers.LEGACY_SOURCES.get("knowledge", {})
-    paths = [_cl.family_path(ws, "knowledge")]
-    paths.extend(_cl.legacy_path(ws, "knowledge", rel) for rel in rels)
-    return tuple(dict.fromkeys(paths))
+    return (_cl.family_path(ws, "knowledge"),)
 
 
 def derived_claim(row):
