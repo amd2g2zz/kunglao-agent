@@ -32,10 +32,10 @@
 
 ## 6. Registration and verification
 
-- [ ] 6.1 Register the new module/hook on every registration face (README catalogue, tools/ext index if applicable, deploy manifest, liveness fingerprints, hygiene/formal-code baselines) — Gate 7/9/10 must pass.
-- [ ] 6.2 Adversarial mis-recall injection: an injected description-compatible skill with a failing cue is denied; an admitted skill that is used and refuted is demoted. Record both transcripts.
-- [ ] 6.3 Held-out A/B on a small sample: skills enabled vs disabled, record pass@1 and cost from the harness. A within-noise result is recorded as negative and the layer stays default-off.
-- [ ] 6.4 Full affected suites green; `openspec validate skill-crystallization` exits 0; handoff carries the measurement tables.
+- [x] 6.1 Register the new module/hook on every registration face (README catalogue, tools/ext index if applicable, deploy manifest, liveness fingerprints, hygiene/formal-code baselines) — Gate 7/9/10 must pass.
+- [x] 6.2 Adversarial mis-recall injection: an injected description-compatible skill with a failing cue is denied; an admitted skill that is used and refuted is demoted. Record both transcripts.
+- [x] 6.3 Held-out A/B on a small sample: skills enabled vs disabled, record pass@1 and cost from the harness. A within-noise result is recorded as negative and the layer stays default-off.
+- [x] 6.4 Full affected suites green; `openspec validate skill-crystallization` exits 0; handoff carries the measurement tables.
 
 ## Workflow follow-up
 
