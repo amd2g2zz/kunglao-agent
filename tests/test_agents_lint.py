@@ -286,9 +286,9 @@ class TestRealRepo:
     def test_real_repo_agents_all_pass(self) -> None:
         report = al.lint_dir(REPO_ROOT / "agents")
         assert report["ok"] is True, f"violations: {report['violations']}"
-        assert len(report["agents"]) >= 8, (
-            f"expected >=8 agent files (issue lists specialists + workers), "
-            f"got {len(report['agents'])}"
+        assert len(report["agents"]) >= 5, (
+            f"expected >=5 agent files (the single-worker topology roster: "
+            f"kunglao-worker + the role agents), got {len(report['agents'])}"
         )
 
     def test_every_agent_file_present_in_report(self) -> None:
@@ -296,10 +296,17 @@ class TestRealRepo:
         names = {a["file"] for a in report["agents"]}
         expected = {
             "kunglao-worker.md", "kunglao-redteam.md", "kunglao-init-worker.md",
-            "ghidra-light.md", "go-symbols.md", "floss-filter.md",
-            "pefile-signature.md", "verdict-scorer.md",
+            "kunglao-settler.md", "verdict-scorer.md",
         }
         assert expected <= names, f"missing agent files: {expected - names}"
+        # rollout-worker-topology: the stage specialists are
+        # references/methods/ playbooks — no specialist analysis agent file
+        for retired in ("ghidra-light.md", "go-symbols.md",
+                        "floss-filter.md", "pefile-signature.md",
+                        "web-re-worker.md"):
+            assert retired not in names, (
+                f"agents/{retired} must not exist — the specialist is a "
+                f"references/methods/ playbook")
 
 
 # ---- CLI (--json) -----------------------------------------------------

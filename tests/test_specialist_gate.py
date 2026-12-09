@@ -1,24 +1,26 @@
 # -*- coding: utf-8 -*-
-"""tests/test_specialist_gate.py — issue #310: agenttype gate (specialist-first
-as a MECHANICAL check).
+"""tests/test_specialist_gate.py — rollout-worker-topology (#1135): the
+specialist claim-routing/agenttype gate retirement contract.
 
-Behavior #2 "specialist-first" was an orchestrator soft constraint — a
-kunglao-worker could silently take a ghidra-type claim and complete it with
-the full tool rack, diluting the specialist's dedicated prompt/strategy/
-evidence format with no failure signal. The agenttype gate closes it the same
-way devreason closed priority spoofing: dispatch agent type vs
-route_capability recommendation (claim task domain x sample features x the
-mechanical trigger table parsed from agents/*.md frontmatter).
+History: issue #310 made "specialist-first" a mechanical gate —
+route_capability recommended a specialist agent from the `triggers:`
+frontmatter of agents/*.md, and the dispatch battery's agenttype check
+REJECTED a deviating dispatch without `agent-reasoning:`. The 2026-12-05
+owner ruling retired that topology: kunglao-worker is the ONE analysis
+executor (the five specialists are references/methods/ playbooks), the
+router emits NO worker recommendation, and the agenttype battery entry is
+retired end to end.
 
-Gate semantics:
-  - no claim id / no agent name / router unavailable / register unreadable
-    -> FAIL_OPEN (a broken gate must not block dispatch)
-  - dispatched agent is a role agent (kunglao-redteam / kunglao-init-worker)
-    -> silent (role dispatches are protocol-position, not claim routing)
-  - recommendation is None (no specialist fits)      -> silent
-  - dispatched agent == recommendation               -> pass
-  - dispatched agent != recommendation               -> REJECT unless the
-    prompt carries `agent-reasoning:` (deviation recorded, not silent)
+Contract pinned here:
+  - the router emits no agent type for specialist-shaped claims/features
+    (decompile / Go / packer / strings / verdict text — nothing routes)
+  - the real agents/ specialist table is empty (role agents excluded)
+  - a dispatch naming kunglao-worker for a specialist-shaped claim passes
+    pre_check — a dispatch SHALL never be rejected for choosing
+    kunglao-worker (the spec scenario)
+  - the battery entry is GONE end to end: no `agenttype` registration in
+    hooks/battery.yaml, no REJECT fix entry, no check face on the gates
+    module (dormant-then-removed: routing retirement hollowed the check)
 """
 from __future__ import annotations
 
@@ -27,19 +29,80 @@ import sys
 import time
 from pathlib import Path
 
+import yaml
+
 _HERE = Path(__file__).parent
-sys.path.insert(0, str(_HERE.parent / 'scripts'))
-import yaml  # noqa: E402
-from worker_budget import check_agent_type, pre_check  # noqa: E402
+ROOT = _HERE.parent
+sys.path.insert(0, str(ROOT / 'scripts'))
 
-V2 = ('"action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"')
+from worker_budget import pre_check  # noqa: E402
+
+V2 = ('"action_type": "static_re", "context_recipe": "facts_snapshot", '
+      '"verification_mode": "replay", "control": "orchestrator"')
 
 
-# ---------- fixtures ----------
+# ---------- the retirement contract ---------------------------------------
+
+def test_router_emits_no_worker_recommendation():
+    """Specialist-shaped claims and features route to NOTHING: agent_type is
+    None for every case that used to name a specialist."""
+    import route_capability
+    table = route_capability.load_specialist_table(ROOT / "agents")
+    assert table == [], (
+        f"the specialist table must be empty after the retirement, got "
+        f"{[e['name'] for e in table]}")
+    cases = [
+        ({}, "decompile and disassemble the main function"),
+        ({"language": "Go"}, "identify functions and their signatures"),
+        ({}, "extract strings from the sample"),
+        ({}, "定位页面 js 里 webhook 的签名参数生成逻辑"),
+        ({}, "verify the Authenticode certificate chain"),
+        ({}, "produce the final verdict"),
+    ]
+    for feats, claim_text in cases:
+        rec, _rationale = route_capability.recommend_agent_type(
+            feats, claim_text, table)
+        assert rec is None, (
+            f"claim={claim_text!r} features={feats!r} routed to {rec!r} — "
+            f"the router must emit no worker recommendation")
+
+
+def test_the_battery_entry_is_retired_end_to_end():
+    """The agenttype check is out of the battery at every face: no yaml
+    registration, no REJECT fix guidance, no check face left on the gates
+    module (the gate was hollow once routing retired)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "battery_registry_retirement", ROOT / "hooks" / "battery_registry.py")
+    br = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(br)
+    entries, errors = br.load_registry()
+    assert not errors, errors
+    names = {e["name"] for e in entries}
+    assert "agenttype" not in names, (
+        "the agenttype battery entry must be retired from hooks/battery.yaml")
+
+    import importlib.util as _ilu
+    spec2 = _ilu.spec_from_file_location(
+        "worker_budget_sinks_retirement", ROOT / "hooks" / "worker_budget_sinks.py")
+    sinks = _ilu.module_from_spec(spec2)
+    spec2.loader.exec_module(sinks)
+    assert "agenttype" not in sinks.REJECT_FIXES, (
+        "the retired check must not keep a REJECT fix entry")
+
+    fingerprints = json.loads(
+        (ROOT / "devkit" / "liveness_fingerprints.json").read_text("utf-8"))
+    ids = {f["id"] for f in fingerprints["fingerprints"]}
+    assert "battery-check-agenttype" not in ids, (
+        "the retired check's liveness fingerprint must go with it")
+
+    assert not hasattr(sinks, "check_agent_type"), (
+        "the gates module must not keep the retired check face")
+
+
+# ---------- pre_check e2e: the single worker is never agenttype-rejected --
 
 def _paths(ws: Path) -> dict:
-    import event_loop
-    event_loop.register_listener(ws, session='sg-t')  # the gate face
     return {
         'workspace': str(ws),
         'state': ws / 'analysis_state.txt',
@@ -52,157 +115,33 @@ def _paths(ws: Path) -> dict:
 def _register(ws: Path, statement: str) -> Path:
     p = ws / 'claim-register.yaml'
     p.write_text(yaml.safe_dump(
-        {'claims': [{'id': 'C-001', 'status': 'OPEN', 'statement': statement}]},
+        {'claims': [{'id': 'C-001', 'status': 'OPEN', 'statement': statement,
+                     'promotion_attempts': 0,
+                     'evidence_tier_attempted': 0}]},
         allow_unicode=True), encoding='utf-8')
     return p
 
 
-def _desc(task: str = 'do the task') -> str:
-    # #862 通道归一：description 退化为纯描述；形状走 prompt（canonical）
-    return f'w-test dispatch: {task}'
-
-
-def _prompt(task: str = 'do the task') -> str:
-    # canonical prompt = 形状行 + facts-snapshot 标记行（S1c 门要求两者）
-    # v1 canonical envelope (the v0 text prefix is retired, compat-rot
-    # sweep 2026-09-29); the envelope field is the ONE declaration face
-    # (the v0 prose marker retired, #804)
-    return ('{"kunglao_dispatch": {"version": 1, "claim": "C-001", '
-            '"tier": 1, "tools": ["grep"], '
-            '"method_family": "static-decompile", ' + V2 + '}},\n'
-            + task + chr(10) + 'facts-snapshot: 1 facts')
-
-
-PROMPT = 'facts-snapshot: 1 facts'
-
-
-# ---------- the four acceptance cases ----------
-
-def test_match_agent_passes(tmp_path):
-    """dispatch agent == recommended specialist -> pass."""
-    ws = tmp_path
-    _register(ws, 'decompile and disassemble the main function')
-    ok, msg = check_agent_type(_paths(ws), 'C-001', _prompt(), 'ghidra-light')
-    assert ok, msg
-    assert 'ghidra-light' in msg
-
-
-def test_mismatch_with_reasoning_passes(tmp_path):
-    """deviation with a recorded `agent-reasoning:` -> pass (recorded, not
-    silent — the reasoning lives in the dispatch prompt itself)."""
-    ws = tmp_path
-    _register(ws, 'decompile and disassemble the main function')
-    prompt = PROMPT + '\nagent-reasoning: kunglao-worker does the raw xref pass first'
-    ok, msg = check_agent_type(_paths(ws), 'C-001', prompt, 'kunglao-worker')
-    assert ok, msg
-    assert 'recorded' in msg
-
-
-def test_mismatch_without_reasoning_rejects(tmp_path):
-    """kunglao-worker for a ghidra-type claim with no agent-reasoning ->
-    REJECT (the acceptance case from issue #310)."""
-    ws = tmp_path
-    _register(ws, 'decompile and disassemble the main function')
-    ok, msg = check_agent_type(_paths(ws), 'C-001', _prompt(), 'kunglao-worker')
-    assert not ok
-    assert 'agent-reasoning' in msg
-    assert 'ghidra-light' in msg
-
-
-def test_no_specialist_recommended_silent(tmp_path):
-    """recommendation is None -> kunglao-worker silently allowed (pass with
-    no REJECT; the informational msg is not emitted on ok)."""
-    ws = tmp_path
-    _register(ws, 'analyze the file structure')
-    ok, msg = check_agent_type(_paths(ws), 'C-001', _prompt(), 'kunglao-worker')
-    assert ok and 'kunglao-worker allowed' in msg
-
-
-# ---------- fail-open + role agents ----------
-
-def test_role_agent_dispatch_skipped(tmp_path):
-    """kunglao-redteam / kunglao-init-worker are dispatched by protocol
-    position (verify phase), not claim routing — the gate must not fire."""
-    ws = tmp_path
-    _register(ws, 'decompile and disassemble the main function')
-    for role in ('kunglao-redteam', 'kunglao-init-worker', 'verdict-redteam'):
-        ok, msg = check_agent_type(_paths(ws), 'C-001', _prompt(), role)
-        assert ok, f'{role}: {msg}'
-
-
-def test_no_claim_dispatch_fails_open(tmp_path):
-    ws = tmp_path
-    _register(ws, 'decompile the main function')
-    ok, msg = check_agent_type(_paths(ws), 'no claim prefix here', PROMPT,
-                               'kunglao-worker')
-    assert ok
-
-
-def test_missing_register_fails_open(tmp_path):
-    ok, msg = check_agent_type(_paths(tmp_path), _desc(), PROMPT, 'kunglao-worker')
-    assert ok
-
-
-def test_unknown_claim_fails_open(tmp_path):
-    ws = tmp_path
-    _register(ws, 'decompile the main function')
-    desc = '{"kunglao_dispatch": {"version": 1, "claim": "C-999", "tier": 1, "tools": ["grep"]}}\ndo the task'
-    ok, msg = check_agent_type(_paths(ws), desc, PROMPT, 'kunglao-worker')
-    assert ok
-
-
-# ---------- sample features dimension ----------
-
-def test_workspace_features_route_go_sample(tmp_path):
-    """features from runs/feature-probe.json (die.json language=Go shape) ->
-    go-symbols recommended even when the claim text itself carries no Go
-    keyword; a ghidra-light dispatch for it deviates -> reasoning required."""
-    ws = tmp_path
-    (ws / 'runs').mkdir(parents=True)
-    (ws / 'runs' / 'feature-probe.json').write_text(
-        json.dumps({'language': 'Go', 'machine': 'AMD64'}), encoding='utf-8')
-    _register(ws, 'identify the main function and its callees')
-    ok, msg = check_agent_type(_paths(ws), 'C-001', _prompt(), 'ghidra-light')
-    assert not ok
-    assert 'go-symbols' in msg
-
-
-def test_feature_probe_file_unparseable_does_not_crash(tmp_path):
-    """a broken runs/feature-probe.json must not crash the gate — claim text
-    alone still drives the recommendation (ghidra-light) -> reject path."""
-    ws = tmp_path
-    (ws / 'runs').mkdir(parents=True)
-    (ws / 'runs' / 'feature-probe.json').write_text('{broken', encoding='utf-8')
-    _register(ws, 'decompile the main function')
-    ok, msg = check_agent_type(_paths(ws), 'C-001', _prompt(), 'kunglao-worker')
-    assert not ok  # claim text alone still recommends ghidra-light
-    assert 'agent-reasoning' in msg
-
-
-def test_explicit_agent_type_declaration_matches_gate(tmp_path):
-    """#310 prompt template: the orchestrator injects `agent_type:` from the
-    route output — when it equals the recommendation the gate passes."""
-    ws = tmp_path
-    _register(ws, 'decompile and disassemble the main function')
-    prompt = PROMPT + '\nagent_type: ghidra-light'
-    ok, msg = check_agent_type(_paths(ws), 'C-001', prompt, 'ghidra-light')
-    assert ok, msg
-
-
-# ---------- pre_check e2e ----------
-
-def _healthy_ws(tmp_path) -> Path:
-    from datetime import datetime, timezone
+def _healthy_ws(tmp_path: Path) -> Path:
+    """A workspace every pre_check gate passes; the claim statement is
+    specialist-shaped (issue #310's rejection case) and the dispatch names
+    kunglao-worker."""
+    from datetime import datetime, timedelta as _td, timezone as _tz
     ws = tmp_path
     (ws / 'runs').mkdir(parents=True, exist_ok=True)
-    import datetime as _dtm
-    now_dt = datetime.now(timezone.utc)
+    import event_loop
+    event_loop.register_listener(ws, session='sg-t')
+    now_dt = datetime.now(_tz.utc)
     now = now_dt.isoformat(timespec='seconds').replace('+00:00', 'Z')
-    prev = (now_dt - _dtm.timedelta(minutes=5)).isoformat(
+    prev = (now_dt - _td(minutes=5)).isoformat(
         timespec='seconds').replace('+00:00', 'Z')
     (ws / 'runs' / '.heartbeat.json').write_text(
-        json.dumps({'last_tick_ts': now, 'activity_ts': now, 'started_ts': prev,
-                    'tick_history': [prev, now]}), encoding='utf-8')
+        json.dumps({'last_tick_ts': now, 'activity_ts': now,
+                    'started_ts': prev, 'tick_history': [prev, now]}),
+        encoding='utf-8')
+    (ws / 'runs' / '.heartbeat.log').write_text(
+        json.dumps({'ts': prev, 'actor': 'tick'}) + '\n'
+        + json.dumps({'ts': now, 'actor': 'tick'}) + '\n', encoding='utf-8')
     (ws / 'runs' / 'plan-C001-strings.md').write_text(
         'goal: strings\nsteps:\nfallback:\n', encoding='utf-8')
     (ws / 'analysis_state.txt').write_text(
@@ -210,33 +149,44 @@ def _healthy_ws(tmp_path) -> Path:
     _register(ws, 'decompile and disassemble the main function')
     (ws / 'claim_deps.yaml').write_text('deps: {}\n', encoding='utf-8')
     (ws / 'task_spec.yaml').write_text(
-        yaml.safe_dump({'constraints': {'vm_detonation': 'allowed'}}), encoding='utf-8')
+        yaml.safe_dump({'constraints': {'vm_detonation': 'allowed'}}),
+        encoding='utf-8')
     return ws
+
+
+def _prompt() -> str:
+    return ('{"kunglao_dispatch": {"version": 1, "claim": "C-001", '
+            '"tier": 1, "tools": ["grep"], '
+            '"method_family": "static-decompile", ' + V2 + '}},\n'
+            'decompile and disassemble the main function\n'
+            'facts-snapshot: 0 facts')
 
 
 def _payload(agent: str, prompt: str, desc: str) -> dict:
     return {'tool_input': {'name': agent, 'description': desc, 'prompt': prompt}}
 
 
-def test_pre_check_rejects_specialist_mismatch_without_reasoning(tmp_path, capsys):
+def test_pre_check_admits_the_single_worker_on_a_specialist_shaped_claim(
+        tmp_path, capsys):
+    """The #310 acceptance case, inverted by the topology retirement: a
+    kunglao-worker dispatch for a ghidra-shaped claim (no agent-reasoning
+    anywhere) passes — a dispatch SHALL never be rejected for choosing
+    kunglao-worker."""
     ws = _healthy_ws(tmp_path)
-    rc = pre_check(_payload('kunglao-worker', _prompt(), _desc()), _paths(ws))
+    rc = pre_check(_payload('kunglao-worker', _prompt(), 'w-test dispatch'),
+                   _paths(ws))
     captured = capsys.readouterr()
-    assert rc == 2
-    assert 'REJECT agenttype' in captured.err
-    out = json.loads(captured.out)
-    ctx = out['hookSpecificOutput']['additionalContext']
-    assert 'agent-reasoning' in ctx
+    assert rc == 0, captured.err
+    assert 'REJECT agenttype' not in captured.err
 
 
-def test_pre_check_accepts_mismatch_with_reasoning(tmp_path, capsys):
+def test_pre_check_admits_the_single_worker_on_a_go_sample(tmp_path, capsys):
+    """Feature-driven routing face, same contract: die.json language=Go on
+    the workspace used to force go-symbols; kunglao-worker passes."""
     ws = _healthy_ws(tmp_path)
-    prompt = PROMPT + '\nagent-reasoning: worker first pass, specialist after'
-    rc = pre_check(_payload('kunglao-worker', _prompt() + chr(10) + 'agent-reasoning: worker first pass, specialist after', _desc()), _paths(ws))
-    assert rc == 0, capsys.readouterr().err
-
-
-def test_pre_check_accepts_recommended_specialist(tmp_path, capsys):
-    ws = _healthy_ws(tmp_path)
-    rc = pre_check(_payload('ghidra-light', _prompt(), _desc()), _paths(ws))
-    assert rc == 0, capsys.readouterr().err
+    (ws / 'runs' / 'feature-probe.json').write_text(
+        json.dumps({'language': 'Go', 'machine': 'AMD64'}), encoding='utf-8')
+    rc = pre_check(_payload('kunglao-worker', _prompt(), 'w-test dispatch'),
+                   _paths(ws))
+    captured = capsys.readouterr()
+    assert rc == 0, captured.err

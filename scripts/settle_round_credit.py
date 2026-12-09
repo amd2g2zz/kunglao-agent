@@ -1007,12 +1007,20 @@ def run(ws: Path, *, dry_run: bool = False) -> dict:
     # route leaves the chains open). dry_run writes nothing.
     if not dry_run:
         from rlvr import rollout_chain as _rc_chain
+        from rlvr import rollout_relay as _rc_relay
         from rlvr import skill_store as _skill_store
         for d in dispatches:
             cid = str(d.get("dispatch_id") or "")
             route_kind = (routes.get(cid) or (None,))[0]
             _rc_chain.close_face(ws, cid, str(d.get("status") or ""),
                                  route_kind)
+            # chain-decision-execution-binding 7.4: settlement marks
+            # the relay settled AFTER the
+            # close face (the claim's terminal chains; an open chain's
+            # relay stays live). Fail-open inside: a persistence failure
+            # is ONE canonical warn — never silent, never a blocked
+            # settle pass.
+            _rc_relay.mark_settled_for_claim(ws, cid)
             # #1138 5.2: retirement rides the same wire — a failed or
             # refuted settled outcome demotes every active skill whose
             # use evidence names this claim (fail-open inside the store

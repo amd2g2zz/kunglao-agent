@@ -344,7 +344,7 @@ class TestLoopFaces:
     def test_minted_arm_gets_draws_on_the_next_step(self, tmp_path):
         """The acceptance face: after the planner mints arms, the state
         projection grows dispatchable and the policy samples a
-        dispatch-draw from the minted arm space."""
+        run_chain draw from the minted arm space."""
         from hypothesis_store import Hypothesis, HypothesisStore
         from posteriors_case import PosteriorLedger, PQCategorical
         ws = _bind(_ws(tmp_path, claims=0))
@@ -370,7 +370,7 @@ class TestLoopFaces:
             "the minted arms are dispatchable"
         policy = event_loop.ThompsonPolicy(seed=2)
         policy.beta["wait"] += 5.0  # wait discredited by settled evidence
-        assert policy.sample(state2.snapshot()) == "dispatch", \
+        assert policy.sample(state2.snapshot()) == "run_chain", \
             "minted arms get draws"
 
     def test_explore_floor_arms_on_the_stall_event(self, tmp_path):
@@ -380,8 +380,8 @@ class TestLoopFaces:
         ws = _bind(_ws(tmp_path, claims=1))
         state = event_loop.LoopState(ws)
         policy = event_loop.ThompsonPolicy(seed=2)
-        # drive the posterior so 'dispatch' is least-tried
-        policy.beta["probe"] += 4.0  # probe heavily tried, dispatch not
+        # drive the posterior so 'run_chain' is least-tried
+        policy.beta["probe"] += 4.0  # probe heavily tried, run_chain not
         emitter = event_loop.EventEmitter(ws)
 
         asyncio.run(event_loop._mdp_step(
@@ -392,9 +392,9 @@ class TestLoopFaces:
         assert policy.sample(state.snapshot()) in event_loop.ACTION_SPACE
         assert policy.floor_draws >= 0
         # the floor draw guaranteed the least-tried legal arm: stall>0
-        # makes the unstick arms legal and 'dispatch' the least-tried
-        assert policy.alpha["dispatch"] == 1.0 and \
-            policy.beta["dispatch"] == 1.0
+        # makes the unstick arms legal and 'run_chain' the least-tried
+        assert policy.alpha["run_chain"] == 1.0 and \
+            policy.beta["run_chain"] == 1.0
 
     def test_explore_floor_switch_off_disables(self, tmp_path,
                                                monkeypatch):
@@ -707,7 +707,7 @@ class TestRecoverableSuppression:
     def test_n3_floor_guarantees_the_least_tried_arm(self):
         policy = event_loop.ThompsonPolicy(seed=7)
         state = {"dispatchable": 2, "workers_active": 0, "stall": 1}
-        policy.beta["dispatch"] += 5.0   # dispatch heavily tried
+        policy.beta["run_chain"] += 5.0   # run_chain heavily tried
         policy.beta["reanchor"] += 2.0   # reanchor in the middle
 
         policy.arm_explore_floor(1)

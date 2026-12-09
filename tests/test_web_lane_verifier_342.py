@@ -38,9 +38,13 @@ maker route, blind_gate semantics — is unchanged and still green.
 Contract pinned here:
   1. kunglao-redteam on a lane: web workspace passes the lane gate (rc=0)
   2. kunglao-redteam on algorithm/protocol/data/app is still refused (rc=2)
-  3. the agenttype gate does NOT reject a kunglao-redteam dispatch on a
-     web-lane claim (role-agent rule, no agent-reasoning needed)
-  4. the maker route for web-lane claims is unchanged (web-re-worker)
+  3. rollout-worker-topology successor of the agenttype item: the
+     agenttype battery entry is retired (router emits no worker
+     recommendation; nothing rejects a kunglao-worker dispatch — see
+     test_specialist_gate.py)
+  4. rollout-worker-topology successor of the maker-route item: the
+     web-lane maker EXECUTOR is kunglao-worker (web-re-worker is a
+     references/methods/ playbook — the router recommends no worker)
   5. blind_gate semantics are lane-agnostic and unchanged: a web-lane claim
      promotes PROVEN with verifier sign-off + dispatch evidence, and is
      blocked without the dispatch evidence
@@ -183,15 +187,22 @@ def test_redteam_passes_lane_gate_on_malware_and_legacy(tmp_path):
     assert r.returncode == 0, f"legacy lane-less must allow: {r.stderr}"
 
 
-def test_malware_only_agents_keep_single_lane_refusal(tmp_path):
-    """An untouched malware-only agent (ghidra-light) is still refused on
-    web — the multi-lane parser changes only kunglao-redteam's binding."""
+def test_malware_lane_playbook_contract_moved_with_the_playbook(tmp_path):
+    """rollout-worker-topology: the malware-lane maker contract
+    (ghidra-light) lives at the references/methods/ playbook — the agent is
+    retired, so the dispatch of its name has no lane binding to refuse on
+    the web lane (the corridor fires only on an agent definition)."""
     ws = _write_lane_ws(tmp_path, "web")
     r = _run_dispatch_gate(tmp_path, ws, "ghidra-light")
-    # #801: format-class demotion — refusal verdict stays, call proceeds.
     assert r.returncode == 0, (
-        f"ghidra-light must stay malware-only (demoted): {r.stdout}{r.stderr}")
-    assert "lane_routing" in r.stdout + r.stderr
+        f"retired name must stay admitted (no definition, no binding): "
+        f"{r.stdout}{r.stderr}")
+    assert "lane_routing" not in r.stdout + r.stderr
+    fm = yaml.safe_load((ROOT / "references" / "methods"
+                         / "ghidra-light.md").read_text(
+                             encoding="utf-8").split("---", 2)[1])
+    assert fm.get("lane") == "malware", (
+        "the playbook keeps the lane material contract verbatim")
 
 
 # ------------------------------------------------------------------
@@ -217,32 +228,57 @@ def _paths(ws: Path) -> dict:
     }
 
 
-def test_agenttype_gate_does_not_reject_redteam_on_web_claim(tmp_path):
-    """A web-lane verification dispatch of kunglao-redteam passes
-    check_agent_type WITHOUT agent-reasoning (role-agent rule: protocol-
-    position dispatches skip claim routing — #310 design kept intact)."""
-    from worker_budget import check_agent_type
+def test_agenttype_retirement_admits_the_verifier_and_executor(tmp_path):
+    """rollout-worker-topology: the agenttype battery entry is
+    retired — BOTH the verifier dispatch (kunglao-redteam, formerly the
+    role-agent skip) and the web-lane executor dispatch (kunglao-worker,
+    formerly deviating from web-re-worker) pass pre_check with no
+    agent-reasoning anywhere (nothing rejects an agent choice anymore —
+    the full contract lives in test_specialist_gate.py)."""
+    from worker_budget import pre_check
     ws = tmp_path / "ws"
     ws.mkdir()
+    # A live listener is the monitoring credential (orthogonal heartbeat gate);
+    # this case pins the agenttype retirement, not the monitoring face.
+    (ws / "runs").mkdir(parents=True, exist_ok=True)
+    import event_loop
+    event_loop.register_listener(ws, session="wl-retirement-t")
+    from datetime import datetime, timedelta, timezone
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat(timespec="seconds").replace("+00:00", "Z")
+    prev = (now_dt - timedelta(minutes=5)).isoformat(
+        timespec="seconds").replace("+00:00", "Z")
+    (ws / "runs" / ".heartbeat.json").write_text(
+        json.dumps({"last_tick_ts": now, "activity_ts": now,
+                    "started_ts": prev, "tick_history": [prev, now]}),
+        encoding="utf-8")
+    (ws / "runs" / ".heartbeat.log").write_text(
+        json.dumps({"ts": prev, "actor": "tick"}) + "\n"
+        + json.dumps({"ts": now, "actor": "tick"}) + "\n", encoding="utf-8")
     _register(ws, "web: recover the js signature algorithm — replay the "
                   "captured requests to verify the initiator attribution")
-    ok, msg = check_agent_type(_paths(ws), "C-001",
-                               "facts-snapshot: 0 facts", "kunglao-redteam")
-    assert ok, f"verifier dispatch must not be rejected: {msg}"
+    for agent in ("kunglao-redteam", "kunglao-worker"):
+        rc = pre_check(
+            {"tool_input": {"name": agent, "description": "w-test",
+                            "prompt": "facts-snapshot: 0 facts"}},
+            _paths(ws))
+        assert rc == 0, f"{agent}: the dispatch must pass: {rc}"
 
 
-def test_route_capability_maker_face_for_web_claims_unchanged(tmp_path):
-    """The web-lane MAKER route stays web-re-worker (route_capability keys
-    on the agents' triggers: frontmatter, not lanes — redteam has no
-    triggers block and must stay out of the maker table)."""
+def test_route_capability_recommends_no_web_maker(tmp_path):
+    """rollout-worker-topology: the web-lane maker EXECUTOR is
+    kunglao-worker (the single rollout-chain executor) — web-re-worker is
+    a references/methods/ playbook and the router recommends NO worker for
+    web-lane claims (redteam stays out of the maker table as a role
+    agent)."""
     import route_capability as rc
     table = rc.load_specialist_table()
+    assert table == [], (
+        "the specialist table must be empty after the retirement")
     rec, _ = rc.recommend_agent_type(
         {}, "deobfuscate the frontend js and trace the signature "
             "parameter of the webpage", table)
-    assert rec == "web-re-worker"
-    assert all(s["name"] != "kunglao-redteam" for s in table), \
-        "kunglao-redteam must stay a role agent (no triggers: block)"
+    assert rec is None
 
 
 # ------------------------------------------------------------------

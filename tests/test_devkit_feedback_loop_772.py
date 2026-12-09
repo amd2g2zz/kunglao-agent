@@ -268,7 +268,7 @@ def _live_ws(tmp_path: Path) -> Path:
          "tools", "hostchan", "deadline", "envelope", "tiercons", "tier",
          "selfcap", "heartbeat", "drift", "health", "envfresh",
          "envpremise", "backtrack", "zerooutput", "plan", "granularity",
-         "toolfirst", "toolsearch", "handroll", "agenttype", "rotation",
+         "toolfirst", "toolsearch", "handroll", "rotation",
          "methodfamily", "priority", "snapshot"]))
     (ws / "runs" / "gate-telemetry.jsonl").write_text(
         json.dumps({"gate": "worker_battery", "rc": 0, "msg": checks})

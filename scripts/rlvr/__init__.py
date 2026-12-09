@@ -80,6 +80,7 @@ from . import review_windows
 from . import rollout_timer
 from . import rollout_timer_host
 from . import rollout_chain
+from . import rollout_relay
 from . import route_ledger
 from . import scalar
 from . import settlement_scorer
@@ -172,6 +173,7 @@ __all__ = [
     "reward_signal",
     "review_windows",
     "rollout_chain",
+    "rollout_relay",
     "rollout_timer",
     "rollout_timer_host",
     "signal_guard",
