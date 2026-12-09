@@ -15,8 +15,10 @@ narrative and the policy learning faces are refused BY CONSTRUCTION,
 before any read) and parks it at ``runs/settlement-input-<claim>.json``
 as canonical bytes. Deterministic: same arguments -> same bytes; a
 re-park of identical bytes is a no-op, and once the settler has ruled
-(a verdict doc exists) a CHANGED re-park refuses — the ruling window is
-closed, a blindside re-blinding would invalidate the ruling in flight.
+(a verdict doc exists) a CHANGED re-park refuses — unless the prior
+signed review completed and the new snapshot carries new evidence (a
+scoped re-open) — the ruling window is closed, a blindside re-blinding
+would invalidate the ruling in flight.
 
 THE CONSUMER — ``settle_parked`` loads the parked doc + the settler's
 verdict doc and settles over EXACTLY what was blinded: every artifact's
@@ -266,6 +268,26 @@ def step_window_artifacts(ws, since_ts: str,
             if bss.excluded_face(a) is None]
 
 
+def _completed_scoped_review(ws, claim, previous, candidate):
+    from rlvr import ledger
+    if not previous or not _seal.verify_row(previous)[0]:
+        return False
+    members = previous.get("dispatch_ids") or []
+    if len(members) < 2 or not set(members).issubset(candidate.get("dispatch_ids", [])):
+        return False
+    known = {artifact["sha256"] for artifact in previous["artifacts"]}
+    if all(artifact["sha256"] in known for artifact in candidate["artifacts"]):
+        return False  # Additional dispatches or renamed files alone do not open a new review.
+    rollouts = {f"task/{claim}", *(f"task/{claim}/member/{d}" for d in members)}
+    for row in ledger.read(ws):
+        if row.get("rollout_id") not in rollouts or not row.get("settlement"):
+            continue
+        if (_seal.verify_row(row)[0] and
+                row["settlement"].get("review_id") == previous.get("review_id")):
+            return True
+    return False
+
+
 def park_blind_input(ws, claim, artifact_paths, *,
                      identity: str = DEFAULT_SETTLER_IDENTITY,
                      question: str = ...,
@@ -312,21 +334,28 @@ def park_blind_input(ws, claim, artifact_paths, *,
                             artifact_paths=list(artifact_paths or ()),
                             question=str(question or ""),
                             rules_path=rules_path)
+    import claims_store
+    members = claims_store.committed_dispatch_ids(ws, claim)
+    if members:
+        doc["dispatch_ids"] = members
     p = ws / rel
+    if len(members) > 1:
+        doc["review_id"] = _seal.record_sha(doc)
+    if members:
+        doc = _seal.sign_row(doc)
+    if len(members) > 1 and not _seal.verify_row(doc)[0]:
+        raise ValueError("attribution: a multi-dispatch assignment requires a valid host seal")
+    previous = load_parked(ws, claim)
+    if previous and _seal.record_sha(previous) == _seal.record_sha(doc):
+        return {"claim": str(claim), "path": rel, "doc": previous,
+                "parked": False, "reason": "unchanged"}
+    if p.is_file() and (ws / verdict_rel(claim)).is_file():
+        if not _completed_scoped_review(ws, str(claim), previous, doc):
+            return {"claim": str(claim), "path": rel, "doc": doc,
+                    "parked": False, "reason": "verdict-present: the ruling window is closed"}
+    from _common import atomic_write_text
     blob = json.dumps(doc, ensure_ascii=False, sort_keys=True) + "\n"
-    if p.is_file():
-        if p.read_text(encoding="utf-8") == blob:
-            return {"claim": str(claim), "path": rel, "doc": doc,
-                    "parked": False, "reason": "unchanged"}
-        if (ws / verdict_rel(claim)).is_file():
-            return {"claim": str(claim), "path": rel, "doc": doc,
-                    "parked": False,
-                    "reason": "verdict-present: the ruling window is "
-                              "closed — a changed re-park would "
-                              "invalidate the ruling in flight"}
-    tmp = p.with_suffix(".json.tmp")
-    tmp.write_text(blob, encoding="utf-8")
-    tmp.replace(p)
+    atomic_write_text(p, blob, unique=True)
     return {"claim": str(claim), "path": rel, "doc": doc,
             "parked": True, "reason": ""}
 
@@ -343,7 +372,15 @@ def _load_json(p: Path) -> dict | None:
 
 def load_parked(ws, claim) -> dict | None:
     p = Path(ws) / blind_input_rel(claim)
-    return _load_json(p) if p.is_file() else None
+    doc = _load_json(p) if p.is_file() else None
+    if doc and ("review_id" in doc or "seal" in doc):
+        ok, why = _seal.verify_row(doc)
+        if not ok:
+            warn("rlvr.settlement_wire.load_parked",
+                 f"{blind_input_rel(claim)} refused: not a harness-written "
+                 f"assignment ({why}) — nothing is read from it")
+            return None
+    return doc
 
 
 def load_verdict(ws, claim) -> dict | None:
@@ -358,6 +395,9 @@ def load_verdict(ws, claim) -> dict | None:
     doc = _load_json(p) if p.is_file() else None
     if doc is None:
         return None
+    parked = load_parked(ws, claim)
+    if parked and parked.get("review_id") != doc.get("review_id"):
+        return None  # A prior signed ruling belongs to a different evidence snapshot.
     if not _seal.armed():
         return doc
     ok, why = _seal.verify_row(doc)
@@ -398,6 +438,9 @@ def write_sealed_verdict(ws, claim, doc) -> dict:
         raise ValueError(
             "verdict doc carries no grader identity — nothing settles "
             "from an anonymous ruling")
+    parked = load_parked(ws, claim)
+    if parked and parked.get("review_id") != doc.get("review_id"):
+        raise ValueError("verdict review_id differs from the current assignment")
     body = {k: v for k, v in doc.items() if k != "seal"}
     sealed = _seal.sign_row(body)
     blob = json.dumps(sealed, ensure_ascii=False, sort_keys=True) + "\n"
@@ -534,6 +577,11 @@ def _bank_settled_verdict(ws: Path, claim: str, res: dict, *,
                     "dispatch_id": target, "beta_updated": False}
         reward = float(settlement.get("reward") or 0.0)
         value = _sc.clamp_credit(reward)
+        if settlement.get("review_id"):
+            actions = settlement["trajectory_actions"]
+            if len(actions) != 1 or actions[0]["action_id"] != target:
+                return None  # No individual result bound to this dispatch.
+            value = _sc.clamp_credit(actions[0]["credit"])
         step_sum, step_n = _qc.step_credit_totals(ws, target)
         if step_n > 0:
             d_s, d_f = _sc._calibration_delta(
@@ -763,11 +811,13 @@ def _wire_row_seen(ws: Path, claim: str, row: dict) -> bool:
 
 
 def _ensure_rollout(ws: Path, rollout_id: str, claim: str,
-                    oracle_verdict: str, now) -> None:
+                    oracle_verdict: str, now, kind: str = "task") -> None:
     """The rollout identity row for the claim (unsettled), created once —
     the ledger settles only known rollout ids. Signals carry the oracle
     verdict face when decisive (the same machine-signal shape the reward
-    adapters emit). Fail-loud result, never a raise into the settle."""
+    adapters emit). ``kind`` keeps a member-credit component apart from
+    the claim's task rollout (the claim-level readers count task rows).
+    Fail-loud result, never a raise into the settle."""
     try:
         from rlvr import ledger as rl  # noqa: PLC0415 — lazy sibling
         if rl.fold(ws, rollout_id) is not None:
@@ -779,13 +829,115 @@ def _ensure_rollout(ws: Path, rollout_id: str, claim: str,
             signals = [{"type": "oracle_verdict",
                         "source": "settlement_wire",
                         "value": str(oracle_verdict), "ts": ts}]
-        rl.record(ws, kind="task", anchor=str(claim), signals=signals,
+        rl.record(ws, kind=kind, anchor=str(claim), signals=signals,
                   rollout_id=rollout_id,
                   ts=(now or datetime.now(timezone.utc)).strftime(
                       "%Y-%m-%dT%H:%M:%SZ"))
     except Exception as exc:  # noqa: BLE001 — the settle below says why
         warn("rlvr.settlement_wire._ensure_rollout",
              f"{rollout_id}: {type(exc).__name__}: {exc}")
+
+
+def _rollout_kind(target, input_doc) -> str:
+    """The component kind for a member-bound settlement; the claim's task
+    kind everywhere else (single-dispatch claims keep their old shape)."""
+    from rlvr import ledger as _rl  # noqa: PLC0415 — lazy sibling
+
+    if target is not None and input_doc.get("review_id"):
+        return _rl.KIND_MEMBER_CREDIT
+    return _rl.KIND_TASK
+
+
+def _verdict_precheck(ws, input_doc, verdict_doc, oracle_verdict,
+                      has_reproducible_evidence: bool) -> dict:
+    """The validator's verdict BEFORE any rollout identity is written: a
+    refused verdict must never strand a fresh (group/member) rollout that
+    nothing could settle later. Same deterministic stack the settlement
+    itself runs, so the two verdicts agree."""
+    from rlvr import scalar as _sc  # noqa: PLC0415 — lazy sibling
+
+    artifacts = bss.assigned_artifacts(input_doc)
+    return _sc.validate_verdict_doc(
+        verdict_doc, _sc.resolvable_registry(ws) | set(artifacts),
+        oracle_verdict, has_reproducible_evidence,
+        assigned_dispatch_ids=input_doc.get("dispatch_ids") or (),
+        assigned_artifacts=artifacts)
+
+
+def _member_target(ws, claim, members, verdict, artifacts):
+    from rlvr import ledger
+    actions = verdict.get("actions")
+    if isinstance(actions, list) and len(actions) == 1 and isinstance(actions[0], dict):
+        target = actions[0].get("action_id")
+        refs = actions[0].get("evidence")
+        group_hashes = set()
+        for row in ledger.read(ws):
+            if row.get("anchor") == claim and _seal.verify_row(row)[0]:
+                group_hashes.update((row.get("settlement") or {}).get(
+                    "group_evidence_hashes", {}).values())
+        if (target in members and isinstance(refs, list)
+                and any(isinstance(ref, str) and ref in artifacts
+                        and artifacts[ref] not in group_hashes for ref in refs)):
+            return target
+    raise ValueError("attribution: multiple producers require individual evidence or a group")
+
+
+def _credit_target(ws, claim, input_doc, verdict_doc):
+    """Bind individual credit to an eligible original dispatch, group credit to no member."""
+    import claims_store
+    committed = claims_store.committed_dispatch_ids(ws, claim)
+    pinned = input_doc.get("dispatch_ids")
+    members = pinned if pinned is not None else committed
+    if (len(committed) > 1 and not _seal.verify_row(input_doc)[0]):
+        raise ValueError("attribution: multiple producers require a signed evidence assignment")
+    if not isinstance(members, list) or any(did not in committed for did in members):
+        raise ValueError("attribution: assigned dispatch is no longer eligible")
+    if "attribution" in verdict_doc:
+        group = verdict_doc["attribution"]
+        artifacts = bss.assigned_artifacts(input_doc)
+        evidence = group.get("evidence") if isinstance(group, dict) else None
+        if (not isinstance(group, dict) or group.get("scope") != "group"
+                or not input_doc.get("review_id") or not pinned
+                or len(members) < 2 or len(set(members)) != len(members)
+                or group.get("dispatch_ids") != members
+                or verdict_doc.get("actions")
+                or not isinstance(evidence, list) or not evidence
+                or not all(isinstance(path, str) and path in artifacts
+                           for path in evidence)):
+            raise ValueError("attribution: group must match the parked dispatch assignment")
+        return None
+    if len(members) > 1:
+        if not input_doc.get("review_id"):
+            raise ValueError("attribution: multiple producers require a sealed assignment")
+        return _member_target(ws, claim, members, verdict_doc,
+                              bss.assigned_artifacts(input_doc))
+    return members[0] if members else _producing_dispatch(ws, claim)
+
+
+def _settlement_rollout(claim, target, input_doc):
+    if target is None:
+        # The verified group is the claim's task outcome: it rides the
+        # canonical claim rollout (one task settlement per claim — the
+        # row-counting readers count it once); membership rides the
+        # settlement's attribution block, keyed by the review id.
+        return f"task/{claim}"
+    if input_doc.get("review_id"):
+        return f"task/{claim}/member/{target}"
+    return f"task/{claim}"
+
+
+def _prepared_rollout(ws, claim, input_doc, verdict_doc, oracle_verdict,
+                      target, has_reproducible_evidence: bool, now) -> str:
+    """Resolve the rollout id and, when the verdict pre-validates, write
+    its identity row. A refused ruling writes no fresh group/member
+    identity that nothing could settle later."""
+    rollout_id = _settlement_rollout(claim, target, input_doc)
+    precheck = _verdict_precheck(ws, input_doc, verdict_doc, oracle_verdict,
+                                 has_reproducible_evidence)
+    if precheck["ok"]:
+        _ensure_rollout(ws, rollout_id, str(claim), oracle_verdict, now,
+                        kind=_rollout_kind(target, input_doc))
+    return rollout_id
 
 
 def settle_parked(ws, claim, *, oracle_verdict: str | None = None,
@@ -847,8 +999,11 @@ def settle_parked(ws, claim, *, oracle_verdict: str | None = None,
         return _refuse(drift)
     from rlvr import q_cells as _qc  # noqa: PLC0415 — lazy learner boundary
 
-    target = _producing_dispatch(ws, str(claim))
-    awaiting_execution = _qc.dispatch_observation_pending(ws, target)
+    try:
+        target = _credit_target(ws, str(claim), input_doc, verdict_doc)
+    except ValueError as exc:
+        return _refuse(str(exc))
+    awaiting_execution = target is not None and _qc.dispatch_observation_pending(ws, target)
     verdict = str(oracle_verdict) if oracle_verdict is not None else None
     if verdict is None:
         try:
@@ -858,9 +1013,12 @@ def settle_parked(ws, claim, *, oracle_verdict: str | None = None,
             verdict = ""
     # the claim-grained rollout anchor (issue-800: settlement rows are
     # claim-grained): ensure the identity row exists — the parked input
-    # IS the production event (the step ran; its artifacts are pinned)
-    rollout_id = f"task/{claim}"
-    _ensure_rollout(ws, rollout_id, str(claim), verdict, now_dt)
+    # IS the production event (the step ran; its artifacts are pinned).
+    # The verdict is validated FIRST: a refused ruling must not strand a
+    # fresh group/member rollout identity that nothing could settle.
+    rollout_id = _prepared_rollout(
+        ws, str(claim), input_doc, verdict_doc, verdict, target,
+        bool(has_reproducible_evidence), now_dt)
     res = bss.settle_blind(
         ws, rollout_id, verdict_doc, input_doc=input_doc,
         oracle_verdict=verdict,
@@ -879,6 +1037,8 @@ def settle_parked(ws, claim, *, oracle_verdict: str | None = None,
     # the learner feed: the settled verdict banks on the producing
     # dispatch's arm, censored by the act outcome the stop face parked
     # (fail-open telemetry — never the settle receipt)
+    if target is None:
+        return res  # The verified group belongs to its rollout; no member bank or deferral.
     bank = _bank_or_defer(ws, str(claim), res, target=target,
                          act_outcome=load_act_outcome(ws, claim),
                          awaiting_execution=awaiting_execution)

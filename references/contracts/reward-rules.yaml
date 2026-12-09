@@ -77,12 +77,14 @@ bands:
 reward_units:
   bounded:
     rail: bounded
-    kinds: [task, self_distill, hybrid_distill, hypothesis]
+    kinds: [task, self_distill, hybrid_distill, hypothesis, member_credit]
     field: reward
     range: [0.0, 1.0]
     note: >
-      Settlement scalars — the v1 bands, the v2 tier scalars, and the
-      v4 hypothesis sign indicator. The [0,1] rail is enforced by
+      Settlement scalars — the v1 bands, the v2 tier scalars, the
+      v4 hypothesis sign indicator, and the issue-1064 member-credit
+      component (a member's individually verified credit; bounded like
+      every settlement scalar). The [0,1] rail is enforced by
       scalar.clamp_credit / rail_of on the settlement path and by
       ledger.row_schema_lint at the write/read boundary.
   provenance:

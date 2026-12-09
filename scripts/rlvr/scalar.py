@@ -1864,8 +1864,22 @@ def oracle_lock(oracle_verdict, scalar,
             "capped": False}
 
 
+def _valid_group(group, members, artifacts):
+    """A group ruling cites assigned raw bytes and allocates no individual reward."""
+    if not isinstance(group, dict) or group.get("scope") != "group":
+        return False
+    evidence = group.get("evidence")
+    return (isinstance(members, (list, tuple))
+            and all(isinstance(member, str) and member for member in members)
+            and len(members) >= 2 and len(set(members)) == len(members)
+            and group.get("dispatch_ids") == list(members)
+            and isinstance(artifacts, dict) and isinstance(evidence, list) and bool(evidence)
+            and all(isinstance(path, str) and path in artifacts for path in evidence))
+
+
 def validate_verdict_doc(doc, resolvable_ids, oracle_verdict,
-                         has_reproducible_evidence: bool) -> dict:
+                         has_reproducible_evidence: bool, *, assigned_dispatch_ids=(),
+                         assigned_artifacts=()) -> dict:
     """The deterministic validator over a parsed verifier verdict doc.
     Three mechanical passes (citation resolution -> rail clamping ->
     oracle non-overridability + anti-surrender floor). ok=False means
@@ -1890,7 +1904,11 @@ def validate_verdict_doc(doc, resolvable_ids, oracle_verdict,
         credit = clamp_credit(action.get("credit"))
         actions_out.append({"action_id": str(action.get("action_id") or ""),
                             "credit": credit, "rail": rail_of(credit)})
-    if not actions_out:
+    if "attribution" in doc:
+        group = doc["attribution"]
+        if not _valid_group(group, assigned_dispatch_ids, assigned_artifacts) or doc["actions"]:
+            errors.append("verdict doc: invalid group assignment, evidence or member credits")
+    elif not actions_out:
         errors.append("verdict doc: zero credited actions")
     lock = oracle_lock(oracle_verdict, doc.get("trajectory_credit"),
                        has_reproducible_evidence)
@@ -1915,7 +1933,7 @@ def resolvable_registry(ws) -> set:
 def apply_trajectory_settlement(ws, rollout_id, verdict_doc, *,
                                 oracle_verdict,
                                 has_reproducible_evidence: bool,
-                                extra_resolvable=(),
+                                extra_resolvable=(), assigned_dispatch_ids=(),
                                 now=None) -> dict:
     """Validate + settle a trajectory segment (settlement v3). Fail-closed:
     an invalid verdict doc writes NOTHING. Re-application with changed
@@ -1937,7 +1955,8 @@ def apply_trajectory_settlement(ws, rollout_id, verdict_doc, *,
         resolvable_registry(ws)
         | {str(i) for i in (extra_resolvable or ())},
         oracle_verdict,
-        has_reproducible_evidence)
+        has_reproducible_evidence, assigned_dispatch_ids=assigned_dispatch_ids,
+        assigned_artifacts=extra_resolvable)
     if not validation["ok"]:
         return {"settled": False, "reason": "validation failed",
                 "validation": validation}
@@ -1967,6 +1986,16 @@ def apply_trajectory_settlement(ws, rollout_id, verdict_doc, *,
         "evidence_refs": refs,
         "settled_ts": ts,
     })
+    if verdict_doc.get("review_id"):
+        amended["review_id"] = verdict_doc["review_id"]
+    if "attribution" in verdict_doc:
+        amended["attribution"] = verdict_doc["attribution"]
+        amended["group_evidence_hashes"] = {
+            path: extra_resolvable[path] for path in verdict_doc["attribution"]["evidence"]
+        }
+    else:
+        amended.pop("attribution", None)
+        amended.pop("group_evidence_hashes", None)
     res = rl.settle(ws, str(rollout_id), amended,
                     sign=_seal.sign_row)  # seal before the ledger write
     if res.get("appended"):
