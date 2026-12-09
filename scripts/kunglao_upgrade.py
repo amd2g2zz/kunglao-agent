@@ -901,6 +901,83 @@ def _item_heartbeat_retire_report(ws: Path, dry: bool) -> str:
     return "heartbeat_retire_report(clean)"
 
 
+#: the five analysis specialists retired by the single-worker topology
+#: (#1135): their method guidance moved BYTE-IDENTICAL to
+#: references/methods/ playbooks — which is exactly why the orphan
+#: prune never takes the deployed agent copies (a manifest-source
+#: byte-variant is a recognizable file, the double-confirm rule's
+#: exemption); the removal rides _item_retired_agents_sweep instead.
+RETIRED_AGENTS: tuple[str, ...] = (
+    "floss-filter.md",
+    "ghidra-light.md",
+    "go-symbols.md",
+    "pefile-signature.md",
+    "web-re-worker.md",
+)
+
+
+def _item_retired_agents_sweep(ws: Path, dry: bool) -> str:
+    """The specialist-agent retirement sweep (#1135 single-worker
+    topology). Rides the universal carry tail: an rc4-or-older
+    workspace upgrading past rc5 carries the five retired specialist
+    agents under .claude/agents/ — superseded scaffolding the deployed
+    orphan prune CANNOT take (each file is byte-identical to the
+    relocated references/methods/ playbook, a manifest source, so the
+    double-confirm rule leaves it in place); this sweep is the removal
+    face. Post-cleanup workspaces report clean.
+
+    Scope contract:
+      - EXACTLY the RETIRED_AGENTS names, directly under
+        <ws>/.claude/agents/ — never a glob, never user-authored
+        files, never anything outside the agents dir;
+      - a manifest-DECLARED name is skipped (a future release may
+        re-add one; the transaction deploys it in step 3, seconds
+        before the carry tail runs);
+      - agents are framework scaffolding outside the seven iron-rule
+        dirs — the pre-migration git snapshot is the backup, so the
+        unlink is outright, no backup copy (same posture as
+        _tx_prune_old_files);
+      - WARN-only on removal failure (never raise into the migration);
+        an unreadable manifest skips the sweep with a warn — leaving a
+        dead agent file behind is the safe direction.
+    """
+    if dry:
+        return "retired_agents_sweep(dry)"
+    try:
+        import deploy_manifest as _dm
+        declared = {str(e["dest"]) for e in _dm.build_entries()}
+    except Exception as exc:  # noqa: BLE001 — item posture: never raise
+        why = f"{type(exc).__name__}: {exc}"
+        _warn("kunglao-upgrade: WARN — retired-agent sweep skipped "
+              f"(manifest unavailable: {why}); the retired specialist "
+              "agents stay in place",
+              why, "retired_agents_sweep", ws)
+        return f"retired_agents_sweep(warn: manifest unavailable {why})"
+    agents_dir = ws / ".claude" / "agents"
+    removed: list[str] = []
+    failures: list[str] = []
+    for name in RETIRED_AGENTS:
+        if f".claude/agents/{name}" in declared:
+            continue
+        f = agents_dir / name
+        if not f.is_file():
+            continue
+        try:
+            f.unlink()
+            removed.append(name.removesuffix(".md"))
+        except OSError as exc:
+            failures.append(f"{name} ({exc})")
+    if failures:
+        _warn("kunglao-upgrade: WARN — retired-agent removal failed on "
+              f"{'; '.join(failures)}; remove them by hand",
+              "; ".join(failures), "retired_agents_sweep", ws)
+    if not removed:
+        return "retired_agents_sweep(clean)"
+    detail = "removed=" + ",".join(removed)
+    _emit(ws, "retired_agents_sweep", detail)
+    return f"retired_agents_sweep({detail})"
+
+
 # Linear registry: version-SPECIFIC repairs only. The frame/stamp carry
 # (G3 merge + G4-gated quiet stamp) used to be a per-release boilerplate
 # entry; it is now the planner's universal terminal step (see
@@ -929,12 +1006,19 @@ def _carry_tail(ws: Path, dry: bool) -> list[str]:
         dir, the crontab is host state — neither is ever mutated. The
         deployed script copies self-refresh at session boot via
         hook_activation, so no deploy item belongs here.)
+      - the specialist-agent retirement sweep (#1135 single-worker
+        topology: the five retired agents under .claude/agents/ are
+        superseded scaffolding the orphan prune cannot take — their
+        bytes moved verbatim into references/methods/ playbooks, so the
+        double-confirm rule leaves the deployed copies alone; the
+        sweep is the removal face. Post-cleanup workspaces noop.)
       - frame-currency (G3 merge; refuses-and-warns on a stale body)
       - the G4-gated quiet stamp.
 
     The stamp face always rides the plan — the G4 tail gate trusts it."""
     return [
         _item_heartbeat_retire_report(ws, dry),   # standing retire report
+        _item_retired_agents_sweep(ws, dry),     # rc5: specialists -> playbooks
         _item_claudemd_merge(ws, dry),            # G3/T2/A3 carry
         _item_template_stamp_refresh_quiet(ws, dry),  # G4-gated carry
     ]
@@ -952,7 +1036,8 @@ def _plan_migrations(origin_key: tuple[int, ...],
     # the carry tail gates on the STRICT key: rc bumps carry no registry
     # steps (rc origins rank to base — the ids are release-lineage step
     # names), so an rc bump is a pure registry re-stamp; the tail itself
-    # carries the standing faces (retire report + frame + stamp).
+    # carries the standing faces (retire report + agent sweep + frame
+    # + stamp).
     if _vkey(target) > origin_key:
         plan.append((target, _carry_tail))
     return plan
