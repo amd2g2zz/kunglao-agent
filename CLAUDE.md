@@ -42,6 +42,17 @@ This project is indexed by GitNexus as **kunglao-agent** (50920 symbols, 108841 
 | Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus/gitnexus-cli/SKILL.md` |
 
 <!-- gitnexus:end -->
+<!-- kunglao:gitnexus-fallback:start -->
+## Unindexed trees — conditional detect_changes mandate and recorded fallback
+
+This hand-maintained section governs when the generated GitNexus block above cannot be satisfied. A fresh chain worktree has no `.gitnexus/`, so `detect_changes()` cannot run there — `detect-changes` only reads the diff of the tree it runs in, and there is no cross-tree option.
+
+- The commit mandate is conditional: run `detect_changes()` before committing **when the tree you commit from has a current index**. A stale-index verdict is not trusted — the existing index-freshness requirement applies before any verdict.
+- The sanctioned fallback is explicit and recorded; a skipped `detect_changes` is never silent:
+  1. Run `impact -r <repo>` on each changed symbol to establish blast radius cross-tree (this works from any tree).
+  2. Record in the handoff: `detect_changes unavailable: no index for <tree>`.
+- Never run an indexer in the main checkout that rewrites the context files (`CLAUDE.md` / `AGENTS.md`) — overwriting the owner's context files is forbidden. When a refresh is needed, use the safe path: `node .gitnexus/run.cjs analyze --skip-agents-md`.
+<!-- kunglao:gitnexus-fallback:end -->
 ## GitHub Workflow
 
 - Repository: `amd2g2zz/kunglao-agent` (public, canonical). Issues and PRs are written in English only — milestones, titles, and bodies.
