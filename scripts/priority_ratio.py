@@ -35,10 +35,10 @@ fact, #594/#596 per-claim fallback, #103 dirty-value tolerance):
   Beta(1,1) unlinked fallback) simulated exploration while doing none of
   its work: nothing fed the draw back, nothing learned from it. Real
   exploration lives in the strategy sampler (method_sample) — and at
-  this face only as the EXPLICIT exploration slot (EXPLORE_EVERY_N_ROUNDS,
-  default 0 = off): when enabled, every Nth round promotes the best
-  unlinked/lowest-attempts claim, labeled `exploration_arm` in feeds,
-  never conflated with the value column.
+  this face only as the deterministic periodic coverage promotion
+  (EXPLORE_EVERY_N_ROUNDS, default 0 = off): when enabled, every Nth
+  round promotes the best unlinked/lowest-attempts claim, labeled
+  `exploration_arm` in feeds, never conflated with the value column.
 
   PQ face — REMOVED (#295, the first ADR-001 governed application). The
   #106/#107 ΔH_PQ face (case_face + LAMBDA_DH·ΔH) died on replay
@@ -169,7 +169,12 @@ FLIP_POTENTIAL_FALLBACK = 0.3   # no oracle case / no PQ linkage
 # LABELS it `exploration_arm` in feeds. 0 = OFF (the default: the value
 # column is then the whole rank, byte-identical across rounds). A nonzero
 # value is a DECLARED exploration face — auditable, tunable, removable —
-# never a hidden draw inside the score.
+# never a hidden draw inside the score. Enabling it is a reviewed act,
+# not a tuning knob: the default is pinned at 0 by
+# tests/test_ranker_determinism_792.py, so a nonzero value arrives in the
+# same change as that pin's edit; the exploration tripwire
+# (tests/test_exploration_tripwire_1077.py) keeps the sampler law free of
+# an epsilon coin.
 EXPLORE_EVERY_N_ROUNDS = 0
 
 # #266 frozen-sampling marker: K CONSECUTIVE rank runs whose recorded
@@ -633,12 +638,14 @@ def priority_ratio(claims: list[dict], deps: dict, evidence: EvidenceView,
 def _apply_exploration_slot(actions: list[Action],
                             unlinked_meta: dict[str, tuple[float, int, float]],
                             round_no: int | None) -> list[Action]:
-    """#792 design 3 — the DECLARED epsilon slot. Disabled (the default,
-    EXPLORE_EVERY_N_ROUNDS == 0) this is the identity. Enabled, every Nth
-    round promotes the best unlinked claim (or, with none, the
-    lowest-attempts claim) to the front and labels it `exploration_arm` in
-    feeds — the value scores of every row are untouched, so the promotion
-    is never conflated with the value column. Pure: same inputs -> the
+    """#792 design 3 — the deterministic periodic coverage promotion.
+    Disabled (the default, EXPLORE_EVERY_N_ROUNDS == 0) this is the
+    identity. Enabled, every Nth round promotes the best unlinked claim
+    (or, with none, the lowest-attempts claim) to the front and labels it
+    `exploration_arm` in feeds — the value scores of every row are
+    untouched, so the promotion is never conflated with the value column.
+    Not an epsilon slot: no random draw, no argmax exploitation branch —
+    a coverage promotion on a fixed period. Pure: same inputs -> the
     same promoted arm (ties break by the incoming sort order)."""
     n = EXPLORE_EVERY_N_ROUNDS
     if n <= 0 or round_no is None or len(actions) < 2 \

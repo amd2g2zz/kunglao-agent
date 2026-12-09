@@ -963,7 +963,7 @@ files:
   - src: scripts/priority_ratio.py
     dest: .claude/scripts/priority_ratio.py
     kind: scaffold
-    sha256: 191d16eef2cca6347257079d6c5cf0d0d3fd0383d3e501713496805ce6b178bc
+    sha256: 871ebfbb9da0879b6276f8e10b8ff2e881e467c49f061111ca89c60bb94a88a1
   - src: scripts/progress_report.py
     dest: .claude/scripts/progress_report.py
     kind: scaffold
