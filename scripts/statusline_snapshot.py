@@ -243,12 +243,6 @@ PROBES: list[dict] = [
      "severity": "WARN", "short_code": "[comp]", "enabled": True,
      "detail": "#412 MCP registered + approved (#408 face; pending-forever "
                "approval = red)"},
-    {"id": "component_scheduler", "dimension": "component",
-     "probe": "probe_component_scheduler", "threshold": None,
-     "unit": "tick", "staleness_budget": f"{SCHEDULER_STALE_TICKS} ticks",
-     "severity": "WARN", "short_code": "[comp]", "enabled": True,
-     "detail": "#412 scheduler last-tick freshness (stale/never = yellow, "
-               "never green)"},
 ]
 
 
@@ -528,12 +522,6 @@ def probe_component_mcp(ws: Path, entry: dict) -> dict:
     return _component_detail(entry, face, _component_row(face, "mcp"))
 
 
-def probe_component_scheduler(ws: Path, entry: dict) -> dict:
-    """#412 scheduler component (last-tick freshness)."""
-    face = _component_rows(ws)
-    return _component_detail(entry, face, _component_row(face, "scheduler"))
-
-
 def _make_run_probe(registry: list[dict]):
     """Registry-driven executor factory: a newly DECLARED probe wires itself
     in with zero writer-code change (acceptance: 新探针声明即接入)."""
@@ -733,7 +721,7 @@ def _health_component_rows(ws: Path,
     from dead data)."""
     rows = _component_rows(ws, now=now)
     out: dict = {}
-    for key in ("hooks", "mcp", "scheduler"):
+    for key in ("hooks", "mcp"):
         row = _component_row(rows, key)
         ok = bool(row.get("ok"))
         state = str(row.get("state") or "unknown")
@@ -747,15 +735,14 @@ def _health_component_rows(ws: Path,
 
 def _health(ws: Path, component_face: dict | None = None) -> dict:
     """#142 三颗健康点 + #412 component truth: oracle registered / retro
-    lag < 8 / no DORMANT + hooks armed / MCP ok / scheduler fresh (never
-    green when broken/dormant/stale — #412)."""
+    lag < 8 / no DORMANT + hooks armed / MCP ok (never green when
+    broken/dormant/stale — #412)."""
     face = component_face if component_face is not None \
         else _health_component_rows(ws)
     return {"oracle": _health_oracle(ws), "retro": _health_retro(ws),
             "dormant": _health_dormant(ws),
             "hooks": face["hooks"]["ok"],
-            "mcp": face["mcp"]["ok"],
-            "scheduler": face["scheduler"]["ok"]}
+            "mcp": face["mcp"]["ok"]}
 
 
 def _health_specs(face: dict, health: dict | None = None) -> list[dict]:
@@ -775,9 +762,7 @@ def _health_specs(face: dict, health: dict | None = None) -> list[dict]:
             {"key": "hooks", "ok": face["hooks"]["ok"],
              "suspect": face["hooks"]["suspect"]},
             {"key": "mcp", "ok": face["mcp"]["ok"],
-             "suspect": face["mcp"]["suspect"]},
-            {"key": "scheduler", "ok": face["scheduler"]["ok"],
-             "suspect": face["scheduler"]["suspect"]}]
+             "suspect": face["mcp"]["suspect"]}]
 
 
 def _component_face_for_snapshot(ws: Path,
@@ -787,7 +772,7 @@ def _component_face_for_snapshot(ws: Path,
     rows = _component_rows(ws, now=now)
     rows.setdefault("source", str(COMPONENT_SOURCE_REL))
     rows.setdefault("stale_after_ticks", SCHEDULER_STALE_TICKS)
-    for key in ("hooks", "mcp", "scheduler"):
+    for key in ("hooks", "mcp"):
         rows[key] = _component_row(rows, key)
     return rows
 

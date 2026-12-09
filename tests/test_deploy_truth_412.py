@@ -7,15 +7,13 @@ RED-first contract (TDD):
    `components` section of runs/.hooks-selfcheck.json):
    - hooks: wired AND armed (.hook_state.json — the v1.9.7 dormant-by-design
      state: missing/expired/empty-active = dormant, never armed);
-   - scheduler: last-tick freshness (threshold = SCHEDULER_STALE_TICKS ticks
-     x interval_min, derived from the heartbeat file);
    - mcp: registered per the #408 face + workspace approval state;
    - oracle / ledger presence (unified existing faces).
    Every failed check carries a remediation: auto-repair where allowed
    (hook rebuild, .mcp.json scaffold, approval flag), else a structured
    blocker naming the exact command/file.
-2. scripts/statusline_snapshot.py extends the health set (hooks/mcp/
-   scheduler) and reads THE SAME state file the self-check writes (single
+2. scripts/statusline_snapshot.py extends the health set (hooks/mcp)
+   and reads THE SAME state file the self-check writes (single
    source of component truth). Dormant renders yellow (suspect), stale
    source renders STALE HARD — never green.
 3. Exit contract: default rc is unchanged (hooks face); --strict exits 1 on
@@ -70,19 +68,6 @@ def _armed_state(ws: Path, minutes: int = 30, active: list[str] | None = None) -
     }), encoding="utf-8")
 
 
-def _heartbeat(ws: Path, tick_age_s: int = 0, interval_min: int = 5) -> None:
-    (ws / "runs").mkdir(parents=True, exist_ok=True)
-    hb = ws / "runs" / ".heartbeat.json"
-    hb.write_text(json.dumps({
-        "started_ts": _iso(datetime.now(timezone.utc)),
-        "last_tick_ts": _iso(datetime.now(timezone.utc)
-                             - timedelta(seconds=tick_age_s)),
-        "interval_min": interval_min,
-    }), encoding="utf-8")
-    old = time.time() - tick_age_s
-    os.utime(hb, (old, old))
-
-
 def _oracle(ws: Path, registered: bool = True) -> None:
     if not registered:
         return
@@ -107,7 +92,6 @@ def healthy_ws(tmp_path: Path) -> Path:
     (ws / "runs").mkdir()
     _wired_settings(ws)
     _armed_state(ws)
-    _heartbeat(ws)
     _oracle(ws)
     _ledger(ws)
     (ws / "analysis_state.txt").write_text(
@@ -176,34 +160,9 @@ def test_hooks_partial_wiring_is_a_blocker(healthy_ws, no_rebuild):
     assert row["remediation"]["kind"] == "blocker"
 
 
-# ---------- scheduler component ----------
+# ---------- shared component-source staleness constant ----------
 
-def test_scheduler_fresh(healthy_ws):
-    row = hooks_selfcheck.check_component_scheduler(healthy_ws)
-    assert row["ok"] is True and row["state"] == "fresh"
-
-
-def test_scheduler_threshold_derivation(healthy_ws):
-    _heartbeat(healthy_ws, tick_age_s=0, interval_min=15)
-    row = hooks_selfcheck.check_component_scheduler(healthy_ws)
-    assert row["threshold_min"] == 2 * 15, (
-        "threshold = SCHEDULER_STALE_TICKS x interval_min")
-
-
-def test_scheduler_stale_beyond_two_ticks(healthy_ws):
-    _heartbeat(healthy_ws, tick_age_s=(2 * 5 + 3) * 60)
-    row = hooks_selfcheck.check_component_scheduler(healthy_ws)
-    assert row["ok"] is False and row["state"] == "stale"
-    assert row["remediation"]["command"], "stale names the tick command"
-
-
-def test_scheduler_never_ticked(healthy_ws):
-    (healthy_ws / "runs" / ".heartbeat.json").unlink()
-    row = hooks_selfcheck.check_component_scheduler(healthy_ws)
-    assert row["ok"] is False and row["state"] == "never"
-
-
-def test_scheduler_stale_tick_constant_single_sourced():
+def test_component_source_stale_budget_constant_single_sourced():
     assert liveness_policy.SCHEDULER_STALE_TICKS == 2
 
 
@@ -262,16 +221,15 @@ def test_ledger_absent_is_advisory(healthy_ws):
 
 def test_component_table_green_ws_has_no_blockers(healthy_ws, no_rebuild):
     comps, blockers = hooks_selfcheck.component_table(healthy_ws)
-    assert set(comps) == {"hooks", "scheduler", "mcp", "oracle", "ledger"}
+    assert set(comps) == {"hooks", "mcp", "oracle", "ledger"}
     assert blockers == []
     assert all(c["ok"] for c in comps.values())
 
 
 def test_blocker_shape_names_command_or_file(healthy_ws, no_rebuild):
     (healthy_ws / "task-oracle.yaml").unlink()
-    _heartbeat(healthy_ws, tick_age_s=10_000)
     comps, blockers = hooks_selfcheck.component_table(healthy_ws)
-    assert blockers, "stale scheduler + unregistered oracle must surface"
+    assert blockers, "the unregistered oracle must surface"
     for b in blockers:
         assert {"component", "check", "detail"} <= set(b)
         assert b.get("fix_command") or b.get("fix_file"), (
@@ -292,8 +250,7 @@ def _write_selfcheck_state(ws: Path, components: dict, age_s: int = 0) -> None:
 def test_statusline_registers_component_probes():
     import statusline_snapshot as sls
     ids = {p["id"] for p in sls.PROBES}
-    assert {"component_hooks", "component_mcp",
-            "component_scheduler"} <= ids
+    assert {"component_hooks", "component_mcp"} <= ids
 
 
 def test_statusline_probe_reads_selfcheck_state(healthy_ws):
@@ -301,11 +258,9 @@ def test_statusline_probe_reads_selfcheck_state(healthy_ws):
     _write_selfcheck_state(healthy_ws, {
         "hooks": {"ok": True, "state": "armed"},
         "mcp": {"ok": True, "state": "ok"},
-        "scheduler": {"ok": True, "state": "fresh"},
     })
     for pid, fn in (("component_hooks", sls.probe_component_hooks),
-                    ("component_mcp", sls.probe_component_mcp),
-                    ("component_scheduler", sls.probe_component_scheduler)):
+                    ("component_mcp", sls.probe_component_mcp)):
         entry = next(p for p in sls.PROBES if p["id"] == pid)
         d = fn(healthy_ws, entry)
         assert d["ok"] is True, f"{pid} must be green on a green source"
@@ -323,7 +278,6 @@ def test_statusline_probe_dormant_not_ok(healthy_ws):
     _write_selfcheck_state(healthy_ws, {
         "hooks": {"ok": False, "state": "dormant"},
         "mcp": {"ok": True, "state": "ok"},
-        "scheduler": {"ok": True, "state": "fresh"},
     })
     entry = next(p for p in sls.PROBES if p["id"] == "component_hooks")
     d = sls.probe_component_hooks(healthy_ws, entry)
@@ -337,9 +291,8 @@ def test_statusline_probe_stale_source_renders_stale_hard(healthy_ws):
     _write_selfcheck_state(healthy_ws, {
         "hooks": {"ok": True, "state": "armed"},
         "mcp": {"ok": True, "state": "ok"},
-        "scheduler": {"ok": True, "state": "fresh"},
     }, age_s=(liveness_policy.SCHEDULER_STALE_TICKS * 5 + 2) * 60)
-    for pid in ("component_hooks", "component_mcp", "component_scheduler"):
+    for pid in ("component_hooks", "component_mcp"):
         entry = next(p for p in sls.PROBES if p["id"] == pid)
         fn = getattr(sls, entry["probe"])
         d = fn(healthy_ws, entry)
@@ -353,12 +306,11 @@ def test_statusline_health_extends_and_never_greens_broken(healthy_ws):
     _write_selfcheck_state(healthy_ws, {
         "hooks": {"ok": False, "state": "dormant"},
         "mcp": {"ok": True, "state": "ok"},
-        "scheduler": {"ok": True, "state": "fresh"},
     })
     health = sls._health(healthy_ws)
-    assert {"hooks", "mcp", "scheduler"} <= set(health)
+    assert {"hooks", "mcp"} <= set(health)
     assert health["hooks"] is False, "dormant is never green"
-    assert health["mcp"] is True and health["scheduler"] is True
+    assert health["mcp"] is True
 
 
 def test_statusline_snapshot_carries_component_truth(healthy_ws):
@@ -366,14 +318,13 @@ def test_statusline_snapshot_carries_component_truth(healthy_ws):
     _write_selfcheck_state(healthy_ws, {
         "hooks": {"ok": False, "state": "dormant"},
         "mcp": {"ok": True, "state": "ok"},
-        "scheduler": {"ok": True, "state": "fresh"},
     })
     snap = sls.build_snapshot(healthy_ws)
     assert snap["stale_after_ticks"] == liveness_policy.SCHEDULER_STALE_TICKS
     specs = {s["key"]: s for s in snap["health_specs"]}
     assert specs["hooks"]["ok"] is False
     assert specs["hooks"]["suspect"] is True, "dormant = yellow at best"
-    assert specs["mcp"]["ok"] is True and specs["scheduler"]["ok"] is True
+    assert specs["mcp"]["ok"] is True
     assert snap["components"]["hooks"]["state"] == "dormant"
 
 
@@ -385,7 +336,6 @@ def test_statusline_component_source_is_the_selfcheck_file(healthy_ws):
     _write_selfcheck_state(healthy_ws, {
         "hooks": {"ok": True, "state": "armed"},
         "mcp": {"ok": True, "state": "ok"},
-        "scheduler": {"ok": True, "state": "fresh"},
     })
     p = healthy_ws / "runs" / ".hooks-selfcheck.json"
     p.unlink()

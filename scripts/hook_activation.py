@@ -35,13 +35,12 @@ Usage:
   uv run --project <skill_root> <skill_root>/scripts/hook_activation.py <workspace> --renew          # refresh expiry (kunglao-agent Phase 0)
   uv run --project <skill_root> <skill_root>/scripts/hook_activation.py <workspace> --is-active dispatch_gate
   uv run --project <skill_root> <skill_root>/scripts/hook_activation.py <workspace> --wire-up        # register hooks in <workspace>/.claude/settings.json (PROJECT-level, #258)
-  uv run --project <skill_root> <skill_root>/scripts/hook_activation.py <workspace> --heartbeat-off  # stop heartbeat after CONVERGED (issue #237)
 
-T-2 split (2026-08-11): the --wire-up / --reconcile / --heartbeat-* jobs now
-live in wire_up_settings.py / reconcile_workers.py / heartbeat.py; main()
-dispatches to them. The public API below (read_state, write_state,
-is_active_strict, update_state, renew) is unchanged — 7 gate scripts + hooks
-import this module as `ha`.
+T-2 split (2026-08-11): the --wire-up / --reconcile jobs now live in
+wire_up_settings.py / reconcile_workers.py; main() dispatches to them. The
+retired --heartbeat-* face died with the heartbeat cron. The public API
+below (read_state, write_state, is_active_strict, update_state, renew) is
+unchanged — 7 gate scripts + hooks import this module as `ha`.
 
 Issue #258 (2026-08-12): --wire-up deploys to the PROJECT-level
 <workspace>/.claude/settings.json — never the user-global ~/.claude/settings.json
@@ -309,10 +308,10 @@ def update_state(workspace: Path, tier: str, phase: str,
 
 def renew(workspace: Path, ttl_minutes: int = DEFAULT_TTL_MINUTES) -> dict:
     """Refresh the activation expiry WITHOUT changing tier/phase/hook sets.
-    Called by the orchestrator (never a subagent) at Phase 0 and every heartbeat
-    tick. If the activation has expired, this re-activates with the current sets.
-    Also refreshes .heartbeat.json last_tick_ts — a renewing tick IS the proof
-    the heartbeat is alive (--heartbeat-check keys off this)."""
+    Called by the orchestrator (never a subagent) at Phase 0 and on every
+    wake. If the activation has expired, this re-activates with the current
+    sets. No heartbeat file is written — liveness is the event-loop listener
+    process (event_loop.listening), not a tick timestamp."""
     state = read_state(workspace)
     if not state:
         # no prior activation — activate the default set
@@ -356,7 +355,7 @@ DISPATCH_HOOKS = ("dispatch_gate", "worker_pulse")
 
 def dispatch_linkage(workspace: Path,
                      ttl_minutes: int = DEFAULT_TTL_MINUTES) -> dict:
-    """#461: one call, four lifecycle effects — invoked by
+    """#461: one call, three lifecycle effects — invoked by
     hooks/worker_budget.pre_check AFTER every gate passes (the PreToolUse
     approval point). Reuses the existing primitives only (update_state /
     write_state / renew) — no new activation mechanism, no fourth liveness
@@ -372,8 +371,6 @@ def dispatch_linkage(workspace: Path,
       3. flip phase   — phase=DISPATCH, the state machine's vocabulary for
                         the issue's "IDLE→RUNNING" (workers in flight while
                         the state said IDLE was the 2026-08-18 field report)
-      4. heartbeat    — renew()'s existing side effect: last_tick_ts refresh
-                        (a dispatching orchestrator IS alive)
 
     Cold state (no .hook_state.json — the 2026-08-18 field state, 2/10
     hooks): update_state bootstraps the full tier-"none" set first.
@@ -397,7 +394,7 @@ def dispatch_linkage(workspace: Path,
                               or overrides.get(h) == "off"]
     linked["phase"] = "DISPATCH"
     write_state(workspace, linked)
-    # renew re-reads from disk: stamps the fresh TTL + heartbeat tick
+    # renew re-reads from disk: stamps the fresh TTL
     return renew(workspace, ttl_minutes=ttl_minutes)
 
 
@@ -1268,7 +1265,8 @@ def register_hooks(workspace: Path | None = None,
     pre, added = _ensure(pre, "Agent", "recall_inject.py")
     count += added
     # heartbeat_touch on matcher=Bash — ANY tool activity refreshes
-    # last_tick_ts, decoupling heartbeat liveness from orchestrator cognition.
+    # the statusline snapshot, decoupling cockpit freshness from
+    # orchestrator cognition.
     pre, added = _ensure(pre, "Bash", "heartbeat_touch.py")
     count += added
     # orchestrator_tool_guard (#608): PreToolUse/Bash WARN on analysis
@@ -1467,7 +1465,7 @@ def main() -> int:
                         help="rebuild [active_workers] from the GROUND TRUTH — worker status "
                              "files in every .wt-*/ worktree (last status line == in-progress). Removes "
                              "zombie entries that accumulate when PostToolUse remove_worker never fires "
-                             "(hooks not wired). Call at Phase 0 and every heartbeat tick.")
+                             "(hooks not wired). Call at Phase 0 and on every wake.")
     parser.add_argument("--force", action="store_true",
                         help="generic override flag (kept for operator scripts)")
     args = parser.parse_args()
