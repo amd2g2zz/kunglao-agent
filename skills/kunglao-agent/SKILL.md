@@ -118,12 +118,9 @@ Run in order; any FAIL blocks the next step.
 | Item | Value |
 | --- | --- |
 | Skill location | `<SKILL_DIR>` (`$CLAUDE_SKILL_DIR`, or `skills/kunglao-agent/` parent chain up 2) |
-| Workspace pattern | `<WORKSPACE_ROOT>/samples/<YYYY-MM-DD>/malware-analysis-workspace/` |
 | Pre-installed agents | kunglao-worker (the single rollout-chain executor) + role agents kunglao-redteam / kunglao-settler / kunglao-init-worker / verdict-scorer; playbooks under `references/methods/` |
 | Hook wire-up | Auto-installed by init (HARD acceptance, self-check enforced); manual `hook_activation.py --wire-up` only for repair |
 | Hard prohibition #5 | x64dbg / Frida host-channel FORBIDDEN |
-
-**Phase 0 → `/init`**: never hand-write scaffold commands. `/init` performs scaffold → sample mount → task_spec intake → cold-start discovery → seed claims → activate hooks → enter the loop. Repeated init resumes idempotently from `analysis_state.txt` + `claim-register.yaml` — never rebuild or overwrite existing state.
 
 ## Phase 1 Activate
 
@@ -149,7 +146,7 @@ Before the first dispatch, write the user's task VERBATIM into `<WORKSPACE>/task
 
 1. Fill `deliverables:` / `acceptance:` / `not_done:` / `diff_vs_verbatim:` / `generalization:` + `declared_ts:`; every `not_done` row carries a `constraint_witness` (schema `constraint-witness/1`: exactly one of `check: <command>` or `none: <reason>`).
 2. Pass `goal_operationalization.py <WORKSPACE>/goal-operationalization.yaml` — it refuses an unaudited translation (empty counterexamples, missing diff declaration, unprobed `generalization`, undeclared `not-applicable`, missing timestamp, witnessless `not_done`).
-3. State the oracle behavior: red is information feeding posterior updates; cases stay anchored to captured ground truth; acceptance is machine-judged.
+3. State the oracle behavior statement: red is information feeding posterior updates; cases stay anchored to captured ground truth; acceptance is machine-judged.
 
 The not-done counterexamples are the load-bearing half: concrete "X does not count as done" negatives — for protocol client simulation the fresh-input case IS the master oracle; replay is the verification ladder, never the closure. After `--stamp-dispatch` the file is append-only — the not_done constitution grows, never shrinks or rewords; delivery restates it (`--restatement`); other drift becomes a re-scope record; ambiguity escalates only through ask_for_direction.
 
@@ -170,7 +167,7 @@ The decide face is the turn contract (`event_loop.py <WORKSPACE> decide --sessio
 | 20 | the loop is terminal | stop; converge/deliver |
 | 2 | refusal (not an initialized workspace) | fix entry (init/upgrade), never dispatch |
 
-- **THINK seat**: during a waiting period, `think_seat.py <WORKSPACE>` writes `runs/.think-<ts>.md` — filling its three sections IS that turn's action (EMPTY forbidden); execute `suggested_searches` as the NEXT action.
+- **THINK seat**: during a waiting period, `think_seat.py <WORKSPACE>` writes `runs/.think-<ts>.md` — filling its three sections IS that turn's action (EMPTY forbidden); its `suggested_searches` MUST execute as the NEXT action when present (not searching is a deterministic loss).
 - **Premise expiry**: an env-class blocker unverified >12 turns drops out; a premise contradicting a liveness PASS is SUSPECT → one-shot re-probe, the probe wins.
 - **Teardown**: converge first; the event loop dies with its process.
 
@@ -199,6 +196,7 @@ Act on the decision + exit code — it is a command, not a suggestion:
 | `DISPATCH_VERIFIER` | 2 | dispatch a verifier; no PROVEN without sign-off |
 | `SATURATED` | 3 | 0 free slots (or busy workers on a drained claim face) — poll stuck workers, never idle |
 | `BLOCKED` | 4 | all claims blocked — self-recover, re-check; a stale premise is auto-invalidated by a fresh probe |
+| `THINK` | - | waiting period; the loop face fired the THINK seat — read `runs/.think-<ts>.md`, fill its three sections IN PLACE (EMPTY forbidden), execute `suggested_searches`; structured branching goes through the sequentialthinking chain |
 | `CONVERGED` | 0 | zero open claims/partials, every PQ passes-noted, zero contradictions/discoveries, PROVEN provenance — STOP dispatch; deliver |
 | `CRASHED` | 65 | read the stderr traceback, repair the named file; never dispatch on 65 |
 | `EMPTY_WORKSPACE` | 66 | re-run init intake (`kunglao-init <ws> --resolve <answers.json>`); never read as converged |
@@ -216,11 +214,11 @@ The shape is fixed: a **v1 canonical JSON envelope** opening the dispatch prompt
 
 **Coordinates-first (version-scoped)**: resolve each target to exact coordinates (`node .gitnexus/run.cjs context <symbol>` for code — filePath + startLine/endLine — `rg -n` otherwise), carry `read_targets` + `read_fallback`, and have the worker read them FIRST. Wrong-range content = RELEVANCE failure → `relevance_fallback` (`semantic-decide`). **v1** advisory; **v2** REQUIRES the block (`REJECT readtargets`). Detail: `references/orchestration/dispatch-protocol.md`.
 
-**Fire-and-continue**: launch the worker as a BACKGROUND task and return to the tick loop immediately — NEVER wait inline. Per-turn: convergence check → dispatch top claims (background, ≤3) → re-enter MONITOR (enumerate ALL workers, non-blocking TaskOutput, ping silent ones, TaskStop delivered); completion is discovered ON A LATER TICK. The worker writes its status file FIRST — `hooks/worker_budget_gates.py` counts it from `runs/worker-status-*.md`, and a dispatched-but-unwritten worker is invisible to the ≤3 gate.
+**Dispatch is fire-and-continue**: launch the worker as a BACKGROUND task and return to the tick loop immediately — NEVER wait inline. Per-turn: convergence check → dispatch top claims (background) → re-enter MONITOR (enumerate ALL workers, TaskOutput non-blocking, ping silent ones, TaskStop delivered); completion is discovered ON A LATER TICK. `hooks/worker_budget_gates.py` counts active workers from `runs/worker-status-*.md` (`scan_active_workers`), so a dispatched-but-unwritten worker is invisible to the ≤3 gate — which is why the worker writes its status file FIRST (before any tool use), and why the orchestrator must not fire 4 launches in one turn assuming the gate will catch it.
 
 **Slots are a chosen parameter, never an auto-fill**: per-round concurrency is an EXPLICIT decision, range 1..5 (0 and 6 refuse) — not defaulted; choosing 1 is legal (serial execution when the next dispatch depends on the last result). The count is recorded at the decision row; `scripts/rlvr/action_params.py` enforces the spec, and the standing gates (≤3 in-flight, worker_budget) bind on top.
 
-**Plan-to-execute (intent, not a plan)**: the FIRST dispatch of a claim needs NO pre-existing plan — planning is the worker's first act (`runs/plan-C<NN>.md`, citing `dispatch-anchor:`); a re-dispatch beyond the planning round requires it. `plan_reviser.py --check` exit 3 demands a revision via `--apply` ("no change" still records one). The prompt carries `facts-snapshot:` or it is REJECTED; deviating from the top-ranked claim requires `reasoning:`.
+**Plan-to-execute (intent, not a plan)**: the FIRST dispatch of a claim needs NO pre-existing plan — planning is the worker's first act (`runs/plan-C<NN>.md`, citing `dispatch-anchor:`); a re-dispatch beyond the planning round requires it. When `plan_reviser.py --check` exit 3 (`suggest_revision`) fires, produce a revision via `--apply` ("no change" still records one). The prompt carries `facts-snapshot:` or it is REJECTED; deviating from the top-ranked claim requires `reasoning:`.
 
 **Shelf-miss → online distillation**: `shelf-miss: <token>` (or `runs/distill-trigger.json`) means no viable shelf candidate — a bounded, budget-governed act staging candidates under `runs/distill-candidates/<attempt>/` and landing via `scripts/online_distill.py --land`; the global shelf is NEVER written at runtime. Protocol: `references/contracts/distill-pipeline.md`.
 
@@ -248,7 +246,7 @@ input ready? -> no -> input completeness (path/permission/format)      | yes -> 
 
 Rules: (1) repair AT the failed layer — jumping tools is INVALID (the decompiler XOR family (issue 210) is a lane choice, never a layer-failure fallback); (2) gathered facts gate the next action (`echo '{"python_version": "3.14"}' | python <SKILL_DIR>/scripts/decision_lint.py "pip install idapro"`, exit 1 = BLOCKED); (3) a fallback while the primary is repairable is decision invalidity; (4) reports name the LAYER, never a "dead" verdict.
 
-**Script discipline**: reusable logic references an existing CLI in `scripts/` or is written as a parameterized CLI there — never inline `python -c` or a heredoc in a dispatch prompt; one-off diagnostics may run inline. Checklist → `references/contracts/cli-script-checklist.md`.
+**Script discipline**: reusable logic references an existing CLI in `scripts/` or is written as a parameterized CLI there — never inlined as an inline `python -c` snippet or a heredoc in a dispatch prompt; one-off diagnostics may run inline. Checklist → `references/contracts/cli-script-checklist.md`.
 
 ### The 5 behaviors
 
@@ -270,8 +268,6 @@ Rules: (1) repair AT the failed layer — jumping tools is INVALID (the decompil
 
 **Dispatch policy**: claim-driven (`claim_deps.yaml`); tier-gated (cheap T1 before T3); greedy best-first via `priority_ratio.py` ([0.45·L+0.30·D+0.25·N]/cost). **Value ordering**: the worth ruling lives in `runs/value-weights.yaml` — a user ruling is STRUCTURED there; hand-editing ranking inputs or relaying verdicts via SendMessage is NOT the channel. **Drift check**: `plan_drift_detector.py` each round. **Refutation**: `refutation_propagate.py`. **Feedback inbox**: `feedback.py <WORKSPACE> read` each tick — feedback enters as a `source: user_feedback` claim, no queue jump. **Assumption rewrite**: `notes/` + `supersedes_hypothesis:` + `notes_writer.py --supersede-hyp`. **Tier rules**: `tier_rules.py`.
 
-**Worker self-drive**: "I can't" is not the end — LEARN → TRY → ESCALATE — see `references/_INDEX.md`.
-
 **External memory**: `task_spec.yaml` · `claim-register.yaml` · `claim_deps.yaml` · `analysis_state.txt` · `global_plan.txt` · `progress.txt` (human log only, narrative not machine-ingested as state) · `facts/_INDEX.md` · `blockers/`. Every round is a cold start from these files.
 
 ## Phase 3 Verify
@@ -285,7 +281,11 @@ Rules: (1) repair AT the failed layer — jumping tools is INVALID (the decompil
 
 Static = reproduce + byte-compare; dynamic = re-run + normalized trace diff (`normalize_trace.py`). **Expected-anchor provenance**: `expected` must NOT be computed by the producing script (tautological verification is lint-rejected); PASS requires anchors. **Cross-workflow provenance**: `provenance: cross_workflow` facts MUST pass kunglao-redteam sampling first.
 
-**Tool-use boundary**: never call an analysis tool directly — tools produce evidence; workers gather it, you verify it. Violation: stop, write a fact if evidence was produced, route the rest through `Agent` dispatches. §1a skill-mediated tool use = direct violation (workflow guidance goes in the dispatch description). §1b verifiers must be BLIND; re-dispatches are GAP-ONLY — the redo prompt carries WHERE it diverged, never the verifier's derived answer (`dispatch_context.py --redo-diff`). §1c checkpoint state immediately — dispatch prompts carry `facts-snapshot:`. §1d project must be git; workers in isolated worktrees. §1d.1 skill/repo changes: confirm → commit → modify → merge. §1d.3 re-dispatches ban the dead path explicitly.
+### 1. Tool-use boundary
+
+Never call an analysis tool directly — tools produce evidence; workers gather it, you verify it. Violation: stop, write a fact if evidence was produced, route the rest through `Agent` dispatches. §1a skill-mediated tool use = direct violation (workflow guidance goes in the dispatch description). §1b verifiers must be BLIND; re-dispatches are GAP-ONLY — the redo prompt carries WHERE it diverged, never the verifier's derived answer (`dispatch_context.py --redo-diff`). §1c checkpoint state immediately — dispatch prompts carry `facts-snapshot:`. §1d project must be git; workers in isolated worktrees. §1d.1 skill/repo changes: confirm → commit → modify → merge. §1d.3 re-dispatches ban the dead path explicitly.
+
+Isolation-first: `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` is never enabled (no teammates, no team setup); workers never message each other; SendMessage orchestrator↔worker pings are the sanctioned channel; TaskStop a delivered worker before any further dispatch/verify action.
 
 **Own synthesis notes** (facts combined across workers) MUST pass `<malware-veri-notes>/scripts/verify-note.py` — when the external malware-veri-notes skill is installed (user-level; not shipped here) — or be marked `synthesis: true` + source — no self-stamping.
 
@@ -298,11 +298,8 @@ Static = reproduce + byte-compare; dynamic = re-run + normalized trace diff (`no
 ## Phase 5 Delivery
 
 1. **Closeout**: §6.3 checklist (`references/governance/guardrails.md`) + independent verification (blind_gate sign-off sampling + L1 re-run) + handoff-check PASS before declaring delivery.
-2. **Deliverable-use review** (optional for completion): a fresh foreground `general-purpose` Agent inspects a candidate fact in the deliverable and returns a raw `deliverable-use/1` JSON receipt (fact_id, deliverable, both sha256, a shared excerpt ≥32 chars, `verdict: used|unknown`); the hook seals a positive receipt and `settle_round_credit.py` reconciles the producer's credit. Full protocol: `references/orchestration/delivery-closeout.md`.
-3. **Teardown**: converge first; the event loop dies with its process and leaves no heartbeat credential file behind.
-4. **Receipt**: `scripts/release_receipt.py` + the downstream contract — `references/contracts/downstream-contract.md`.
-
-**System boundary**: In = orchestrator + workers + modules + fact base + state files + verify loop + dual hook + Phase 0. Out = hr-report (downstream), report generation, symbol recovery as an end, CTI re-query.
+2. **Deliverable-use review** (optional for completion): a fresh foreground `general-purpose` Agent inspects a candidate fact in the deliverable and returns a raw `deliverable-use/1` JSON receipt (`fact_id`, `deliverable`, `fact_sha256`, `deliverable_sha256`, a shared excerpt ≥32 chars, `verifier_id`, `verdict: used|unknown`); the hook seals a positive receipt and `settle_round_credit.py` reconciles the producer's credit. Full protocol: `references/orchestration/delivery-closeout.md`.
+3. **Receipt**: `scripts/release_receipt.py` + the downstream contract — `references/contracts/downstream-contract.md`.
 
 ## Observability
 
@@ -315,8 +312,6 @@ The learning layer runs OVER the convergence loop: one pass of `select → assig
 **Disposition** — every rollout ends in exactly one evidence-gated `disposition/1` row (`SOLVED > OUT_OF_SCOPE > CENSORED_ENV > ATTEMPTED_EXHAUSTED > INFRA > FAILED > SURRENDER`, first match wins), written to `runs/disposition/<episode>.json` and announced by `disposition_recorded`; consumers read that row, never a second classifier; a refusal without a corroborated wall is `SURRENDER`, never `CENSORED_ENV`.
 
 **Ledgers (loop-owned, never hand-edited)**: `runs/experience.jsonl` — consolidated experience/settlement-credit truth (the loop bootstraps it; init does not seed it); `runs/.chain-decisions/` — pending chain decisions; `runs/chain-plan/<decision-id>.yaml` — authored plans. The upgrade purge carves out `experiments/**` (local-only).
-
-**What learns**: the (situation-signature × arm) Beta posteriors and the task posteriors, γ-folded over the consolidated ledger.
 
 ## Failure Routing
 

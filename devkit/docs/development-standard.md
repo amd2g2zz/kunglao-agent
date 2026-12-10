@@ -126,6 +126,9 @@ RED 证据放**交接物**（红测输出 + 转绿输出），不靠 commit 顺�
 验证证据：跑过的命令 + 输出摘要（含 RED → GREEN）
 未跑的强制检查与原因（如 detect_changes 无索引 → 记录的替代路径；禁止静默跳过）
 未完成 / 已知缺陷 / 悬置决策（各带落点）
+决策披露：'## Decisions beyond the spec' 节 — each entry names the discretionary choice
+(ordering / threshold / priority / policy constant) and its sanction (owner ruling /
+issue clause), or 'none — <reason>'; checked by devkit/decision_disclosure.py at acceptance
 下一段的 spec 引用与边界
 历次申诉与裁决
 ```

@@ -3,7 +3,7 @@ purpose: Machine-readable index of references/ for the recall engine. files[] pi
   sha256 per file; symptom_map routes worker failure symptoms (F-row ids) to reference
   files. Generated from the F-row tables in references/failure-modes-{lifecycle,monitoring,state}.md.
 files:
-  references/_INDEX.md: f148ccfa73941decdce4e9efd89130464a9febeaafec13a34c9fc3e0753404e4
+  references/_INDEX.md: b5dd9edb534fa860b83941cbdec087ffaab5df85c7858b3f891f18df9888200f
   references/_index-android.md: 4bf60c34cdb8d0302f6bd16efb45bb22e7b29138a9c49acef34d473b01714af1
   references/_index-anti-analysis.md: 939aec08b408d6af4469847604ebe595ba59269ca2645b6551d358881247fccd
   references/_index-dynamic.md: f116cbab64c9017fc86b61980b0c7928684db7322acc84bccb2a8948f08cabab
@@ -53,7 +53,6 @@ files:
   references/orchestration/failure-modes/failure-modes.md: 9e7436cb6e610057ec758037672f2f813244de80620a7cff539672de896b6eab
   references/orchestration/malware-phase-routing.md: d2ca5a7f18c604e34c4136d6c30c7734ea9e7822ff5abab352d8b4f9715e525c
   references/orchestration/method-constraints.md: 9482e8bbf9a1a1e8ef245866d668d16b64dfde1c95bbd2dcf44d31381965c8f0
-  references/orchestration/monitor-removal-matrix.md: fbec44ae259a57b78a12d228f13e7a423a2fc07d131f46d4b72fec0b5828ff29
   references/orchestration/operational-mechanics.md: 4097fbcd9216d175e2c970bf388d377c27a21275081d18b64aaa651c8c165af7
   references/orchestration/rl-learning-system.md: 57d77a8ba03862bda88c8a3f540d631d95072a7c36d99c2b1b93951a3dde6ea0
   references/orchestration/skill-lifecycle.md: 44551fe30c982329f94abb0434aa5a9d74dba7e8b5a67f2421300cd6db506053

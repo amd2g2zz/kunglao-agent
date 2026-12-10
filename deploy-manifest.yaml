@@ -1751,11 +1751,11 @@ files:
   - src: references/_INDEX.md
     dest: .claude/references/_INDEX.md
     kind: asset
-    sha256: f148ccfa73941decdce4e9efd89130464a9febeaafec13a34c9fc3e0753404e4
+    sha256: b5dd9edb534fa860b83941cbdec087ffaab5df85c7858b3f891f18df9888200f
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: 7beb5fd0711276edca2ee1ad2b7da83e594c40195f06fb9ab8d17ff7c7abffff
+    sha256: 11510d2d5adf4b81b7ed5d1843859d3f9d88ac1bb0d2a90debdcae570f1afd76
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
@@ -1956,10 +1956,6 @@ files:
     dest: .claude/references/orchestration/method-constraints.md
     kind: asset
     sha256: 9482e8bbf9a1a1e8ef245866d668d16b64dfde1c95bbd2dcf44d31381965c8f0
-  - src: references/orchestration/monitor-removal-matrix.md
-    dest: .claude/references/orchestration/monitor-removal-matrix.md
-    kind: asset
-    sha256: fbec44ae259a57b78a12d228f13e7a423a2fc07d131f46d4b72fec0b5828ff29
   - src: references/orchestration/operational-mechanics.md
     dest: .claude/references/orchestration/operational-mechanics.md
     kind: asset
@@ -2699,7 +2695,7 @@ files:
   - src: skills/kunglao-agent/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/SKILL.md
     kind: asset
-    sha256: 65a18e7d68671b8f68cebb4534dea7dff4fd8571e68b8627107ccc07a0299908
+    sha256: d04257fba1fe1245edd4b75b795335d5ac4037341f55124f250b7d4c76056f3e
   - src: skills/kunglao-agent/rules/kunglao-convergence-loop.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/rules/kunglao-convergence-loop.md
     kind: asset
