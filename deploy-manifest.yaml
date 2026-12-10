@@ -135,7 +135,7 @@ files:
   - src: agents/kunglao-worker.md
     dest: .claude/agents/kunglao-worker.md
     kind: agent
-    sha256: dcc1a31fc46cd81f4bbec1ff1cb8be7e0974aad55a20827b9cde34940b71bcd0
+    sha256: 0476ca2cc188db9e9a40332b1ab4ab492e92388203cf921281e83915d2bee2bc
   - src: agents/verdict-scorer.md
     dest: .claude/agents/verdict-scorer.md
     kind: agent
@@ -799,7 +799,7 @@ files:
   - src: scripts/lint_facts.py
     dest: .claude/scripts/lint_facts.py
     kind: scaffold
-    sha256: efc739a042a981a9816183eb160bc985f6df296d9f27ea5e05d69dc8a8c969e8
+    sha256: 776c5c1326a972df689a908c406e2dbf17a5ef08f31043751c26d7a9bb5d3663
   - src: scripts/lint_protocol.py
     dest: .claude/scripts/lint_protocol.py
     kind: scaffold
@@ -1755,7 +1755,7 @@ files:
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: faf84df042ed144fde89d231c63ac4de5111949337831d378c855eb8fc9f1ef0
+    sha256: c67e8b2fcab909838163b81bf89db57ccbd0b3f663ce2a96bd146341d2e43ef8
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
@@ -2251,11 +2251,11 @@ files:
   - src: references/schemas/schema.md
     dest: .claude/references/schemas/schema.md
     kind: asset
-    sha256: 6de2410a46b805a46296ee0b78b55bb80d57a3132c3c2a3a69dd9b666724c61c
+    sha256: ac6af0bb5af1d89caf55b9806b0c974287f34b1f31021d63a2c8ccedea0afb1a
   - src: references/schemas/state-mapping.md
     dest: .claude/references/schemas/state-mapping.md
     kind: asset
-    sha256: 2db6a3cff3cacc186039d678425add667d1fc1b8474ff5fc17b4340e2fa030db
+    sha256: a79ff820a6607f0b018db6cdce1cd799cf38f883d0cc1dd8695e37a1d90c9cf7
   - src: templates/CLAUDE.md.base.tmpl
     dest: .claude/templates/CLAUDE.md.base.tmpl
     kind: asset
@@ -2267,7 +2267,7 @@ files:
   - src: templates/fact-frontmatter.md
     dest: .claude/templates/fact-frontmatter.md
     kind: asset
-    sha256: 538ff79ecbb4386924f2c931d9b7ac45becbe74c0bca202e16b09733386d2a59
+    sha256: d23321e96c6c565fe49ff3ff1d8de0369536a2ba8e88e785f348f96bb99076b6
   - src: templates/frida/README.md
     dest: .claude/templates/frida/README.md
     kind: asset
