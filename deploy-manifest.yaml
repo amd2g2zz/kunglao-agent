@@ -135,7 +135,7 @@ files:
   - src: agents/kunglao-worker.md
     dest: .claude/agents/kunglao-worker.md
     kind: agent
-    sha256: dbe1fb0a45a620d71053c88a7bbd39e8fe5b55e186fd79ca8bae49aec5b40b3e
+    sha256: 0476ca2cc188db9e9a40332b1ab4ab492e92388203cf921281e83915d2bee2bc
   - src: agents/verdict-scorer.md
     dest: .claude/agents/verdict-scorer.md
     kind: agent
