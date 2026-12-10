@@ -1,0 +1,278 @@
+{
+  "files": {
+    "hooks/dispatch_gate.py": {
+      "matches": {
+        "backcompat": 1
+      },
+      "total": 1
+    },
+    "hooks/lib_kunglao.py": {
+      "matches": {
+        "compat_shim": 1
+      },
+      "total": 1
+    },
+    "hooks/session_start.py": {
+      "matches": {
+        "old_fallback": 1
+      },
+      "total": 1
+    },
+    "hooks/write_guard.py": {
+      "matches": {
+        "backcompat": 1
+      },
+      "total": 1
+    },
+    "scripts/blind_gate.py": {
+      "matches": {
+        "backcompat": 1
+      },
+      "total": 1
+    },
+    "scripts/blocker_lint.py": {
+      "matches": {
+        "backcompat": 2
+      },
+      "total": 2
+    },
+    "scripts/case_bank.py": {
+      "matches": {
+        "backcompat": 2
+      },
+      "total": 2
+    },
+    "scripts/claims_store.py": {
+      "matches": {
+        "backcompat": 2
+      },
+      "total": 2
+    },
+    "scripts/claudemd_frame.py": {
+      "matches": {
+        "legacy_branch": 1
+      },
+      "total": 1
+    },
+    "scripts/completion_gate.py": {
+      "matches": {
+        "legacy_branch": 1
+      },
+      "total": 1
+    },
+    "scripts/consolidate_ledgers.py": {
+      "matches": {
+        "legacy_identifier": 3
+      },
+      "total": 3
+    },
+    "scripts/convergence_check.py": {
+      "matches": {
+        "backcompat": 1
+      },
+      "total": 1
+    },
+    "scripts/dead_letter.py": {
+      "matches": {
+        "legacy_identifier": 2
+      },
+      "total": 2
+    },
+    "scripts/difficulty_thresholds.py": {
+      "matches": {
+        "legacy_identifier": 1
+      },
+      "total": 1
+    },
+    "scripts/dispatch_context.py": {
+      "matches": {
+        "backcompat": 1
+      },
+      "total": 1
+    },
+    "scripts/e2e/llm_faces.py": {
+      "matches": {
+        "legacy_identifier": 3
+      },
+      "total": 3
+    },
+    "scripts/env_check.py": {
+      "matches": {
+        "old_path_marker": 1
+      },
+      "total": 1
+    },
+    "scripts/env_manifest.py": {
+      "matches": {
+        "backcompat": 2,
+        "legacy_identifier": 5
+      },
+      "total": 7
+    },
+    "scripts/eval_chain_render.py": {
+      "matches": {
+        "legacy_identifier": 34
+      },
+      "total": 34
+    },
+    "scripts/eval_chain_targets.py": {
+      "matches": {
+        "legacy_identifier": 9
+      },
+      "total": 9
+    },
+    "scripts/eval_misdirection.py": {
+      "matches": {
+        "legacy_identifier": 5
+      },
+      "total": 5
+    },
+    "scripts/goal_operationalization.py": {
+      "matches": {
+        "backcompat": 1
+      },
+      "total": 1
+    },
+    "scripts/init_state.py": {
+      "matches": {
+        "legacy_branch": 2
+      },
+      "total": 2
+    },
+    "scripts/intake_promise.py": {
+      "matches": {
+        "old_fallback": 1
+      },
+      "total": 1
+    },
+    "scripts/kunglao-init.py": {
+      "matches": {
+        "legacy_branch": 1,
+        "legacy_identifier": 1,
+        "old_fallback": 1
+      },
+      "total": 3
+    },
+    "scripts/kunglao_log.py": {
+      "matches": {
+        "legacy_identifier": 7
+      },
+      "total": 7
+    },
+    "scripts/lane_spec.py": {
+      "matches": {
+        "old_fallback": 1
+      },
+      "total": 1
+    },
+    "scripts/mcp_probe.py": {
+      "matches": {
+        "backcompat": 1
+      },
+      "total": 1
+    },
+    "scripts/mechanism_scheduler.py": {
+      "matches": {
+        "legacy_identifier": 1
+      },
+      "total": 1
+    },
+    "scripts/migrate_facts.py": {
+      "matches": {
+        "legacy_identifier": 3
+      },
+      "total": 3
+    },
+    "scripts/posteriors_case.py": {
+      "matches": {
+        "backcompat": 2
+      },
+      "total": 2
+    },
+    "scripts/premise_gate.py": {
+      "matches": {
+        "backcompat": 1
+      },
+      "total": 1
+    },
+    "scripts/rl_digest.py": {
+      "matches": {
+        "old_path_marker": 1
+      },
+      "total": 1
+    },
+    "scripts/rlvr/consolidated_ledger.py": {
+      "matches": {
+        "legacy_branch": 1,
+        "legacy_identifier": 13
+      },
+      "total": 14
+    },
+    "scripts/rlvr/disposition.py": {
+      "matches": {
+        "legacy_identifier": 2
+      },
+      "total": 2
+    },
+    "scripts/rlvr/incremental_reward.py": {
+      "matches": {
+        "legacy_branch": 1
+      },
+      "total": 1
+    },
+    "scripts/rlvr/learning_seal.py": {
+      "matches": {
+        "backcompat": 1
+      },
+      "total": 1
+    },
+    "scripts/rlvr/priors.py": {
+      "matches": {
+        "backcompat": 1
+      },
+      "total": 1
+    },
+    "scripts/rlvr/scalar.py": {
+      "matches": {
+        "backcompat": 1,
+        "legacy_branch": 1
+      },
+      "total": 2
+    },
+    "scripts/rlvr/strategy_store.py": {
+      "matches": {
+        "legacy_identifier": 2
+      },
+      "total": 2
+    },
+    "scripts/rollup.py": {
+      "matches": {
+        "legacy_branch": 2
+      },
+      "total": 2
+    },
+    "scripts/runtime_switches.py": {
+      "matches": {
+        "old_path_marker": 1
+      },
+      "total": 1
+    },
+    "scripts/statusline_snapshot.py": {
+      "matches": {
+        "backcompat": 3
+      },
+      "total": 3
+    }
+  },
+  "patterns": [
+    "backcompat",
+    "legacy_identifier",
+    "legacy_branch",
+    "deprecated_since",
+    "old_fallback",
+    "old_path_marker",
+    "compat_shim"
+  ],
+  "policy": "shrink-only ratchet: a file above its recorded count fails; new files start at zero; re-record deliberately after burn-down",
+  "schema": "compat-residue/1"
+}
