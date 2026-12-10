@@ -73,7 +73,14 @@ verify. Exit contract (never proceed on failure):
 - `rc=6` + stderr `event loop UNARMED — monitoring is not verifiably
   alive` — the loop-armed acceptance failed (no live listener, or no
   refs left to act on). Direct to `/kunglao-agent:resume`; do not
-  hand-wave a dispatch through.
+  hand-wave a dispatch through. A freshly confirmed workspace whose
+  `task_spec.primary_questions` have no answering claims reads
+  refs-empty BY DESIGN: mint them with the sanctioned writer —
+  `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/pq_claims.py
+  <workspace> mint-pq` (see the "Claim creation (PQ seeding)" face in the
+  kunglao-agent skill) — never by hand-editing `claim-register.yaml`
+  (the single-writer guard refuses hand-typed YAML and direct Bash
+  writes, and `ws_yaml.py` is scalar-only).
 - `rc=7` + stderr `analysis entry refused - oracle anchors missing ...` —
   the required intake answers are not in `task_spec.yaml`
   (`goal_verbatim` / `success_criterion` / `verification_method`, the
@@ -109,7 +116,14 @@ positional argument, so there is no separate partial-argument flow.
 2. **Read the operative contract** — load the full orchestration contract
    from `skills/kunglao-agent/SKILL.md` (Phases 1-5: activate → dispatch →
    verify → completion transaction → delivery) and follow it exactly.
-3. **Convergence loop** — each turn is ONE MDP step from the event loop
+3. **PQ claim seeding** — after intake confirm, mint the questions'
+   answering claims with the sanctioned writer:
+   `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/pq_claims.py
+   <workspace> mint-pq` — one OPEN claim per unanswered
+   `primary_questions` entry, `answers_question` validated against the PQ
+   set, idempotent; the loop's decide face re-seeds automatically. Never
+   hand-edit `claim-register.yaml`.
+4. **Convergence loop** — each turn is ONE MDP step from the event loop
    (`skills/kunglao-agent/SKILL.md` §1.4 Turn binding): an event arrives →
    the policy step samples the action → execute. Read the recorded
    `chain_decision` row (`runs/logs/kunglao-*.jsonl`, action
@@ -121,7 +135,7 @@ positional argument, so there is no separate partial-argument flow.
    `facts-snapshot:` marker; it counts toward the ≤3 cap and needs a
    no-open-step window) before the worker dispatch; run
    `scripts/convergence_health.py` every 3rd turn.
-4. **Delivery** — the loop exits 0 on CONVERGED and builds the report from
+5. **Delivery** — the loop exits 0 on CONVERGED and builds the report from
    `claim-register.yaml` + `facts/` + `evidence/_index.json`.
 
 ## Learned-skill lifecycle
