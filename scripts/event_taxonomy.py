@@ -310,6 +310,7 @@ EMIT_ACTIONS = [
     "policy_action",  # the event-loop face's one-ledger-row-per-turn action record (actor=event_loop)
     "policy_state_projected",  # #769 the round close projected runs/policy-state.json (scripts/policy_state; the statusline policy face's producer row)
     "posterior_update",  # #157 record_posteriors per-verdict Bernoulli delta (alpha/beta before->after + report-hash trigger) — belief evolution as an event stream
+    "pq_claims_minted",  # the event-loop decide face seeded the unanswered task_spec primary questions (claims born OPEN with their answers_question link)
     "pq_posterior_update",  # record_pq_updates per-event PQ-categorical delta (signed delta_h_bits + h_standing_bits + applied/skipped status) — ΔH goes live
     "priority_deviation",
     "probe_infra_dead",  # issue 303 D2 dead-instrument routing: a probe that cannot prove liveness produced NO evidence — infra repair item, never a business observation

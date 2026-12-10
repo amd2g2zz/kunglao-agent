@@ -1609,6 +1609,8 @@ def _decision_step(ws: Path | str, state: LoopState, policy: ThompsonPolicy,
     otherwise (in-chain work). Returns the loop exit reason, or None to
     continue."""
     import kunglao_log
+    import pq_claims  # noqa: PLC0415 — lazy seam: PQ claims before ref judge
+    if pq_claims.seed_from_task_spec(Path(ws)): state.dispatchable = refs(ws)["claims"]
     if terminal("wait", state):
         reason = "terminal" if not state.refs_empty() else "refs-empty"
         kunglao_log.emit(ws, actor="event_loop", action="converge",

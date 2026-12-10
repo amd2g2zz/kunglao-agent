@@ -461,7 +461,7 @@ One workspace per engagement — scaffolded by init; hooks are wired at workspac
 <workspace>/
 ├── bins/<sha256>        # the sample (gitignored)
 ├── task_spec.yaml       # goal / verification logic / constraints
-├── claim-register.yaml  # claims C-NN with status (semantic writes owned by scripts/claims_store.py, #800)
+├── claim-register.yaml  # claims C-NN with status (writes: claim creation/PQ seeding via `pq_claims.py <ws> mint-pq`, status transitions via scripts/claims_store.py, scalar field edits via `ws_yaml.py set`)
 ├── facts/               # byte-anchored facts F-NNN.md + _INDEX.md
 ├── evidence/            # raw artifacts + _index.json (path + sha256)
 ├── runs/                # ledgers, worker status, the event-loop listener registry
