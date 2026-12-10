@@ -319,7 +319,7 @@ files:
   - src: scripts/consolidate_ledgers.py
     dest: .claude/scripts/consolidate_ledgers.py
     kind: scaffold
-    sha256: cdb1e1aa9f05b07062e3f39d4db036f447bf6feef7d9fc9b2d5b15486605842c
+    sha256: 3d753279a8a10f634f258a9ace59ed859b7976c259ff534c6ac9915c92d4d4bd
   - src: scripts/content_hash.py
     dest: .claude/scripts/content_hash.py
     kind: scaffold
@@ -1371,7 +1371,7 @@ files:
   - src: scripts/rlvr/consolidated_ledger.py
     dest: .claude/scripts/rlvr/consolidated_ledger.py
     kind: scaffold
-    sha256: 31d1b7e7a60a024dd85bd26f6c85a4ff72cd5fcbeeea87204c44fd5eae80208e
+    sha256: 18902543f2ee553f85875ad012ba8187611325f66026d4ae921ab8cab1d60f44
   - src: scripts/rlvr/constants_ref.py
     dest: .claude/scripts/rlvr/constants_ref.py
     kind: scaffold
@@ -1383,7 +1383,7 @@ files:
   - src: scripts/rlvr/crystallize.py
     dest: .claude/scripts/rlvr/crystallize.py
     kind: scaffold
-    sha256: 3d66304ab982ba820f7fdec06dd1985bffdfe4269e7dae98a9844013bce37c8b
+    sha256: 5436a4d39ea8cbf185a5b9deaae09fdf02d1d3a8f43f254e78f51723bf00210f
   - src: scripts/rlvr/dashboard.py
     dest: .claude/scripts/rlvr/dashboard.py
     kind: scaffold

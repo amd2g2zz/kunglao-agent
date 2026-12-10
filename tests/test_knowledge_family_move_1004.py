@@ -843,7 +843,8 @@ class TestRevokeScoping:
         # CREDIT rows survive — the credit series is outside revoke's
         # reach, and nothing foreign was ever touched
         for ws in (ws_a, ws_b):
-            rows = _family_rows(ws)
+            rows = [r for r in _family_rows(ws)
+                    if r.get("schema") != cl.REVOCATION_SCHEMA]
             rest = [r for r in rows if str(r.get("claim") or "") == "C-1"]
             assert len(rest) == 1
             assert rest[0].get("credit_kind") == "step"
@@ -896,7 +897,8 @@ class TestRevokeScoping:
         assert events == ["enter", "inside", "exit"], (
             "the revocation rewrites must run inside the consolidated "
             "family lock")
-        rows = _family_rows(ws)
+        rows = [r for r in _family_rows(ws)
+                if r.get("schema") != cl.REVOCATION_SCHEMA]
         kept = sorted(r.get("claim") or "" for r in rows
                       if str(r.get("claim") or "").startswith("C-keep"))
         assert kept == [f"C-keep-{i}" for i in range(4)]

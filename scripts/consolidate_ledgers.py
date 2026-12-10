@@ -19,9 +19,13 @@ the family's consolidated file (values preserved; a missing stamp added
 only where a single schema is registered), VERIFIES the row counts and
 native stamps, then DELETES the source file and its ledger lock. No
 ``runs/archive`` is ever created. Idempotent: re-running appends nothing
-already copied; a retired rel reads ``absent``. The migration SOURCE
-LIST below is this CLI's own registry (the in-core compat registry was
-deleted by R3); it is the only sanctioned naming site for a legacy rel.
+already copied; a retired rel reads ``absent``. A knowledge-family row
+the revocation face already recorded as revoked (a ``revocation/1``
+tombstone in the family file) is DROPPED against that record instead of
+being appended back as live; the report carries the count. The
+migration SOURCE LIST below is this CLI's own registry (the in-core
+compat registry was deleted by R3); it is the only sanctioned naming
+site for a legacy rel.
 
 Exit: 0 ok; 2 bad args (a destructive retire needs --retire-legacy);
 3 a rel ended partial/unverified (append refusal or a failed
@@ -91,8 +95,11 @@ def _print_migration(report: dict) -> int:
     refused = 0
     for family, fam in report.items():
         for rel, entry in fam.items():
-            print(f"[{family}] {rel}: {entry['status']} "
-                  f"(rows={entry['rows']} appended={entry['appended']})")
+            line = (f"[{family}] {rel}: {entry['status']} "
+                    f"(rows={entry['rows']} appended={entry['appended']}")
+            if entry.get("dropped"):
+                line += f" dropped={entry['dropped']}"
+            print(line + ")")
             if entry["status"] in ("partial", "unverified"):
                 refused += 1
     return refused

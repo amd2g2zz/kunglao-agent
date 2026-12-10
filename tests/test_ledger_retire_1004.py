@@ -393,7 +393,11 @@ def test_revoke_never_rewrites_a_legacy_rel(tmp_path, monkeypatch):
 
     assert out == {"negatives_removed": 0, "broadcasts_removed": 0}
     assert src.read_bytes() == before
-    assert cl.read(ws, "knowledge") == []
+    # the revoke records its tombstone family-only; the pre-move row is
+    # neither read nor rewritten by the revoke face
+    derived = [r for r in cl.read(ws, "knowledge")
+               if str(r.get("schema") or "") != cl.REVOCATION_SCHEMA]
+    assert derived == []
 
 
 # ------------------------------------------------------------- 9. the CLI
