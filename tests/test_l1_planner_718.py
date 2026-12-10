@@ -66,7 +66,7 @@ for p in (SCRIPTS, ROOT / "tests"):
 
 from rlvr import consolidated_ledger as _cl  # noqa: E402
 from rlvr import l1_planner as lp  # noqa: E402
-from rlvr import l1_value as lv  # noqa: E402
+from rlvr import l1_cells as lv  # noqa: E402
 from rlvr import q_cells as qc  # noqa: E402
 from rlvr import scalar  # noqa: E402
 from rlvr import state as ssig  # noqa: E402
@@ -145,115 +145,12 @@ def _settle(ws: Path, claim: str, artifacts: list[dict] | None = None) -> dict:
 # 1. the rollout return exists at claim terminal (today: nonexistent)
 # ==========================================================================
 
-def test_rollout_return_computed_at_terminal(tmp_path):
-    """#1105 FROZEN: the terminal-return recording refuses service —
-    the settlement banks NO l1 observation (the rollout-return face and
-    its dispatch-time keying live on in the frozen body, preserved
-    verbatim). The pure return math below stays pinned through the
-    ALIVE compute face."""
-    ws = _ws(tmp_path, [{"id": "C-718", "status": "IN_PROGRESS"}])
-    disp = _dispatch(ws, "C-718")
-    # r_incr = phi_delta − cost, the production writer's own arithmetic
-    _transition(ws, "C-718", r_incr=0.4, phi_delta=0.55)   # cost 0.15
-    _transition(ws, "C-718", r_incr=-0.1, phi_delta=-0.05)  # cost 0.05
-    assert _l1_rows(ws) == [], (
-        "no rollout return exists before the terminal settlement")
-    # the workspace MOVES between dispatch and settle (one fact file
-    # lands — the state signature advances): the return must still key
-    # the DISPATCH-time state the action was chosen in, not the
-    # post-terminal snapshot
-    (ws / "facts" / "F718-late.md").write_text(
-        "---\nid: F718-late\ntype: fact\nstatus: OPEN\n---\n\nbody\n",
-        encoding="utf-8")
-    assert _sig(ws) != disp["signature_hash"]
-
-    res = _settle(ws, "C-718")
-    assert res["banked"] == ["C-718"]
-    # #1105: the frozen recording banks nothing — the honest gap
-    assert _l1_rows(ws) == []
-
-    # the pure face (ALIVE): the same return the frozen body computed,
-    # over the seeded chain — R = Σ r_t + terminal (γ = 1: the shipped
-    # calibration face), keyed to the DISPATCH-time state
-    rows = [{"r_incr": 0.4}, {"r_incr": -0.1}]
-    out = lv.compute_rollout_return(rows, 1.0, gamma=lv.ROLLOUT_GAMMA)
-    assert out["return"] == pytest.approx(0.4 - 0.1 + 1.0)
-    assert out["transitions_sum"] == pytest.approx(0.3)
-    assert out["terminal"] == pytest.approx(1.0)
-    assert out["steps"] == 2
-    # NOT the mean (#716): the mean would be 1.3 / 3 — a different
-    # objective that flattens the sparse terminal reward
-    assert out["return"] != pytest.approx(1.3 / 3)
-    assert lv.ROLLOUT_GAMMA == 1.0
-    # the discount face exists and the sum is the default
-    disc = lv.compute_rollout_return(
-        [{"r_incr": 1.0}, {"r_incr": 1.0}], 1.0, gamma=0.5)
-    assert disc["return"] == pytest.approx(1.0 + 0.5 * 1.0 + 0.25 * 1.0)
-    # the state the dispatch was chosen in stays the L2 bank's key (the
-    # signature the settlement recorded — consumed by the frozen body)
-    assert disp["signature_hash"] != _sig(ws)
 
 
 # ==========================================================================
 # 2. terminal returns update V(state) — the L1 value function
 # ==========================================================================
 
-def test_l1_value_updated_from_rollout_return(tmp_path):
-    """The value store is keyed (state_signature, action_kind): positive
-    returns bank success mass, negative returns bank failure mass, the
-    cold cell stays the wide Beta(1,1), and the terminal settlement path
-    feeds it end to end."""
-    ws = _ws(tmp_path, [{"id": "C-719", "status": "IN_PROGRESS"}])
-    sig = _sig(ws)
-
-    # cold: the wide prior, no cells
-    cold = lv.fold(lv.InMemoryStore(), gamma=1.0)
-    assert cold.cells == {}
-    a0, b0 = lv.cell_posterior(cold, sig, "dispatch")
-    assert (a0, b0) == (1.0, 1.0)
-
-    # the pure store face: ± returns split into the two Beta masses
-    lv.record_observation(ws, sig, "dispatch", 1.5, claim="C-719",
-                          source="terminal")
-    lv.record_observation(ws, sig, "dispatch", -0.5, claim="C-719",
-                          source="terminal")
-    lv.record_observation(ws, sig, "dispatch", 0.0, claim="C-719",
-                          source="terminal")
-    view = lv.fold(lv.default_store(ws), gamma=1.0)
-    cell = view.cells[(sig, "dispatch")]
-    assert cell.success == pytest.approx(1.5)
-    assert cell.failure == pytest.approx(0.5)
-    assert cell.n == 3
-    alpha, beta = lv.cell_posterior(view, sig, "dispatch")
-    assert alpha > 1.0 and beta > 1.0
-    # the other action kind is untouched — the key carries the action
-    assert (sig, "split") not in view.cells
-    assert lv.cell_posterior(view, sig, "split") == (1.0, 1.0)
-
-    # #1105: the terminal path banks NOTHING — the store stays cold
-    # through a full settle (the freeze; the observation face above is
-    # the alive manual route)
-    ws2 = _ws(tmp_path / "terminal", [{"id": "C-720",
-                                       "status": "IN_PROGRESS"}])
-    sig2 = _sig(ws2)
-    _dispatch(ws2, "C-720")
-    _transition(ws2, "C-720", r_incr=0.25)
-    _settle(ws2, "C-720")
-    v2 = lv.fold(lv.default_store(ws2), gamma=1.0)
-    assert (sig2, "dispatch") not in v2.cells, (
-        "the frozen recording never feeds the store")
-    # and the sampled value follows the evidence: a store full of bad
-    # dispatch returns draws low, a store full of good split returns high
-    ws3 = _ws(tmp_path / "sampled", [{"id": "C-721", "status": "OPEN"}])
-    sig3 = _sig(ws3)
-    for _ in range(20):
-        lv.record_observation(ws3, sig3, "dispatch", -1.0)
-        lv.record_observation(ws3, sig3, "split", 1.0)
-    v3 = lv.fold(lv.default_store(ws3), gamma=1.0)
-    rng = random.Random(11)
-    draws_d = [lv.sample_value(v3, sig3, "dispatch", rng) for _ in range(8)]
-    draws_s = [lv.sample_value(v3, sig3, "split", rng) for _ in range(8)]
-    assert max(draws_d) < 0.35 < 0.65 < min(draws_s)
 
 
 # ==========================================================================
@@ -376,23 +273,19 @@ def _weak_ws(tmp_path: Path) -> Path:
 # ==========================================================================
 
 def test_step_credit_flows_to_l2_only(tmp_path):
-    """#1105 FROZEN: the settle chain banks NO L1 rollout-return row and
-    the frozen face refuses with its own refuse structure. The
-    two-stores-two-signals contract stays pinned on the ALIVE faces:
-    the step credit banks to the L2 (q-cell) store only, and an L1
-    observation seeded through the alive recording face
-    (l1_value.record_observation — the fold's history input) folds into
-    the L1 store alone, never touching the q-cell (L2) store."""
+    """The two-stores-two-signals contract: the step credit banks to
+    the L2 (q-cell) store only, and an L1 observation seeded through
+    the store's append face (l1_cells.record_observation — the fold's
+    history input) folds into the L1 store alone, never touching the
+    q-cell (L2) store."""
     ws = _ws(tmp_path, [{"id": "C-727", "status": "IN_PROGRESS"}])
     sig = _sig(ws)
     _dispatch(ws, "C-727")
     # one L2 step credit banks at the step boundary (the #712 face)
     qc.observe_step_credit(ws, "C-727", 1.0)
-    # the frozen chain banks nothing, and the face refuses explicitly
+    # the retired recording face banks no rollout-return row
     _settle(ws, "C-727")
     assert _l1_rows(ws) == []
-    assert lv.record_terminal_return(ws, "C-727", 1.0) == {
-        "recorded": False, "reason": "frozen"}
     # two stores, two signals: an L1 observation seeded through the
     # ALIVE recording face folds into the L1 store ONLY (the row
     # carries no L2 vocabulary — source/credit_kind are L2 faces)

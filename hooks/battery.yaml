@@ -286,7 +286,7 @@ entries:
   # ================= closure battery (hooks/round_closure._kernel_faces)
   - name: settle
     battery: closure
-    entry: rlvr.step_grain:settle_step
+    entry: rlvr.step_settle:settle_step
     trigger: {type: event, gate: always}
     cost_class: cheap
     telemetry_word: file:runs/experience.jsonl

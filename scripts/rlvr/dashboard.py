@@ -58,7 +58,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     # direct-path execution (python scripts/rlvr/dashboard.py): the
     # package parent (scripts/) is NOT on sys.path — insert it BEFORE
-    # the sibling imports (the l1_value precedent).
+    # the sibling imports (the l1_cells precedent).
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rlvr import consolidated_ledger, dispatch_reject, key_freeze  # noqa: E402

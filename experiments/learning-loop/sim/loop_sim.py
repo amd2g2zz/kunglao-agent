@@ -13,23 +13,23 @@ workers:
     steps (real step/1 records, validated) -> rolling step settlement
     (real step_reward) -> planted-failure deviation window (real
     segment_view) -> timeout triage (real classify_timeout) ->
-    terminal settle (the #1105-frozen orchestrator refuses; the sim lands via
-    the chain's non-frozen faces) -> family-memory stamp ->
+    terminal settle (the production orchestrator is frozen; the sim lands
+    through the live settlement faces) -> family-memory stamp ->
     retire / inflow -> next lap.
 
 THIN BY CONTRACT: every learning decision rides a REAL face —
 step_record (validate_step / segment_view / backward_plan / tree_view),
 reward_signal.step_reward / episode_reward, timeout_triage
-.classify_timeout, episode_settle (the landing faces below the #1105-frozen
-    settle_mission / derived_views),
+.classify_timeout, the live settlement faces (reward /
+disposition_producer / disposition_reward / episode_schema),
 pool_indexer.value_table, pool_scheduler (task_value / pick_next /
 reprice_scope / retire_reasons / inflow_from_failure /
 order_task_dirs), and ledger.record. This module owns only the mock
 worker's choices (which tool, how many tokens, which conclusion) —
-every mission's cost booking is the settle line's OWN honest
-arithmetic: episode_settle's per-mission spend window (_spend_window,
-the P7c fix) books each episode the cost events SINCE the previous
-settle mark, and stamps the A1 reward from that block. The mock's one
+every mission's cost booking is the sim landing's OWN honest
+arithmetic: the per-mission spend window (the P7c semantics) books
+each episode the cost events SINCE the previous settle mark, and
+stamps the A1 reward from that block. The mock's one
 cost-event row per mission (`_ledger_row`, amount = tokens/1e4) lands
 exactly one-to-one in its mission's window, so the episodes carry the
 REAL per-mission spend — the old compensation re-booking (a workaround
@@ -370,43 +370,187 @@ def _ledger_row(ws, mission):
         "amount": mission["tokens"] / 10_000.0, "source": "loop-sim"})
 
 
+_TERMINAL_PASS = frozenset({"proven", "verified"})
+_TERMINAL_FAIL = frozenset({"negative", "refuted"})
+_COMMIT_ACTION_BY_KIND = {"task": "deliver",
+                          "mainline_decision": "switch"}
+
+
+def _settle_landing_faces(ws):
+    """The live settlement faces the sim's landing step chains: pending
+    rollouts (rlvr.reward), the runtime disposition producer, and the
+    disposition choice signal. The production mission orchestrator is
+    frozen; these engine faces are not."""
+    from rlvr import disposition_producer, disposition_reward, reward
+    out = reward.settle_workspace(ws)
+    try:
+        disposition_producer.produce(ws)
+    except Exception as exc:  # noqa: BLE001 — the production face's cage
+        from kunglao_log import warn
+        warn("loop_sim.disposition_producer",
+             f"{type(exc).__name__}: {exc}")
+    disposition_reward.settle_workspace(ws)
+    return int(out.get("settled") or 0)
+
+
+def _has_real_record(ws, cid):
+    from verifier_integrity import _record_verdict_word, canonical_records
+    for rel in canonical_records(cid):
+        path = Path(ws) / rel
+        if not path.is_file():
+            continue
+        found, _word = _record_verdict_word(path, cid)
+        if found:
+            return True
+    return False
+
+
+def _stamp_trust_mirrors(ws, claims):
+    """Project the sim's synthetic register stamp onto the canonical
+    verification surface (the live trust spine resolves it). A real
+    record owns the surface and is never overwritten; the marker keeps
+    the disposition producer from counting a mirror as real evidence."""
+    for c in claims:
+        cid = str(c.get("id") or "").strip()
+        status = str(c.get("status") or "").strip().casefold()
+        if not cid or _has_real_record(ws, cid):
+            continue
+        word = "verified" if status in _TERMINAL_PASS else (
+            "refuted" if status in _TERMINAL_FAIL else None)
+        if word is None:
+            continue
+        path = Path(ws) / "runs" / f"verification-{cid}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            "# mission-terminal trust mirror (sim fixture).\n"
+            f"# Source: claim-register.yaml status {status}.\n"
+            f"verdict: {word}\n"
+            f"claim: {cid}\n", encoding="utf-8")
+
+
+def _committed_rows(ws):
+    from rlvr import consolidated_ledger as cl
+    return cl.read(ws, "settlement", schema_prefix="rollout-ledger")
+
+
+def _cost_window(ws):
+    """The sim's per-mission spend window (the P7c semantics): the cost
+    events since the previous episode's stamped row count. Each episode
+    stamps the counts its own window consumed, so the next mission
+    starts after them."""
+    from rlvr import consolidated_ledger as cl
+    from rlvr import episode_pool
+    marks: dict = {}
+    for _path, doc in episode_pool.load_all(ws):
+        stamped = (doc.get("cost") or {}).get("event_rows")
+        if not isinstance(stamped, dict):
+            continue
+        for rel, n in stamped.items():
+            if isinstance(n, int) and not isinstance(n, bool) \
+                    and n > marks.get(str(rel), 0):
+                marks[str(rel)] = n
+    family_rows = [r for r in cl.read(ws, "settlement",
+                                      schema_prefix="cost-event")
+                   if isinstance(r.get("amount"), (int, float))
+                   and not isinstance(r.get("amount"), bool)]
+    rel = "runs/settlement.jsonl"
+    start = min(marks.get(rel, 0), len(family_rows))
+    return (sum(float(r["amount"]) for r in family_rows[start:]),
+            {rel: len(family_rows)})
+
+
+def _build_mission_episode(ws, anchor, claims):
+    """The sim's episode document: fixture construction over the live
+    schema/reward faces. The production builder was retired with the
+    frozen layer; the experiment owns the synthetic episode shape its
+    subjects read."""
+    from harness_common import utc_now_z
+    from rlvr import episode_schema, reward_signal
+    statuses = [str(c.get("status") or "").strip().casefold()
+                for c in claims]
+    passed = all(s in _TERMINAL_PASS for s in statuses)
+    failed_ids = [str(c.get("id") or f"claim[{i}]")
+                  for i, (c, s) in enumerate(zip(claims, statuses))
+                  if s not in _TERMINAL_PASS]
+    rows = _committed_rows(ws)
+    spend, event_rows = _cost_window(ws)
+    now = utc_now_z()
+    fragments = []
+    for c in claims:
+        frag = f"{str(c.get('id') or '')}: {str(c.get('title') or '')}"
+        frag = frag.strip(": ").strip()
+        if frag:
+            fragments.append(frag[:episode_schema.FRAGMENT_CHAR_MAX])
+    commits = []
+    for i, row in enumerate(rows):
+        rid = str(row.get("rollout_id") or row.get("kind") or "row")
+        n = len(row.get("signals") or [])
+        summary = f"{rid}: committed rollout row ({n} signals)"
+        commits.append({
+            "seq": i + 1,
+            "action": _COMMIT_ACTION_BY_KIND.get(
+                str(row.get("kind") or ""), "persist"),
+            "summary": summary[:episode_schema.FRAGMENT_CHAR_MAX]})
+    doc = {
+        "schema": episode_schema.SCHEMA,
+        "id": f"mission-{anchor}",
+        "claim": anchor,
+        "created": now,
+        "updated": now,
+        "context_features": sorted(
+            {f"register:{s}" for s in statuses if s}),
+        "commits": commits,
+        "outcome": {"status": "completed" if passed else "failed",
+                    "verified": True, "evidence_ref": ""},
+        "cost": {"tokens": spend * reward_signal.COST_TOKENS_NORM,
+                 "seconds": 0, "spend_usd": spend,
+                 "event_rows": dict(event_rows)},
+        "family": "",
+        "utility": {"retrievals": 0, "citations": 0, "utility": 0.0},
+        "reusable_fragments": fragments[:episode_schema.FRAGMENT_MAX],
+        "milestones": [],
+        "summary": (
+            f"mission-terminal settle: "
+            f"{sum(1 for s in statuses if s in _TERMINAL_PASS)}"
+            f"/{len(claims)} claims passed-terminal; "
+            f"{len(rows)} committed rollout rows folded; "
+            f"spend ${spend:.2f}"),
+    }
+    if not passed:
+        doc["attribution"] = (
+            "mission failed: claims "
+            + ", ".join(failed_ids)
+            + " did not reach a passed terminal status")
+    return doc
+
+
 def _land_mission_episode(ws):
-    """#1105: the mission A1 settlement ORCHESTRATOR (settle_mission)
-    is FROZEN (owner ruling 2026-11-28 — the trajectory-credit layer
-    refuses service). The sim's terminal-settle step lands the episode
-    through the SAME chain's NON-frozen faces, step-for-step as the
-    frozen body (_frozen_settle_mission, kept verbatim in
-    rlvr/episode_settle.py): rollout/disposition settle, the
-    register-projection trust mirrors, build, reward, write, views.
-    The subjects under test (the pool/memory/scheduler faces fed by
-    the landing) are not frozen; only the orchestrator is."""
-    from rlvr import episode_settle as es
-    from rlvr import reward_signal
-    settled = es._settle_pending_rollouts(ws)
-    es._produce_dispositions(ws)
-    es._settle_disposition_signals(ws)
-    claims = es._read_register(ws)
-    anchor = es._anchor(claims)
-    if es.episode_pool.episode_path(ws, anchor).is_file():
-        return {"episodes_written": 0, "settled": settled["settled"]}
-    es._stamp_trust_mirrors(ws, claims)
-    doc = es._build_episode(ws, anchor, claims)
+    """Land ONE synthetic mission episode through the live faces. The
+    production A1 orchestrator is frozen; the sim owns this experiment
+    landing (settle engine, disposition producer/signal, trust mirror,
+    episode schema, A1 reward). The derived views are read by the
+    lap-end pool_indexer.value_table face."""
+    from rlvr import episode_pool, production_terminal, reward_signal
+    settled = _settle_landing_faces(ws)
+    claims = production_terminal._read_register(ws)
+    anchor = production_terminal._anchor(claims)
+    if episode_pool.episode_path(ws, anchor).is_file():
+        return {"episodes_written": 0, "settled": settled}
+    _stamp_trust_mirrors(ws, claims)
+    doc = _build_mission_episode(ws, anchor, claims)
     block = reward_signal.episode_reward(ws, doc)
     doc["reward"] = float(block["r"])
     doc["reward_block"] = block
-    es.episode_pool.write_episode(ws, doc, body="")
-    es.derived_views(ws)
-    return {"episodes_written": 1, "settled": settled["settled"]}
+    episode_pool.write_episode(ws, doc, body="")
+    return {"episodes_written": 1, "settled": settled}
 
 
 def _settle_and_stamp(ws, mission, memory, *, scramble=False):
-    from rlvr import episode_settle
     out = _land_mission_episode(ws)
     if out["episodes_written"]:
         memory = _stamp_family_memory(ws, mission["claim"],
                                       mission["family"], memory,
                                       scramble=scramble)
-        episode_settle.derived_views(ws)
     return out, memory
 
 
@@ -567,13 +711,7 @@ def run_learning_loop(ws, *, delta=DELTA, ablate_pool_memory=False,
     report["final"] = {"memory": dict(memory), "counts": dict(counts),
                        "value_table": table,
                        "pool": [str(t["task_id"]) for t in pool]}
-    from rlvr import episode_settle
-    # #1105: the frozen orchestrator refuses the second pass outright
-    # (MissionSettleFrozen) — the refusal IS the idempotency now: a
-    # second settle can never write, because it can never run.
-    try:
-        episode_settle.settle_mission(ws)
-        report["settle_idempotent_second_pass"] = False
-    except episode_settle.MissionSettleFrozen:
-        report["settle_idempotent_second_pass"] = True
+    # the sim landing is idempotent: the episode file is the settle mark
+    report["settle_idempotent_second_pass"] = (
+        _land_mission_episode(ws)["episodes_written"] == 0)
     return report

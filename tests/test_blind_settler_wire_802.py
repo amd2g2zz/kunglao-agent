@@ -27,7 +27,7 @@ unblinded ``settle_step`` judgment is what ran. issue-802 closes the gap:
      mode: the env dual path (and its gate face) is removed — no eval
      reader remained. The stop face parks + settles through the blind
      wire whatever the ambient environment says, and the unblinded
-     judgment survives only as step_grain.settle_step's library face
+     judgment survives only as step_settle.settle_step's library face
      for direct callers;
   5. THE LIVENESS FINGERPRINT — every blind settlement event lands a
      settlement-wire/1 row (runs/settlement.jsonl) carrying the
@@ -53,7 +53,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 from rlvr import consolidated_ledger as cl  # noqa: E402
 from rlvr import settlement_wire as wire  # noqa: E402
-from rlvr import step_grain as sg  # noqa: E402
+from rlvr import step_settle as sg  # noqa: E402
 
 T0 = datetime(2026, 10, 24, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -116,7 +116,7 @@ def _seed_claim_dispatch(ws: Path, claim: str = "C-9") -> None:
     (launch_ts, now] at second granularity, and an artifact written in
     the same second as the launch can land outside it — the blind park
     then (correctly) skips an empty window and the fixture flakes."""
-    from rlvr import incremental_reward as ir
+    from rlvr import launch_stash as ir
     ir.record_launch(ws, claim, "grab", 0.5, action_type="dispatch")
     artifact = ws / "evidence" / "raw-step.bin"
     if artifact.is_file():

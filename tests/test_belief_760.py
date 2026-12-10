@@ -29,9 +29,9 @@ for p in (str(ROOT), str(SCRIPTS)):
 
 from rlvr import belief  # noqa: E402
 from rlvr import l1_planner  # noqa: E402
-from rlvr import l1_value as lv  # noqa: E402
+from rlvr import l1_cells as lv  # noqa: E402
 from rlvr import state  # noqa: E402
-from rlvr import step_grain  # noqa: E402
+from rlvr import step_settle  # noqa: E402
 
 
 def _ws(tmp_path: Path, claims=None) -> Path:
@@ -75,14 +75,14 @@ def test_settle_records_the_belief_row(tmp_path):
     ws = _ws(tmp_path)
     _stash(ws, "C-007")
     _fact(ws, "F-001", "C-007", "PROVEN")
-    receipt = step_grain.settle_step(ws, "sess-1", outcome="completed")
+    receipt = step_settle.settle_step(ws, "sess-1", outcome="completed")
     assert receipt is not None
     rows = _rows(ws)
     assert len(rows) == 1
     row = rows[0]
     assert row["schema"] == belief.BELIEF_SCHEMA
     assert row["claim"] == "C-007"
-    assert row["step_ref"] == step_grain.step_id_for("sess-1", 0)
+    assert row["step_ref"] == step_settle.step_id_for("sess-1", 0)
     assert row["seen"] == [{"id": "F-001", "status": "PROVEN"}]
     assert row["open_status"] == "OPEN"
     assert row["declared_unknown"] == []
@@ -93,7 +93,7 @@ def test_declared_unknowns_carried(tmp_path):
     _stash(ws, "C-007")
     _fact(ws, "F-001", "C-007", "PROVEN",
           unknown=["format grammar", "entry behavior"])
-    step_grain.settle_step(ws, "sess-1", outcome="completed")
+    step_settle.settle_step(ws, "sess-1", outcome="completed")
     row = _rows(ws)[0]
     assert row["declared_unknown"] == ["entry behavior", "format grammar"]
 
@@ -101,7 +101,7 @@ def test_declared_unknowns_carried(tmp_path):
 def test_cold_belief_zero_fabrication(tmp_path):
     ws = _ws(tmp_path)
     _stash(ws, "C-007")   # no facts written at all
-    step_grain.settle_step(ws, "sess-1", outcome="completed")
+    step_settle.settle_step(ws, "sess-1", outcome="completed")
     row = _rows(ws)[0]
     assert row["seen"] == []
     assert row["declared_unknown"] == []
@@ -116,7 +116,7 @@ def test_signature_gains_belief_dim_only_when_declared(tmp_path):
     _stash(ws, "C-007")
     _fact(ws, "F-001", "C-007", "PROVEN",
           unknown=["format grammar"])
-    step_grain.settle_step(ws, "sess-1", outcome="completed")
+    step_settle.settle_step(ws, "sess-1", outcome="completed")
     snap2 = state.snapshot(ws)
     assert "|bf=u" in state.signature_str(snap2)
     assert state.signature_str(snap) != state.signature_str(snap2)
@@ -128,7 +128,7 @@ def test_knowledge_query_exposes_the_belief_face(tmp_path):
     ws = _ws(tmp_path)
     _stash(ws, "C-007")
     _fact(ws, "F-001", "C-007", "PROVEN", unknown=["format grammar"])
-    step_grain.settle_step(ws, "sess-1", outcome="completed")
+    step_settle.settle_step(ws, "sess-1", outcome="completed")
     kc = l1_planner.knowledge_query(ws, "C-007")
     faces = [f for f in kc["faces"] if f.get("source") == "belief"]
     assert len(faces) == 1
@@ -145,7 +145,7 @@ def test_belief_write_failure_never_breaks_the_settle(tmp_path):
     _stash(ws, "C-007")
     _fact(ws, "F-001", "C-007", "PROVEN")
     (ws / "runs" / "belief.jsonl").mkdir()   # the append target is a dir
-    receipt = step_grain.settle_step(ws, "sess-1", outcome="completed")
+    receipt = step_settle.settle_step(ws, "sess-1", outcome="completed")
     assert receipt is not None   # the settle survives the write failure
 
 
@@ -155,7 +155,7 @@ def test_unknown_state_conditions_the_policy(tmp_path):
     ws = _ws(tmp_path)
     _stash(ws, "C-007")
     _fact(ws, "F-001", "C-007", "PROVEN", unknown=["format grammar"])
-    step_grain.settle_step(ws, "sess-1", outcome="completed")
+    step_settle.settle_step(ws, "sess-1", outcome="completed")
     sig_u = lv.state_signature_of(ws)
     # outcomes land in THIS state's dispatch cell only
     for _ in range(8):

@@ -2550,7 +2550,7 @@ def decide(workspace: Path, *, emit_snapshot: bool = True) -> dict:
         # Fail-open; the decide() dict stays untouched (byte-frozen
         # anchors — the trace IS the artifact).
         try:
-            from rlvr import incremental_reward as _ir_sweep
+            from rlvr import launch_stash as _ir_sweep
             _ir_orphans = _ir_sweep.sweep_orphan_launches(workspace)
             # issue-1005 S7: the sweep's return value is finally
             # consumed — every orphan leaves ONE resolution row

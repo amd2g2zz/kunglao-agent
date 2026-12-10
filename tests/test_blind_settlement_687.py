@@ -32,7 +32,7 @@ SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 import rlvr.settlement_scorer as bss  # noqa: E402
-from rlvr import incremental_reward as ir  # noqa: E402
+from rlvr import launch_stash, transition_ledger  # noqa: E402
 from rlvr import ledger as rl  # noqa: E402
 
 RULES_PATH = ROOT / "references" / "contracts" / "reward-rules.yaml"
@@ -167,7 +167,7 @@ def test_settler_cost_enters_cost_t(tmp_path):
     rl.record(ws, kind="task", anchor="C-9",
               signals=[_sig("oracle_verdict", "oracle_runner", "pass")])
     # the settle act's launch stash still writes (the mechanical face)
-    assert ir.record_launch(ws, "C-9", "settle-act", phi=0.5,
+    assert launch_stash.record_launch(ws, "C-9", "settle-act", phi=0.5,
                              action_type="settle") is not None
     res = bss.settle_blind(
         ws, "task/C-9", _verdict(1.0, "evidence/raw-step.bin"),
@@ -177,13 +177,7 @@ def test_settler_cost_enters_cost_t(tmp_path):
     assert res["settled"] is True, res
     assert res.get("settler_cost") is None, (
         "the settler-cost booking is FROZEN (#1105) — nothing is booked")
-    assert ir.read_transitions(ws) == []
-    # the pure cost arithmetic the frozen body computed (cost_t =
-    # 20000/10000 + 3600/3600 = 3.0) stays exact on the alive pure face
-    phi_after = ir.potential(ws)
-    expected = ir.incremental_reward(0.5, phi_after, tokens=20_000.0, seconds=3_600.0)
-    zero_cost = ir.incremental_reward(0.5, phi_after)
-    assert expected == round(zero_cost - 3.0, 6)
+    assert transition_ledger.read_transitions(ws) == []
 
 
 def test_settler_cost_without_claim_refused_loudly(tmp_path):
@@ -293,7 +287,7 @@ def test_settler_cost_cannot_double_bill(tmp_path):
     ws = _ws(tmp_path)
     rl.record(ws, kind="task", anchor="C-9",
               signals=[_sig("oracle_verdict", "oracle_runner", "pass")])
-    ir.record_launch(ws, "C-9", "settle-act", phi=0.5,
+    launch_stash.record_launch(ws, "C-9", "settle-act", phi=0.5,
                      action_type="settle")
     args = dict(input_doc=_input(ws), oracle_verdict="pass",
                 has_reproducible_evidence=False, claim="C-9",

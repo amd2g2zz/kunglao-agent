@@ -27,7 +27,7 @@ for p in (str(ROOT), str(SCRIPTS)):
         sys.path.insert(0, p)
 
 from rlvr import dispatch_reject  # noqa: E402
-from rlvr import incremental_reward  # noqa: E402
+from rlvr import launch_stash  # noqa: E402
 from rlvr import q_cells  # noqa: E402
 from rlvr import rollout_chain as rc  # noqa: E402
 from rlvr import step_ledger as sl  # noqa: E402
@@ -172,7 +172,7 @@ class TestProjectionChainFields:
         import policy_state
         ws = _bare_ws(tmp_path)
         # the declared branch budget rides the real launch stash
-        doc_stash = incremental_reward.record_launch(
+        doc_stash = launch_stash.record_launch(
             ws, "C-001", "dispatch", branch_budget={"wall_s": 600},
             dispatch_id="d-b2")
         assert doc_stash is not None

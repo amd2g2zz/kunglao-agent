@@ -70,31 +70,6 @@ def test_repeated_claim_family_never_joins_last_receipt(tmp_path):
     assert report['skipped_ambiguous_dispatch'] == 2
 
 
-def test_recipe_probability_is_not_method_evidence_even_if_numbers_match(tmp_path, monkeypatch):
-    from rlvr import incremental_reward as ir, learning_seal, q_cells
-
-    ws = tmp_path / 'ws'
-    key = tmp_path / 'key'
-    key.write_bytes(b'k' * 64)
-    monkeypatch.setattr(learning_seal, 'KEY_PATH', key)
-    design = pc.ControlledOPE(seed=7, weights={'a': 1.0}, decision_ids=['C1'])
-    expected = design.receipts()['C1']
-    _record(ws, 'C1', 'a', propensity=1.0, candidates={'a': {'weight': 1}},
-            probability_source=expected['probability_source'],
-            information_set=expected['information_set'])
-    (ws / 'runs/experience.jsonl').unlink()
-    q_cells.append_observation(ws, 'aaaaaaaaaaaa', 'a', None, source='dispatch',
-                               claim='C1', recipe_id='inspect', recipe_propensity=1.0,
-                               recipe_source='sampled', arm_key_col='a|inspect|none|0')
-    ir.record_launch(ws, 'C1', 'a', phi=0, propensity=1.0)
-    # FROZEN (trajectory freeze): the transition face refuses service,
-    # so no row is written and recipe propensity can never enter the
-    # method-evidence channel at all.
-    row = ir.append_transition(ws, 'C1', 'completed', r_settle=1.0)
-    assert row is None
-    report = pc.compare(ws, bootstrap=0, experiment=design)
-    assert report['decisions'] == 0
-    assert report['skipped_unbound_method_probability'] == 0
 
 
 def test_two_executions_of_one_claim_match_their_own_method_receipts(tmp_path):
@@ -465,32 +440,6 @@ def test_end_to_end_stamp_audit_compare_uses_the_exact_law(tmp_path):
     assert report['decisions'] == 0
 
 
-@pytest.mark.parametrize('executions', [1, 2])
-def test_claim_keyed_transition_is_counted_unbound_not_propensity_less(tmp_path, executions):
-    from claims_store import mint_dispatch_id
-    from e2e import audit
-    from rlvr import incremental_reward as ir
-
-    ws = tmp_path / 'ws'
-    for _ in range(executions):
-        receipt = {'family': 'a', 'candidates': {'a': {'weight': 1.0}, 'b': {'weight': 1.0}}}
-        _stamp_ope_propensity(None, receipt, False, 'a', None)
-        receipt['dispatch_id'] = mint_dispatch_id()
-        audit.emit_method_family(ws, 'C-claim', 'a', envelope=receipt)
-        # the production launch and settle writers: the stash rides the
-        # minted execution id, the transition row rides the claim
-        ir.record_launch(ws, 'C-claim', 'a', phi=0, propensity=receipt['propensity'],
-                         dispatch_id=receipt['dispatch_id'])
-        ir.append_transition(ws, 'C-claim', 'completed', r_settle=1.0)
-
-    report = pc.compare(ws, bootstrap=0)
-
-    assert report['decisions'] == 0
-    # FROZEN (trajectory freeze): the transition face refuses service,
-    # so no transition rows exist and nothing reaches any OPE gate --
-    # the unbound-method-probability ledger stays at zero.
-    assert report['skipped_unbound_method_probability'] == 0
-    assert report['skipped_no_propensity'] == 0
 
 
 def test_missing_dispatch_id_is_not_inferred_from_the_reused_claim(tmp_path):

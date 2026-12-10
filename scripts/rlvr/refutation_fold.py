@@ -34,7 +34,7 @@ Sources (both pure reads, zero model calls):
   - the transition ledger (the consolidated experience feed's
     transition rows): rows with
     action_type = verify and a settled credit — the refuted predicate is
-    r_settle = 0, which per incremental_reward.verify_credit means
+    r_settle = 0, which per transition_ledger.verify_credit means
     refuted / unverified-with-gap / timeout (everything that decided
     nothing); r_settle = 1 is the honest class. The credit MAPPING is
     reused (verify_credit), never re-derived here.
@@ -188,8 +188,8 @@ def _workspace_signature(ws) -> str:
 
 def _ledger_rows(ws) -> list[dict]:
     """The workspace's verify transitions (tolerant ledger read)."""
-    from rlvr import incremental_reward  # noqa: PLC0415 — lazy (import cost)
-    return [r for r in incremental_reward.read_transitions(ws)
+    from rlvr import transition_ledger  # noqa: PLC0415 — lazy (import cost)
+    return [r for r in transition_ledger.read_transitions(ws)
             if isinstance(r, dict)
             and str(r.get("action_type") or "") == VERIFY_ACTION]
 
@@ -321,7 +321,7 @@ def record_verify_outcome(ws, *, verdict: str, boundary: str = "",
     ``censored: true`` — a kill-banked verdict never propagates to the
     shared store as clean cross-workspace evidence. The clean path
     stays ``censored: false`` byte-identical."""
-    from rlvr import incremental_reward  # noqa: PLC0415 — lazy (import cost)
+    from rlvr import transition_ledger  # noqa: PLC0415 — lazy (import cost)
     from rlvr import strategy_store  # noqa: PLC0415 — lazy (import cost)
     try:
         sig = (str(signature).strip() if signature
@@ -335,7 +335,7 @@ def record_verify_outcome(ws, *, verdict: str, boundary: str = "",
             "feature_key": sig,
             "fingerprint": None,
             "status": str(boundary).strip() or DEFAULT_BOUNDARY,
-            "credit": incremental_reward.verify_credit(verdict),
+            "credit": transition_ledger.verify_credit(verdict),
             "censored": bool(absorbed),
             "facts_citing": 0,
             "propensity": None,

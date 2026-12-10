@@ -47,7 +47,7 @@ def _transition(ws: Path, claim: str, family: str,
     #799: the row rides the LIVE seal face — on an armed host the read
     face refuses unsealed rows as forged (unarmed hosts: unchanged)."""
     from rlvr import consolidated_ledger as _cl  # noqa: PLC0415
-    from rlvr import incremental_reward as _ir  # noqa: PLC0415
+    from rlvr import transition_ledger as _ir  # noqa: PLC0415
     from rlvr import learning_seal as _seal  # noqa: PLC0415
     row = _seal.sign_row({
         "schema": _ir.TRANSITION_SCHEMA, "ts": "2026-01-01T00:00:00Z",

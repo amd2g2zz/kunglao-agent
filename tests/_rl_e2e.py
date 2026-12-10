@@ -225,7 +225,7 @@ def dispatch_round(ws: Path, claim: str, family: str, *,
     commit = claims_store.commit_dispatch(ws, claim)
     if not commit.ok:
         raise AssertionError(f"commit_dispatch refused: {commit.reason}")
-    from rlvr import incremental_reward as ir
+    from rlvr import launch_stash as ir
     ir.record_launch(ws, claim, family,
                      branch_budget={"wall_s": 600, "retries": 1},
                      action_type="dispatch")
@@ -387,7 +387,7 @@ def run_rounds(ws: Path, sc: "Scenario", plan: list[dict]) -> dict:
     settled through the real blind wire; the only mocked face is the
     settler verdict.
     """
-    from rlvr import incremental_reward as ir
+    from rlvr import launch_stash as ir
 
     settled = refused = failed_oracle = 0
     for step in plan:

@@ -71,7 +71,7 @@ def test_init_analysis_to_learning_and_settlement(tmp_path, seed, monkeypatch):
         f"posterior did not move off the uniform prior: {posterior}")
 
     # ---- mission terminal: FROZEN (#1105, owner ruling 2026-11-28) ----
-    from rlvr import episode_settle as _es
+    from rlvr import production_terminal as _es
     # FROZEN (trajectory freeze): the mission terminal never completes —
     # a bound mission meets the settlement refusal; an unbound one is
     # ineligible before the frozen face is ever reached.

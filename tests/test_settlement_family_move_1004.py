@@ -47,7 +47,7 @@ sys.path.insert(0, str(SCRIPTS))
 import rlvr.consolidated_ledger as cl  # noqa: E402
 import rlvr.ledger as rl  # noqa: E402
 import rlvr.learning_seal as seal  # noqa: E402
-import rlvr.step_grain as sg  # noqa: E402
+import rlvr.step_settle as sg  # noqa: E402
 import cost_gate as cg  # noqa: E402
 
 ROLL_STAMP = "rollout-ledger/1"
@@ -417,7 +417,7 @@ class TestNoLegacyWrites:
         banned = ("llm", "model", "judge", "anthropic", "openai",
                   "subprocess", "socket", "urllib", "http")
         targets = [SCRIPTS / "rlvr" / "ledger.py",
-                   SCRIPTS / "rlvr" / "step_grain.py",
+                   SCRIPTS / "rlvr" / "step_settle.py",
                    SCRIPTS / "cost_gate.py",
                    ROOT / "hooks" / "cost_input_capture.py"]
         for path in targets:

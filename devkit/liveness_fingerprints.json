@@ -457,7 +457,7 @@
   },
   {
    "id": "battery-face-settle",
-   "face": "the round-closure settle face aggregated a completion-grain step-record/2 row (issue 805 registry: rlvr.step_grain.settle_step via hooks/round_closure)",
+   "face": "the round-closure settle face aggregated a completion-grain step-record/2 row (issue 805 registry: rlvr.step_settle.settle_step via hooks/round_closure)",
    "ledger": "runs/experience.jsonl",
    "check": {
     "kind": "jsonl_count",
@@ -539,7 +539,7 @@
   },
   {
    "id": "orphan-sweep-loud",
-   "face": "the SubagentStop self-check scans the launch-stash namespace (#1104 fix 3 — wiring: hooks/round_closure._kernel_faces -> incremental_reward.sweep_orphan_launches; was CONVERGED-only). LOUD face: fires exactly when an orphan stash exists (a settle refusal or leftover) — one action=warn row naming the scan; silence on a clean namespace is the designed state, not a dead face",
+   "face": "the SubagentStop self-check scans the launch-stash namespace (#1104 fix 3 — wiring: hooks/round_closure._kernel_faces -> launch_stash.sweep_orphan_launches; was CONVERGED-only). LOUD face: fires exactly when an orphan stash exists (a settle refusal or leftover) — one action=warn row naming the scan; silence on a clean namespace is the designed state, not a dead face",
    "ledger": "runs/logs/latest",
    "check": {
     "kind": "jsonl_count",

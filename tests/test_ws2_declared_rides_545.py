@@ -19,7 +19,7 @@ for p in (str(ROOT), str(SCRIPTS)):
         sys.path.insert(0, p)
 
 from e2e import checkpoints, llm_faces, model  # noqa: E402
-from rlvr import incremental_reward as ir  # noqa: E402 — #721 read face
+from rlvr import launch_stash, transition_ledger  # noqa: E402 — #721 read face
 from rlvr import q_cells  # noqa: E402
 from rlvr import strategy_store  # noqa: E402
 
@@ -92,7 +92,7 @@ def test_declared_family_records_propensity_1_and_rides_candidates(
         llm_faces.ActRecord(claim="C-004", mode="auto",
                             outcome="DISPATCHED", detail={}),
         set(), {"acts": []})
-    trans = [r for r in ir.read_transitions(ws)
+    trans = [r for r in transition_ledger.read_transitions(ws)
              if r.get("dispatch_id") == "C-004"]
     # FROZEN (trajectory freeze): the transition face refuses service,
     # so no transition rows exist for the dispatch.
@@ -167,7 +167,7 @@ def test_executor_records_adopted_choice_with_a_dispatch_identity(tmp_path, monk
     row = q_cells.dispatch_rows(ws)[-1]
     assert row["method_source"] == "sampled-adoption"
     assert row["dispatch_id"] == request.dispatch_id
-    assert ir.current_dispatch_id(ws, "C-004") == request.dispatch_id
+    assert launch_stash.current_dispatch_id(ws, "C-004") == request.dispatch_id
     assert row["propensity"] == 1.0
     assert row["probability_source"] == "selection_law_exact"
     assert _envelopes(ws)[-1]["envelope"]["dispatch_id"] == request.dispatch_id

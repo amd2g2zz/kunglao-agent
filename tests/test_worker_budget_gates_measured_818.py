@@ -110,10 +110,10 @@ def test_branch_budget_exhaustion_rejects(tmp_path) -> None:
     (ws / "runs").mkdir(parents=True)
     (ws / "claim-register.yaml").write_text(
         "claims:\n  - id: C-1\n    status: OPEN\n", encoding="utf-8")
-    # two real recorded dispatches on the branch (the #690 grain)
-    grain = wbg._step_grain()
+    # two recorded dispatches on the branch (the live register counter)
+    import dead_letter
     for _ in range(2):
-        assert grain.bump_dispatch_count(ws, "C-1") == 1 + _
+        assert dead_letter.record_dispatch_count(ws, "C-1")["counted"]
     paths = {"workspace": str(ws)}
     ok, msg = wbg.check_branch_budget(paths, "C-1", {"retries": 2})
     assert ok is False

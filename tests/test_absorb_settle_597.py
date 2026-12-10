@@ -48,7 +48,7 @@ for p in (SCRIPTS, SCRIPTS.parent / "tests"):
         sys.path.insert(0, str(p))
 
 from e2e import checkpoints, llm_faces, model  # noqa: E402
-from rlvr import incremental_reward as ir  # noqa: E402
+from rlvr import transition_ledger as ir  # noqa: E402
 from test_e2e_runner import (ANCHORS, DERIVE_PY, FakeClock,  # noqa: E402
                              ScriptedRunner, TASK_YAML)
 

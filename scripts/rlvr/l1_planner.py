@@ -7,7 +7,7 @@ selection, worker assignment, stopping) sat outside the learning loop —
 heuristics + LLM with zero credit attribution. This module is the
 planner above the L2 sampler: **action selection is a POLICY, not a
 rule**. Every choice is an argmax over value/cost ratios of DTS draws
-from the L1 value cells (rlvr.l1_value — the same mechanism as the L2
+from the L1 value cells (rlvr.l1_cells — the same mechanism as the L2
 method-family choice, one level up); there is NO trigger anywhere in
 this module ("N failures -> split", "solved -> skip" do not exist as
 rules — failure patterns are state features inside ``s``, and solved
@@ -16,7 +16,7 @@ knowledge is a candidate action's value, not a veto).
     candidate        {action_kind ∈ dispatch / park / split / verify /
                      reuse / distill, claim, cost, prior, value_hint}.
                      The closed
-                     vocabulary is l1_value.ACTION_KINDS; a bad kind is
+                     vocabulary is l1_cells.ACTION_KINDS; a bad kind is
                      a caller bug (fail fast).
     value            theta ~ Beta(cell posterior of (s, action_kind))
                      times VALUE_SCALE — 1.0 is the neutral value (the
@@ -77,12 +77,12 @@ if __package__ in (None, ""):
 
 from kunglao_log import warn
 
-from rlvr import l1_value as lv
+from rlvr import l1_cells as lv
 
 SCHEMA = "l1-plan/1"
 
 #: the L1 action vocabulary (the owner ruling's list; single source in
-#: l1_value — the cell key's action dimension).
+#: l1_cells — the cell key's action dimension).
 ACTION_KINDS = lv.ACTION_KINDS
 
 #: documented policy constants (NOT fitted): the value scale (the DTS
@@ -502,7 +502,7 @@ def advisory_factors(ws, claim_costs, *, store=None,
     already enforces closure) is dragged by its replay dominance. {}
     while the value store is empty (the rank path's byte-identity
     contract — nothing to advise yet). Deterministic per (store,
-    round): rng=None rides l1_value.seed_state."""
+    round): rng=None rides l1_cells.seed_state."""
     pairs = [(str(c), float(k)) for c, k in (claim_costs or ())]
     if not pairs:
         return {}

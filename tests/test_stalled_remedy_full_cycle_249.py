@@ -185,7 +185,7 @@ def test_full_cycle_stalled_remedy_breaks_flatline(ws, tmp_path):
     assert rc == 0, "S4: channel A — the prescribed remedy is admitted"
     # #690: the remedy worker completes -> SubagentStop settles its step
     # (otherwise the sync barrier — a FEATURE, not a stall — blocks S6).
-    from rlvr import step_grain as _sg690
+    from rlvr import step_settle as _sg690
     _sg690.settle_step(ws, "sess-test")
 
     # ---- S5: real ladder walk + real mint (issue-234 machinery) --------

@@ -350,7 +350,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         import method_families
 
-        from rlvr import incremental_reward
+        from rlvr import transition_ledger
         from rlvr import state as rlvr_state
         from rlvr import termination
 
@@ -359,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
         fams = sorted(method_families.registered_tokens())
         death = termination.verdicts(ws, fams) if fams else {}
         phis = [r.get("s_prime_phi")
-                for r in incremental_reward.read_transitions(ws)
+                for r in transition_ledger.read_transitions(ws)
                 if isinstance(r, dict)]
         stall = loop_stalled(phis)
         doc = trigger(snap, death, stall)

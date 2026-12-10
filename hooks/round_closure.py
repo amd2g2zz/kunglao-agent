@@ -349,7 +349,7 @@ def _terminal_bus_faces(ws: Path) -> None:
     # stash left intact (the seal's fail-closed ruling is untouched).
     try:
         with scripts_on_path():
-            from rlvr import incremental_reward as _ir1104
+            from rlvr import launch_stash as _ir1104
             _ir1104.sweep_orphan_launches(ws)
     except Exception as exc:  # noqa: BLE001 — the sweep never blocks
         warn("round_closure_orphan_sweep", f"{type(exc).__name__}: {exc}")
@@ -401,9 +401,9 @@ def _kernel_faces(ws: Path, session_id: str = "",
         the pending step settles here — session tool-call rows aggregate
         into one step-record/2 row (claim_ref via the dispatch-launch
         mapping), the transition used to close via
-        incremental_reward.append_transition (CUT since #1105: the
-        transition ledger is FROZEN — the mechanical face consumes the
-        stash so the barrier still lifts), and a branch_budget.wall_s
+        the transition close (retired with the frozen trajectory-credit
+        layer — the mechanical face consumes the stash so the barrier
+        still lifts), and a branch_budget.wall_s
         overrun lands in attributed-waste.
         Compose below therefore always reads post-settlement state, and
         the dispatch-gate barrier (worker_budget_gates.check_step_settled)
@@ -450,7 +450,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
     # state (settle -> update -> decide). Silent when no step is
     # pending. The stop face is BLIND-ONLY: the unblinded step-level
     # credit judgment has no production reader — it survives as
-    # rlvr.step_grain.settle_step's library face for direct callers
+    # rlvr.step_settle.settle_step's library face for direct callers
     # (eval harnesses), and no environment value can steer a production
     # stop back into it. Blind mode keeps the hash-only mechanical
     # bookkeeping (the act closure), skips the producer-surface credit
@@ -477,9 +477,9 @@ def _kernel_faces(ws: Path, session_id: str = "",
     blind_receipt: dict = {}
     try:
         with scripts_on_path():
-            from rlvr import step_grain
+            from rlvr import step_settle
             from rlvr import settlement_wire
-            pending = step_grain.pending_step(ws)
+            pending = step_settle.pending_step(ws)
             act_outcome = _worker_outcome(ws, pending)
             # the face-span end row must read the launch stash BEFORE
             # the settle - append_transition consumes it below
@@ -488,12 +488,12 @@ def _kernel_faces(ws: Path, session_id: str = "",
             # launch stash the settle is about to consume (after the
             # settle the mapping is gone); no pending step reads as no
             # dispatch id
-            from rlvr import incremental_reward as _ir_chain
+            from rlvr import launch_stash as _ir_chain
             chain_dispatch = _ir_chain.current_dispatch_id(
                 ws, str((pending or {}).get("claim") or ""),
                 action_type=str((pending or {}).get("action_type")
                                 or "dispatch"))
-            receipt = step_grain.settle_step(
+            receipt = step_settle.settle_step(
                 ws, session_id, outcome=act_outcome,
                 agent_id=agent_id or None, blind=True)
             # the chain registry's step line — one line-class beside the

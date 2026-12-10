@@ -325,15 +325,15 @@ def check_promotion_attempts(reg_path: Path, claim_id: str | None) -> tuple[bool
 
 # ---------- #690: the step grain — sync barrier + branch act budget ----------
 
-def _step_grain():
-    """rlvr.step_grain (the #690 settlement-grain module) — lazy import
+def _step_settle():
+    """rlvr.step_settle (the mechanical settlement-grain module) — lazy import
     (hooks/ precedes scripts/ on the hook sys.path; the hygiene authority
     scopes the membership). Missing module = broken install, not a
     degraded mode (#444 posture: hooks/ and scripts/ ship together)."""
     from _path_hygiene import ensure_scripts_path
     ensure_scripts_path()
-    from rlvr import step_grain
-    return step_grain
+    from rlvr import step_settle
+    return step_settle
 
 
 def check_step_settled(paths: dict) -> tuple[bool, str]:
@@ -346,7 +346,7 @@ def check_step_settled(paths: dict) -> tuple[bool, str]:
     if not ws:
         return (True, '')
     try:
-        ok, msg = _step_grain().barrier_verdict(Path(ws))
+        ok, msg = _step_settle().barrier_verdict(Path(ws))
     except Exception as exc:  # noqa: BLE001 — fail-open, never the verdict
         warn('gate_error:step_settled', f'{type(exc).__name__}: {exc}')
         return (True, '')
@@ -386,7 +386,7 @@ def check_branch_budget(paths: dict, claim_id: str | None,
     if not ws:
         return (True, '')
     try:
-        count = _step_grain().dispatch_count(Path(ws), claim_id)
+        count = _step_settle().dispatch_count(Path(ws), claim_id)
     except Exception as exc:  # noqa: BLE001 — fail-open read
         warn('gate_error:branch_budget', f'{type(exc).__name__}: {exc}')
         return (True, '')
@@ -1212,7 +1212,7 @@ def _scan_execution_evidence(ws: Path, cid: str) -> bool:
         warn("_execution_evidence", f"step ledger unreadable: {exc}")
         return False
     try:
-        from rlvr import incremental_reward as _ir
+        from rlvr import transition_ledger as _ir
         return any(
             str(r.get('action_type') or 'dispatch') == 'dispatch'
             and (str(r.get('dispatch_id') or '') == cid

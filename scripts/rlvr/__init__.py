@@ -36,20 +36,19 @@ from . import distill_rollout
 from . import distill_score
 from . import episode_pool
 from . import episode_schema
-from . import episode_settle
 from . import production_terminal
 from . import expansion
 from . import face_spans
 from . import family_playbook
 from . import feature_prior
 from . import hypotheses
-from . import incremental_reward
 from . import invariants
+from . import l1_cells
 from . import l1_planner
 from . import interruption
 from . import judge_bonus
 from . import key_freeze
-from . import l1_value
+from . import launch_stash
 from . import ledger
 from . import learning_seal
 from . import marl
@@ -92,14 +91,15 @@ from . import skill_store
 from . import source_reliability
 from . import state
 from . import step_credit
-from . import step_grain
 from . import step_ledger
 from . import step_record
+from . import step_settle
 from . import stopping
 from . import strategic_action
 from . import strategy_store
 from . import termination
 from . import timeout_triage
+from . import transition_ledger
 from . import triples
 from . import verification_debt
 from . import winrate
@@ -129,25 +129,25 @@ __all__ = [
     "distill_score",
     "episode_pool",
     "episode_schema",
-    "episode_settle", "production_terminal", "disposition_producer",
+    "production_terminal", "disposition_producer",
     # pool_indexer lives OUT of __all__ by the facade external-consumer scan:
     # its consumers are the submodule-path import
     # (eval_loop_runner: "from rlvr.pool_indexer import value_table") and
-    # the in-package faces (episode_settle / playbook) — the facade test's
-    # external scan counts "from rlvr import X" forms only, so exporting
-    # it here reads as decorative. The module itself is ALIVE.
+    # the in-package faces (playbook) — the facade test's external scan
+    # counts "from rlvr import X" forms only, so exporting it here reads as
+    # decorative. The module itself is ALIVE.
     "expansion",
     "face_spans",
     "family_playbook",
     "feature_prior",
     "hypotheses",
-    "incremental_reward",
     "invariants",
     "interruption",
     "judge_bonus",
+    "l1_cells",
     "l1_planner",
     "key_freeze",
-    "l1_value",
+    "launch_stash",
     "ledger",
     "learning_seal",
     "marl",
@@ -186,14 +186,15 @@ __all__ = [
     "source_reliability",
     "state",
     "step_credit",
-    "step_grain",
     "step_ledger",
     "step_record",
+    "step_settle",
     "stopping",
     "strategic_action",
     "strategy_store",
     "termination",
     "timeout_triage",
+    "transition_ledger",
     "triples",
     "verification_debt",
     "winrate",

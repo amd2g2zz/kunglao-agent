@@ -235,15 +235,12 @@ files:
   scripts/rlvr/crystallize.py: 1
   scripts/rlvr/episode_pool.py: 5
   scripts/rlvr/episode_schema.py: 5
-  scripts/rlvr/episode_settle.py: 9
   scripts/rlvr/expansion.py: 4
   scripts/rlvr/family_playbook.py: 6
   scripts/rlvr/feature_prior.py: 4
-  scripts/rlvr/incremental_reward.py: 50
   scripts/rlvr/interruption.py: 8
   scripts/rlvr/key_freeze.py: 2
   scripts/rlvr/l1_planner.py: 2
-  scripts/rlvr/l1_value.py: 9
   scripts/rlvr/learning_seal.py: 12
   scripts/rlvr/ledger.py: 3
   scripts/rlvr/marl.py: 2
@@ -273,7 +270,6 @@ files:
   scripts/rlvr/skill_store.py: 1
   scripts/rlvr/state.py: 24
   scripts/rlvr/step_credit.py: 5
-  scripts/rlvr/step_grain.py: 26
   scripts/rlvr/step_ledger.py: 11
   scripts/rlvr/strategy_store.py: 25
   scripts/rlvr/termination.py: 1

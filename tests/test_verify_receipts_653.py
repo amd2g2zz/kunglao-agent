@@ -99,7 +99,7 @@ def _register_pending(ws, claim: str = "C-005") -> None:
 def _rows(ws: Path) -> list[dict]:
     # #721: the production read face — the consolidated experience file
     # plus the legacy archive (never a direct path read)
-    from rlvr import incremental_reward as _ir  # noqa: PLC0415
+    from rlvr import transition_ledger as _ir  # noqa: PLC0415
     return _ir.read_transitions(ws)
 
 
@@ -174,7 +174,7 @@ def test_refuted_verdict_is_exempt_from_receipts(ctx, monkeypatch) -> None:
     checkpoints._run_verifier_act(ctx, "C-005", set(), {"acts": []})
     assert _rows(ctx.ws) == []  # #1105: the frozen chain banks nothing
     # the refutation credit mapping stays alive as the pure helper
-    from rlvr import incremental_reward as _ir  # noqa: PLC0415
+    from rlvr import transition_ledger as _ir  # noqa: PLC0415
     assert _ir.verify_credit("refuted") == 0.0
     assert len(calls) == 1, "the receipt gate does not tax refutations"
 

@@ -12,7 +12,7 @@ import pytest
 
 import _rl_e2e as H
 from test_production_terminal_1005 import terminal_workspace
-from rlvr import episode_pool, episode_settle, production_terminal as terminal
+from rlvr import episode_pool, production_terminal as terminal
 
 
 def test_terminal_spans_have_correlated_start_end_and_real_reader(tmp_path):
@@ -21,7 +21,7 @@ def test_terminal_spans_have_correlated_start_end_and_real_reader(tmp_path):
     and the operator reader reports the retried checkpoint with no
     episode."""
     ws = terminal_workspace(tmp_path)
-    with pytest.raises(episode_settle.MissionSettleFrozen):
+    with pytest.raises(terminal.MissionSettleFrozen):
         terminal.settle_stop(ws)
     proc = subprocess.run([sys.executable, "-m", "rlvr.production_terminal", str(ws)],
                           text=True, capture_output=True, timeout=60,
@@ -48,7 +48,7 @@ def test_terminal_spans_have_correlated_start_end_and_real_reader(tmp_path):
 def test_ledger_failure_cannot_be_certified_by_an_existing_span(tmp_path, monkeypatch):
     ws = terminal_workspace(tmp_path)
     (ws / "runs" / "face-spans.jsonl").write_text(json.dumps({"event": "completed"}) + "\n")
-    monkeypatch.setattr(episode_settle, "settle_mission",
+    monkeypatch.setattr(terminal, "_require_mission_settlement",
                         lambda _: (_ for _ in ()).throw(OSError("injected")))
     with pytest.raises(OSError):
         terminal.settle_stop(ws)
@@ -72,7 +72,7 @@ def test_span_alone_cannot_close_the_link(tmp_path, monkeypatch):
     H.terminalize_mission(ws)
     (ws / "runs" / "face-spans.jsonl").write_text(
         json.dumps({"schema": "face-span/1", "event": "completed"}) + "\n")
-    monkeypatch.setattr(episode_settle, "settle_mission",
+    monkeypatch.setattr(terminal, "_require_mission_settlement",
                         lambda _: (_ for _ in ()).throw(OSError("injected")))
     with pytest.raises(OSError):
         H.settle_mission(ws)
@@ -87,9 +87,9 @@ def test_span_write_failure_preserves_real_settlement(tmp_path):
     ever written behind the frozen face."""
     ws = terminal_workspace(tmp_path)
     (ws / "runs" / "face-spans.jsonl").mkdir()
-    with pytest.raises(episode_settle.MissionSettleFrozen):
+    with pytest.raises(terminal.MissionSettleFrozen):
         terminal.settle_stop(ws)
     assert len(episode_pool.list_episodes(ws)) == 0
-    with pytest.raises(episode_settle.MissionSettleFrozen):
+    with pytest.raises(terminal.MissionSettleFrozen):
         terminal.settle_stop(ws)
     assert len(episode_pool.list_episodes(ws)) == 0

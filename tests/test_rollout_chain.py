@@ -29,7 +29,7 @@ for p in (str(ROOT), str(SCRIPTS)):
         sys.path.insert(0, p)
 
 from rlvr import consolidated_ledger as cl  # noqa: E402
-from rlvr import incremental_reward as ir  # noqa: E402
+from rlvr import launch_stash as ir  # noqa: E402
 from rlvr import ledger as rl  # noqa: E402
 from rlvr import rollout_chain as rc  # noqa: E402
 
@@ -536,8 +536,8 @@ class TestStopWire:
 
         # Assert (the arrange ran inside the helper)
         assert rcval == 0
-        from rlvr import step_grain
-        expected = step_grain.step_id_for("sess-chain", 0)
+        from rlvr import step_settle
+        expected = step_settle.step_id_for("sess-chain", 0)
         (view,) = rc.chains(ws)
         assert view["steps"] == [expected]
 

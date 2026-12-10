@@ -77,7 +77,7 @@ def _all_transitions(ws: Path) -> list[dict]:
     """The mission's transition rows, read ONCE (per-claim filtering
     happens in memory — a per-claim re-read would scan the append-only
     ledger once per claim)."""
-    from rlvr import incremental_reward as ir  # noqa: PLC0415 — lazy
+    from rlvr import transition_ledger as ir  # noqa: PLC0415 — lazy
     try:
         return ir.read_transitions(ws)
     except Exception as exc:  # noqa: BLE001 — telemetry, never the verdict
@@ -152,9 +152,9 @@ def _evidence_refs(ws: Path, ledger_ref: str | None,
     return refs
 
 
-#: the mission-terminal trust mirror's own marker (episode_settle writes
-#: it from the register stamp when no real record exists — projecting the
-#: stamp is not a pass)
+#: the retired mission-terminal trust mirror's own marker (the frozen
+#: settlement projected it from the register stamp when no real record
+#: exists — projecting the stamp is not a pass)
 _TRUST_MIRROR_MARKER = "mission-terminal trust mirror"
 
 

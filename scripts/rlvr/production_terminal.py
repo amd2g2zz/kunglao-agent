@@ -24,20 +24,73 @@ from pathlib import Path
 import re
 import tempfile
 
-from rlvr import episode_pool, episode_settle, ledger
+import yaml
+
+from rlvr import episode_pool, ledger
 import verifier_identity
 import verifier_integrity
 
 SCHEMA = "production-terminal/1"
+
+#: the claim register's terminal status vocabulary, mapped to the trust
+#: spine's verdict words (PASS_VERDICTS / FAIL_VERDICTS members)
+_TERMINAL_PASS = frozenset({"proven", "verified"})
+#: a mission is terminal when no claim is OPEN (or status-less)
+_OPEN_STATUSES = frozenset({"open", ""})
 
 
 class SettlementIncomplete(RuntimeError):
     """A known postcondition failed; the real Stop must block and retry."""
 
 
+class MissionNotTerminal(Exception):
+    """The claim register still holds OPEN claims — a mission that has
+    not reached terminal state leaves no terminal evidence."""
+
+
+class MissionSettleFrozen(Exception):
+    """The mission A1 episode settlement is retired (the trajectory-credit
+    freeze): the terminal records the refusal and retries; no episode is
+    written behind the frozen face."""
+
+
+def _read_register(ws: Path) -> list[dict]:
+    """The claim register's claim rows; a missing register leaves the
+    mission's terminal state undecidable."""
+    p = ws / "claim-register.yaml"
+    if not p.is_file():
+        raise MissionNotTerminal(
+            "claim-register.yaml: no claim register — the mission's "
+            "terminal state is undecidable")
+    doc = yaml.safe_load(p.read_text(encoding="utf-8"))
+    claims = doc.get("claims") if isinstance(doc, dict) else None
+    if not isinstance(claims, list):
+        raise ValueError(
+            "claim-register.yaml: 'claims' is not a list — malformed "
+            "register")
+    return [c for c in claims if isinstance(c, dict)]
+
+
+def _anchor(claims: list[dict]) -> str:
+    """The mission anchor: the first FAILING claim (the failed-face trust
+    binds to its verification record), else the register's first claim."""
+    for c in claims:
+        cid = str(c.get("id") or "").strip()
+        status = str(c.get("status") or "").strip().casefold()
+        if cid and status not in _TERMINAL_PASS:
+            return cid
+    for c in claims:
+        cid = str(c.get("id") or "").strip()
+        if cid:
+            return cid
+    raise ValueError(
+        "claim register: no claim carries an id — no anchor for the "
+        "mission episode")
+
+
 def evidence(ws: Path) -> dict | None:
     """Require terminal statuses and anchored, distinct checker identities."""
-    claims = episode_settle._read_register(ws)
+    claims = _read_register(ws)
     if not claims:
         return None
     records = []
@@ -65,7 +118,7 @@ def evidence(ws: Path) -> dict | None:
             return None
         records.append(matched)
     fingerprint = hashlib.sha256(json.dumps(records, sort_keys=True).encode()).hexdigest()
-    return {"mission": episode_settle._anchor(claims), "evidence": records,
+    return {"mission": _anchor(claims), "evidence": records,
             "fingerprint": fingerprint}
 
 
@@ -298,31 +351,10 @@ def settle_stop(ws) -> dict:
         try:
             _require_notes_queue(ws)
             _require_learning_seals(ws, bound)
-            result = episode_settle.settle_mission(ws)
-            import settle_round_credit  # noqa: PLC0415 — existing production owner
-            credit = settle_round_credit.run(ws)
-            if any(value for key, value in credit.items()
-                   if key == "error" or key.endswith("_error")):
-                raise RuntimeError("round credit settlement failed")
-            uncredited = list(credit.get("uncredited") or [])
-            unavailable = _report_revocations_unavailable(
-                ws, credit.get("case_revocations_unavailable"))
-            _require_learning_seals(ws, bound)
-            _require_dispatch_credit(ws, bound)
-            if ledger.pending_settlement(ws):
-                raise RuntimeError("rollout settlement remains pending")
-            episode = episode_pool.episode_path(ws, bound["mission"])
-            if not episode.is_file():
-                raise RuntimeError("mission episode is absent")
-            episode_pool.es.read_episode_file(episode)
-            episode_settle.derived_views(ws)
-            doc.update(status="completed", episode=str(episode.relative_to(ws)),
-                       uncredited=uncredited,
-                       case_revocations_unavailable=unavailable)
-            _checkpoint(path, doc)
-            _span(ws, bound, "settlement", "completed", uncredited)
-            _span(ws, bound, "mission_terminal", "completed")
-            return {"status": "completed", **result}
+            # The mission A1 episode settlement is retired with the frozen
+            # trajectory-credit layer: the terminal refuses service and
+            # retries (the standing owner freeze), writing no episode.
+            _require_mission_settlement(ws)
         except Exception as exc:
             doc.update(status="retry", reason=f"{type(exc).__name__}: {exc}")
             _checkpoint(path, doc)
@@ -333,28 +365,13 @@ def settle_stop(ws) -> dict:
             raise
 
 
-def _report_revocations_unavailable(ws: Path, claims) -> list[str]:
-    """Name the claims whose amended knowledge could not be attributed to
-    a workspace and so was not revoked: one console warn listing them and
-    one durable ``case_revocation_unavailable`` event per claim, however
-    many Stops see the condition. The settle pass only returns the list;
-    nothing else on this path reads it. Both faces never raise
-    (``kunglao_log``'s contract). Returns the list for the record."""
-    unavailable = [str(cid) for cid in claims or []]
-    if unavailable:
-        from kunglao_log import emit_once, warn  # noqa: PLC0415
-
-        warn("case_revocations_unavailable",
-             f"{len(unavailable)} amended claim(s) keep derived knowledge "
-             f"whose originating workspace is unknown — nothing was "
-             f"removed: {', '.join(unavailable)}")
-        for cid in unavailable:
-            emit_once(ws, "orchestrator", "case_revocation_unavailable", cid,
-                      claim=cid,
-                      detail=json.dumps({"claim": cid, "derived_rows": "kept",
-                                         "reason": "workspace-binding-unconfirmed"},
-                                        sort_keys=True))
-    return unavailable
+def _require_mission_settlement(ws) -> None:
+    """The mission A1 settlement line is retired with the frozen
+    trajectory-credit layer: the terminal records the refusal and retries
+    (no episode is written behind the frozen face)."""
+    raise MissionSettleFrozen(
+        "the mission A1 episode settlement is retired with the frozen "
+        "trajectory-credit layer — no episode is written")
 
 
 def _require_notes_queue(ws: Path) -> None:
@@ -427,32 +444,6 @@ def _require_learning_seals(ws: Path, bound: dict) -> None:
             ok, reason = learning_seal.verify_row(row)
             if not ok:
                 raise SettlementIncomplete(f"learning seal invalid: {reason}")
-
-
-def _require_dispatch_credit(ws: Path, bound: dict) -> None:
-    """Read back the existing bank; no reward or amendment arithmetic
-    here. The bank is certified against the claim's COMMITTED dispatches
-    as a whole — the producing dispatch carries the solve credit, and a
-    verifying dispatch carries none; keying on the claim's latest
-    dispatch alone would deadlock a verifier-last claim forever."""
-    from rlvr import q_cells  # noqa: PLC0415
-    for cid, dids in _dispatches(ws, bound).items():
-        row = ledger.fold(ws, f"round_credit/{cid}")
-        if row is None or row.get("settlement") is None:
-            raise SettlementIncomplete(f"credit settlement absent: {cid}")
-        st = row.get("settlement") or {}
-        if st.get("censored") or st.get("pending_no_mass"):
-            continue  # a censored/pending close is the settlement record
-        rows = 0
-        for did in dids:
-            mass = q_cells.banked_mass(ws, did)
-            if mass is None:
-                raise SettlementIncomplete(f"credit bank unreadable: {did}")
-            rows += mass[2]
-        if rows == 0:
-            raise SettlementIncomplete(
-                f"credit bank incomplete: {cid} "
-                f"[{', '.join(dids) or 'no committed dispatch'}]")
 
 
 def inspect(ws) -> dict:

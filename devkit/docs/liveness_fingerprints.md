@@ -95,7 +95,7 @@ emitted a task row.
   `action=rollup_sweep` row (the sweep FIRED for a pending claim).
 - **orphan-sweep-loud** — the SubagentStop self-check scans the
   launch-stash namespace every stop (hooks/round_closure._kernel_faces ->
-  incremental_reward.sweep_orphan_launches; was CONVERGED-only). LOUD face:
+  launch_stash.sweep_orphan_launches; was CONVERGED-only). LOUD face:
   fires exactly when an orphan stash exists — one `action=warn` row naming
   `sweep_orphan_launches`. Silence on a clean namespace is the designed
   state, not a dead face; the fingerprint passes on any workspace whose

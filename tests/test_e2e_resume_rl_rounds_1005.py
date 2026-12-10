@@ -82,7 +82,7 @@ def test_resume_to_learning_and_settlement(tmp_path, seed, monkeypatch):
     # ---- mission terminal: FROZEN (#1105, owner ruling 2026-11-28) ----
     # the A1 settlement line refuses; the resume subject above (rounds,
     # cells, posteriors) is unaffected
-    from rlvr import episode_settle as _es
+    from rlvr import production_terminal as _es
     # FROZEN (trajectory freeze): the mission terminal never completes —
     # a bound mission meets the settlement refusal; an unbound one is
     # ineligible before the frozen face is ever reached.

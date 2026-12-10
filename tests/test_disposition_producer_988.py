@@ -181,11 +181,11 @@ def test_a_refuted_verification_never_passes(tmp_path) -> None:
 
 
 def test_the_mission_trust_mirror_is_not_a_pass(tmp_path) -> None:
-    """episode_settle projects the register stamp onto the canonical
+    """The retired mission settlement projected the register stamp onto the canonical
     surface; a projection is not evidence (the mirror's own marker)."""
     ws = _ws(tmp_path, status="PROVEN")
     (ws / "runs" / "verification-C-001.md").write_text(
-        "# mission-terminal trust mirror (rlvr.episode_settle).\n"
+        "# mission-terminal trust mirror (retired settlement face).\n"
         "verdict: verified\nclaim: C-001\n", encoding="utf-8")
     disposition_producer.produce(ws)
     assert _rows(ws)[0]["disposition"] == "FAILED"
@@ -232,19 +232,3 @@ def test_every_canonical_pass_surface_is_cited(tmp_path, kind) -> None:
     row = _rows(ws)[0]
     assert row["disposition"] == "SOLVED", (kind, row)
     assert row["evidence_refs"] == [surface]
-
-
-def test_settle_mission_produces_and_settles_the_signal(tmp_path) -> None:
-    """The mission-terminal wiring, driven through the NON-frozen faces.
-    #1105 FROZEN: settle_mission refuses (MissionSettleFrozen) — the
-    same producer + choice-signal faces the frozen body chained are
-    driven directly here."""
-    from rlvr import disposition_producer, disposition_reward
-    ws = _ws(tmp_path, status="PROVEN")
-    (ws / "runs" / "verification-C-001.md").write_text(
-        "verdict: verified\n", encoding="utf-8")
-    disposition_producer.produce(ws)
-    out = {"disposition_signals":
-           int(disposition_reward.settle_workspace(ws).get("settled") or 0)}
-    assert _rows(ws), "the producer wrote no disposition row"
-    assert out["disposition_signals"] == 1

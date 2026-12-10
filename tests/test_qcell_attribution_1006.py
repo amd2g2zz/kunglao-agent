@@ -33,7 +33,7 @@ if str(SCRIPTS) not in sys.path:
 import pytest
 
 from rlvr import consolidated_ledger as cl
-from rlvr import incremental_reward as ir
+from rlvr import transition_ledger as ir
 from rlvr import policy_compare as pc
 from rlvr import q_cells
 from rlvr import strategy_store as ss
