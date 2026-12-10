@@ -120,7 +120,7 @@ files:
   scripts/entropy_face.py:
     r1: 1
   scripts/env_check.py:
-    r1: 60
+    r1: 58
   scripts/env_manifest.py:
     r1: 22
   scripts/env_repair_l1.py:
@@ -284,7 +284,7 @@ files:
   scripts/loop_state.py:
     r1: 3
   scripts/mcp_probe.py:
-    r1: 27
+    r1: 25
   scripts/mechanism_scheduler.py:
     r1: 19
   scripts/method_families.py:
@@ -978,7 +978,7 @@ files:
   tests/test_entry_sweep_585.py:
     r1: 2
   tests/test_env_check.py:
-    r1: 33
+    r1: 32
   tests/test_env_check_gate.py:
     r1: 8
   tests/test_env_dotenv.py:
@@ -992,7 +992,7 @@ files:
   tests/test_env_ports_wiring.py:
     r1: 2
   tests/test_envcheck_modern_757.py:
-    r1: 21
+    r1: 20
   tests/test_envelopes.py:
     r1: 3
   tests/test_epistemic_pricing_250.py:
@@ -1313,7 +1313,7 @@ files:
   tests/test_mcp_prefix_enforcement.py:
     r1: 5
   tests/test_mcp_scope_408.py:
-    r1: 8
+    r1: 7
     r2: 1
   tests/test_mcp_supply.py:
     r1: 28
