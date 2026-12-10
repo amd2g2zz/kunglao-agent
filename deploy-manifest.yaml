@@ -352,6 +352,10 @@ files:
     dest: .claude/scripts/dead_letter.py
     kind: scaffold
     sha256: 2bad763b6560a706247fbdafee757433a4f68203750443bc3215608cff358889
+  - src: scripts/decide_face.py
+    dest: .claude/scripts/decide_face.py
+    kind: scaffold
+    sha256: 80fe0b9c95547939da674d0a52322e02918c3c87733e58c0fd680b2e0f3482e7
   - src: scripts/decision_lint.py
     dest: .claude/scripts/decision_lint.py
     kind: scaffold
@@ -539,7 +543,7 @@ files:
   - src: scripts/event_loop.py
     dest: .claude/scripts/event_loop.py
     kind: scaffold
-    sha256: 8b0238cae83abb429971bda0a00e6f58442a1025a118798dbce482e50efacdad
+    sha256: ede035258c326231f0de162de8734535799b5c2a38892791e1c4658475ff53b4
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
@@ -1395,7 +1399,7 @@ files:
   - src: scripts/rlvr/decision_context.py
     dest: .claude/scripts/rlvr/decision_context.py
     kind: scaffold
-    sha256: f1375d292c948fb9f0d57b7f58736e43b08ff34c325c4972a6380ad7c7a74b3f
+    sha256: a88d49cfecabe1280b1ccdc67e54f30bf4e3a61649066614d41aa23a7e054449
   - src: scripts/rlvr/deliverable_checker.py
     dest: .claude/scripts/rlvr/deliverable_checker.py
     kind: scaffold
@@ -2667,7 +2671,7 @@ files:
   - src: skills/analysis/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/analysis/SKILL.md
     kind: asset
-    sha256: 0cc3717593824b6f06afd49d1539d3713b135918f5f044757259568bec7ba15b
+    sha256: e9f4251754de49935f9b5feb1b1ebb3e206c72918493e15869feb2ca9f6531cf
   - src: skills/help/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/help/SKILL.md
     kind: asset
