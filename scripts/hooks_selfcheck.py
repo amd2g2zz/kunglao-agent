@@ -302,8 +302,8 @@ def check_component_hooks(ws: Path) -> dict:
 
 
 def check_component_mcp(ws: Path, project_type: str | None = None) -> dict:
-    """MCP registered-and-approved per the #408 face (workspace .mcp.json +
-    plugin-carried ONLY — the deleted user-global surface is never read).
+    """MCP registered-and-approved per the mcp_probe face (workspace
+    .mcp.json + plugin-carried + user-scope ~/.claude.json; no override path).
 
     ok               = every applicable HARD manifest item registered AND no
                        workspace-scope entry hangs pending approval.

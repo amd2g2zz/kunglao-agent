@@ -134,6 +134,13 @@ def _run_toolchain(ws: Path, extra: list[str] | None = None,
                 "ghidra", "sequential-thinking", "x64dbg", "gitnexus")},
         }), encoding="utf-8")
     base_env["KUNGLAO_CLAUDE_JSON"] = str(fake_claude)
+    # the env-supply fix restored the user-scope ~/.claude.json read (a live
+    # registration surface): pin HOME into the tmp area so the probe cannot
+    # read the runner's real user-scope registry (the tmp home carries no
+    # .claude.json -> user scope stays empty, same hermeticity as before).
+    home = ws.parent / "home"
+    home.mkdir(exist_ok=True)
+    base_env["HOME"] = str(home)
     if not (ws / ".mcp.json").exists():
         (ws / ".mcp.json").write_text(json.dumps({
             "mcpServers": {name: {} for name in (
