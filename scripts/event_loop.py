@@ -1610,6 +1610,8 @@ def _decision_step(ws: Path | str, state: LoopState, policy: ThompsonPolicy,
     otherwise (in-chain work). Returns the loop exit reason, or None to
     continue."""
     import kunglao_log
+    import pq_claims  # noqa: PLC0415 — lazy seam: PQ claims before ref judge
+    if pq_claims.seed_from_task_spec(Path(ws)): state.dispatchable = refs(ws)["claims"]
     if terminal("wait", state):
         reason = "terminal" if not state.refs_empty() else "refs-empty"
         kunglao_log.emit(ws, actor="event_loop", action="converge",
@@ -2034,9 +2036,8 @@ def _status_cli(ws: Path) -> int:
     """The status subcommand's read face."""
     doc = _read(ws)
     live = sum(1 for r in doc["listeners"] if _pid_alive(int(r.get("pid") or 0)))
-    print(json.dumps({"schema": doc.get("schema"),
-                      "listeners": len(doc["listeners"]), "live_listeners": live,
-                      "armed": armed(ws), "events": len(doc["events"]),
+    print(json.dumps({"schema": doc.get("schema"), "listeners": len(doc["listeners"]),
+                      "live_listeners": live, "armed": armed(ws), "events": len(doc["events"]),
                       "pending": len(iter_pending(ws))}, ensure_ascii=False))
     return 0
 
@@ -2047,9 +2048,8 @@ def main(argv: list[str] | None = None) -> int:
     if len(raw) >= 2 and raw[1] == "decide":
         import decide_face  # noqa: PLC0415 — lazy: only a decide turn loads it
         return decide_face.cli(raw[0], raw[2:])
-    ap = argparse.ArgumentParser(prog="event_loop.py",
-                                 description="the Node-style event-loop face (register / "
-                                             "emit / armed / status / decide / listen)")
+    ap = argparse.ArgumentParser(prog="event_loop.py", description="the Node-style event-loop "
+                                 "face (register / emit / armed / status / decide / listen)")
     ap.add_argument("workspace")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("register", "unregister"):
