@@ -56,6 +56,11 @@ from kunglao_log import iter_jsonl, warn  # canonical warn: ONE implementation
 FAMILIES = ("experience", "settlement", "telemetry", "knowledge",
             "chains")
 
+#: the revocation tombstone — one row per (workspace, claim) the revoke
+#: face records, so the one-time retire can drop a revoked pre-move row
+#: against the record instead of appending it back as live
+REVOCATION_SCHEMA = "revocation/1"
+
 #: family -> consolidated file (all ws-relative — the knowledge family
 #: is workspace-local too: every learning store resolves inside the
 #: workspace, under strategy_store.WS_STORE_REL)
@@ -161,7 +166,10 @@ NATIVE_SCHEMAS: dict[str, tuple[str, ...]] = {
     # one stamp), the negative-knowledge rows, and the mined feature
     # table all live in the knowledge family file
     "knowledge": ("posterior-store/1", "marl-negative/1",
-                  "feature-table/1"),
+                  "feature-table/1",
+                  # the revocation tombstone (the revoke face's durable
+                  # record; the retire path reconciles against it)
+                  REVOCATION_SCHEMA),
     # the rollout-chain index rows (born in a consolidated file — a
     # dead chain writer must read 0, never be absent)
     "chains": ("rollout-chain/1",),
@@ -267,25 +275,52 @@ def family_lock(ws, family: str):
             fd.close()
 
 
+def _missing_final_newline(p: Path) -> bool:
+    """True when a non-empty file's last byte is not a newline. O_APPEND
+    would glue the next row onto that line, and the joined line then
+    parses as neither row (the read face loses both)."""
+    try:
+        with p.open("rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            if fh.tell() == 0:
+                return False
+            fh.seek(-1, os.SEEK_END)
+            return fh.read(1) != b"\n"
+    except OSError:
+        return False
+
+
+def _joined_chunk(p: Path, data: bytes) -> bytes:
+    """The chunk a row append must write (see ``_missing_final_newline``):
+    the row starts on its own line."""
+    return b"\n" + data if _missing_final_newline(p) else data
+
+
+def _raw_append(p: Path, data: bytes) -> None:
+    """The one-shot lockless O_APPEND write (the caller holds the posture)."""
+    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    try:
+        os.write(fd, data)
+    finally:
+        os.close(fd)
+
+
 def _locked_append(p: Path, data: bytes, *, locked: bool = False) -> bool:
     """Append one chunk under the file lock. The knowledge family takes
     the strict platform lock it shares with the revocation rewrite: when
     no real lock can be taken the append is refused (False, one warn).
     The other families keep flock (POSIX) with an unlocked O_APPEND
     fallback where fcntl is unavailable (the rollout-ledger pattern).
-    ``locked=True`` is the retire path's internal face: the caller
-    already holds ``family_lock``, so the chunk is O_APPEND-written
-    without re-acquiring the same lock (a nested flock would deadlock).
+    ``locked=True`` is the lock-held internal face (the retire path and
+    the revoke face's tombstone): the caller already holds
+    ``family_lock``, so the chunk is O_APPEND-written without
+    re-acquiring the same lock (a nested flock would deadlock).
     Never raises."""
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
+        data = _joined_chunk(p, data)
         if locked:
-            fd_append = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND,
-                                0o644)
-            try:
-                os.write(fd_append, data)
-            finally:
-                os.close(fd_append)
+            _raw_append(p, data)
             return True
         lock = _lock_path(p)
         if p.name == KNOWLEDGE_REL:
@@ -312,12 +347,7 @@ def _locked_append(p: Path, data: bytes, *, locked: bool = False) -> bool:
                  f"{type(exc).__name__}: {exc} — unlocked append")
             fd = None
         try:
-            append_fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND,
-                                0o644)
-            try:
-                os.write(append_fd, data)
-            finally:
-                os.close(append_fd)
+            _raw_append(p, data)
             return True
         finally:
             if fd is not None:
@@ -333,35 +363,62 @@ def _locked_append(p: Path, data: bytes, *, locked: bool = False) -> bool:
         return False
 
 
-def append(ws, family: str, row: dict) -> bool:
-    """Append one row to the family's consolidated file (flock-guarded,
-    append-only). The ROW CONTRACT is enforced here: a row without a
-    non-empty, whitespace-free STRING ``schema`` stamp is refused (ONE
-    warn, False) — the multi-schema file stays attributable, and an
-    unstripped stamp can never go invisible to its own filtered read.
-    Fail-open: never raises into a producer (a non-serializable row is
-    refused, not propagated)."""
+def _append_payload(family: str, row: dict) -> bytes | None:
+    """The append contract's validation + serialization, shared by the
+    locking and the lock-held faces: an unknown family, a row without a
+    non-empty whitespace-free STRING ``schema`` stamp, or a
+    non-serializable row is refused (ONE warn, None) — the multi-schema
+    file stays attributable, and an unstripped stamp can never go
+    invisible to its own filtered read."""
     if family not in CONSOLIDATED:
         warn("rlvr.consolidated_ledger.append",
              f"unknown family {family!r} — row not appended")
-        return False
+        return None
     stamp = row.get("schema") if isinstance(row, dict) else None
     if (not isinstance(row, dict) or not isinstance(stamp, str)
             or not stamp.strip() or stamp != stamp.strip()):
         warn("rlvr.consolidated_ledger.append",
              f"refused a row without a valid <name>/N schema stamp for "
              f"{family!r} (got {stamp!r}): stamps must be non-empty, "
-             f"whitespace-free strings — the issue-721 attribution contract")
-        return False
+             f"whitespace-free strings — the attribution contract of the "
+             f"multi-schema family files")
+        return None
     try:
-        data = (json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8")
+        return (json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8")
     except (TypeError, ValueError) as exc:
         warn("rlvr.consolidated_ledger.append",
              f"row not JSON-serializable for {family!r} "
              f"({type(exc).__name__}: {exc}) — not appended")
+        return None
+
+
+def append(ws, family: str, row: dict) -> bool:
+    """Append one row to the family's consolidated file (flock-guarded,
+    append-only). The ROW CONTRACT is enforced here (``_append_payload``):
+    a row without a non-empty, whitespace-free STRING ``schema`` stamp is
+    refused (ONE warn, False). Fail-open: never raises into a producer
+    (a non-serializable row is refused, not propagated)."""
+    data = _append_payload(family, row)
+    if data is None:
         return False
     try:
         return _locked_append(family_path(ws, family), data)
+    except ValueError as exc:  # workspace-less knowledge store — loud
+        warn("rlvr.consolidated_ledger.append",
+             f"{family!r}: {exc} — not appended")
+        return False
+
+
+def append_locked(ws, family: str, row: dict) -> bool:
+    """``append`` for a caller that ALREADY holds ``family_lock(ws,
+    family)`` — a mutation and its durable record land in one critical
+    section (re-taking the same lock would self-deadlock). Same row
+    contract and fail-open posture as ``append``."""
+    data = _append_payload(family, row)
+    if data is None:
+        return False
+    try:
+        return _locked_append(family_path(ws, family), data, locked=True)
     except ValueError as exc:  # workspace-less knowledge store — loud
         warn("rlvr.consolidated_ledger.append",
              f"{family!r}: {exc} — not appended")
@@ -593,6 +650,41 @@ def _delete_source(src: Path) -> bool:
         return False
 
 
+def _revocation_marks(target: Path) -> list[dict]:
+    """The revocation tombstones recorded in the family file — the
+    durable records the retire path reconciles a source rel against
+    (written under the same family lock)."""
+    return [row for row in _read_rows(target)
+            if str(row.get("schema") or "") == REVOCATION_SCHEMA]
+
+
+def _drop_revoked(rows: list[dict],
+                  marks: list[dict]) -> tuple[list[dict], int]:
+    """Split the migration rows into kept and tombstoned (the dropped
+    count). The predicate is the revocation face's own: the row must be
+    a derived-knowledge row for the marked claim under the same
+    workspace identity. A row the revocation could not claim — another
+    workspace, the credit series, an unattributed legacy row — is kept,
+    so the retire never drops beyond the recorded revocation."""
+    wanted = {(m.get("workspace_id"), m.get("claim"))
+              for m in marks
+              if isinstance(m.get("workspace_id"), str)
+              and m.get("workspace_id")
+              and isinstance(m.get("claim"), str) and m.get("claim")}
+    if not wanted:
+        return rows, 0
+    from rlvr import crystallize  # noqa: PLC0415 — lazy (cycle)
+    kept: list[dict] = []
+    dropped = 0
+    for row in rows:
+        claim = crystallize.derived_claim(row)
+        if claim is not None and (row.get("workspace_id"), claim) in wanted:
+            dropped += 1
+            continue
+        kept.append(row)
+    return kept, dropped
+
+
 def _retire_rel(ws, family: str, rel: str, schemas,
                 target: Path, dry_run: bool) -> dict | None:
     """One rel's retire step (None = absent). The caller holds the
@@ -610,26 +702,35 @@ def _retire_rel(ws, family: str, rel: str, schemas,
              f"{schemas} — rel NOT retired, nothing appended")
         return {"status": "unverified", "rows": len(legacy_rows),
                 "appended": 0}
-    to_append = _append_plan(stamped, target)
+    kept, dropped = stamped, 0
+    if family == "knowledge":
+        kept, dropped = _drop_revoked(stamped, _revocation_marks(target))
+        if dropped:
+            warn("rlvr.consolidated_ledger.migrate",
+                 f"{src}: {dropped} row(s) dropped — a revocation "
+                 f"tombstone in the family file records the claim as "
+                 f"revoked; the tombstone is the drop's record")
+    to_append = _append_plan(kept, target)
     if dry_run:
         return {"status": "dry-run", "rows": len(legacy_rows),
-                "appended": len(to_append)}
+                "appended": len(to_append), "dropped": dropped}
     results = _append_all(target, to_append)
     if not all(results):
         return {"status": "partial", "rows": len(legacy_rows),
-                "appended": sum(1 for r in results if r)}
-    missing = _missing_from_target(stamped, target)
+                "appended": sum(1 for r in results if r),
+                "dropped": dropped}
+    missing = _missing_from_target(kept, target)
     if missing:
         warn("rlvr.consolidated_ledger.migrate",
              f"{src}: {len(missing)} row(s) missing from the family file "
              f"after the append — rel NOT retired")
         return {"status": "unverified", "rows": len(legacy_rows),
-                "appended": len(to_append)}
+                "appended": len(to_append), "dropped": dropped}
     if not _delete_source(src):
         return {"status": "partial", "rows": len(legacy_rows),
-                "appended": len(to_append)}
+                "appended": len(to_append), "dropped": dropped}
     return {"status": "retired", "rows": len(legacy_rows),
-            "appended": len(to_append)}
+            "appended": len(to_append), "dropped": dropped}
 
 
 def _retire_family(ws, family: str, rels, target: Path,
@@ -659,13 +760,18 @@ def migrate(ws, families=None, *,
     retired rel reports ``absent``. ``dry_run`` reports without writing
     or deleting. The whole per-family span holds ``family_lock``, so a
     concurrent revocation rewrite cannot resurrect a revoked row into
-    the append. ``sources`` is the EXPLICIT per-family source list
+    the append. Knowledge-family source rows a revocation recorded as
+    revoked (a ``revocation/1`` tombstone in the family file) are
+    DROPPED against that record instead of being appended back as live;
+    the count rides the report's ``dropped`` field, so no row is
+    dropped without a record. ``sources`` is the EXPLICIT per-family
+    source list
     (family -> {rel: the stamps its rows may carry}) — the registry
     lives in the R4 CLI surface
     (scripts/consolidate_ledgers.LEGACY_SOURCES). ``families`` narrows
     the run (None = every family).
-    Returns {family: {rel: {status, rows, appended}}} with status in
-    absent|dry-run|retired|unverified|partial."""
+    Returns {family: {rel: {status, rows, appended, dropped}}} with
+    status in absent|dry-run|retired|unverified|partial."""
     report: dict[str, dict] = {}
     for family in (families or FAMILIES):
         rels = sources.get(family, {})

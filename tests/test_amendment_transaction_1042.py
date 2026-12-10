@@ -566,7 +566,9 @@ def test_stale_family_row_is_discovered_and_retried(
     out2 = src.reconcile_case_settlements(ws)
     assert out2.get("revoked_claims") == ["C-1"], out2
     assert not out2.get("case_revocations_error"), out2
-    assert not store.exists()
+    # the stale derived row is gone; the revocation tombstone remains as
+    # the durable record
+    assert cl.read(ws, "knowledge", schema_prefix="marl-negative") == []
 
 
 # ---------- 8. mixed land/refuse counts per entry ----------------------------
@@ -656,7 +658,14 @@ def test_unattributed_negative_is_preserved_and_reported_across_passes(
     assert [(out["case_amendments"], out["revoked_claims"],
              out.get("case_revocations_unavailable"))
             for out in passes] == [(1, ["C-1"], ["C-1"]), (0, [], ["C-1"])]
-    assert store.read_bytes() == stale + unrelated
+    # the unconfirmed rows keep their exact bytes; the revocation
+    # tombstone is appended after them as the durable record
+    data = store.read_bytes()
+    assert data.startswith(stale + unrelated)
+    tail = [json.loads(line) for line in
+            data[len(stale + unrelated):].decode("utf-8").splitlines()
+            if line.strip()]
+    assert [r.get("schema") for r in tail] == [cl.REVOCATION_SCHEMA]
 
 
 def test_negative_bound_to_another_workspace_is_never_revoked(tmp_path):
@@ -674,7 +683,10 @@ def test_negative_bound_to_another_workspace_is_never_revoked(tmp_path):
     out = src.reconcile_case_settlements(ws)
 
     assert (out["case_amendments"], out["revoked_claims"]) == (1, [])
-    assert store.read_bytes() == foreign
+    data = store.read_bytes()
+    assert data.startswith(foreign)
+    tail = json.loads(data[len(foreign):])
+    assert tail["schema"] == cl.REVOCATION_SCHEMA
 
 
 # ---------- 10. the production Stop reads the unavailable report -------------
@@ -905,7 +917,9 @@ def test_knowledge_append_waits_for_inflight_rewrite(tmp_path):
             if process.is_alive():
                 process.terminate()
                 process.join()
-    assert cl.read(ws, "knowledge") == [{"schema": "feature-table/1", "key": "new"}]
+    rows = [r for r in cl.read(ws, "knowledge")
+            if r.get("schema") != cl.REVOCATION_SCHEMA]
+    assert rows == [{"schema": "feature-table/1", "key": "new"}]
 
 
 # ---------- 13. the posterior lock ------------------------------------------

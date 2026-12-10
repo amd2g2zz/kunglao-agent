@@ -245,7 +245,9 @@ def test_store_stays_readable_after_a_revoke_and_an_append_when_its_last_line_ha
     assert crystallize.revoke_claim(ws, "C-007")["negatives_removed"] == 1
     assert cl.append(ws, "knowledge", appended)
 
-    assert cl.read(ws, "knowledge") == [survivor, appended]
+    rows = [r for r in cl.read(ws, "knowledge")
+            if str(r.get("schema") or "") != cl.REVOCATION_SCHEMA]
+    assert rows == [survivor, appended]
 
 
 def test_worker_outcome_reads_retry_suffixed_log(tmp_path):

@@ -14,8 +14,12 @@ Posture: pure derivation over settled facts. An honest gap (no usage
 row, no banked credit, no certified answer) writes nothing; a store
 failure is fail-open telemetry into the caller's receipt, never a raise
 into the settlement. The derived stores are caches — the evidence of
-record stays in the step/transition ledgers — so revocation is an
-atomic rewrite, not a tombstone.
+record stays in the step/transition ledgers — so the family store's
+revocation is an atomic rewrite. The ``revocation/1`` row a revoke
+records is not a second store of record: it is the durable record the
+one-time ledger retire reconciles a pre-move rel against, so a row
+revoked before the migration is dropped instead of migrated back as
+live.
 """
 from __future__ import annotations
 
@@ -274,8 +278,28 @@ def derived_claim(row):
     return claim if isinstance(claim, str) else None
 
 
+def _revocation_recorded(ws, claim: str, mine: str) -> bool:
+    """Whether the durable revocation record already exists — the
+    tombstone is one row per (workspace, claim): a retried revoke reuses
+    it instead of duplicating the audit row."""
+    from rlvr import consolidated_ledger as _cl
+    return any(
+        row.get("workspace_id") == mine and row.get("claim") == claim
+        for row in _cl.read(ws, "knowledge",
+                            schema_prefix=_cl.REVOCATION_SCHEMA))
+
+
 def revoke_claim(ws, claim: str) -> dict:
-    """Remove only derived knowledge bound to this workspace and claim."""
+    """Remove only derived knowledge bound to this workspace and claim.
+
+    The ``revocation/1`` tombstone is written FIRST, inside the same
+    family lock as the rewrite: a revocation that lands before the
+    one-time ledger retire leaves the pre-move rels untouched (every
+    production face is family-only), so the durable record is what the
+    retire reconciles the migrated rows against. A tombstone that
+    cannot be written SKIPS the rewrite — rows are never dropped
+    without a record; the caller's retry face re-attempts while the
+    rows still match."""
     from rlvr import consolidated_ledger as _cl
     from rlvr import strategy_store as _ids  # noqa: PLC0415 — the id face
     cid = str(claim or "").strip()
@@ -289,6 +313,19 @@ def revoke_claim(ws, claim: str) -> dict:
 
     removed_neg = removed_bcast = 0
     with _cl.family_lock(ws, "knowledge"):
+        if not _revocation_recorded(ws, cid, mine):
+            from harness_common import utc_now_z  # noqa: PLC0415 — lazy
+            if not _cl.append_locked(ws, "knowledge", {
+                    "schema": _cl.REVOCATION_SCHEMA,
+                    "ts": utc_now_z(),
+                    "workspace_id": mine,
+                    "claim": cid,
+            }):
+                warn("crystallize.revoke",
+                     f"claim {cid}: the revocation tombstone was not "
+                     f"recorded — the rewrite is skipped (no drop "
+                     f"without a record)")
+                return {"negatives_removed": 0, "broadcasts_removed": 0}
         for path in knowledge_paths(ws):
             removed_neg += _rewrite_without(path, lambda row: owned(row, "marl-negative/1"))
             removed_bcast += _rewrite_without(path, lambda row: owned(row, _ids.STORE_SCHEMA))
