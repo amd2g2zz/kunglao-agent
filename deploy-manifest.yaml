@@ -2667,7 +2667,7 @@ files:
   - src: skills/analysis/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/analysis/SKILL.md
     kind: asset
-    sha256: 85dde2300efdb27d25a51949fbde92216d6fb69c9ca4b5e2db3d3a9017ec7847
+    sha256: 3764d77ab972ac57c010d04dce75e3e9fd52d2a3712a0d5662be46aaf35fa269
   - src: skills/help/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/help/SKILL.md
     kind: asset

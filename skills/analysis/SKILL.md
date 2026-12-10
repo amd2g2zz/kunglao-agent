@@ -112,14 +112,15 @@ positional argument, so there is no separate partial-argument flow.
 3. **Convergence loop** — each turn is ONE MDP step, taken through the
    decide face (never by reading the decision machinery's source):
    `event_loop.py <workspace> armed` (rc 0 = a live listener + refs) →
-   `event_loop.py <workspace> decide --session <id>` (one MDP step;
+   `event_loop.py <workspace> decide --session <id>` (one MDP step: it
+   records the `chain_decision` row and the pending decision, then
    prints its action line) → execute what the line names: **rc 0** —
    the `run_chain` plan (claim + family; its complete action sequence
    is in the `runs/chain-plan/` file the line references — execute it
    in order and record deviations against it), **rc 10-13** — the
    sampled policy arm (probe / reanchor / env_repair / wait), **rc 20**
    — the loop is terminal, stop, **rc 2** — refusal. A new chain comes
-   only from the recorded decision, never a bare dispatch. The turn's
+   only from that recorded decision, never a bare dispatch. The turn's
    claim-level decisions (in-chain dispatch / verify ranking) are
    `scripts/convergence_check.py`; drain `pending_settlements` via
    `kunglao-settler` (carry the `facts-snapshot:` marker; it counts
