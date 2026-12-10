@@ -6,6 +6,122 @@ versioning follows PEP 440. The internal iteration markers (v1.9.0–v1.9.38)
 used before v0.1 are development-era labels, folded into the v0.1 first
 release (see the mapping table at the end).
 
+## [Unreleased]
+
+The post-rc5 dev wave — the monitor retirement's residual faces, the
+ledger compatibility window retired, the revoke-before-migrate tombstone
+reconciliation, group-only settlement, the gc harness legs and the
+structure audit, CI and test-isolation fixes, and the decision-context
+slice.
+
+### Added
+
+- **Group-only settlement (#1152)**: the settlement path accepts a
+  verified group-only conclusion — one claim-scoped rollout records the
+  group outcome with its evidence, members keep their prior mass, member
+  credits ride a bounded `member_credit` kind, a later callback cannot
+  re-credit the group outcome, and a mismatched scope is refused with an
+  auditable reason; deterministic validation runs before identity rows so
+  a refused ruling leaves no forever-unsettled rollout.
+- **The gc harness legs (#1153)**: `code_gc` refuses to trust a stale
+  GitNexus index (fresh/stale/missing/unverifiable — no liveness verdict
+  claimed from a stale graph), `spec_gc` treats a CLOSED issue's
+  unarchived change as a lifecycle candidate (report-only), a
+  reconciliation leg reports event kinds without producers, config keys
+  without readers and declared consumers that do not exist, and a
+  semantic leg proposes review rows while keeping every negative
+  ruling/prohibition line out of the candidate set; report-only stays
+  the default.
+- **The structure audit (#1154)**: a report-only audit under
+  `devkit/structure_audit.py` measures the repo against its own limits —
+  files over 800 lines and functions over 50 ranked by
+  multiple-of-limit, AST-normalised duplicate groups with
+  canonical-bypass ranked first — baselined in the tracked
+  `devkit/structure-baseline.json` ratchet (fails only on new or
+  enlarged violations; axiom-pinned implementations are excluded with a
+  reason in `devkit/structure-exclusions.yaml`).
+- **The decision-context slice (#1158)**: `scripts/rlvr/decision_context.py`
+  builds the bounded environment state a chain decision reads — open
+  hypotheses, verified evidence strength, dependency readiness, negative
+  knowledge, the method-family posterior at the anchor, budget/in-flight
+  — every field read through an existing face (no second store), capped
+  by construction; `decide_chain` records the slice on the chain
+  decision.
+
+### Changed
+
+- **The ledger compatibility window retired (#1151)**:
+  `consolidate_ledgers --retire-legacy` is the only destructive mode —
+  it appends each legacy rel into its family file, verifies native
+  stamps and row multisets, then deletes the source and its lock (never
+  archives); the `LEGACY` / `SWITCHED` / `include_legacy` surface is
+  removed from production readers and writers, and the beike workspace
+  was migrated with before/after counts and hashes recorded.
+
+### Fixed
+
+- **The `--ensure-stub` remedy is runnable again (#1146)**: the gate
+  printed `hypothesis_bridge.py --ensure-stub {ws} {claim_id}` — a
+  positional after a one-value flag, so argparse read the workspace as
+  the claim id; the remedy now prints `{ws} --ensure-stub {claim_id}`,
+  and a new test parses the emitted command with `hypothesis_bridge`'s
+  own parser so the string cannot drift from the CLI again.
+- **The exploration rulings pinned by a tripwire (#1147)**: the
+  control-arm epsilon cannot leak into production selection (a
+  structural test scans production paths for EPSILON imports and
+  random-draw-vs-ε shapes), and the explicit exploration slot is named
+  what it is — deterministic periodic coverage promotion
+  (`EXPLORE_EVERY_N_ROUNDS == 0` pins enabling it as a reviewed act).
+- **The `detect_changes` mandate reconciled with index-less chain
+  worktrees (#1148)**: the mandate applies when the committing tree has
+  a current index; an unindexed tree takes the documented fallback
+  (impact per changed symbol plus a handoff record naming the tree),
+  and indexing in the main checkout is forbidden (it would rewrite the
+  owner's context files); the rules live after the GitNexus generated
+  block, which is pinned byte-for-byte.
+- **`env_check`'s module default restored after the `GHIDRA_HOME` probe
+  (#1149)**: the probe reloaded the module under a monkeypatched
+  `GHIDRA_HOME` and the fake `GHIDRA_DEFAULT` leaked to later tests on
+  the same worker; the probe now saves and restores the module global,
+  and a regression test replays both behaviours in one process.
+- **The orphan monitors removed (#1150)**: the quiet-day replay measures
+  quiet periods on the event-wakeup topology (288 quiet polls cost zero
+  wakes and zero tokens; material events wake exactly once), the
+  monitor-removal matrix lands as an audited reference
+  (module → consumers → replacement or retained-with-reason), the two
+  zero-consumer watchdog modules and their registrations are deleted,
+  and the statusline's writer-less scheduler-health read (permanently
+  yellow) goes with them.
+- **The tag auto-update is no-op safe (#1155)**: `bump-version` was red
+  on every tag since rc2 (23/23 runs — the release commit already
+  carried the tag's version, so the jq edits produced no diff and
+  `git commit` failed "nothing to commit"); a guard step now skips the
+  branch/commit/PR when both manifests are already at the version and
+  only opens the auto-bump PR on a real drift.
+- **Tests stop shadowing the completion-gate twin (#1156)**: seventeen
+  tests inserted `hooks/` into `sys.path` without restoring it; on
+  shards where no earlier test bound `scripts/completion_gate` first,
+  the leaked `hooks/` twin (no `judge`) won the resolution and the
+  gate-power test failed with AttributeError — the inserts are removed
+  (redundant with `pytest.ini`'s pythonpath), a toplevel-hooks-insert
+  pin catches new ones, and a one-process replay proves the victim sees
+  the real judge.
+- **The monitor-retirement documentation residuals closed (#1157)**:
+  workguard's deadline wall reads the live dispatch deadline predicate
+  (the retired heartbeat's `started_ts` could never fire it), the e2e
+  checkpoint docstring and the workspace template + claudemd goldens
+  teach the event-wakeup topology instead of the 35-minute heartbeat
+  TTL, and the failure-modes F2 family registers the event-loop
+  listener instead of /loop self-scheduling.
+- **The revoke-before-migrate window closed (#1159)**: a revocation
+  writes a `revocation/1` tombstone inside the knowledge family lock
+  before rewriting the family file, and the retire path drops
+  tombstone-matched source rows instead of appending them back — a
+  pre-migration revocation can no longer resurrect as live data through
+  the retire; rows are never lost (a tombstone write failure skips the
+  rewrite with a warning), the retire stays idempotent and dry-runnable,
+  and `read()` remains the single source.
+
 ## [0.1.6-rc5] - 2026-12-09
 
 Release candidate five: the chain binds to execution — the pending

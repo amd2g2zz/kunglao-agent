@@ -24,7 +24,7 @@
 ## 📖 Introduction
 
 You point kunglao-agent at a target and state the questions; it plans the
-route, dispatches specialist workers, verifies every conclusion independently,
+route, dispatches workers, verifies every conclusion independently,
 and stops only when each answer is settled by a mechanical check instead of a
 model's say-so.
 
@@ -267,8 +267,8 @@ runs/                 # session audit trail
 
 `uv sync` registers the router as the `kunglao` console script —
 `kunglao --help` lists all subcommands (`decide`, `verify`,
-`record`, `health`, `resume`, `check-stale`, `upgrade`, `analysis`).
-Dedicated entries: `kunglao-init`, `kunglao-verify`, `kunglao-upgrade`,
+`record`, `health`, `resume`, `check-stale`, `upgrade`, `analysis`,
+`seal`). Dedicated entries: `kunglao-init`, `kunglao-verify`, `kunglao-upgrade`,
 `convergence-check`. The event-loop face is a uv-run module:
 `uv run python scripts/event_loop.py <workspace> register|emit|armed|listen`.
 
@@ -385,7 +385,7 @@ ship as commands: `scripts/eval_control_arm.py --ab`, `scripts/replay_ruler.py <
 flowchart LR
     Task[task_spec.yaml — you state the goal] --> Oracle[mechanical oracle — quantified contracts]
     Oracle --> Loop{convergence loop}
-    Loop -->|dispatch| Workers[workers — byte-anchored facts]
+    Loop -->|run_chain| Workers[workers — byte-anchored facts]
     Loop -->|verify| Verifier[blind verifier / red-team]
     Workers --> Facts[(facts + evidence index)]
     Verifier --> Gates[mechanical gates — settlements]
@@ -394,6 +394,63 @@ flowchart LR
     Policy --> Loop
     Ledger --> Report[claim register — every claim terminal]
 ```
+
+### The chain — decide, run, relay, settle
+
+The loop's unit of execution is a **rollout chain**, not a bare dispatch.
+`decide_chain` persists the plan first — claim, method family,
+`prior_chains`, decision id, drawn at the task-open frozen anchor — into
+`runs/.chain-decisions/pending-<claim>.json` (schema
+`chain-decision-pending/1`) **before** any worker runs; the pending
+decision expires when its claim leaves the dispatchable set, a newer
+decision supersedes it, or its chain closes. The loop's action space is
+`run_chain / probe / reanchor / env_repair / wait` (`scripts/event_loop.py`)
+— dispatch is the chain's internal first step, never a policy action.
+`kunglao-worker` is the single chain executor: it picks the playbook its
+chain's family names (`references/methods/`), runs it, and lands facts.
+
+While a chain is live, its **rollout relay** (`runs/rollouts/<chain
+id>.json`, schema `rollout-relay/1`) is the only continuation path — the
+loop consults `relay_plan` before producing a new decision (continue /
+verify / settle); no orchestrator channel carries the handoff.
+
+Each decision reads a bounded **decision-context slice**
+(`scripts/rlvr/decision_context.py`): open hypotheses, verified evidence
+strength, dependency readiness, negative knowledge (prior attempts and
+refusals), the method-family posterior at the anchor, and budget/in-flight
+— every field read through an existing face (no second store), every list
+capped by construction.
+
+### Workspace skills — staged, cue-gated, evidence-promoted
+
+A learned skill has two homes: a candidate lives in
+`.claude/skill-staging/<name>/` (invisible to the skill loader) until
+promoted to `.claude/skills/<name>/`. Promotion is admission by evidence:
+the skill's executable cue must pass, plus at least two independent
+verified outcomes from distinct workspaces. A `PreToolUse` cue gate
+(`hooks/skill_cue_gate.py`) runs the cue on every invocation (fail-closed:
+an unevaluable, failing, or timing-out cue denies), and a failed or refuted
+outcome demotes the skill back to staging with a tombstone row in
+`runs/skill-tombstones.jsonl`. The layer ships default-off — the held-out
+A/B (skills enabled vs disabled) came back within noise, recorded as a
+negative result.
+
+### The ledger — one consolidated family
+
+Every reported number reads from one consolidated ledger family
+(`scripts/rlvr/consolidated_ledger.py`): `runs/experience.jsonl` (what
+happened), `runs/settlement.jsonl` (how it closed), `runs/telemetry.jsonl`
+(what was observed), `runs/posterior/knowledge-store.jsonl` (what is
+known). The compatibility window is gone — `read()` returns exactly one
+consolidated file's rows; the one remaining legacy face is the retire CLI
+(`scripts/consolidate_ledgers.py --retire-legacy`): append the historical
+rows into the family files, verify the row counts and native stamps, then
+delete the legacy rel and its lock — never archive. The revoke-before-
+migrate window is closed by tombstone reconciliation: a revocation writes a
+`revocation/1` tombstone inside the knowledge family lock before the
+rewrite, and the retire drops tombstone-matched source rows instead of
+appending them back — a pre-migration revoke cannot resurrect as live data
+(`scripts/rlvr/crystallize.py`, `scripts/rlvr/consolidated_ledger.py`).
 
 One workspace per engagement — scaffolded by init; hooks are wired at workspace level and your global `~/.claude/settings.json` is never written:
 
@@ -407,7 +464,7 @@ One workspace per engagement — scaffolded by init; hooks are wired at workspac
 ├── claim-register.yaml  # claims C-NN with status (semantic writes owned by scripts/claims_store.py, #800)
 ├── facts/               # byte-anchored facts F-NNN.md + _INDEX.md
 ├── evidence/            # raw artifacts + _index.json (path + sha256)
-├── runs/                # ledgers, worker status, heartbeat
+├── runs/                # ledgers, worker status, the event-loop listener registry
 ├── blockers/            # failure-attribution records
 └── CLAUDE.md            # workspace rules (generated)
 ```
@@ -552,7 +609,6 @@ registrations above are for machines deployed per the kunglao docs.
 ## 🗓️ Roadmap
 
 - Seven-arm capability matrix (bare CC, CC+warm-context, CC+same-cost multisampling, kunglao cold/uniform/warm/no-recall) on the held-out corpus
-- Registry admission for discovered arms — making novel methods dispatchable
 - Cross-workspace memory: what works where, feature-keyed
 - The blocked-path measurement corpus — quantifying discovery beyond history
 
@@ -615,8 +671,9 @@ port, MCP server) rather than retrying.
 **How do I see what the loop has learned?**
 `uv run python scripts/winrate_curve.py <ws>` for the trend;
 `runs/round-strategy.json` for the current strategy in force (method
-lead, anti-hints, budget); `runs/posterior-store.jsonl` for the raw
-posterior rows; `runs/q-cell-log.jsonl` for per-arm observations.
+lead, anti-hints, budget); `runs/posterior/knowledge-store.jsonl` for
+the raw posterior rows; `runs/experience.jsonl` for the learning feed
+(per-arm dispatch and settlement rows).
 
 **How do I resume after a crash?**
 `/kunglao-agent:resume <workspace>` (or `kunglao resume <workspace>`): a
@@ -665,6 +722,16 @@ uv run ruff check .     # lint
 CI gates every PR: hygiene ledgers (comment / silent-except / formal-code
 markers), deploy-manifest consistency, unit + integration tiers — the
 release-check workflow is the source of truth for every claim here.
+
+Devkit maintenance runs report-only by default: `devkit/gc/` — the
+seven gc legs (code, spec, test, doc, reconciliation, semantic,
+worktree) with a GitNexus index-freshness gate (a stale index is
+labeled, never trusted for a liveness verdict); and
+`devkit/structure_audit.py` — files and functions over the repo's own
+limits plus AST-normalised duplicate groups, against the tracked
+ratchet (`devkit/structure-baseline.json`: new or enlarged debt fails,
+shrinking never does; axiom-pinned duplicates are excluded with a
+reason).
 
 ---
 
