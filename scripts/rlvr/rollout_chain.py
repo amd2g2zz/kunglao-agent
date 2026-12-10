@@ -163,12 +163,36 @@ def read_pending(ws, claim) -> dict | None:
     return doc
 
 
+def _pending_record(*, decision_id, claim, family, prior_chains,
+                    signature, created_ts, decision_context) -> dict:
+    """The pending record row. The decision-context slice rides the
+    record whole — never a summary; absent/empty/non-dict keeps the
+    legacy record byte-identical (the additive-column discipline: the
+    record's legacy readers stay untouched)."""
+    record = {"schema": PENDING_SCHEMA, "decision_id": decision_id,
+              "claim": claim, "family": family,
+              "prior_chains": (list(prior_chains)
+                               if isinstance(prior_chains, (list, tuple))
+                               else []),
+              "signature": str(signature) if signature else None,
+              "created_ts": created_ts or _now_z(),
+              "consumed_by": None}
+    if isinstance(decision_context, dict) and decision_context:
+        record["decision_context"] = decision_context
+    return record
+
+
 def write_pending(ws, *, decision_id, claim, family, prior_chains=None,
-                  signature=None, created_ts=None) -> dict:
+                  signature=None, created_ts=None,
+                  decision_context=None) -> dict:
     """Persist the decision's pending record (newest wins) BEFORE the
     dispatch step. Returns ``{"written", "reason", "superseded",
     "decision_id", "path"}``; the replaced record's id rides
-    ``superseded`` (the supersession mark)."""
+    ``superseded`` (the supersession mark). ``decision_context`` — the
+    decision-context slice (decision-context-slice/1, D3: the decision
+    and the worker read ONE state): the bounded slice rides the record
+    so the dispatch the record binds carries what the decision read
+    (absent/empty = the byte-identical legacy record)."""
     try:
         c_dec = _clean(decision_id, "decision_id")
         c_claim = _clean(claim, "claim")
@@ -183,14 +207,10 @@ def write_pending(ws, *, decision_id, claim, family, prior_chains=None,
         older = read_pending(ws, c_claim)
         superseded = (str(older.get("decision_id") or "") or None
                       if older and older.get("decision_id") != c_dec else None)
-        record = {"schema": PENDING_SCHEMA, "decision_id": c_dec,
-                  "claim": c_claim, "family": c_family,
-                  "prior_chains": (list(prior_chains)
-                                   if isinstance(prior_chains, (list, tuple))
-                                   else []),
-                  "signature": str(signature) if signature else None,
-                  "created_ts": created_ts or _now_z(),
-                  "consumed_by": None}
+        record = _pending_record(
+            decision_id=c_dec, claim=c_claim, family=c_family,
+            prior_chains=prior_chains, signature=signature,
+            created_ts=created_ts, decision_context=decision_context)
         if superseded:
             record["supersedes"] = superseded
         path = _pending_path(ws, c_claim)

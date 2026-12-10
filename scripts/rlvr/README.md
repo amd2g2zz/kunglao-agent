@@ -354,6 +354,7 @@ the one-line pointer (name — the docstring's opening line):
 - `pool_indexer` — rlvr/pool_indexer.py — the pool's derived views: value table + playbook (issue #824).
 - `constants_ref` — rlvr.constants_ref — the reference hash constant tables (entropy
 - `crystallize` — crystallize.py — the settlement writes knowledge back.
+- `decision_context` — rlvr/decision_context.py — O(c), the bounded decision-context slice: hypothesis + verified evidence strength, dependency closure readiness, negative knowledge per (claim, family), the method-family posterior at the task-open anchor, budget/in-flight. Read-through only (no second store; every list capped); the anchor dimension table is documented here and pinned by test.
 - `expansion` — rlvr/expansion.py — the discovery-layer operator (issue #546, WS4 /
 - `hypotheses` — rlvr.hypotheses — layer-scoped hypotheses + counterexample refinement
 - `incremental_reward` — rlvr/incremental_reward.py — potential-based per-act reward + the
