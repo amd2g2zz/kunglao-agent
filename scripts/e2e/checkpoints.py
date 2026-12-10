@@ -5,10 +5,10 @@ Encodes the runbook (.claude/e2e-runbook-source.md) exactly:
   C1  init (pending exit 8 → answers verbatim → --resolve WITH the
       lane/type flags repeated — rehearsal finding #1)
   C2  hooks wire-up + mechanical import sweep
-  C3  heartbeat on + loop-registered + first tick (no module_emit
-      degradation; runs/.heartbeat.json must exist)
+  C3  event-loop listener registered (register --session e2e) + the
+      armed verdict truthful vs process reality (live listener process)
   C4  entry via the registered `kunglao check-stale` console script
-  C5  >= 2 consecutive ticks (real 5m wait ONCE) then `kunglao analysis`
+  C5  listener re-arm (process liveness, no wait) + `kunglao analysis`
   C6  Phase-0 goal-operationalization (rehearsal finding #2), intake
       enrichment, claim registration, env_check, decide DISPATCH, rank
   C6  per-tick dispatch loop via the configured LLM face

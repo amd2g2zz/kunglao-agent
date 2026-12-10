@@ -1315,7 +1315,7 @@ files:
   - src: scripts/workguard.py
     dest: .claude/scripts/workguard.py
     kind: scaffold
-    sha256: 91f037eac1e192a74fdff17faea4895d85ae0d172be1d56baae0407d7969b7d1
+    sha256: b931bbb483081630c67151cc8705c7bc45341f2254839da8084a44067772c0be
   - src: scripts/write_gate.py
     dest: .claude/scripts/write_gate.py
     kind: scaffold
@@ -1739,7 +1739,7 @@ files:
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: 764b22300d9c36cbb6287d9bbe70d55435f510d4ac70db37c2363c1041353ca0
+    sha256: b28ba7cabb7c83ac16c8d3b222224e8780edbe5c76664ef5fe9c25e3bccca5ad
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
@@ -1915,19 +1915,19 @@ files:
   - src: references/orchestration/failure-modes/failure-modes-lifecycle.md
     dest: .claude/references/orchestration/failure-modes/failure-modes-lifecycle.md
     kind: asset
-    sha256: 8488c0582684ef91280dcc98174423a6c27c315dfdac00eb5dc2a54e519c5328
+    sha256: c20d9bdde9adeecfd5eaa2e33040e89a5c66d22b091b38a0d626158b3a959f26
   - src: references/orchestration/failure-modes/failure-modes-monitoring.md
     dest: .claude/references/orchestration/failure-modes/failure-modes-monitoring.md
     kind: asset
-    sha256: a9b434183ca2c532b1375e42dbaf4042baf7a10f49b7490aaa0ba379ba72b458
+    sha256: 1e74f9dcfaeff61a90e649d8daa52930325845869aa17099a254034388c6b122
   - src: references/orchestration/failure-modes/failure-modes-state.md
     dest: .claude/references/orchestration/failure-modes/failure-modes-state.md
     kind: asset
-    sha256: c0652e47a1e510ac36716855d63b1f15af9dc0e139d374044e96dc582a8041a9
+    sha256: 7a9857d691e6f6646bcbb431ad175c47fb0179bbf49d87c59bc24ebd7ab53aea
   - src: references/orchestration/failure-modes/failure-modes.md
     dest: .claude/references/orchestration/failure-modes/failure-modes.md
     kind: asset
-    sha256: 89822df6c4f9e7fbb011c88ac96bc3597d3483da8c54e3015c6b6a5f90cc6b88
+    sha256: 9e7436cb6e610057ec758037672f2f813244de80620a7cff539672de896b6eab
   - src: references/orchestration/malware-phase-routing.md
     dest: .claude/references/orchestration/malware-phase-routing.md
     kind: asset
@@ -2243,7 +2243,7 @@ files:
   - src: templates/CLAUDE.md.base.tmpl
     dest: .claude/templates/CLAUDE.md.base.tmpl
     kind: asset
-    sha256: 404532038fa34cfa2e98ee46cf9ecfb79e41272fcaa8061604af139ca1f01be0
+    sha256: 1b90aa640fc8f1728dd49d0096ac775c026d4f08d2af36bd946768affbe4432b
   - src: templates/README.md
     dest: .claude/templates/README.md
     kind: asset

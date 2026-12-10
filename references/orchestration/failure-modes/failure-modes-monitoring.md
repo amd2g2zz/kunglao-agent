@@ -30,7 +30,7 @@ Failure modes covering orchestrator discipline during in-flight work:
 | F12 | Workers do repeat work, no reuse | did you cite existing fact or justify fresh? (reuse-before-recompute rule) | B1k |
 | F13 | Orchestrator fan-wen (should I dispatch?) | are you about to ask user? (NO - see F-13: just decide) | B1k (self-redirect) |
 
-## Run all enforcement gates (orchestrator /loop heartbeat)
+## Run all enforcement gates (orchestrator wake loop)
 
 ```bash
 python scripts/progress_report.py <ws> && \
