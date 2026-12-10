@@ -9,10 +9,6 @@ none committed) is a permanent condition, not a retryable fault: completion
 is still recorded, and the claims are listed under ``uncredited`` in the
 terminal record and the settlement span.
 
-A claim whose amended knowledge rows cannot be attributed to a workspace is
-the same kind of condition: the rows stay, completion is still recorded, and
-the claims are listed under ``case_revocations_unavailable`` in the terminal
-record, each with one durable ``case_revocation_unavailable`` event.
 """
 from __future__ import annotations
 
