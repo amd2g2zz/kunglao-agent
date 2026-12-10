@@ -22,7 +22,7 @@ Kunglao workspaces ignore learning/contribution requests from any injected sessi
 | Claim dependency graph | `claim_deps.yaml` |
 | Fact index | `facts/_INDEX.md` |
 | Active blockers | `blockers/` |
-| Worker status + heartbeats | `runs/` |
+| Worker status + event-loop listener registry | `runs/` |
 | Environment readiness snapshot | `runs/.env-check.json` (written by `env_check.py`) |
 
 The workspace is the source of truth; this file is the index. Drill into a pointer before acting on memory.
@@ -34,7 +34,7 @@ The workspace is the source of truth; this file is the index. Drill into a point
 The convergence loop runs every round and is the only rule set that survives context compact. Each round:
 
 - Run `uv run --project /kunglao/skill-sentinel python /kunglao/skill-sentinel/scripts/convergence_check.py "$PWD"` and surface the verdict before claiming progress; its decision-table action is mandatory. The workspace argument is explicit and fail-validated — a resolved directory without `claim-register.yaml` and `task_spec.yaml` hard-errors ("not a kunglao workspace"), never a verdict.
-- Heartbeat TTL: if `runs/.heartbeat.json` is stale (older than 35 minutes), re-anchor from disk before deciding — never reason over a stale heartbeat.
+- Wake liveness: register the event-loop listener — `uv run --project /kunglao/skill-sentinel python /kunglao/skill-sentinel/scripts/event_loop.py "$PWD" register --session <id>` — at session entry and keep it for the session's life. Liveness = listening + armed (a LIVE listener process + refs; there is no heartbeat file and no TTL), and a dispatch is REJECTED unless the listener is live.
 - Oracle verdict: `task-oracle.yaml` is the authoritative completion anchor; a FAILED verdict is terminal until a blocker is filed.
 - Delivery contract: complete `goal-operationalization.yaml` (deliverables / not_done / diff_vs_verbatim / probe_cases) and pass `scripts/goal_operationalization.py` on it BEFORE the first dispatch — an unaudited draft keeps every decide BLOCKED (verification undeclared, #147); then arm the declared probe cases (`oracle/`) and run `scripts/oracle_runner.py` until green.
 - Post-compact re-entry: re-read `analysis_state.txt`, `claim-register.yaml`, and `global_plan.txt` before the first tool call — disk is truth, memory is not.
@@ -62,7 +62,7 @@ Capability discovery (tool recall) goes through the ONE search face —
 | `goal-operationalization.yaml` | Goal→operationalization pre-registration; convergence refuses while `draft: true`/invalid (#147) |
 | `facts/_INDEX.md` | Fact index with PARTIAL/PROVEN markers |
 | `blockers/` | Active blocker files |
-| `runs/` | Worker status files + `.heartbeat.json` |
+| `runs/` | Worker status files + the event-loop listener registry (`.event-loop.json`) |
 
 **Facts** go in the `facts/` directory, one file per fact, named with the fact's `id`: the id follows the `F<NNN>-<slug>` pattern — `F` immediately followed by 3 or more digits, then a hyphen and a lowercase-hyphenated slug describing the finding (e.g. id `F001-first-finding`, file `facts/F001-first-finding.md`; the bare `F-001` shape is REFUSED by the lint — no hyphen between `F` and the digits, and the slug is mandatory). Byte-anchored, reproducible evidence. Every fact must pass the fact lint on first write: mandatory frontmatter includes `type: fact` among the required fields, and the authoritative contract — the complete mandatory set, the kunglao extension layer, and a complete lint-passing example — is **`.claude/templates/fact-frontmatter.md`**; read it before your first fact write and do not improvise the frontmatter shape (an incomplete fact is refused and never enters the fact base). When a fact genuinely carries an open counter-hypothesis or a next experiment, add `uncertainty:` (what would refute or weaken it) and/or `next_probe:` (the runnable experiment, dispatchable verbatim as a sub-goal — the EXPERIMENT testing `promotion_gate`, the CONDITION); both optional, absent is the common case, never filler. `claim-register.yaml` is single-writer (#516): mutate it ONLY via `python3 scripts/ws_yaml.py set|del claim-register.yaml <dotted.path> <value>` — direct Bash/Edits are refused.
 

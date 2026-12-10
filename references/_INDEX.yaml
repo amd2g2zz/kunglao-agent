@@ -46,10 +46,10 @@ files:
   references/orchestration/dispatch-protocol.md: e85a8aff51fa251e807c90ba315577f03baa495c8dfc0df0afa37f377152db7e
   references/orchestration/dynamic-re-tool-priority.md: fa830c01acc31d4822a37ebedd647e222638e25ff254c9b73d77edc3bceb440d
   references/orchestration/failure-modes/case-book.md: 98a1ac931f4b9823e93c6ec29de68d405d29606bc7042a771055d0cfbc0de9ae
-  references/orchestration/failure-modes/failure-modes-lifecycle.md: 8488c0582684ef91280dcc98174423a6c27c315dfdac00eb5dc2a54e519c5328
-  references/orchestration/failure-modes/failure-modes-monitoring.md: a9b434183ca2c532b1375e42dbaf4042baf7a10f49b7490aaa0ba379ba72b458
-  references/orchestration/failure-modes/failure-modes-state.md: c0652e47a1e510ac36716855d63b1f15af9dc0e139d374044e96dc582a8041a9
-  references/orchestration/failure-modes/failure-modes.md: 89822df6c4f9e7fbb011c88ac96bc3597d3483da8c54e3015c6b6a5f90cc6b88
+  references/orchestration/failure-modes/failure-modes-lifecycle.md: c20d9bdde9adeecfd5eaa2e33040e89a5c66d22b091b38a0d626158b3a959f26
+  references/orchestration/failure-modes/failure-modes-monitoring.md: 1e74f9dcfaeff61a90e649d8daa52930325845869aa17099a254034388c6b122
+  references/orchestration/failure-modes/failure-modes-state.md: 7a9857d691e6f6646bcbb431ad175c47fb0179bbf49d87c59bc24ebd7ab53aea
+  references/orchestration/failure-modes/failure-modes.md: 9e7436cb6e610057ec758037672f2f813244de80620a7cff539672de896b6eab
   references/orchestration/malware-phase-routing.md: d2ca5a7f18c604e34c4136d6c30c7734ea9e7822ff5abab352d8b4f9715e525c
   references/orchestration/method-constraints.md: 9482e8bbf9a1a1e8ef245866d668d16b64dfde1c95bbd2dcf44d31381965c8f0
   references/orchestration/monitor-removal-matrix.md: fbec44ae259a57b78a12d228f13e7a423a2fc07d131f46d4b72fec0b5828ff29

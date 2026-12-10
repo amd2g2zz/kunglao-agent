@@ -30,10 +30,10 @@ Fields consumed (workspace state, read-only):
   runs/worker-status-*.md  (+ every worker worktree) via the lib_kunglao
                         protocol — active workers, stuck list
   .hook_state.json      tier == HARD_PAUSE  -> BUDGET wall (cost gate)
-  task_spec.yaml + runs/.heartbeat.json
-                        time_budget_minutes elapsed since started_ts ->
-                        DEADLINE wall
-  analysis_state.txt + runs/.heartbeat.json
+  analysis_state.txt + the dispatch gate's own deadline predicate
+                        (worker_budget_gates.check_deadline; deadline_ts
+                        passed) -> DEADLINE wall
+  analysis_state.txt + runs/.event-loop.json
                         the dispatch gate's own verdict (worker_budget_sinks
                         .check_heartbeat_alive) -> LIVENESS wall while every
                         dispatch would be REJECTed (#682c: the two
@@ -142,42 +142,44 @@ def _budget_wall(ws: Path) -> dict | None:
     return None
 
 
-def _deadline_wall(ws: Path, now: datetime) -> dict | None:
-    """task_spec.time_budget_minutes > 0 and the run exceeded it since the
-    heartbeat start — the operator-set deadline passed. Missing spec or
-    heartbeat start = no wall (fail-open; there is nothing to measure)."""
-    p = Path(ws) / "task_spec.yaml"
-    if not p.is_file():
-        return None
+def _deadline_wall(ws: Path) -> dict | None:
+    """The dispatch gate's own deadline verdict, shared verbatim:
+    `worker_budget_gates.check_deadline` reads deadline_ts in
+    analysis_state.txt (the operator budget's face — task_spec
+    time_budget_minutes computes it at Phase 0) and REJECTs every dispatch
+    once now >= deadline_ts. While that stands, demanding a dispatch is
+    not actionable work — the wall fires exactly when the gate's deadline
+    face would REJECT, never wider (the same mutual-block shape the
+    liveness wall prevents: the two schedulers must not demand each
+    other's precondition).
+
+    Parity discipline (same as the liveness wall): the gate's own
+    predicate is called, never a re-implementation, so its skip semantics
+    — no state file / no deadline_ts set / unparseable -> allow — carry
+    over; the wall can never fire where the gate would let a dispatch
+    through. Fail-open: any load/read failure -> no wall (the guard
+    never becomes the deadlock source it exists to prevent)."""
+    state_path = Path(ws) / "analysis_state.txt"
     try:
-        import yaml
-        spec = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-    except (OSError, ValueError) as exc:
-        warn("workguard_deadline", f"{type(exc).__name__}: {p}: {exc}")
+        from _hooks_path import load_module_by_path
+        gates = load_module_by_path(
+            "_workguard_wb_gates",
+            Path(__file__).resolve().parent.parent / "hooks"
+            / "worker_budget_gates.py")
+        ok, detail = gates.check_deadline(state_path)
+    except Exception as exc:  # noqa: BLE001 — the wall must never crash the guard
+        warn("workguard_deadline", f"{type(exc).__name__}: {exc}")
         return None
-    budget = spec.get("time_budget_minutes")
-    if budget is None:
-        budget = (spec.get("constraints") or {}).get("time_budget_minutes")
-    try:
-        budget = float(budget or 0)
-    except (TypeError, ValueError):
+    if ok:
         return None
-    if budget <= 0:
-        return None
-    import json
-    hb = Path(ws) / "runs" / ".heartbeat.json"
-    try:
-        started = json.loads(hb.read_text(encoding="utf-8")).get("started_ts")
-        started_dt = datetime.fromisoformat(
-            str(started).replace("Z", "+00:00"))
-    except (OSError, ValueError, TypeError):
-        return None  # no measurable start -> no wall (fail-open)
-    elapsed_min = (now - started_dt).total_seconds() / 60
-    if elapsed_min > budget:
-        return {"wall": "deadline",
-                "detail": f"time budget {budget:g} min elapsed "
-                          f"({elapsed_min:.0f} min since heartbeat start)"}
-    return None
+    return {"wall": "deadline",
+            "detail": f"time budget exhausted ({detail}) — the dispatch "
+                      f"gate REJECTs on deadline, so no dispatch is "
+                      f"possible and turn exit is legal sleep. Close the "
+                      f"run out, or extend: write a new deadline_ts in "
+                      f"analysis_state.txt (raise task_spec."
+                      f"time_budget_minutes) and re-dispatch after the "
+                      f"extension is in place."}
 
 
 def _deps_satisfied(claim: dict, depends_on: dict[str, list[str]],
@@ -257,7 +259,7 @@ def actionable_set(ws: Path, *, now: datetime | None = None) -> dict:
     ws = Path(ws)
     now = now or datetime.now(timezone.utc)
     claims, _ok = _load_claims(ws)
-    walls = [w for w in (_budget_wall(ws), _deadline_wall(ws, now),
+    walls = [w for w in (_budget_wall(ws), _deadline_wall(ws),
                          _liveness_wall(ws)) if w]
     active, _stuck = _worker_faces(ws)
     # local-fix (owner ruling 2026-10-10): a FRESH waiting worker is ALIVE —
