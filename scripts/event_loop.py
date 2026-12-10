@@ -1081,9 +1081,10 @@ def _policy_action_line(ws, action: str, state) -> str:
         if plan.get("step"):
             rid = str(plan.get("rollout_id") or "")
             relay_p = Path(ws) / "runs" / "rollouts" / f"{rid}.json"
+            sfx = f"; chain plan {plan['chain_plan_file']}" if plan.get("chain_plan_file") else ""
             return (f"[event_loop] run_chain: relay {rid} step "
                     f"{plan.get('step')} (claim {claim}) — the next "
-                    f"segment resumes from {relay_p}")
+                    f"segment resumes from {relay_p}" + sfx)
         from rlvr import decision_context  # noqa: PLC0415 — lazy (cycle-clean)
         return "[event_loop] " + decision_context.render_plan_line(ws, plan)
     return (f"[event_loop] policy action: {action} (state "
@@ -2029,16 +2030,30 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
     return reason
 
 
+def _status_cli(ws: Path) -> int:
+    """The status subcommand's read face."""
+    doc = _read(ws)
+    live = sum(1 for r in doc["listeners"] if _pid_alive(int(r.get("pid") or 0)))
+    print(json.dumps({"schema": doc.get("schema"),
+                      "listeners": len(doc["listeners"]), "live_listeners": live,
+                      "armed": armed(ws), "events": len(doc["events"]),
+                      "pending": len(iter_pending(ws))}, ensure_ascii=False))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(
-        prog="event_loop.py",
-        description="the Node-style event-loop face (register / "
-                    "emit / armed / listen)")
+    raw = list(sys.argv[1:] if argv is None else argv)
+    # argv[0]=workspace, argv[1]=subcommand; decide wiring lives in decide_face
+    if len(raw) >= 2 and raw[1] == "decide":
+        import decide_face  # noqa: PLC0415 — lazy: only a decide turn loads it
+        return decide_face.cli(raw[0], raw[2:])
+    ap = argparse.ArgumentParser(prog="event_loop.py",
+                                 description="the Node-style event-loop face (register / "
+                                             "emit / armed / status / decide / listen)")
     ap.add_argument("workspace")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("register", "unregister"):
-        p = sub.add_parser(name)
-        p.add_argument("--session", default=None)
+        sub.add_parser(name).add_argument("--session", default=None)
     p = sub.add_parser("emit")
     p.add_argument("--kind", required=True)
     p.add_argument("--detail", default="{}", help="JSON object payload")
@@ -2048,12 +2063,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--session", default=None)
     args = ap.parse_args(argv)
     ws = Path(args.workspace).resolve()
-
     if args.cmd == "register":
         row = register_listener(ws, session=args.session)
-        print(f"event_loop: listener {row['id']} registered "
-              f"(pid {row['pid']}, session {row['session']}) — armed="
-              f"{armed(ws)}")
+        print(f"event_loop: listener {row['id']} registered (pid "
+              f"{row['pid']}, session {row['session']}) — armed={armed(ws)}")
         return 0
     if args.cmd == "unregister":
         removed = unregister_listener(ws, session=args.session)
@@ -2064,25 +2077,14 @@ def main(argv: list[str] | None = None) -> int:
         detail = json.loads(args.detail)
         if not isinstance(detail, dict):
             ap.error("--detail must be a JSON object")
-        n = emit(ws, args.kind, detail)
-        print(f"event_loop: emitted {args.kind} ({n} events stored)")
+        print(f"event_loop: emitted {args.kind} ({emit(ws, args.kind, detail)} events stored)")
         return 0
     if args.cmd == "armed":
         is_armed = armed(ws)
         print(f"event_loop: {'ARMED' if is_armed else 'UNARMED'} ({ws})")
         return 0 if is_armed else 1
     if args.cmd == "status":
-        doc = _read(ws)
-        live = sum(1 for r in doc["listeners"]
-                   if _pid_alive(int(r.get("pid") or 0)))
-        print(json.dumps({
-            "schema": doc.get("schema"), "listeners": len(doc["listeners"]),
-            "live_listeners": live,
-            "armed": armed(ws),
-            "events": len(doc["events"]),
-            "pending": len(iter_pending(ws)),
-        }, ensure_ascii=False))
-        return 0
+        return _status_cli(ws)
     # listen — the blocking runner (the loop dies with this process)
     reason = asyncio.run(run_loop(ws, session=args.session))
     print(f"event_loop: loop exited ({reason})")

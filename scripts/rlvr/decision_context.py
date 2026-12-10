@@ -521,11 +521,16 @@ def render_plan_line(ws, plan: dict) -> str:
     """The chain instruction body for one planned new-chain decision: the
     claim / family / decision id / pending record path, plus the slice
     field tokens (D3: the slice itself rides the pending record the line
-    points at — the line only names it)."""
+    points at — the line only names it). When the decision authored its
+    chain-plan/1 file, the line names it too — the execution face's
+    plan-to-execute source."""
     claim = str(plan.get("claim") or "")
     pending = (Path(ws) / "runs" / ".chain-decisions"
                / f"pending-{claim}.json")
     line = (f"run_chain: claim {claim} family {plan.get('family')} "
             f"decision {plan.get('decision_id')} — pending {pending}")
+    plan_file = str(plan.get("chain_plan_file") or "")
+    if plan_file:
+        line += f" — plan {plan_file}"
     rendered = render_slice_line(plan.get("decision_context"))
     return f"{line} ({rendered})" if rendered else line
