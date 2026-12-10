@@ -216,7 +216,7 @@ def _emit_creation_settlements(ws, new_text: str, old_text: str) -> None:
     try:
         from register_proven_gate import emit_settlements
         emit_settlements(Path(ws), new_text, old_text,
-                         actor="pq_claims:create_claim")
+                         actor="orchestrator")
     except Exception as exc:  # noqa: BLE001 — event face, never state
         print(f"[kunglao-agent] pq_claims WARN (fail-open): "
               f"settlement event emit failed "

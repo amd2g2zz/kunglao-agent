@@ -947,7 +947,7 @@ files:
   - src: scripts/pq_claims.py
     dest: .claude/scripts/pq_claims.py
     kind: scaffold
-    sha256: 1761b7bb84734aecaec13681441be0e2d5241ff393dc50e5b0b4919b1aa5b96a
+    sha256: 90cbc723d8e2bdb4bb7e13457609d51ae305cf060cdc48bb6936567d2a55192d
   - src: scripts/prediction_hit_rate.py
     dest: .claude/scripts/prediction_hit_rate.py
     kind: scaffold
