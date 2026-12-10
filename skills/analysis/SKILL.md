@@ -123,18 +123,25 @@ positional argument, so there is no separate partial-argument flow.
    `primary_questions` entry, `answers_question` validated against the PQ
    set, idempotent; the loop's decide face re-seeds automatically. Never
    hand-edit `claim-register.yaml`.
-4. **Convergence loop** — each turn is ONE MDP step from the event loop
-   (`skills/kunglao-agent/SKILL.md` §1.4 Turn binding): an event arrives →
-   the policy step samples the action → execute. Read the recorded
-   `chain_decision` row (`runs/logs/kunglao-*.jsonl`, action
-   `chain_decision` — claim + method family) and execute that claim +
-   family as the chain's work; a new chain comes only from that recorded
-   decision, never a bare dispatch. The turn's claim-level decisions
-   (in-chain dispatch / verify ranking) are `scripts/convergence_check.py`;
-   drain `pending_settlements` via `kunglao-settler` (carry the
-   `facts-snapshot:` marker; it counts toward the ≤3 cap and needs a
-   no-open-step window) before the worker dispatch; run
-   `scripts/convergence_health.py` every 3rd turn.
+4. **Convergence loop** — each turn is ONE MDP step, taken through the
+   decide face (never by reading the decision machinery's source):
+   `event_loop.py <workspace> armed` (rc 0 = a live listener + refs) →
+   `event_loop.py <workspace> decide --session <id>` (one MDP step: it
+   records the `chain_decision` row and the pending decision, then
+   prints its action line) → execute what the line names: **rc 0** —
+   the `run_chain` plan (claim + family; its complete action sequence
+   is in the `runs/chain-plan/` file the line references — execute it
+   in order and record deviations against it), **rc 10-13** — the
+   sampled policy arm (probe / reanchor / env_repair / wait), **rc 20**
+   — the loop is terminal, stop, **rc 2** — refusal. A new chain comes
+   only from that recorded decision, never a bare dispatch. The turn's
+   claim-level decisions (in-chain dispatch / verify ranking) are
+   `scripts/convergence_check.py`; drain `pending_settlements` via
+   `kunglao-settler` (carry the `facts-snapshot:` marker; it counts
+   toward the ≤3 cap and needs a no-open-step window) before the worker
+   dispatch; settlement runs through the round-closure face
+   (`hooks/round_closure.py`); run `scripts/convergence_health.py`
+   every 3rd turn.
 5. **Delivery** — the loop exits 0 on CONVERGED and builds the report from
    `claim-register.yaml` + `facts/` + `evidence/_index.json`.
 
