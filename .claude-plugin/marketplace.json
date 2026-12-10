@@ -20,12 +20,12 @@
       "homepage": "https://github.com/amd2g2zz/kunglao-agent",
       "license": "AGPL-3.0-only",
       "skills": [
-        "init",
-        "analysis",
-        "resume",
-        "upgrade",
-        "help",
-        "kunglao-agent"
+        "./skills/init",
+        "./skills/analysis",
+        "./skills/resume",
+        "./skills/upgrade",
+        "./skills/help",
+        "./skills/kunglao-agent"
       ]
     }
   ]
