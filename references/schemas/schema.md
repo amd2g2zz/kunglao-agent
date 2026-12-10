@@ -13,7 +13,7 @@
 `PROVEN` | `INFERRED` | `NEGATIVE` | `REFUTED` | `OPEN` | `DEFERRED` | `VERIFIED`
 
 - **terminal**: `{PROVEN, VERIFIED, NEGATIVE, REFUTED, DEFERRED}`
-- fact does NOT use `verify_status` (that's a note field)
+- **two-layer status**: the maker writes `VERIFIED`/`INFERRED`/`NEGATIVE`/`REFUTED`/`OPEN`/`DEFERRED`; `PROVEN` + `confidence_band: PROVEN-FULL` is the verifier-side post-verification shape on the fact a claim links. Fact frontmatter carries `verify_status` (`pending|passes|partial|fails|stale`) as the separate, never-inherited verifier gate. Mapping: `references/schemas/state-mapping.md` §1
 - aligns with lint `LEGAL_COMBOS`: NEGATIVE pairs with pure_negative; REFUTED is high-confidence
 
 ## note.type (lint accepts)
