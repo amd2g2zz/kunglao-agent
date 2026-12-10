@@ -687,7 +687,7 @@ files:
   - src: scripts/intake_draft.py
     dest: .claude/scripts/intake_draft.py
     kind: scaffold
-    sha256: bcfeba8e865f66c78e8c0c70b7bca34efdf47fd4aa45cc5034a571100086177e
+    sha256: d64f92c03b0a96430a0de3e7399ee02420ad934a6418e858b0da036442fdc266
   - src: scripts/intake_promise.py
     dest: .claude/scripts/intake_promise.py
     kind: scaffold
