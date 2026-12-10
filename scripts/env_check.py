@@ -15,8 +15,10 @@ PASS/FAIL per check + exit code (0 = all pass, 1 = any FAIL). Writes
 Checks:
   1. AGENT_TEAMS flag — process/User/Machine scope (decides session teammate behavior)
   2. VM reachability   — TCP 9876 (vmr-shell) + 1337 (Frida), 2s timeout each
-  3. Ghidra            — analyzeHeadless(.bat) exists (path from GHIDRA_HOME env;
-                         platform-correct name, #409; unset = FAIL with guidance)
+  3. Ghidra/decompiler — the XOR family (Ghidra | local IDA | a registered
+                         decompiler MCP; decompiler_supply.py owns the
+                         ladder); an unsatisfied family arms the
+                         pending_decisions CHOICE (the flow asks).
   4. Hook deployment   — kunglao hooks registered in EITHER project-level target:
                          <ws>/.claude/settings.json (the #258 --wire-up target)
                          OR <ws-parent>/.claude/settings.json (the #410
@@ -101,6 +103,7 @@ import platform_paths  # noqa: E402
 # than being rewritten here (single source of probe semantics, #698 D4).
 import toolchain as tc  # noqa: E402
 import runtime_switches  # noqa: E402
+import decompiler_supply  # noqa: E402  # the env-supply fix: family ladder + Phase-0 CHOICE
 
 SKILL_DIR = Path(__file__).resolve().parent.parent  # kunglao-agent/ skill root
 FLAG_NAME = "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"
@@ -338,21 +341,13 @@ def check_vm_channel(ctx: dict) -> tuple[str, str] | None:
             f"dynamic channel failed via {channel} backend: {err}")
 
 
-def _mcp_decompiler_supply(ws: Path) -> bool:
-    """MCP-first decompiler supply face (#407 口径): ghidra OR
-    ida-pro-vm/ida-pro-mcp in a #408 surface (workspace .mcp.json /
-    plugin-carried). Fail-open on config read errors. The owner's live
-    MCP registers as ida-pro-mcp — both names accepted (#947 fix: the
-    ida-pro-vm-only check was a false negative on a real supply)."""
-    try:
-        import mcp_probe
-        registered = mcp_probe.registered_names(ws)
-        # registered is a name→config dict — setify for the intersection
-        # (a dict & set raises TypeError, which the fail-open would swallow
-        # into a constant False — the #947 CI e2e failure's root cause)
-        return bool(set(registered) & {"ghidra", "ida-pro-vm", "ida-pro-mcp"})
-    except Exception:  # noqa: BLE001 — supply info must never crash Phase 0
-        return False
+def _ida_home(ws: Path) -> str | None:
+    """IDA_HOME resolution: the environment first, <ws>/.env fills gaps —
+    the same precedence as the GHIDRA_HOME binding (the provide-ida-path
+    answer is recorded in the workspace .env; the ladder lives in
+    decompiler_supply)."""
+    return (runtime_switches.raw("IDA_HOME")
+            or load_dotenv(ws).get("IDA_HOME") or None)
 
 
 def _local_static_tooling() -> tuple[bool, str]:
@@ -376,18 +371,17 @@ def _local_static_tooling() -> tuple[bool, str]:
 
 
 def check_mcp_registered(ws: Path, project_type: str | None) -> tuple[str, str]:
-    """MCP registration row (#757 T2 / issue F2) — mcp_probe 口径, #408 scope.
+    """MCP registration row (#757 T2 / issue F2) — mcp_probe 口径.
 
-    Registration surfaces: workspace <ws>/.mcp.json + plugin-carried servers
-    ONLY (#408 — the ~/.claude.json probe path is deleted; the probe never
-    reads it):
+    Registration surfaces (the env-supply fix): workspace <ws>/.mcp.json +
+    plugin-carried + user-scope ~/.claude.json (the earlier deletion hid it):
 
     - web           : camoufox-reverse expected — it SHIPS WITH THE PLUGIN
                       (#408), so the row PASSes by plugin carriage; a
                       workspace-scope entry without the workspace approval
                       flag (`enableAllProjectMcpServers`) is the #408
                       pending-forever trap -> FAIL naming the sudo-free fix.
-    - android       : NO hard MCP expectation -> PASS with info (gitnexus is
+    - android       : NO hard expectation -> PASS with info (gitnexus is
                       verified by the toolchain face).
     - windows/linux/macos : ghidra/ida-pro-vm/ida-pro-mcp either
                       registered -> WARN "capability unverified" (#474
@@ -407,7 +401,8 @@ def check_mcp_registered(ws: Path, project_type: str | None) -> tuple[str, str]:
     # #408 CRITICAL: approval state rides EVERY verdict. Workspace-scope
     # servers + no `enableAllProjectMcpServers` = they hang "pending
     # approval" forever (the approval record lives in ~/.claude.json, which
-    # may be root-owned — unreadable by construction now).
+    # may be root-owned — the probe's user-scope READ is fail-open, but no
+    # sudo-free WRITE exists there).
     ws_scoped = [n for n, srcs in found.items() if "workspace" in srcs]
     if ws_scoped and not mcp_probe.project_mcp_approval(ws):
         return ("FAIL",
@@ -458,54 +453,47 @@ def check_mcp_registered(ws: Path, project_type: str | None) -> tuple[str, str]:
 def check_ghidra_typed(ws: Path, project_type: str | None) -> tuple[str, str]:
     """ghidra/decompiler row typed per project type (#757 T1).
 
-    - windows/linux : legacy GHIDRA_HOME semantics unchanged.
-    - android       : jadx/baksmali paths are the PRIMARY verdict; a native
-                      .so sample (toolchain._probe_native_so — the #756
-                      central-directory version) additionally requires SOME
-                      decompiler supply (analyzeHeadless | idat64 | MCP
-                      ghidra/ida-pro-mcp). Pure-DEX stays PASS.
-    - web           : not applicable — callers omit the row entirely
-                      ("decompiler trials meaningless for web", #728 D5);
-                      defensively handled as PASS-info here.
+    - windows/linux : legacy GHIDRA_HOME semantics — plus the env-supply
+                      fix: the row is the family XOR (Ghidra | local IDA |
+                      a registered decompiler MCP); the detail names the
+                      found supply path.
+    - android       : jadx/baksmali are the PRIMARY verdict; a native .so
+                      sample additionally requires SOME family supply
+                      (pure-DEX stays PASS); the SAME ladder is used.
+    - web           : not applicable — callers omit the row (decompiler
+                      trials are meaningless for web, #728 D5).
     """
     if project_type == "web":
         return ("PASS", "ghidra n/a for web (browser dynamic surface)")
     if project_type in ("windows", "linux", "macos"):
-        # macos (#760): Mach-O decompiler expectation rides the same legacy
-        # GHIDRA_HOME semantics; a FAIL stays DEGRADED (non-blocking, T3).
-        # matrix4d: the 3-path OR contract holds on EVERY typed branch —
-        # a registered decompiler MCP (ghidra/ida-pro-mcp in the
-        # workspace registry) satisfies the supply here too; the legacy
-        # face only knew GHIDRA_HOME and silently dropped the MCP path
-        # (native units died at the armed gate with the MCP registered).
+        # macos (#760) rides the same legacy semantics; a FAIL stays
+        # DEGRADED (non-blocking, T3). The env-supply fix completes the
+        # 3-path OR (Ghidra | local IDA | MCP) on every typed branch.
         ok, msg = check_ghidra()
-        if not ok and _mcp_decompiler_supply(ws):
-            return ("PASS", "decompiler supply: MCP ghidra/ida-pro-mcp "
-                            "(workspace registry)")
-        return ("PASS" if ok else "FAIL"), msg
+        if ok:
+            return ("PASS", msg)
+        supplies = decompiler_supply.decompiler_supplies(
+            ws, GHIDRA_DEFAULT, _ida_home(ws))
+        if supplies:
+            return ("PASS", "decompiler supply: " + "; ".join(supplies))
+        return ("FAIL", msg)
 
     jadx = shutil.which("jadx")
     baksmali = shutil.which("baksmali")
     present = [n for n, p in (("jadx", jadx), ("baksmali", baksmali)) if p]
     native = tc._probe_native_so(ws)
-    ida = shutil.which("idat64")
-    supply_items = [
-        face for face in (
-            f"analyzeHeadless at {GHIDRA_DEFAULT}" if GHIDRA_DEFAULT and GHIDRA_DEFAULT.exists() else "",
-            f"idat64 at {ida}" if ida else "",
-            "MCP ghidra/ida-pro-mcp" if _mcp_decompiler_supply(ws) else "",
-        ) if face
-    ]
-    has_supply = bool(supply_items)
-    supply_face = ("decompiler supply: " + "; ".join(supply_items)) \
-        if supply_items else "decompiler supply: none"
+    # one shared family ladder (the old PATH-only which() was the asymmetry)
+    supplies = decompiler_supply.decompiler_supplies(
+        ws, GHIDRA_DEFAULT, _ida_home(ws))
+    supply_face = ("decompiler supply: " + "; ".join(supplies)) \
+        if supplies else "decompiler supply: none"
     if not present:
         return ("FAIL",
                 f"jadx/baksmali not found in PATH — android static verdict "
                 f"degraded. ({supply_face})")
     loci = "; ".join(f"{n} at {p}" for n, p in
                      (("jadx", jadx), ("baksmali", baksmali)) if p)
-    if native and not has_supply:
+    if native and not supplies:
         return ("FAIL",
                 f"{loci}. Sample has native .so — decompiler REQUIRED for "
                 f"native code ({supply_face})")
@@ -925,27 +913,13 @@ DEGRADED_CHECKS = frozenset({"vm_reachability", "ghidra", "mcp_registered"})
 LANE_ARMED_CHECKS = frozenset({"ghidra", "mcp_registered"})
 
 
-def _decompiler_lane_required(ws: Path) -> bool:
-    """True when the workspace task_spec declares the decompiler lane.
-    Unreadable/absent spec = not declared (fail-open to the historic
-    degraded semantics; the declared contract is opt-in)."""
-    try:
-        import yaml as _y
-        spec = _y.safe_load((Path(ws) / "task_spec.yaml").read_text(
-            encoding="utf-8")) or {}
-    except (OSError, ValueError):
-        return False
-    tools = spec.get("tools") if isinstance(spec, dict) else None
-    if not isinstance(tools, dict):
-        return False
-    return str(tools.get("decompiler_lane", "")).lower() == "required"
 GATE_REPORT_TTL_SECONDS = 600  # mirrors hooks/env_check_gate.py third check
 
 
-def run(ws: Path) -> tuple[int, dict]:
-    # #356 W4: workspace .env fallback — real environment wins, then <ws>/.env.
-    # Module-level VM_HOST/GHIDRA_DEFAULT re-bound here (tests monkeypatch
-    # them directly, so the lookup stays attribute-based).
+def _bind_dotenv(ws: Path) -> None:
+    """#356 W4: workspace .env fallback — real environment wins, then
+    <ws>/.env. Module-level VM_HOST/GHIDRA_DEFAULT re-bound here (tests
+    monkeypatch them directly, so the lookup stays attribute-based)."""
     dotenv = load_dotenv(ws)
     global VM_HOST, GHIDRA_DEFAULT, VM_PORTS  # noqa: PLW0603 — rebind per-run
     if not runtime_switches.raw("KUNGLAO_VM_HOST") \
@@ -953,10 +927,32 @@ def run(ws: Path) -> tuple[int, dict]:
         VM_HOST = dotenv["KUNGLAO_VM_HOST"]
     if not runtime_switches.raw("GHIDRA_HOME") \
             and dotenv.get("GHIDRA_HOME"):
-        _home = dotenv["GHIDRA_HOME"]
-        GHIDRA_DEFAULT = platform_paths.analyze_headless(_home)
+        GHIDRA_DEFAULT = platform_paths.analyze_headless(dotenv["GHIDRA_HOME"])
     # #362: reachability probe ports derive from env/.env (toolchain parity)
     VM_PORTS = resolve_ports(ws)
+
+
+def _emit_phase0_report(out: Path, report: dict, degraded: list[str],
+                        pending_doc: dict | None) -> None:
+    """Snapshot + stdout (the flow's machine channel): per-row lines, the
+    DEGRADED summary, the parseable PENDING_DECISIONS line (when armed), and
+    the OVERALL terminator."""
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(report, indent=2, ensure_ascii=False),
+                       encoding="utf-8")
+    except OSError as exc:
+        warn("snapshot_write", f"cannot write {out}: {exc}")
+    for name, row in report["checks"].items():
+        print(f"[{row['status']}] {name}: {row['detail']}")
+    if degraded:
+        print(f"DEGRADED (T3-restricted, non-blocking): {', '.join(degraded)}")
+    decompiler_supply.print_pending(pending_doc)
+    print(f"OVERALL: {report['overall']}  (snapshot: {out})")
+
+
+def run(ws: Path) -> tuple[int, dict]:
+    _bind_dotenv(ws)
     # #757: workspace context (project_type x channel) shapes the checklist
     ctx = _workspace_context(ws)
     checks = {
@@ -993,7 +989,7 @@ def run(ws: Path) -> tuple[int, dict]:
     # get the "T3-restricted:" detail prefix and never flip overall.
     graded: dict[str, dict] = {}
     degraded: list[str] = []
-    lane_required = _decompiler_lane_required(ws)
+    lane_required = decompiler_supply.lane_required(ws)
     for name, (status, detail) in checks.items():
         blocking = (name not in DEGRADED_CHECKS
                     or (lane_required and name in LANE_ARMED_CHECKS))
@@ -1004,6 +1000,9 @@ def run(ws: Path) -> tuple[int, dict]:
                         "blocking": blocking}
     overall_fail = any(v["status"] == "FAIL" and v["blocking"]
                        for v in graded.values())
+    # the env-supply fix: an unsatisfied family arms the Phase-0 CHOICE
+    pending_doc = decompiler_supply.pending_doc(
+        ws, ptype, GHIDRA_DEFAULT, _ida_home(ws))
     report = {
         "ts": utc_now(),
         "workspace": str(ws.resolve()),
@@ -1018,17 +1017,10 @@ def run(ws: Path) -> tuple[int, dict]:
     }
     if degraded:
         report["degraded"] = degraded
+    if pending_doc is not None:
+        report["pending_decisions"] = pending_doc
     out = ws / "runs" / ".env-check.json"
-    try:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-    except OSError as exc:
-        warn("snapshot_write", f"cannot write {out}: {exc}")
-    for name, row in graded.items():
-        print(f"[{row['status']}] {name}: {row['detail']}")
-    if degraded:
-        print(f"DEGRADED (T3-restricted, non-blocking): {', '.join(degraded)}")
-    print(f"OVERALL: {report['overall']}  (snapshot: {out})")
+    _emit_phase0_report(out, report, degraded, pending_doc)
     return 0 if report["overall"] == "PASS" else 1
 
 

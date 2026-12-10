@@ -6,16 +6,22 @@ Single source of truth for the RE MCP manifest: which MCP servers
 the analysis pipeline needs, per project type, with tier (HARD blocks / WARN
 informational) and a remediation hint per item.
 
-Registration surfaces — #408 scope redesign (owner verdict 2026-09-27):
+Registration surfaces — the scope redesign (owner verdict 2026-09-27),
+revised by the env-supply fix:
   1. workspace <ws>/.mcp.json — `mcpServers`
   2. plugin-carried servers — `.claude-plugin/plugin.json` `mcpServers`
      (the plugin ships them; they load with the plugin, zero registration
      in any workspace)
-The user-level ~/.claude.json surface is DELETED (no-backcompat policy):
-the historical root-owned ~/.claude.json made registration impossible
-(sudo trap) and verification lies. The legacy `claude_json` merge-sync
-parameters and claude_json_path() are deleted too (compat-rot sweep
-2026-09-29) — no probe face accepts or computes a user-global path.
+  3. user-scope `~/.claude.json` top-level `mcpServers` — a CURRENT Claude
+     Code registration surface (`claude mcp add --scope user`; the live
+     ida-pro-mcp entry lives there). The env-supply fix deliberately
+     reverses the earlier deletion that treated this surface as
+     compat-rot: it is current behavior, and deleting it made a real
+     registered supply invisible to every probe face.
+Per-project local scopes (`projects.*.mcpServers`) stay out — they bind
+other workspaces, not this one. The legacy `claude_json` merge-sync
+parameter and claude_json_path() stay DELETED: no probe face accepts or
+computes an override path.
 
 Name matching is case-insensitive (Claude Code normalizes server names).
 
@@ -210,10 +216,15 @@ def _load_json(path: Path) -> dict:
         return {}
 
 
-# #408 registration-surface labels (the deleted user-global surfaces
-# "user-global" / "user-project:<path>" never come back — no-backcompat).
+# Registration-surface labels. The env-supply fix puts the user-scope
+# ~/.claude.json top-level mcpServers back as a live surface (SOURCE_USER);
+# the legacy per-project labels "user-global" / "user-project:<path>" stay
+# deleted, and no override path is computed.
 SOURCE_WORKSPACE = "workspace"
 SOURCE_PLUGIN = "plugin-carried"
+SOURCE_USER = "user-scope"
+
+USER_SCOPE_CONFIG_REL = Path(".claude.json")
 
 PLUGIN_MANIFEST_REL = Path(".claude-plugin") / "plugin.json"
 
@@ -268,15 +279,32 @@ def plugin_declared_servers(root: Path | None = None) -> dict:
             if not k.startswith("_") and isinstance(v, dict)}
 
 
+def user_scope_servers() -> dict:
+    """User-scope MCP servers: the ~/.claude.json TOP-LEVEL `mcpServers`
+    map (`claude mcp add --scope user`). A CURRENT registration surface —
+    the env-supply fix reversed its compat-rot deletion; the live
+    ida-pro-mcp entry lives there. Per-project local scopes
+    (projects.*.mcpServers) are NOT read: they bind other workspaces.
+    Missing/corrupt config → {} (fail-open — an unreadable registry is an
+    empty one, never a crash)."""
+    cfg = _load_json(Path.home() / USER_SCOPE_CONFIG_REL)
+    servers = cfg.get("mcpServers")
+    if not isinstance(servers, dict):
+        return {}
+    return {k: v for k, v in servers.items()
+            if isinstance(v, dict) and not k.startswith("_")}
+
+
 def registered_names(ws: Path) -> dict[str, list[str]]:
     """Registered MCP server names (lowercased) → source labels.
 
-    #408 surfaces ONLY: workspace <ws>/.mcp.json `mcpServers` +
-    plugin-carried servers (.claude-plugin/plugin.json). The user-global
-    ~/.claude.json surface is DELETED (no-backcompat policy), and the
-    inert merge-sync `claude_json` parameter is deleted with it
-    (compat-rot sweep 2026-09-29).
-    Case-insensitive.
+    Three LIVE surfaces (the env-supply fix): workspace <ws>/.mcp.json
+    `mcpServers` (workspace), plugin-carried servers (plugin-carried), and
+    the user-scope ~/.claude.json top-level `mcpServers` (user-scope — a
+    CURRENT registration surface, not old-version compat; the live
+    ida-pro-mcp entry lives there, and its deletion hid a real supply).
+    Per-project local scopes stay out (they bind other workspaces), and no
+    override path is accepted. Case-insensitive.
     """
     found: dict[str, list[str]] = {}
     ws_mcp = _load_json(ws / ".mcp.json")
@@ -284,6 +312,8 @@ def registered_names(ws: Path) -> dict[str, list[str]]:
         found.setdefault(name.lower(), []).append(SOURCE_WORKSPACE)
     for name in plugin_declared_servers():
         found.setdefault(name.lower(), []).append(SOURCE_PLUGIN)
+    for name in user_scope_servers():
+        found.setdefault(name.lower(), []).append(SOURCE_USER)
     return found
 
 

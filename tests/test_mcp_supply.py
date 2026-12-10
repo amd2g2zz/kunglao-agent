@@ -56,12 +56,23 @@ def _base_env() -> dict:
     return env
 
 
+def _hermetic_home(ws: Path) -> str:
+    """A tmp HOME with no ~/.claude.json: the env-supply fix restored the
+    user-scope MCP read, so subprocess runs must not see the runner's real
+    registry (user scope stays empty — deterministic on dev machines)."""
+    home = ws.parent / "home"
+    home.mkdir(exist_ok=True)
+    return str(home)
+
+
 def run_mcp_probe(ws: Path, *args: str,
                   env_extra: dict | None = None) -> subprocess.CompletedProcess:
     """Hermetic mcp_probe.py run: KUNGLAO_CLAUDE_JSON pinned to a fake file
-    (default resolution would read the REAL ~/.claude.json)."""
+    and HOME pinned to an empty tmp home (default resolution would read the
+    REAL ~/.claude.json)."""
     env = _base_env()
     env["KUNGLAO_CLAUDE_JSON"] = str(ws.parent / "fake-claude.json")
+    env["HOME"] = _hermetic_home(ws)
     if env_extra:
         env.update(env_extra)
     argv = [sys.executable, str(SCRIPTS / "mcp_probe.py"), str(ws), *args]
@@ -83,6 +94,7 @@ def run_init(ws: Path, *extra: str) -> subprocess.CompletedProcess:
     """
     seed_oracle_anchors(ws)
     env = _base_env()
+    env["HOME"] = _hermetic_home(ws)
     argv = [sys.executable, str(SCRIPTS / "kunglao-init.py"), str(ws), *extra]
     if "--skip-toolchain" not in argv:
         argv.append("--skip-toolchain")
@@ -103,6 +115,7 @@ def run_toolchain(ws: Path, *args: str,
                   env_extra: dict | None = None) -> subprocess.CompletedProcess:
     env = _base_env()
     env["KUNGLAO_CLAUDE_JSON"] = str(ws.parent / "fake-claude.json")
+    env["HOME"] = _hermetic_home(ws)
     if env_extra:
         env.update(env_extra)
     argv = [sys.executable, str(SCRIPTS / "toolchain.py"), str(ws), *args]

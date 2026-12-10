@@ -113,6 +113,7 @@ positional argument, so there is no separate partial-argument flow.
 ## Flow
 
 1. **Phase 0 environment probe** — run `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/env_check.py <workspace>`; enter with OVERALL=PASS; degraded rows (marked `T3-restricted:` in the output and listed under `degraded` in `runs/.env-check.json`) enter the loop FLAGGED — they restrict T3 dynamic work, they do not block entry. Re-run Phase 0 after fixing any blocking row.
+   - **Decompiler-supply choice** — when the output carries a `PENDING_DECISIONS:` line (the same document under `pending_decisions` in `runs/.env-check.json`), the decompiler family has no supply; do NOT enter degraded silently. Surface the decision through the native question capability (AskUserQuestion) with its options verbatim — `install-ghidra` / `register-ida-pro-mcp` / `provide-ida-path` / `static-only` — and apply the answer: `install-ghidra` runs the platform command named in the decision context (agent-do) and sets `GHIDRA_HOME`; `register-ida-pro-mcp` runs the context's register command; `provide-ida-path` writes `IDA_HOME=<ida root>` into `<workspace>/.env`; `static-only` enters the loop flagged T3-restricted (unchanged semantics). Never adopt a default — then re-run Phase 0.
 2. **Read the operative contract** — load the full orchestration contract
    from `skills/kunglao-agent/SKILL.md` (Phases 1-5: activate → dispatch →
    verify → completion transaction → delivery) and follow it exactly.
