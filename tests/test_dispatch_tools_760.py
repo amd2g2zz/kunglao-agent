@@ -4,8 +4,9 @@
 TRY-ladder boundary + macos type + web-re-worker.
 
 Sections (added per task, TDD order):
-  1. I1 — hooks/dispatch_gate.py tools= mechanical validation against the
-     target agent's frontmatter allowedTools + the §1c write-capability floor.
+  1. I1 — the rack-curation face: a declared tools= rack is admitted as-is
+     (tool selection belongs to the chain); the §1c write-floor survives as
+     a demoted WARN on an explicitly declared partial rack.
   2. I2 — TRY-ladder boundary clause in agents/kunglao-worker.md +
      references/orchestration/operational-mechanics.md (capability mismatch -> ESCALATE).
   3. I3 — macos project type: VALID_TYPES x3 layers, WARN-only toolchain face,
@@ -86,121 +87,128 @@ def _run_gate(root: Path, prompt: str, *, subagent_type: str | None = None,
 
 
 # ==========================================================================
-# 1. I1 — dispatch tools= validation (#760)
+# 1. I1 — the rack-curation face (new contract): a declared tools= rack is
+#    admitted as-is and the §1c write-floor survives only as a demoted WARN
 # ==========================================================================
 
-class TestI1ToolsContract:
-    def test_out_of_whitelist_tool_rejected(self, tmp_path) -> None:
-        """tools=pefile-signature to kunglao-worker -> REJECT: the name is a
-        specialist handle, not in the worker's allowedTools (the mm_x86
-        incident shape: free-text narrowing zero-checked)."""
+class TestI1ToolsRackAdmission:
+    def test_out_of_whitelist_rack_admitted_without_guidance(self, tmp_path) -> None:
+        """A rack naming a specialist handle (outside the worker's
+        frontmatter allowedTools) is admitted as-is: tool selection belongs
+        to the chain, and names the harness cannot grant are simply not
+        granted. No subset validation, no rack guidance anywhere."""
         root = tmp_path / "a"
-        ws = _minimal_ws(root)
-        r = _run_gate(root, '{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 1, "tools": ["pefile-signature"]}}\nsweep',
+        _minimal_ws(root)
+        r = _run_gate(root, '{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 1, "tools": ["pefile-signature", "Write"]}}\nsweep',
                       subagent_type="kunglao-worker")
-        # #801: admission-discipline rejection -> format class, demoted
-        # rc 0 (verdict + whitelist guidance ride the tool result).
-        assert r.returncode == 0, (
-            f"out-of-whitelist tool must REJECT (demoted, #801); "
-            f"stderr={r.stderr!r}")
-        assert "not in kunglao-worker allowedTools" in (r.stderr + r.stdout)
+        blob = r.stdout + r.stderr
+        assert r.returncode == 0, f"stderr={r.stderr!r}"
+        for marker in ("allowedTools", "tools_rack", "narrow the rack",
+                       "write-capable", "REJECT"):
+            assert marker not in blob, f"{marker!r} leaked: {blob!r}"
 
-    def test_read_only_rack_missing_write_rejected(self, tmp_path) -> None:
-        """tools=Read,Grep -> every tool IS whitelisted but the rack has no
-        Write/Edit: the §1c file contract can never be fulfilled."""
+    def test_read_only_rack_draws_write_floor_warn_not_a_verdict(self, tmp_path) -> None:
+        """Every name is whitelisted but the rack has no Write/Edit: the
+        §1c file contract cannot be fulfilled. The face is a demoted WARN —
+        no REJECT, no fix-prose addressed to the orchestrator."""
         root = tmp_path / "b"
         _minimal_ws(root)
         r = _run_gate(root, '{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 1, "tools": ["Read", "Grep"]}}\nsweep',
                       subagent_type="kunglao-worker")
-        assert r.returncode == 0, (  # #801: format-class demotion rc 0
-            f"stderr={r.stderr!r}")
-        blob = r.stderr + r.stdout
-        assert "missing write-capable tool" in blob
-        assert "(§1c)" in blob or "1c" in blob
+        blob = r.stdout + r.stderr
+        assert r.returncode == 0, f"stderr={r.stderr!r}"
+        assert "write-capable" in blob and "§1c" in blob, blob
+        for marker in ("REJECT", "How to fix", "narrow the rack",
+                       "keep at least one of Write/Edit", "allowedTools"):
+            assert marker not in blob, f"{marker!r} leaked: {blob!r}"
 
-    def test_whitelisted_rack_with_write_passes(self, tmp_path) -> None:
+    def test_out_of_whitelist_rack_without_writer_draws_only_the_floor(
+            self, tmp_path) -> None:
+        """An ungranted name with no writer is still admitted: the only
+        output is the §1c floor WARN — the subset lecture is gone."""
         root = tmp_path / "c"
         _minimal_ws(root)
-        r = _run_gate(root, '{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 1, "tools": ["Read", "Write", "Grep"]}}\nsweep',
+        r = _run_gate(root, '{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 1, "tools": ["pefile-signature"]}}\nsweep',
                       subagent_type="kunglao-worker")
-        assert r.returncode == 0, f"stderr={r.stderr!r} stdout={r.stdout!r}"
-        assert "REJECT" not in r.stderr
+        blob = r.stdout + r.stderr
+        assert r.returncode == 0, f"stderr={r.stderr!r}"
+        assert "write-capable" in blob, blob
+        for marker in ("allowedTools", "not in kunglao-worker", "REJECT"):
+            assert marker not in blob, f"{marker!r} leaked: {blob!r}"
 
-    def test_lowercase_alias_matches_case_insensitively(self, tmp_path) -> None:
-        """Historical v0 dispatches self-restrict with lowercase names
-        (`grep`); the subset match is case-insensitive against allowedTools
-        entries so `grep` resolves to Grep. Write still missing -> REJECT on
-        the §1c floor, proving aliasing ran before the floor check."""
+    def test_unknown_agent_skips_the_rack_face(self, tmp_path) -> None:
+        """No agents/<name>.md -> not a kunglao worker rack -> no WARN."""
         root = tmp_path / "d"
         _minimal_ws(root)
-        r = _run_gate(root, '{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 1, "tools": ["grep"]}}\nbackground work',
-                      subagent_type="kunglao-worker")
-        assert r.returncode == 0  # #801: format-class demotion rc 0
-        assert "missing write-capable tool" in (r.stderr + r.stdout)
-
-    def test_unknown_agent_name_passes_through(self, tmp_path) -> None:
-        """No agents/<name>.md -> 既不认识就不拦 (existing path untouched)."""
-        root = tmp_path / "e"
-        _minimal_ws(root)
-        r = _run_gate(root, '{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 1, "tools": ["some-future-tool"]}}\nwork',
+        r = _run_gate(root, '{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 1, "tools": ["Read", "Grep"]}}\nwork',
                       subagent_type="brand-new-agent-nobody-knows")
         assert r.returncode == 0, f"stderr={r.stderr!r}"
+        assert "write-capable" not in (r.stdout + r.stderr)
 
-    def test_no_agent_identity_legacy_v0_untouched(self, tmp_path) -> None:
-        """Legacy v0 text-only payloads (no subagent_type/name/meta.agent)
-        keep the pre-#760 behavior byte-identically — every historical
-        dispatch-gate test depends on this."""
+    def test_no_agent_identity_skips_the_rack_face(self, tmp_path) -> None:
+        """Legacy v0 text-only payloads carry no agent identity and keep
+        the pre-existing behavior byte-shape: no rack output."""
+        root = tmp_path / "e"
+        _minimal_ws(root)
+        r = _run_gate(root, "[T1 tools=Read,Grep] claim C-1 background work")
+        assert r.returncode == 0, f"stderr={r.stderr!r}"
+        assert "write-capable" not in (r.stdout + r.stderr)
+
+    def test_v1_meta_agent_identity_reaches_the_floor(self, tmp_path) -> None:
+        """The v1 envelope's meta.agent is a first-class identity source:
+        a partial rack without a writer draws the floor WARN even when the
+        payload carries no subagent_type."""
         root = tmp_path / "f"
         _minimal_ws(root)
-        r = _run_gate(root, '{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 1, "tools": ["grep"]}}\nbackground work')
-        assert r.returncode == 0, f"stderr={r.stderr!r}"
-
-    def test_v1_json_meta_agent_enforced(self, tmp_path) -> None:
-        """v1 JSON envelope carrying meta.agent=kunglao-worker with an
-        out-of-whitelist rack -> REJECT even without subagent_type."""
-        root = tmp_path / "g"
-        _minimal_ws(root)
         prompt = ('{"kunglao_dispatch": {"version": 1, "claim": "C-1", '
-                  '"tier": 1, "tools": ["ida-pro-mcp"], '
+                  '"tier": 1, "tools": ["Read", "Grep"], '
                   '"agent": "kunglao-worker"}}\n'
-                  'decipher config blob')
+                  'background work')
         r = _run_gate(root, prompt)
-        assert r.returncode == 0, (  # #801: format-class demotion rc 0
-            f"stderr={r.stderr!r}")
-        blob = r.stderr + r.stdout
-        assert "not in kunglao-worker allowedTools" in blob
-
-    def test_mcp_wildcard_family_match(self, tmp_path) -> None:
-        """mcp__ghidra__decompile satisfies kunglao-worker's mcp__ghidra__*
-        pattern; combined with Write the rack passes both checks (rollout-worker-topology:
-        the wildcard-family pin runs against the single executor — the
-        specialist racks live in the playbooks)."""
-        root = tmp_path / "h"
-        _minimal_ws(root)
-        r = _run_gate(root,
-                      '{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 1, "tools": ["mcp__ghidra__decompile", "Write"]}}\nxref',
-                      subagent_type="kunglao-worker")
-        assert r.returncode == 0, f"stderr={r.stderr!r} stdout={r.stdout!r}"
+        assert r.returncode == 0, f"stderr={r.stderr!r}"
+        assert "write-capable" in (r.stdout + r.stderr)
 
     def test_bash_is_not_a_file_contract_tool(self, tmp_path) -> None:
         """§1c is literally about file-write tools; Bash (indirect writes)
-        does not satisfy the floor."""
-        root = tmp_path / "i"
+        does not satisfy the floor — the WARN still fires."""
+        root = tmp_path / "g"
         _minimal_ws(root)
         r = _run_gate(root, '{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 1, "tools": ["Read", "Bash"]}}\nrun script',
                       subagent_type="kunglao-worker")
-        assert r.returncode == 0  # #801: format-class demotion rc 0
-        assert "missing write-capable tool" in (r.stderr + r.stdout)
+        blob = r.stdout + r.stderr
+        assert r.returncode == 0
+        assert "write-capable" in blob and "REJECT" not in blob
+
+    def test_verifier_agent_rack_not_floored(self, tmp_path) -> None:
+        """Verifier-class agents are lane-universal adversarial checkers —
+        the challenge must not be tool-limited, so a read-only rack draws
+        no floor WARN."""
+        root = tmp_path / "h"
+        _minimal_ws(root)
+        r = _run_gate(root, '{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 1, "tools": ["Read"]}}\nattack the claim',
+                      subagent_type="kunglao-redteam")
+        assert r.returncode == 0, f"stderr={r.stderr!r}"
+        assert "write-capable" not in (r.stdout + r.stderr)
+
+    def test_rack_subset_rejection_guidance_removed(self) -> None:
+        """Grep-level pin: the rack-subset check and its guidance are gone
+        from the gate source — no 'not in ... allowedTools' lecture, no
+        'narrow the rack' fix-prose, no subset matcher."""
+        source = (REPO_ROOT / "hooks" / "dispatch_gate.py").read_text(
+            encoding="utf-8")
+        assert "narrow the rack" not in source
+        assert not re.search(r"not in .*allowedTools", source)
+        assert "_tool_matches_allowed" not in source
 
 
-class TestI1FrontmatterHelperUnit:
-    """Pure-function unit face of the helpers added to dispatch_gate."""
+class TestI1WriteFloorUnit:
+    """Pure-function unit face of the rack helpers in dispatch_gate."""
 
     @staticmethod
     def _load_gate_module():
         import importlib.util
         spec = importlib.util.spec_from_file_location(
-            "_gate_for_760", REPO_ROOT / "hooks" / "dispatch_gate.py")
+            "_gate_rack_face", REPO_ROOT / "hooks" / "dispatch_gate.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         return mod
@@ -215,25 +223,19 @@ class TestI1FrontmatterHelperUnit:
         gate = self._load_gate_module()
         assert gate._agent_allowed_tools("no-such-agent") is None
 
-    @pytest.mark.parametrize("pattern,tool,want", [
-        ("Read", "Read", True),
-        ("Read", "read", True),          # case-insensitive family
-        ("Grep", "ripgrep", False),
-        ("mcp__ghidra__*", "mcp__ghidra__decompile", True),
-        ("mcp__ghidra__*", "mcp__frida__spawn", False),
-        ("mcp__context7__query-docs", "mcp__context7__QUERY-DOCS", True),
-    ])
-    def test_tool_matches_pattern_semantics(self, pattern, tool, want) -> None:
+    def test_write_floor_observation_shape(self) -> None:
         gate = self._load_gate_module()
-        assert gate._tool_matches_allowed(pattern, tool) is want
-
-    def test_violation_report_shape(self) -> None:
-        gate = self._load_gate_module()
-        v = gate._tools_contract_violation(["pefile-signature"], "kunglao-worker")
-        assert v is not None and "not in kunglao-worker allowedTools" in v
-        v2 = gate._tools_contract_violation(["Read", "Grep"], "kunglao-worker")
-        assert v2 is not None and "missing write-capable tool" in v2
-        assert gate._tools_contract_violation([], "kunglao-worker") is None
+        msg = gate._write_floor_observation(["Read", "Grep"], "kunglao-worker")
+        assert msg is not None and "write-capable" in msg and "§1c" in msg
+        assert gate._write_floor_observation(["Read", "Write"],
+                                             "kunglao-worker") is None
+        assert gate._write_floor_observation([], "kunglao-worker") is None
+        # the subset rule is gone: an ungranted name alongside a writer
+        # is clean
+        assert gate._write_floor_observation(["pefile-signature", "Write"],
+                                             "kunglao-worker") is None
+        # verifier-class agents are never tool-limited
+        assert gate._write_floor_observation(["Read"], "kunglao-redteam") is None
 
 
 # ==========================================================================

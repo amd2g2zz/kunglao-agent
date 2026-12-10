@@ -43,13 +43,15 @@ SMART = narrow + alive-only:
   this hook emits a stderr warning + hookSpecificOutput warning so a broken
   prompt is NOT silent (the pre-#452 silent-return-0 hid protocol drift).
 
-#760 (I1 dispatch tool-face) — the dispatched `tools=` rack is mechanically
-  validated against the target agent's frontmatter allowedTools (subset,
-  wildcard-aware, case-insensitive) AND must keep a write-capable tool
-  (Write/Edit, §1c file contract floor). Agent identity: payload
-  subagent_type/name or v1 meta.agent; no identity / unknown agent -> skip.
-  Rides the #567 structural corridor: fires before activation — an
-  unfulfillable rack (mm_x86: ida-pro-mcp only) must not wait for a session.
+The declared-tools rack face — the dispatch `tools=` rack is NOT gated:
+  tool selection belongs to the chain, a declared rack is accepted as-is,
+  the worker self-restricts to its frontmatter rack, and names the harness
+  cannot grant are simply not granted. The §1c write-floor survives only
+  as a demoted WARN on an explicitly declared partial rack (no Write/Edit),
+  observation-only: no verdict, no orchestrator fix-prose. Agent identity:
+  payload subagent_type/name or v1 meta.agent; no identity / unknown agent
+  -> skip. Rides the structural corridor like the MCP-prefix gate: fires
+  before activation.
 
 Wiring (in .claude/settings.json PreToolUse, Agent matcher — kunglao-agent
 dispatches via the Agent tool):
@@ -1408,20 +1410,21 @@ def _record_dispatch_intent(ws: Path, claim_id: str, prompt_text: str,
 # #567 SECURITY: MCP tool prefix enforcement.
 DISPATCH_MCP_DOC = "mcp__unknown__*, mcp__external__*"  # doc anchor only
 
-# #760 I1: dispatch tools= mechanical validation against the target agent's
-# frontmatter allowedTools (+ the §1c write-capable-tool floor). The mm_x86
-# incident: an orchestrator narrowed a worker's rack to `ida-pro-mcp` free
-# text zero-checked — no Bash/Write -> the §1c file contract was unfulfillable
-# and the LEARN->TRY ladder got abused into "use IDA in-process python as
-# shell". The allowedTools racks are skill-owned static contracts in
-# agents/*.md, so like #567 this face is STRUCTURAL: it fires before the
-# activation check (a forbidden tool rack is not a session-level concern).
+# The rack-curation face — tool selection belongs to the chain, not the
+# gate: a declared tools= rack is accepted as-is, the worker self-restricts
+# to its frontmatter rack, and names the harness cannot grant are simply
+# not granted. The one surviving output is the §1c write-capable-tool
+# floor, demoted to a WARN: an explicitly declared partial rack with no
+# Write/Edit cannot fulfil the worker file contract (facts/Fxxx.md +
+# worker-status) — observation only, no verdict, no orchestrator fix-prose.
+# The face is STRUCTURAL like the MCP-prefix gate: it fires before the
+# activation check (an observation about the rack is not a session-level
+# concern).
 #
 # Agent identity source order: payload.tool_input.subagent_type ->
 # payload.tool_input.name (worker_budget_sinks reads .name today) -> v1 JSON
-# meta.agent. No identity / unknown agents/<name>.md -> validation skips and
-# the pre-#760 path is untouched (legacy v0 text-only payloads never carry an
-# agent name; every historical dispatch-gate test stays byte-green).
+# meta.agent. No identity / unknown agents/<name>.md -> the face skips
+# (legacy v0 text-only payloads never carry an agent name).
 
 _FRONTMATTER_RE_760 = re.compile(r"\A---\s*\n(.*?)\n---", re.DOTALL)
 WRITE_CAPABLE_TOOLS = ("write", "edit")
@@ -1490,90 +1493,73 @@ def _resolve_dispatch_agent(payload: dict, prompt_text: str) -> str | None:
         return None
 
 
-def _tool_matches_allowed(pattern: str, tool: str) -> bool:
-    """One declared tool vs one allowedTools pattern.
+def _write_floor_observation(declared_tools: list[str],
+                             agent_name: str) -> str | None:
+    """Pure judgment: the §1c write-floor observation, or None when clean.
 
-    - wildcard pattern `x*`   -> startswith prefix match;
-    - plain pattern           -> case-insensitive full equality (historical
-      v0 racks self-restrict with lowercase names: `grep` <-> Grep)."""
-    p = pattern.strip()
-    t = tool.strip()
-    if p.endswith("*"):
-        return bool(p[:-1]) and t.lower().startswith(p[:-1].lower())
-    return t.lower() == p.lower()
-
-
-def _tools_contract_violation(declared_tools: list[str],
-                              agent_name: str) -> str | None:
-    """Pure judgment: first §760 violation message, or None when clean.
-
-    - empty rack: no restriction declared -> nothing to enforce (the agent
-      keeps its full frontmatter rack; §1c satisfiable);
-    - subset rule: every declared tool must resolve into allowedTools;
-    - write floor: a non-empty rack MUST contain Write or Edit (§1c file
-      contract — Bash indirect writes do not count)."""
+    The declared rack is never re-validated against allowedTools — tool
+    selection belongs to the chain. The one observation kept: an
+    explicitly declared partial rack with no Write/Edit cannot fulfil the
+    worker file contract (worker-status + facts/Fxxx.md; Bash indirect
+    writes do not count)."""
     if not declared_tools:
         return None
     # local-fix (owner ruling 2026-10-10): verifier-class agents are
     # lane-universal adversarial checkers — the challenge must not be
     # tool-limited. The Claude Code harness already grants them everything
     # ("All tools except <disallowedTools>"); kunglao's own rack whitelist
-    # must not re-narrow that. Skip the subset rule AND the §1c write
-    # floor for VERIFIER_REMEDIATION_AGENTS (the checker's own report file
-    # is covered by its harness-level Bash/Write surface).
+    # must not re-narrow that. Skip the §1c write floor for
+    # VERIFIER_REMEDIATION_AGENTS (the checker's own report file is
+    # covered by its harness-level Bash/Write surface).
     try:
         from lib_kunglao import VERIFIER_REMEDIATION_AGENTS as _vra_local
-    except Exception:  # noqa: BLE001 — lib outage keeps legacy behavior
+    except Exception:  # noqa: BLE001 — lib outage keeps the observation
         _vra_local = ()
     if any(m in (agent_name or "") for m in _vra_local):
         return None
-    allowed = _agent_allowed_tools(agent_name) or []
-    offending = [
-        t for t in declared_tools
-        if not any(_tool_matches_allowed(p, t) for p in allowed)
-    ]
-    if offending:
-        return (
-            f"tool {offending[0]} not in {agent_name} allowedTools "
-            f"(dispatched rack declares {len(offending)} of "
-            f"{len(declared_tools)} unknown names)")
     lowered = {t.lower() for t in declared_tools}
     if not any(w in lowered for w in WRITE_CAPABLE_TOOLS):
         return (
-            f"missing write-capable tool (§1c) — the rack "
-            f"[{', '.join(declared_tools)}] cannot fulfil the worker file "
-            f"contract (facts/Fxxx.md + worker-status)")
+            f"the declared rack [{', '.join(declared_tools)}] has no "
+            f"write-capable tool (§1c) — the worker file contract "
+            f"(facts/Fxxx.md + worker-status) needs Write or Edit")
     return None
 
 
-def _tools_rack_gate(payload: dict, prompt_text: str) -> int | None:
-    """#760 I1: tools= ⊆ <agent>.allowedTools + §1c write-capable floor.
+def _tools_rack_warn(payload: dict, prompt_text: str) -> None:
+    """The rack-curation face, demoted to a WARN — never a verdict.
 
-    Skips silently (None) when the dispatch carries no agent identity or the
-    agent file is unknown; REJECTs (rc=2, fix guidance) otherwise."""
+    A declared tools= rack is accepted as-is: the worker self-restricts to
+    its frontmatter rack, and ungrantable names are simply not granted by
+    the harness. The only surviving output is the §1c write-floor
+    observation on an explicitly declared partial rack — the worker's own
+    file contract, observation-only: no REJECT, no orchestrator fix-prose.
+    Unknown target / no identity -> not a kunglao worker rack -> skip.
+    Fail-open: a parse outage never blocks a dispatch."""
     try:
-        _, declared_tools, _claim = load_hooks_lib().parse_dispatch(prompt_text or "")
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
-        # the gate cannot see the declared rack — reject, not silently open
-        return _gate_error_reject(
-            None, "tools_rack", None, exc,
-            "the dispatch payload could not be parsed for the tools rack; "
-            "fix the payload or the parse_dispatch wiring.")
+        _, declared_tools, _claim = load_hooks_lib().parse_dispatch(
+            prompt_text or "")
+    except Exception:  # noqa: BLE001 — WARN face: fail open, never block
+        return
+    if not declared_tools:
+        return
     agent_name = _resolve_dispatch_agent(payload, prompt_text)
     if agent_name is None or _agent_allowed_tools(agent_name) is None:
-        return None
-    violation = _tools_contract_violation(list(declared_tools or []),
-                                          agent_name)
-    if violation is None:
-        return None
-    return _reject_with_guidance(
-        "tools_rack", violation,
-        f"narrow the rack to tools inside agents/{agent_name}.md "
-        f"allowedTools AND keep at least one of Write/Edit so the §1c file "
-        f"contract (worker-status + facts/Fxxx.md) stays fulfilable — e.g. "
-        f"`[T<N> tools=Read,Write,Grep]`. A rack without a file writer "
-        f"(mm_x86: ida-pro-mcp only) forces the worker to fake files through "
-        f"in-process interpreters; that output is untrusted by design.")
+        return
+    observation = _write_floor_observation(list(declared_tools), agent_name)
+    if observation is None:
+        return
+    warn("tools_write_floor", observation)
+    print(json.dumps({
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "additionalContext": (
+                f"dispatch_gate: WARN tools write-floor. {observation}. "
+                f"The rack stands as declared — tool selection belongs to "
+                f"the chain, and the worker self-restricts to its "
+                f"frontmatter rack."),
+        },
+    }, ensure_ascii=False), flush=True)
 
 
 # ======================== issue 208 lane routing gate ======================
@@ -2502,8 +2488,10 @@ def _main_inner() -> int:
         rc = _mcp_prefix_gate(prompt_text)
         if rc is not None:
             return rc
-        # #760 I1: same structural corridor as the prefix gate above.
-        return _tools_rack_gate(payload, prompt_text)
+        # The rack-curation face is WARN-only; it rides the same
+        # structural corridor as the prefix gate above.
+        _tools_rack_warn(payload, prompt_text)
+        return 0
 
     # #567 SECURITY: MCP prefix gate runs BEFORE activation check — a
     # forbidden MCP namespace is a structural policy violation, NOT a
@@ -2517,12 +2505,9 @@ def _main_inner() -> int:
         rc = _mcp_prefix_gate(prompt_text)
         if rc is not None:
             return rc
-        # #760 I1: tools= ⊆ allowedTools + §1c write floor — the allowedTools
-        # racks are skill-owned static contracts, so this face rides the SAME
-        # structural corridor (fires pre-activation; unknown agent -> skip).
-        rc = _tools_rack_gate(payload, prompt_text)
-        if rc is not None:
-            return rc
+        # The rack-curation face rides the same structural corridor
+        # (fires pre-activation; unknown agent -> skip) and never blocks.
+        _tools_rack_warn(payload, prompt_text)
         # #772 L4: redo-marked prompts overlapping red-team DIFF value
         # strings draw a WARN (never REJECT) — same structural corridor.
         _redo_leak_check(ws, prompt_text, claim_id)

@@ -314,9 +314,9 @@ def test_capability_evidence_scan_error_rejects(tmp_path, monkeypatch, capsys):
     assert "artifact scan detonated" in err
 
 
-def test_tools_rack_unparseable_payload_rejects(monkeypatch, capsys):
-    """Reviewer-found sibling: same parse-error class as _mcp_prefix_gate —
-    the rack gate cannot see the declared tools, so it rejects."""
+def test_tools_rack_unparseable_payload_fails_open(monkeypatch, capsys):
+    """The rack-curation face is WARN-only: a parse error leaves nothing
+    to observe, so it fails open — no REJECT banner, no rack guidance."""
     import dispatch_gate as dg
 
     class _Lib:
@@ -325,11 +325,10 @@ def test_tools_rack_unparseable_payload_rejects(monkeypatch, capsys):
             raise ValueError("rack garbage")
 
     monkeypatch.setattr(dg, "load_hooks_lib", lambda: _Lib)
-    rc = dg._tools_rack_gate({"agent_name": "kunglao-worker"}, "prompt")
-    assert rc == 0  # #801: rack parse crash = self_health demotion (rc 0)
-    err = _stderr(capsys)
-    assert "REJECT tools_rack" in err
-    assert "rack garbage" in err
+    assert dg._tools_rack_warn({}, "prompt") is None
+    captured = capsys.readouterr()
+    assert "REJECT" not in (captured.out + captured.err)
+    assert "rack garbage" not in (captured.out + captured.err)
 
 
 def test_plan_contingency_infra_error_rejects(tmp_path, monkeypatch, capsys):
