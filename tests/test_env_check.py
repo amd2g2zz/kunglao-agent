@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+import decompiler_supply  # pytest.ini pythonpath = . hooks scripts tools
 import platform_paths  # pytest.ini pythonpath = . hooks scripts tools
 import wire_up_settings  # pytest.ini pythonpath = . hooks scripts tools
 
@@ -189,14 +190,22 @@ def _stub_non_hook_checks(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _isolated_claude_json(tmp_path, monkeypatch):
-    """#408: the user-global ~/.claude.json MCP surface is DELETED. The
-    legacy KUNGLAO_CLAUDE_JSON override is pinned as a POISON path — the
-    probe must never read it; the sanctioned workspace .mcp.json seed is
-    written by _kunglao_ws (the initialized-workspace constructor)."""
-    p = tmp_path / ".claude.json"
-    p.write_text(json.dumps({"mcpServers": {"ghidra": {"command": "b"}}}),
-                 encoding="utf-8")
-    monkeypatch.setenv("KUNGLAO_CLAUDE_JSON", str(p))
+    """The env-supply fix reads the user-scope ~/.claude.json MCP surface
+    again: isolate HOME so the real machine registry never leaks into the
+    suite, and keep the legacy KUNGLAO_CLAUDE_JSON override as a POISON
+    path the probe must never read (the sanctioned workspace .mcp.json
+    seed is written by _kunglao_ws, the initialized-workspace
+    constructor)."""
+    home = tmp_path / "isolated-home"
+    home.mkdir(exist_ok=True)
+    (home / ".claude.json").write_text(
+        json.dumps({"mcpServers": {}}), encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # Windows Path.home()
+    poison = tmp_path / "poison.claude.json"
+    poison.write_text(json.dumps({"mcpServers": {"ghidra": {"command": "b"}}}),
+                      encoding="utf-8")
+    monkeypatch.setenv("KUNGLAO_CLAUDE_JSON", str(poison))
 
 
 def test_flag_set_fails_exit_1(monkeypatch, tmp_path):
@@ -527,6 +536,13 @@ def test_ghidra_home_probe_restores_module_default(monkeypatch, tmp_path):
         {"mcpServers": {"ida-pro-mcp": {
             "type": "http", "url": "http://127.0.0.1:8745/mcp"}}}),
         encoding="utf-8")
+    # the inner reload restored the env-supply IDA roots to their module
+    # defaults — pin the ladder absent HERE: this assertion pins the MCP
+    # supply face, and a real machine IDA bundle must not pre-empt it.
+    monkeypatch.setattr(decompiler_supply, "_IDA_APP_DIRS", ())
+    monkeypatch.setattr(decompiler_supply, "_IDA_DIR_ROOTS", ())
+    monkeypatch.setattr(decompiler_supply, "_IDA_WINDOWS_ROOTS", ())
+    monkeypatch.delenv("IDA_HOME", raising=False)
     status, msg = env_check.check_ghidra_typed(ws, "linux")
 
     assert env_check.GHIDRA_DEFAULT == before, (
@@ -705,3 +721,251 @@ def test_venv_probe_sample_sha_logic_unchanged(monkeypatch, tmp_path):
     (ws / "bins" / "sample.exe").unlink()
     ok, detail = env_check.check_venv_sample(ws, good)
     assert ok is False and "no sample under bins/" in detail, detail
+
+
+# ---------- the env-supply fix: local-IDA probe + the Phase-0 choice ----------
+
+def _no_local_ida(monkeypatch, tmp_path):
+    """Pin "no local IDA anywhere": the ladder's roots are emptied (the
+    running machine's real /Applications bundle must never answer the probe)
+    and IDA_HOME is unset — a typed-row test observes only its own fixture."""
+    monkeypatch.delenv("IDA_HOME", raising=False)
+    monkeypatch.setattr(decompiler_supply, "_IDA_APP_DIRS", ())
+    monkeypatch.setattr(decompiler_supply, "_IDA_DIR_ROOTS", ())
+    monkeypatch.setattr(decompiler_supply, "_IDA_WINDOWS_ROOTS", ())
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir(exist_ok=True)
+    monkeypatch.setenv("PATH", str(empty_bin))
+
+
+def test_typed_row_macos_ida_bundle_satisfies_without_ghidra(
+        monkeypatch, tmp_path):
+    """the env-supply fix acceptance: a macOS .app bundle install
+    (`IDA X.app/Contents/MacOS/idat64` — where the CLI actually lives)
+    satisfies the typed decompiler row with NO GHIDRA_HOME. The pre-fix
+    PATH-only probe was the measured false negative: the machine HAD IDA
+    installed and the row still FAILed."""
+    import env_check
+    _no_local_ida(monkeypatch, tmp_path)
+    apps = tmp_path / "Applications"
+    bundle_cli = apps / "IDA X.app" / "Contents" / "MacOS"
+    bundle_cli.mkdir(parents=True)
+    idat64 = bundle_cli / "idat64"
+    idat64.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    idat64.chmod(0o755)
+    monkeypatch.setattr(decompiler_supply, "_IDA_APP_DIRS", (apps,))
+    monkeypatch.setattr(env_check, "GHIDRA_DEFAULT", None)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+
+    status, detail = env_check.check_ghidra_typed(ws, "windows")
+
+    assert status == "PASS", detail
+    assert str(idat64) in detail, detail
+
+
+def test_typed_row_ida_home_dir_satisfies_without_ghidra(monkeypatch, tmp_path):
+    """the env-supply fix acceptance: IDA_HOME pointing at a plain install
+    dir carrying idat64 satisfies the typed decompiler row (no GHIDRA_HOME,
+    no MCP)."""
+    import env_check
+    _no_local_ida(monkeypatch, tmp_path)
+    ida_root = tmp_path / "ida-root"
+    ida_root.mkdir()
+    idat64 = ida_root / "idat64"
+    idat64.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    idat64.chmod(0o755)
+    monkeypatch.setenv("IDA_HOME", str(ida_root))
+    monkeypatch.setattr(env_check, "GHIDRA_DEFAULT", None)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+
+    status, detail = env_check.check_ghidra_typed(ws, "linux")
+
+    assert status == "PASS", detail
+    assert str(idat64) in detail, detail
+
+
+def test_typed_row_ida_home_is_bundle_aware(monkeypatch, tmp_path):
+    """IDA_HOME accepts a .app BUNDLE ROOT — the probe resolves through
+    Contents/MacOS/idat64 instead of demanding the literal bin dir."""
+    import env_check
+    _no_local_ida(monkeypatch, tmp_path)
+    bundle = tmp_path / "IDA Professional 9.1.app"
+    macos = bundle / "Contents" / "MacOS"
+    macos.mkdir(parents=True)
+    idat64 = macos / "idat64"
+    idat64.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    idat64.chmod(0o755)
+    monkeypatch.setenv("IDA_HOME", str(bundle))
+    monkeypatch.setattr(env_check, "GHIDRA_DEFAULT", None)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+
+    status, detail = env_check.check_ghidra_typed(ws, "macos")
+
+    assert status == "PASS", detail
+    assert str(idat64) in detail, detail
+
+
+def test_typed_row_path_ida_name_satisfies(monkeypatch, tmp_path):
+    """The PATH rung keeps the legacy android-branch behavior for all four
+    CLI names — `idat` (not just idat64) on PATH satisfies the row."""
+    import env_check
+    _no_local_ida(monkeypatch, tmp_path)
+    bin_dir = tmp_path / "ida-bin"
+    bin_dir.mkdir()
+    idat = bin_dir / "idat"
+    idat.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    idat.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir))
+    monkeypatch.setattr(env_check, "GHIDRA_DEFAULT", None)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+
+    status, detail = env_check.check_ghidra_typed(ws, "windows")
+
+    assert status == "PASS", detail
+    assert str(idat) in detail, detail
+
+
+def test_ida_home_via_workspace_dotenv_satisfies_row(monkeypatch, tmp_path):
+    """the env-supply fix: IDA_HOME rides the <ws>/.env fallback (env first,
+    .env fills gaps — the same precedence as the GHIDRA_HOME binding): the
+    provide-ida-path answer is recorded there and the Phase 0 re-run picks
+    it up."""
+    ws = _kunglao_ws(tmp_path)
+    monkeypatch.delenv(FLAG_NAME, raising=False)
+    import env_check
+    _no_local_ida(monkeypatch, tmp_path)
+    ida_root = tmp_path / "ida-dotenv-root"
+    ida_root.mkdir()
+    idat64 = ida_root / "idat64"
+    idat64.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    idat64.chmod(0o755)
+    (ws / ".env").write_text(f"IDA_HOME={ida_root}\n", encoding="utf-8")
+    monkeypatch.setattr(env_check, "GHIDRA_DEFAULT", None)
+    monkeypatch.setattr(env_check, "check_venv_sample",
+                        lambda w, sha: (True, "stubbed venv"))
+
+    rc = run(ws)
+
+    snap = json.loads((ws / "runs" / ".env-check.json").read_text(encoding="utf-8"))
+    assert rc == 0, "the IDA supply keeps the degraded class non-blocking"
+    assert snap["checks"]["ghidra"]["status"] == "PASS", snap["checks"]["ghidra"]
+    assert str(idat64) in snap["checks"]["ghidra"]["detail"]
+
+
+def test_unsatisfied_decompiler_family_emits_structured_choice(
+        monkeypatch, tmp_path, capsys):
+    """the env-supply fix acceptance: an unsatisfied decompiler family (no
+    Ghidra, no local IDA, no decompiler MCP) carries the machine-readable
+    install CHOICE — decision_pending machinery, exact option keys — in
+    runs/.env-check.json under `pending_decisions` AND on a parseable stdout
+    line, while the row stays T3-restricted non-blocking (the degradation
+    policy is untouched)."""
+    ws = _kunglao_ws(tmp_path)
+    monkeypatch.delenv(FLAG_NAME, raising=False)
+    import env_check
+    _no_local_ida(monkeypatch, tmp_path)
+    monkeypatch.setattr(env_check, "GHIDRA_DEFAULT", None)
+    # the MCP face carries no decompiler supply: isolated HOME (no
+    # ~/.claude.json user scope) and no workspace .mcp.json
+    home = tmp_path / "isolated-home"
+    home.mkdir(exist_ok=True)  # the suite fixture pre-creates the empty HOME
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr(env_check, "check_venv_sample",
+                        lambda w, sha: (True, "stubbed venv"))
+
+    rc = run(ws)
+
+    out = capsys.readouterr().out
+    snap = json.loads((ws / "runs" / ".env-check.json").read_text(encoding="utf-8"))
+    assert rc == 0, "the CHOICE must not flip the exit code (T3 policy)"
+    assert snap["checks"]["ghidra"]["status"] == "FAIL"
+    assert snap["checks"]["ghidra"]["detail"].startswith("T3-restricted:")
+    decision = snap["pending_decisions"]["decisions"][0]
+    assert decision["decision_id"] == "decompiler_supply"
+    assert decision["kind"] == "choice"
+    assert decision["default"] is None
+    assert decision["options"] == [
+        "install-ghidra", "register-ida-pro-mcp",
+        "provide-ida-path", "static-only"]
+    # the agent-do commands ride the decision context, extracted from the
+    # ONE toolchain decompiler NextAction text (not a second platform table)
+    import sys as _sys
+    expected_ghidra = {
+        "darwin": "brew install --cask ghidra",
+        "win32": "choco install ghidra -y",
+    }.get(_sys.platform, "apt-get install -y ghidra")
+    assert decision["context"]["install_ghidra_command"] == expected_ghidra
+    assert decision["context"]["mcp_register_command"] == (
+        "claude mcp add --transport http ida-pro-mcp <ida-mcp-url>")
+    line = next(l for l in out.splitlines()
+                if l.startswith("PENDING_DECISIONS:"))
+    doc = json.loads(line[len("PENDING_DECISIONS:"):])
+    assert doc["flow"] == "env_check"
+    assert doc["decisions"][0]["options"] == [
+        "install-ghidra", "register-ida-pro-mcp",
+        "provide-ida-path", "static-only"]
+
+
+def test_no_pending_choice_when_decompiler_supply_present(
+        monkeypatch, tmp_path, capsys):
+    """The CHOICE arms ONLY on an unsatisfied family: a present Ghidra (the
+    legacy GHIDRA_HOME face) writes no pending_decisions key and no stdout
+    line — a satisfied family is never asked."""
+    ws = _kunglao_ws(tmp_path)
+    monkeypatch.delenv(FLAG_NAME, raising=False)
+    import env_check
+    _no_local_ida(monkeypatch, tmp_path)
+    fake_headless = tmp_path / platform_paths.analyze_headless_name()
+    fake_headless.write_text("", encoding="utf-8")
+    monkeypatch.setattr(env_check, "GHIDRA_DEFAULT", fake_headless)
+    monkeypatch.setattr(env_check, "check_venv_sample",
+                        lambda w, sha: (True, "stubbed venv"))
+
+    rc = run(ws)
+
+    out = capsys.readouterr().out
+    snap = json.loads((ws / "runs" / ".env-check.json").read_text(encoding="utf-8"))
+    assert rc == 0
+    assert "pending_decisions" not in snap
+    assert not any(l.startswith("PENDING_DECISIONS:")
+                   for l in out.splitlines())
+
+
+def test_android_native_so_row_satisfied_by_bundle_ida(monkeypatch, tmp_path):
+    """the env-supply fix: the android branch rides the SAME local-IDA ladder
+    (it was PATH-only shutil.which — the asymmetry the measured machine
+    exposed): a native-.so sample + a bundle IDA NOT on PATH -> the native
+    decompiler requirement is satisfied and the row PASSes naming the path."""
+    import zipfile
+    import env_check
+    _no_local_ida(monkeypatch, tmp_path)
+    apps = tmp_path / "Applications"
+    macos = apps / "IDA Professional 9.1.app" / "Contents" / "MacOS"
+    macos.mkdir(parents=True)
+    idat64 = macos / "idat64"
+    idat64.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    idat64.chmod(0o755)
+    monkeypatch.setattr(decompiler_supply, "_IDA_APP_DIRS", (apps,))
+    monkeypatch.setattr(env_check, "GHIDRA_DEFAULT", None)
+    fake_bin = tmp_path / "bin-android"
+    fake_bin.mkdir()
+    for n in ("jadx", "baksmali"):
+        p = fake_bin / n
+        p.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        p.chmod(0o755)
+    monkeypatch.setenv("PATH", str(fake_bin))
+    ws = tmp_path / "ws"
+    (ws / "bins").mkdir(parents=True)
+    with zipfile.ZipFile(ws / "bins" / "sample.apk", "w") as zf:
+        zf.writestr("classes.dex", b"dex\n" + b"\x00" * 32)
+        zf.writestr("lib/arm64-v8a/libnative.so", b"\x7fELF" + b"\x00" * 16)
+
+    status, detail = env_check.check_ghidra_typed(ws, "android")
+
+    assert status == "PASS", detail
+    assert str(idat64) in detail, detail

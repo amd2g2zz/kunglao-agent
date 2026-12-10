@@ -61,22 +61,44 @@ def _poison_claude_json(tmp_path: Path) -> Path:
     return p
 
 
-@pytest.fixture
-def no_user_global_read(monkeypatch):
-    """Pin: no probe face ever loads a `*.claude.json` path (#408).
+def _isolated_home(base: Path, servers: dict) -> Path:
+    """A tmp HOME carrying the user-scope ~/.claude.json surface — the
+    env-supply fix's sanctioned read path (never the runner's real home)."""
+    home = base / "isolated-home"
+    home.mkdir(parents=True, exist_ok=True)
+    (home / ".claude.json").write_text(
+        json.dumps({"mcpServers": servers}), encoding="utf-8")
+    return home
 
-    Monkeypatches mcp_probe._load_json (the single read primitive) to record
-    every path and raise on any claude.json-shaped name."""
+
+@pytest.fixture
+def no_user_global_read(tmp_path, monkeypatch):
+    """Pin the registration surfaces the probe may OPEN (the env-supply fix
+    revision of the old no-backcompat pin).
+
+    The probe may read EXACTLY the sanctioned user-scope path
+    (~/.claude.json — a CURRENT registration surface: the live ida-pro-mcp
+    entry lives there) — and the fixture pins HOME to an isolated tmp home
+    carrying an empty user scope, so a dev machine's real registry never
+    leaks into the suite. The legacy KUNGLAO_CLAUDE_JSON override stays a
+    POISON the probe never reads, and no other claude.json-shaped path may
+    be opened. Monkeypatches mcp_probe._load_json (the single read
+    primitive) to record every path."""
+    home = _isolated_home(tmp_path, {})
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # Windows Path.home()
+    poison = _poison_claude_json(tmp_path)
+    monkeypatch.setenv("KUNGLAO_CLAUDE_JSON", str(poison))
     reads: list[str] = []
     real = mcp_probe._load_json
 
     def spy(path):
         s = str(path)
         reads.append(s)
-        if ".claude.json" in s or s.endswith("poison.claude.json"):
+        sanctioned = str(Path.home() / ".claude.json")
+        if ".claude.json" in s and s != sanctioned:
             raise AssertionError(
-                f"#408 no-backcompat violation: probe face read the deleted "
-                f"user-global surface: {s}")
+                f"probe opened a non-sanctioned claude.json-shaped path: {s}")
         return real(path)
 
     monkeypatch.setattr(mcp_probe, "_load_json", spy)
@@ -135,20 +157,81 @@ def test_plugin_declared_servers_fail_open_on_missing(tmp_path):
     assert mcp_probe.plugin_declared_servers(tmp_path) == {}
 
 
-# ---------- 2. probe faces read workspace + plugin ONLY ----------
+# ---------- 2. probe faces: workspace + plugin + user-scope surfaces ----------
 
-def test_registered_names_reads_workspace_and_plugin_only(
-        tmp_path, monkeypatch, no_user_global_read):
+def test_registered_names_reads_workspace_plugin_and_user_scope(tmp_path, monkeypatch):
+    """the env-supply fix: the three LIVE surfaces label their servers —
+    workspace .mcp.json (workspace), plugin carriage (plugin-carried), and
+    the CURRENT user-scope ~/.claude.json top-level mcpServers (user-scope:
+    the reversed deletion — the live ida-pro-mcp entry lives there)."""
     ws = _make_ws(tmp_path)
-    poison = _poison_claude_json(tmp_path)
-    monkeypatch.setenv("KUNGLAO_CLAUDE_JSON", str(poison))
+    home = _isolated_home(tmp_path, {"ida-pro-mcp": {
+        "type": "http", "url": "http://127.0.0.1:13337/sse"}})
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     (ws / ".mcp.json").write_text(json.dumps(
         {"mcpServers": {"ghidra": {"command": "bridge"}}}), encoding="utf-8")
+
     found = mcp_probe.registered_names(ws)
+
     assert found["ghidra"] == ["workspace"]
     assert found["camoufox-reverse"] == ["plugin-carried"]
+    assert found["ida-pro-mcp"] == ["user-scope"]
     assert "x64dbg" not in found, "the poison user-global file must be ignored"
-    assert no_user_global_read, "the loader spy must have observed the reads"
+
+
+def test_check_mcp_satisfied_via_user_scope_without_workspace_dotjson(
+        tmp_path, monkeypatch):
+    """the env-supply fix acceptance: a user-scope registered ida-pro-mcp
+    (~/.claude.json top-level mcpServers) satisfies the MCP supply face with
+    NO workspace .mcp.json at all — the measured machine's live supply was
+    invisible to every probe face."""
+    ws = _make_ws(tmp_path)
+    home = _isolated_home(tmp_path, {"ida-pro-mcp": {
+        "type": "http", "url": "http://127.0.0.1:13337/sse"}})
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    assert not (ws / ".mcp.json").exists()
+
+    checks = mcp_probe.check_mcp(ws, "linux")
+
+    by_name = {c.name: c for c in checks}
+    assert by_name["ida-pro-mcp"].status == "PASS", by_name["ida-pro-mcp"]
+    assert "user-scope" in by_name["ida-pro-mcp"].detail
+    assert by_name["ghidra"].status == "PASS", (
+        "the HARD ghidra supply item is satisfied via the ida-pro-mcp "
+        f"decompiler provider: {by_name['ghidra']}")
+
+
+def test_user_scope_server_needs_no_workspace_approval(tmp_path, monkeypatch):
+    """A user-scope server is not project-scope: it must never trip the
+    pending-approval trap (which polices workspace .mcp.json entries only) —
+    the live registration is usable with no approval flag anywhere."""
+    import env_check
+    ws = _make_ws(tmp_path, "web")
+    home = _isolated_home(tmp_path, {"camoufox-reverse": {"command": "python"}})
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    assert not (ws / ".claude" / "settings.json").exists()
+
+    status, detail = env_check.check_mcp_registered(ws, "web")
+
+    assert status == "PASS", detail
+    assert "pending approval" not in detail
+
+
+def test_mcp_inventory_lists_user_scope_source(tmp_path, monkeypatch):
+    """The enumeration face lists the user-scope surface with its label —
+    the environment inventory must not hide the live registrations."""
+    ws = _make_ws(tmp_path)
+    home = _isolated_home(tmp_path, {"ida-pro-mcp": {"url": "http://x"}})
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+
+    inv = mcp_probe.mcp_inventory(ws)
+
+    by_name = {s["name"]: s for s in inv["servers"]}
+    assert by_name["ida-pro-mcp"]["sources"] == ["user-scope"]
 
 
 def test_registered_server_urls_reads_workspace_and_plugin_only(

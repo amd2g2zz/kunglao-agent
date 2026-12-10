@@ -1140,8 +1140,8 @@ def _check_mcp(report: ToolchainReport, ws: Path, project_type: str,
 # ordered probe ladder; neither -> the exit-8 PendingDecision CHOICE.
 
 # Registry keys checked by mcp_probe.registered_names: workspace .mcp.json +
-# plugin-carried manifest — the user ~/.claude.json surface is DELETED. A
-# registered MCP decompiler is PRIMARY for the UNDECLARED lane; CLI is ladder.
+# plugin-carried + user-scope ~/.claude.json; the MCP decompiler is PRIMARY
+# for the UNDECLARED lane; CLI is the probe ladder.
 _DECOMPILER_MCP_NAMES = ("ghidra", "ida-pro-mcp")
 
 # Issue 210 — ONE decompiler family (`decompiler`), XOR semantics: exactly

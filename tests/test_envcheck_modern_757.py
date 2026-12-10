@@ -22,6 +22,7 @@ import types
 import pytest
 
 import toolchain as tc  # pytest.ini pythonpath = . hooks scripts tools
+import decompiler_supply  # pytest.ini pythonpath = . hooks scripts tools
 import init_channel_default as icd
 import platform_paths  # noqa: F401 — mirrors test_env_check imports
 import mcp_probe  # #408: the approval writer used by the workspace-surface pin
@@ -397,6 +398,13 @@ class TestT1TypeChannelChecks:
             zf.writestr("classes.dex", b"dex\n" + b"\x00" * 32)
             zf.writestr("AndroidManifest.xml", b"\x03\x00\x08\x00")
         monkeypatch.setattr(env_check, "GHIDRA_DEFAULT", None)
+        # the env-supply fix added a local-IDA rung to this row: pin it
+        # absent (roots emptied) so the no-supply FAIL face stays isolated
+        # on machines that carry a real IDA install.
+        monkeypatch.setattr(decompiler_supply, "_IDA_APP_DIRS", ())
+        monkeypatch.setattr(decompiler_supply, "_IDA_DIR_ROOTS", ())
+        monkeypatch.setattr(decompiler_supply, "_IDA_WINDOWS_ROOTS", ())
+        monkeypatch.delenv("IDA_HOME", raising=False)
         row = env_check.check_ghidra_typed(ws, "android")
         status, detail = row
         assert status == "PASS", f"pure-DEX + jadx/baksmali present must PASS: {detail}"
@@ -416,6 +424,12 @@ class TestT1TypeChannelChecks:
         import env_check
         ws = _mk_ws(tmp_path, "windows")
         monkeypatch.setattr(env_check, "GHIDRA_DEFAULT", None)
+        # the env-supply fix added a local-IDA rung: pin it absent so the
+        # legacy no-Ghidra FAIL shape is what this test observes.
+        monkeypatch.setattr(decompiler_supply, "_IDA_APP_DIRS", ())
+        monkeypatch.setattr(decompiler_supply, "_IDA_DIR_ROOTS", ())
+        monkeypatch.setattr(decompiler_supply, "_IDA_WINDOWS_ROOTS", ())
+        monkeypatch.delenv("IDA_HOME", raising=False)
         status, detail = env_check.check_ghidra_typed(ws, "windows")
         assert status == "FAIL"
         assert "GHIDRA_HOME unset" in detail
@@ -426,11 +440,17 @@ class TestT1TypeChannelChecks:
 # ===========================================================================
 
 def _claude_json(monkeypatch, tmp_path: Path, servers: dict) -> Path:
-    """Inject an isolated user-level ~/.claude.json (#316 surface 1)."""
-    p = tmp_path / "claude.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
+    """Isolate the user-scope surface (the env-supply fix reads
+    ~/.claude.json): a tmp HOME carries `servers`; the legacy
+    KUNGLAO_CLAUDE_JSON override stays a POISON the probe never reads."""
+    home = tmp_path / "isolated-home"
+    home.mkdir(parents=True, exist_ok=True)
+    p = home / ".claude.json"
     p.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
-    monkeypatch.setenv("KUNGLAO_CLAUDE_JSON", str(p))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # Windows Path.home()
+    monkeypatch.setenv("KUNGLAO_CLAUDE_JSON",
+                       str(tmp_path / "poison.claude.json"))
     return p
 
 
@@ -580,12 +600,14 @@ class TestT2McpRegistered:
 
 @pytest.fixture(autouse=True)
 def _isolated_claude_json_757(tmp_path_factory, monkeypatch):
-    """Suite-wide: isolate ~/.claude.json so MCP registry reads never see the
-    real machine config (empty file => desktop/web degraded branches)."""
-    root = tmp_path_factory.mktemp("kg757-claude-json")
-    p = root / ".claude.json"
-    p.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
-    monkeypatch.setenv("KUNGLAO_CLAUDE_JSON", str(p))
+    """Suite-wide: isolate the user-scope ~/.claude.json so MCP registry
+    reads never see the real machine config (empty user scope => the
+    desktop/web degraded branches this suite pins)."""
+    root = tmp_path_factory.mktemp("kg757-home")
+    (root / ".claude.json").write_text(
+        json.dumps({"mcpServers": {}}), encoding="utf-8")
+    monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("USERPROFILE", str(root))  # Windows Path.home()
 
 
 def _stub_non_fail_checks(env_check, monkeypatch):
