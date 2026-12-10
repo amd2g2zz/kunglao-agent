@@ -1,5 +1,21 @@
 {
   "schema": "wiring-allowlist/1",
   "policy": "runtime-dispatched exceptions only: every entry carries the symbol, a rationale, and the issue reference that sanctions the exemption",
-  "entries": []
+  "entries": [
+    {
+      "symbol": "scripts/rlvr/l1_cells.py::record_observation",
+      "rationale": "the production rollout-return writer was retired with the frozen trajectory-credit layer; this face is the L1 store's library/eval seeding surface (the fold's history input), consumed by tests and offline seeding, not a production writer",
+      "issue": "#1182"
+    },
+    {
+      "symbol": "scripts/rlvr/l1_cells.py::L1Store",
+      "rationale": "typing Protocol seam carried in the public signatures of the L1 store/fold faces; no runtime caller by design",
+      "issue": "#1182"
+    },
+    {
+      "symbol": "scripts/rlvr/l1_cells.py::GammaSchedule",
+      "rationale": "typing Protocol seam carried in the public fold/schedule signatures; no runtime caller by design",
+      "issue": "#1182"
+    }
+  ]
 }

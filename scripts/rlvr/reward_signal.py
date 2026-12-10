@@ -127,7 +127,7 @@ def episode_reward(ws, doc: dict) -> dict:
 #: Φ contraction weights — the kill outweighs the confirm (the repo's
 #: refutation doctrine: a mismatch narrows the search more than a
 #: survival). Calibrated on the distribution fixture
-#: (tests/test_episode_settle.py, the Φ-gain distribution pin): with
+#: (the retired mission-settlement tests, the Φ-gain distribution pin): with
 #: kill=1.0 / confirm=0.5 a symmetric pair scores refutation exactly 2x
 #: confirmation, and the sanity gate holds — active contraction > 0,
 #: no-contraction == 0, refutation >= confirmation over ~10 synthetic

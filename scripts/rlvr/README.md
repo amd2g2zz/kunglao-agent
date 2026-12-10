@@ -243,18 +243,17 @@ never an obstacle claim.
 | `main()` | `rlvr.termination` (CLI `report` subcommand — offline diagnostic; live faces are library calls consumed by the sampler hosts) |
 | `_death_multiplier()` | `rlvr.q_cells` (the sampler-side duck-typed verdict application: weight x multiplier, additive receipt block, malformed -> 1.0 fail-open; the sampler never imports the termination/obstacles faces — the import wall) |
 
-### l1_value + l1_planner — the L1 layer (the orchestration learner)
+### l1_cells + l1_planner — the L1 layer (the orchestration learner)
 
 | face | home |
 |------|------|
-| `compute_rollout_return()`, `ROLLOUT_GAMMA` | `rlvr.l1_value` (the return: `R(τ) = Σ γ^t·r_t` — the discounted SUM, terminal-dominated; γ=1.0 shipped, the exact telescope; never the mean) |
-| `record_terminal_return()`, `record_observation()` | `rlvr.l1_value` (the `l1-value-obs/1` append face; called from `scalar.settle_round_credit`'s first-settlement tick; no dispatch-time signature -> no row, ONE warn) |
-| `fold()`, `ValueFold`, `ValueCounts`, `cell_posterior()`, `sample_value()`, `seed_state()` | `rlvr.l1_value` (the (state_signature, action_kind) Beta cells + the q_cells DTS machinery mirrored; the #428 adaptive schedule imported; `seed_state` = f(store, round)) |
-| `value_table()`, `main()` | `rlvr.l1_value` (CLI `--table` — the offline cell table; the live faces are library calls) |
+| `record_observation()` | `rlvr.l1_cells` (the `l1-value-obs/1` append face — the fold's history input; library/eval seeding surface) |
+| `fold()`, `ValueFold`, `ValueCounts`, `cell_posterior()`, `sample_value()`, `seed_state()` | `rlvr.l1_cells` (the (state_signature, action_kind) Beta cells + the q_cells DTS machinery mirrored; the #428 adaptive schedule imported; `seed_state` = f(store, round)) |
+| `value_table()`, `main()` | `rlvr.l1_cells` (CLI `--table` — the offline cell table; the live faces are library calls) |
 | `candidate()`, `Candidate`, `plan()`, `plan_for_claim()` | `rlvr.l1_planner` (the policy: one DTS draw per candidate, argmax value/cost — park is the 0-ratio baseline; reuse joins on solved knowledge; no trigger rules exist) |
 | `knowledge_query()` | `rlvr.l1_planner` (register / facts index / cross-task store, each fail-open; `answer_strength` = the answer faces only — lifecycle is not an answer) |
 | `advisory_factors()` | `rlvr.l1_planner` (the rank path's additive consumption: {} while the value store is empty — byte identity — else the dispatch share per claim) |
-| `ACTION_KINDS`, `VALUE_SCALE`, `REUSE_COST`, `PARK_COST` | `rlvr.l1_planner` / `rlvr.l1_value` (the closed action vocabulary + documented policy constants — never runtime-tuned) |
+| `ACTION_KINDS`, `VALUE_SCALE`, `REUSE_COST`, `PARK_COST` | `rlvr.l1_planner` / `rlvr.l1_cells` (the closed action vocabulary + documented policy constants — never runtime-tuned) |
 
 ### liveness — from `scripts/heartbeat.py` (continuity core) + `scripts/liveness_policy.py` (constants)
 
@@ -357,7 +356,8 @@ the one-line pointer (name — the docstring's opening line):
 - `decision_context` — rlvr/decision_context.py — O(c), the bounded decision-context slice: hypothesis + verified evidence strength, dependency closure readiness, negative knowledge per (claim, family), the method-family posterior at the task-open anchor, budget/in-flight. Read-through only (no second store; every list capped); the anchor dimension table is documented here and pinned by test.
 - `expansion` — rlvr/expansion.py — the discovery-layer operator (issue #546, WS4 /
 - `hypotheses` — rlvr.hypotheses — layer-scoped hypotheses + counterexample refinement
-- `incremental_reward` — rlvr/incremental_reward.py — potential-based per-act reward + the
+- `launch_stash` — rlvr/launch_stash.py — the mechanical dispatch-launch stash: the single-token path wall, `record_launch` (attempt id + seal), `current_dispatch_id`, and the end-of-run orphan sweep (reads the frozen transition history read-only).
+- `transition_ledger` — rlvr/transition_ledger.py — the frozen transition-history read face: sealed `transition/1` rows from the consolidated experience file, plus the verdict->credit mapping (`verify_credit`). No writer.
 - `invariants` — rlvr.invariants — the invariant-pruning operator (entropy reduction).
 - `interruption` — rlvr/interruption.py — the interruption classifier (#955 link 1):
   terminal / censored_env / agent_death, mechanical over session returncode +
@@ -382,8 +382,8 @@ the one-line pointer (name — the docstring's opening line):
   learning; OUT_OF_SCOPE / INFRA / FAILED reported separately), and the bounded
   `disposition-signal/1` choice signal (`settle_disposition` /
   `settle_workspace`) through the unified TELEMETRY ledger plus the registered
-  `disposition_signal` event. `rlvr.episode_settle.settle_mission` is the
-  mission-terminal call site.
+  `disposition_signal` event. The mission-terminal settlement that hosted
+  this face was retired with the frozen trajectory-credit layer.
 - `disposition_measure` — rlvr/disposition_measure.py — the read-only
   measurement face over the disposition rows + telemetry mirror: the declared
   denominator table (capability = SOLVED + SURRENDER, censoring rate over all
@@ -404,8 +404,8 @@ the one-line pointer (name — the docstring's opening line):
   strategic-action row). A missing authorization block or an ambiguous
   multi-target scope writes NO rows and warns once; the ts is derived
   (settlement stamp, else latest transition) so a re-settle rebuilds the
-  identical row. `rlvr.episode_settle.settle_mission` calls it before the
-  choice-signal face.
+  identical row. Its mission-boundary host was retired with the frozen
+  trajectory-credit layer; the writer face stays a library call.
 - `parking` — rlvr/parking.py — the PARKED claim state + the minimal escrow stub
   (#955 link 3, escrow_design: #667): provisional mass -> runs/parked-mass.jsonl,
   register status via the ws_yaml single-writer seam, park/unpark round trip.
@@ -449,7 +449,7 @@ the one-line pointer (name — the docstring's opening line):
 - `signal_arrival` — rlvr/signal_arrival.py — the READ-ONLY signal-arrival report (issue-1005, slice N0): seven counts of how far a learning signal travelled, each a number or `no data` with the reason; standard library only, writes nothing.
 - `source_reliability` — rlvr/source_reliability.py — the learned source-reliability Betas.
 - `step_credit` — rlvr/step_credit.py — step-level ladder credit (#712): dense reward
-- `step_grain` — rlvr/step_grain.py — the settlement grain (#690): step := one
+- `step_settle` — rlvr/step_settle.py — the mechanical step settlement: step := one
 - `step_ledger` — rlvr/step_ledger.py — the shadow experience substrate (the online
 - `stopping` — rlvr/stopping.py — the externally checkable stop checker (#988):
   `may_terminate(record)` is pure and True only for route-ledger exhaustion,

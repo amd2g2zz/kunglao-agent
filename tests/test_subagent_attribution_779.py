@@ -29,7 +29,7 @@ for p in (str(ROOT), str(SCRIPTS), str(HOOKS)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from rlvr import step_grain as sg  # noqa: E402
+from rlvr import step_settle as sg  # noqa: E402
 from rlvr import step_ledger as sl  # noqa: E402
 
 from _factories import write_claims_register  # noqa: E402
@@ -103,7 +103,7 @@ class TestAgentAttribution:
 
     def test_settle_scopes_the_grain_to_the_agent(self, tmp_path):
         ws = _ws(tmp_path)
-        from rlvr import incremental_reward as ir
+        from rlvr import launch_stash as ir
         ir.record_launch(ws, "C-5", "dispatch")
         _agent_row(ws, "sess-9", "agent-a", 2)
         _agent_row(ws, "sess-9", None, 5)
@@ -134,7 +134,7 @@ class TestAgentAttribution:
     def test_round_closure_threads_the_agent_id(self, tmp_path, capsys):
         import round_closure
         ws = _ws(tmp_path)
-        from rlvr import incremental_reward as ir
+        from rlvr import launch_stash as ir
         ir.record_launch(ws, "C-5", "dispatch")
         _agent_row(ws, "sess-9", "agent-a", 2)
         _agent_row(ws, "sess-9", None, 5)

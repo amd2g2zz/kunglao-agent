@@ -3,7 +3,7 @@
 
 issue-1005 S7: a launch stash without a transition row must be RESOLVED
 (settled or refused with a reason), not left as an orphan. The end-of-run
-sweep (``incremental_reward.sweep_orphan_launches``, issue-654 1-F1) only
+sweep (``launch_stash.sweep_orphan_launches``, issue-654 1-F1) only
 warns; ``rlvr.orphan_resolver.resolve`` consumes the sweep's return value
 at the close path and finishes each orphan:
 
@@ -41,7 +41,7 @@ import kunglao_log  # noqa: E402
 from _factories import write_claims_register  # noqa: E402
 import rlvr.consolidated_ledger as consolidated_ledger  # noqa: E402
 import rlvr.disposition as disposition  # noqa: E402
-import rlvr.incremental_reward as incremental_reward  # noqa: E402
+import rlvr.launch_stash as launch_stash  # noqa: E402
 import rlvr.orphan_resolver as orphan_resolver  # noqa: E402
 
 RESOLVER_OP = "rlvr.orphan_resolver"
@@ -97,13 +97,13 @@ def test_attempted_orphan_resolves_quarantines_one_row(tmp_path,
     vocabulary, then the stash is quarantine-MOVED to
     runs/orphan-archive/<name>.json (bytes intact, never deleted)."""
     ws = _ws(tmp_path)
-    doc = incremental_reward.record_launch(ws, "C-101", "strings-first")
+    doc = launch_stash.record_launch(ws, "C-101", "strings-first")
     assert doc is not None
     stash = ws / "runs" / "dispatch-launch-C-101.json"
     pre_sha = _sha256_of(stash)
     calls = _warn_recorder(monkeypatch)
 
-    orphans = incremental_reward.sweep_orphan_launches(ws)
+    orphans = launch_stash.sweep_orphan_launches(ws)
     assert len(orphans) == 1
     summary = orphan_resolver.resolve(ws, orphans)
 
@@ -138,7 +138,7 @@ def test_writer_crash_orphan_classifies_infra(tmp_path):
     live settle that could ever fire)."""
     ws = _ws(tmp_path)
     stash = _writer_crash_stash(ws, "C-102")
-    orphans = incremental_reward.sweep_orphan_launches(ws)
+    orphans = launch_stash.sweep_orphan_launches(ws)
     summary = orphan_resolver.resolve(ws, orphans)
     assert summary["resolved"] == 1
     rows = _resolution_rows(ws)
@@ -165,7 +165,7 @@ def test_legacy_shape_stash_classifies_attempted(tmp_path):
         "action_type": "dispatch",
     }), encoding="utf-8")
     summary = orphan_resolver.resolve(
-        ws, incremental_reward.sweep_orphan_launches(ws))
+        ws, launch_stash.sweep_orphan_launches(ws))
     assert summary["resolved"] == 1
     rows = _resolution_rows(ws)
     assert len(rows) == 1
@@ -184,10 +184,10 @@ def test_unreadable_register_warns_once_stays_fail_open(tmp_path,
     register stays the normal silent case."""
     ws = _ws(tmp_path)
     (ws / "claim-register.yaml").write_text("{claims: [broken", encoding="utf-8")
-    incremental_reward.record_launch(ws, "C-113", "strings-first")
+    launch_stash.record_launch(ws, "C-113", "strings-first")
     calls = _warn_recorder(monkeypatch)
     summary = orphan_resolver.resolve(
-        ws, incremental_reward.sweep_orphan_launches(ws))
+        ws, launch_stash.sweep_orphan_launches(ws))
     assert summary["resolved"] == 1
     assert len(_resolver_warns(calls)) == 1
     assert "register" in _resolver_warns(calls)[0][1]
@@ -204,10 +204,10 @@ def test_occupied_destination_is_a_stable_skip_not_a_failure(
     archive_dir.mkdir(parents=True)
     (archive_dir / "dispatch-launch-C-111.json").write_text(
         '{"older": true}', encoding="utf-8")
-    incremental_reward.record_launch(ws, "C-111", "strings-first")
+    launch_stash.record_launch(ws, "C-111", "strings-first")
     calls = _warn_recorder(monkeypatch)
     summary = orphan_resolver.resolve(
-        ws, incremental_reward.sweep_orphan_launches(ws))
+        ws, launch_stash.sweep_orphan_launches(ws))
     assert summary["failed"] == []
     assert summary["resolved"] == 0
     assert (ws / "runs" / "dispatch-launch-C-111.json").is_file()
@@ -220,7 +220,7 @@ def test_occupied_destination_is_a_stable_skip_not_a_failure(
     # no duplicate row and no second occupied trace (once per process)
     calls2 = _warn_recorder(monkeypatch)
     summary2 = orphan_resolver.resolve(
-        ws, incremental_reward.sweep_orphan_launches(ws))
+        ws, launch_stash.sweep_orphan_launches(ws))
     assert summary2["resolved"] == 0
     assert summary2["failed"] == []
     assert len(_resolution_rows(ws)) == 1  # no duplicate row
@@ -231,13 +231,13 @@ def test_second_pass_is_a_noop(tmp_path):
     """Idempotency: after one close pass the sweep returns [] and a
     second resolver pass resolves nothing and writes no duplicate rows."""
     ws = _ws(tmp_path)
-    incremental_reward.record_launch(ws, "C-106", "strings-first")
+    launch_stash.record_launch(ws, "C-106", "strings-first")
     orphan_resolver.resolve(
-        ws, incremental_reward.sweep_orphan_launches(ws))
+        ws, launch_stash.sweep_orphan_launches(ws))
     assert _resolution_rows(ws) != []
-    assert incremental_reward.sweep_orphan_launches(ws) == []
+    assert launch_stash.sweep_orphan_launches(ws) == []
     summary = orphan_resolver.resolve(
-        ws, incremental_reward.sweep_orphan_launches(ws))
+        ws, launch_stash.sweep_orphan_launches(ws))
     assert summary["resolved"] == 0
     assert summary["refused"] == []
     assert len(_resolution_rows(ws)) == 1
@@ -248,8 +248,8 @@ def test_partial_failure_heals_without_duplicating_rows(
     """Row landed but the quarantine move failed: the next pass must NOT
     write a second row -- it re-attempts the move (the heal)."""
     ws = _ws(tmp_path)
-    incremental_reward.record_launch(ws, "C-107", "strings-first")
-    orphans = incremental_reward.sweep_orphan_launches(ws)
+    launch_stash.record_launch(ws, "C-107", "strings-first")
+    orphans = launch_stash.sweep_orphan_launches(ws)
     stash = ws / "runs" / "dispatch-launch-C-107.json"
 
     real_replace = Path.replace
@@ -268,7 +268,7 @@ def test_partial_failure_heals_without_duplicating_rows(
     assert len(_resolution_rows(ws)) == 1  # the row DID land
 
     # the heal pass: same stash swept again -> no duplicate row
-    orphans2 = incremental_reward.sweep_orphan_launches(ws)
+    orphans2 = launch_stash.sweep_orphan_launches(ws)
     summary2 = orphan_resolver.resolve(ws, orphans2)
     assert summary2["resolved"] == 1
     assert not stash.exists()
@@ -286,8 +286,8 @@ def test_open_claim_orphan_is_refused_with_reason(tmp_path):
     ws = _ws(tmp_path)
     write_claims_register(ws, [{"id": "C-103", "status": "OPEN"}])
     stash = ws / "runs" / "dispatch-launch-C-103.json"
-    incremental_reward.record_launch(ws, "C-103", "strings-first")
-    orphans = incremental_reward.sweep_orphan_launches(ws)
+    launch_stash.record_launch(ws, "C-103", "strings-first")
+    orphans = launch_stash.sweep_orphan_launches(ws)
     summary = orphan_resolver.resolve(ws, orphans)
 
     assert summary["resolved"] == 0
@@ -309,9 +309,9 @@ def test_terminal_claim_orphan_still_resolves(tmp_path):
     normally (the claim closed but its settle never fired)."""
     ws = _ws(tmp_path)
     write_claims_register(ws, [{"id": "C-104", "status": "PROVEN"}])
-    incremental_reward.record_launch(ws, "C-104", "strings-first")
+    launch_stash.record_launch(ws, "C-104", "strings-first")
     summary = orphan_resolver.resolve(
-        ws, incremental_reward.sweep_orphan_launches(ws))
+        ws, launch_stash.sweep_orphan_launches(ws))
     assert summary["resolved"] == 1
     assert summary["refused"] == []
     assert not (ws / "runs" / "dispatch-launch-C-104.json").exists()
@@ -326,7 +326,7 @@ def test_foreign_envelope_is_refused_never_moved(tmp_path):
     stash.write_text(json.dumps({"status": "PARKED_NOT_LAUNCHED"}),
                      encoding="utf-8")
     summary = orphan_resolver.resolve(
-        ws, incremental_reward.sweep_orphan_launches(ws))
+        ws, launch_stash.sweep_orphan_launches(ws))
     assert summary["resolved"] == 0
     assert summary["refused"] == ["C-004"]
     assert stash.is_file()
@@ -342,12 +342,12 @@ def test_corrupt_stash_caged_one_warn_others_resolve(tmp_path,
     """Per-stash cage: one corrupt stash file is exactly ONE resolver
     warn and is skipped; the OTHER stashes still resolve."""
     ws = _ws(tmp_path)
-    incremental_reward.record_launch(ws, "C-108", "strings-first")
+    launch_stash.record_launch(ws, "C-108", "strings-first")
     (ws / "runs" / "dispatch-launch-C-109.json").write_bytes(
         b"{not json at all")
     calls = _warn_recorder(monkeypatch)
     summary = orphan_resolver.resolve(
-        ws, incremental_reward.sweep_orphan_launches(ws))
+        ws, launch_stash.sweep_orphan_launches(ws))
 
     assert summary["resolved"] == 1  # C-108 resolved
     assert len(_resolver_warns(calls)) == 1  # exactly ONE cage warn
@@ -389,7 +389,7 @@ def test_close_path_hands_the_sweep_return_to_the_resolver(
 
     ws = _base_ws(tmp_path)
     _seed_ledger(ws)
-    incremental_reward.record_launch(ws, "C-201", "strings-first")
+    launch_stash.record_launch(ws, "C-201", "strings-first")
     seen: list[list[dict]] = []
     monkeypatch.setattr(
         orphan_resolver, "resolve",
@@ -411,7 +411,7 @@ def test_decide_close_pass_resolves_a_real_orphan(tmp_path):
 
     ws = _base_ws(tmp_path)
     _seed_ledger(ws)
-    incremental_reward.record_launch(ws, "C-202", "strings-first")
+    launch_stash.record_launch(ws, "C-202", "strings-first")
     d = decide(ws)
     assert d["decision"] == "CONVERGED"
     assert not (ws / "runs" / "dispatch-launch-C-202.json").exists()

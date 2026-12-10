@@ -41,9 +41,10 @@ for p in (SCRIPTS, SCRIPTS.parent / "tests", ROOT / "hooks"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-from rlvr import incremental_reward as ir  # noqa: E402
+from rlvr import launch_stash as ir  # noqa: E402
+from rlvr import transition_ledger as tl  # noqa: E402
 from rlvr import q_cells as qc  # noqa: E402
-from rlvr import step_grain as sg  # noqa: E402
+from rlvr import step_settle as sg  # noqa: E402
 
 T0 = datetime(2026, 10, 15, 8, 0, 0, tzinfo=timezone.utc)
 FAM = "static-symbolic"
@@ -171,7 +172,7 @@ def test_ten_step_rollout_produces_ten_signals(tmp_path):
     # signal count at the stop is zero; the Beta never moves
     assert len(_step_rows(ws)) == 0, (
         "the frozen credit leg banks nothing")
-    assert len(ir.read_transitions(ws)) == 0, (
+    assert len(tl.read_transitions(ws)) == 0, (
         "the frozen transition leg banks nothing")
     assert all(s == 0.0 for s in successes), (
         f"no step moves the Beta under the freeze, got {successes}")

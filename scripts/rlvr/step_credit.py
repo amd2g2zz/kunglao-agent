@@ -61,7 +61,7 @@ construction.
 
 Posture: fail-open — a malformed fact, an unreadable window, or an
 unknown claim is skipped or scores the provisional floor; no face here
-may raise into the SubagentStop path (rlvr.step_grain owns the cage).
+may raise into the SubagentStop path (rlvr.step_settle owns the cage).
 """
 from __future__ import annotations
 

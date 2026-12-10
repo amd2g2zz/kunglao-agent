@@ -31,7 +31,7 @@ import settle_round_credit as src
 import test_decide_regression_anchor as anchor
 from _dispatch_fixture import mint_dispatches
 from rlvr import production_terminal, q_cells
-from rlvr.episode_settle import MissionSettleFrozen
+from rlvr.production_terminal import MissionSettleFrozen
 from test_oracle_runner_108 import CASE_BLIND, CASE_GOOD, _mk_ws
 from test_production_terminal_1005 import terminal_workspace
 

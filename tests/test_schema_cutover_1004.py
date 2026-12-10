@@ -49,7 +49,6 @@ for p in (SCRIPTS, ROOT / "tests", ROOT / "hooks"):
 import rlvr.consolidated_ledger as cl  # noqa: E402
 import rlvr.disposition_measure as disposition_measure  # noqa: E402
 import rlvr.disposition_reward as disposition_reward  # noqa: E402
-import rlvr.episode_settle as episode_settle  # noqa: E402
 
 TS = "2026-11-09T00:00:00Z"
 
@@ -315,12 +314,13 @@ class TestNoLegacyRelLiterals:
 
 class TestNarrowedReaders:
     def test_no_narrowed_reader_names_the_legacy_parameter(self):
-        for rel in ("rlvr/episode_settle.py", "rlvr/disposition_measure.py",
+        for rel in ("rlvr/disposition_measure.py",
                     "rlvr/disposition_reward.py"):
             src = (SCRIPTS / rel).read_text(encoding="utf-8")
             assert "include_legacy" not in src, rel
 
-    def test_a_legacy_cost_face_never_enters_the_spend_windows(
+
+    def test_a_legacy_cost_face_never_enters_the_cost_reader(
             self, tmp_path, monkeypatch):
         monkeypatch.delenv(cl.STORE_ENV, raising=False)
         ws = _ws(tmp_path)
@@ -330,9 +330,6 @@ class TestNarrowedReaders:
         assert cl.append(ws, "settlement",
                          {"schema": "cost-event/1", "ts": TS,
                           "amount": 2.0, "source": "live"}) is True
-        total, counts = episode_settle._spend_window(ws)
-        assert total == 2.0
-        assert set(counts) == {"runs/settlement.jsonl"}
         cost = disposition_measure._cost_workspace(ws)
         assert cost["amount"] == 2.0
         assert cost["files"] == ["runs/settlement.jsonl"]

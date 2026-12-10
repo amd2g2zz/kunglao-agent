@@ -780,7 +780,7 @@ def _launch_dispatch(ctx: RunContext, claim: str, dispatched: set[str]
                                  envelope=receipt)
     _launch_doc = None
     try:
-        ir2 = _load_repo_module(ctx.repo, "rlvr.incremental_reward")
+        ir2 = _load_repo_module(ctx.repo, "rlvr.launch_stash")
         _launch_doc = ir2.record_launch(
             str(ctx.ws), claim,
             action_key=method_family or "unattributed",
@@ -1749,7 +1749,7 @@ def _maybe_expand(ctx: RunContext, dispatched: set[str],
         # ledger's potential column (the sanctioned settlement stream);
         # any read failure degrades to family-death-only — fail-closed
         try:
-            inc = _load_repo_module(ctx.repo, "rlvr.incremental_reward")
+            inc = _load_repo_module(ctx.repo, "rlvr.transition_ledger")
             phis = [r.get("s_prime_phi")
                     for r in inc.read_transitions(str(ctx.ws))
                     if isinstance(r, dict)]

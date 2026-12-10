@@ -76,7 +76,7 @@ from rlvr import consolidated_ledger as _cl
 from rlvr import learning_seal as _seal
 
 #: the Φ formula version — rides every row this economy emits and every
-#: transition row (incremental_reward) stamps it additively (pre-condition 2)
+#: transition row stamped it additively (pre-condition 2; the writer is retired)
 PHI_REGIME = "phi-tree/1"
 
 RESOLUTION_SCHEMA = "hypothesis-resolution/1"

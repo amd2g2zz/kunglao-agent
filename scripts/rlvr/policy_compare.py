@@ -87,7 +87,7 @@ if __package__ in (None, ""):
 from _common import utc_now_z
 from kunglao_log import warn  # canonical warn: ONE implementation
 from rlvr import q_cells as _qc
-from rlvr.incremental_reward import read_transitions
+from rlvr.transition_ledger import read_transitions
 
 MIN_DECISIONS = 40          # below this: underpowered, no verdict
 # the behavior-propensity source tags the weighted join admits: the two

@@ -27,7 +27,6 @@ sys.path.insert(0, str(REPO / "scripts"))
 
 from hypothesis_store import Hypothesis, HypothesisStore  # noqa: E402
 from rlvr import consolidated_ledger as _cl  # noqa: E402
-from rlvr import incremental_reward as ir  # noqa: E402
 from rlvr import phi_tree  # noqa: E402
 from rlvr import reward as rs  # noqa: E402
 from rlvr import strategy_store as ss  # noqa: E402
@@ -85,81 +84,12 @@ def _oracle_all_pass(ws: Path) -> None:
 
 # ---- the acceptance anchor: three-scenario replay ---------------------------
 
-def _scenario_churn(ws: Path) -> float:
-    """S1 — identity churn: AES → AES-256-CBC → both wrong. Resolve two
-    trunk nodes (the second chain-connected), overturn both, claw back.
-    Strictly net-negative is the contract."""
-    st = _store(ws)
-    _mk(st, "H-1")
-    _mk(st, "H-2", parent="H-1")
-    assert _resolve(ws, "H-1", step="s1") is not None
-    assert _resolve(ws, "H-2", step="s2") is not None
-    ir.record_launch(ws, "C-S1", "probe")
-    phi_before = ir.potential(ws)   # what the stash captured
-    st.transition("H-1", "refuted", refuting_fact_id="ev-x")
-    phi_tree.clawback(ws, "H-1", reason="family wrong")
-    st.transition("H-2", "refuted", refuting_fact_id="ev-x")
-    phi_tree.clawback(ws, "H-2", reason="refinement died with family")
-    # #1105: the row write is frozen — r_incr via the ALIVE pure face
-    # (the same ALPHA·ΔΦ − LAMBDA·cost the frozen body computed)
-    total = ir.incremental_reward(phi_before, ir.potential(ws))
-    total -= sum(r["penalty"] for r in phi_tree.read_clawbacks(ws))
-    return total
 
 
-def _scenario_incremental(ws: Path) -> float:
-    """S2 — incremental identification: routine found (+trunk), AES
-    confirmed mechanically, a failed key attempt eliminates one live
-    candidate. Small, positive, monotone."""
-    st = _store(ws)
-    _mk(st, "H-1")
-    _mk(st, "H-2", parent="H-1")
-    ir.record_launch(ws, "C-S2", "probe")
-    phi_before = ir.potential(ws)   # #1105: stash phi captured alive
-    assert _resolve(ws, "H-1", step="s1") is not None
-    elim = phi_tree.elimination_credit(
-        ws, "H-2", candidate="XOR-key",
-        evidence_kind="machine-witness", evidence_ref="ev-fail",
-        step_ref="s2", claim_ref="C-S2")
-    assert elim is not None and elim["credit"] > 0.0
-    assert _resolve(ws, "H-2", step="s3") is not None
-    # #1105: r_incr via the ALIVE pure face (the row write is frozen)
-    r_incr = ir.incremental_reward(phi_before, ir.potential(ws))
-    return r_incr + elim["credit"]
 
 
-def _scenario_chain(ws: Path) -> float:
-    """S3 — the good chain: cipher → key → decryption proof, then the
-    oracle-green terminal close (never_demoted hard currency)."""
-    st = _store(ws)
-    _mk(st, "H-1")
-    _mk(st, "H-2", parent="H-1")
-    _mk(st, "H-3", parent="H-2")
-    ir.record_launch(ws, "C-S3", "probe")
-    phi_before = ir.potential(ws)   # #1105: stash phi captured alive
-    assert _resolve(ws, "H-1", step="s1", claim="C-S3") is not None
-    assert _resolve(ws, "H-2", step="s2", claim="C-S3") is not None
-    assert _resolve(ws, "H-3", step="s3", claim="C-S3") is not None
-    _oracle_all_pass(ws)
-    # #1105: the close is frozen — the shaping term via the ALIVE pure
-    # face; the settle credit mapping helper stays alive too
-    r_incr = ir.incremental_reward(phi_before, ir.potential(ws))
-    assert r_incr == pytest.approx(
-        ir.incremental_reward(phi_before, ir.potential(ws)))
-    assert ir.verify_credit("verified") == 1.0
-    # the frozen close banked r_incr + r_settle on one row; the freeze
-    # pins both halves on the ALIVE faces (shaping + the credit mapping)
-    return r_incr + ir.verify_credit("verified")
 
 
-def test_three_scenario_ranking_is_the_acceptance_anchor(tmp_path):
-    # separate workspaces: one scenario each, no cross-contamination
-    r1 = _scenario_churn(_ws(tmp_path / "s1"))
-    r2 = _scenario_incremental(_ws(tmp_path / "s2"))
-    r3 = _scenario_chain(_ws(tmp_path / "s3"))
-    assert r3 > r2 > r1, f"ranking broken: S3={r3} S2={r2} S1={r1}"
-    assert r1 < 0.0, "churn must be strictly unprofitable"
-    assert r2 > 0.0, "real-but-small progress must stay positive"
 
 
 def test_terminal_close_reconciles_and_releases_escrow(tmp_path):
@@ -198,12 +128,6 @@ def test_dilution_ban_filing_open_nodes_never_moves_phi(tmp_path):
     for i in range(5):
         _mk(st, f"H-D{i}", claim=f"C-D{i}")
     assert phi_tree.tree_phi(ws) == pytest.approx(phi_before)
-    # and through the potential face: discovery never moves Φ (#1105:
-    # the frozen row's phi_delta was exactly this potential difference)
-    ir.record_launch(ws, "C-X", "probe")
-    phi_before = ir.potential(ws)
-    _mk(st, "H-DX")
-    assert ir.potential(ws) - phi_before == pytest.approx(0.0)
 
 
 def test_chain_multiplier_lives_inside_phi(tmp_path):
@@ -260,12 +184,7 @@ def test_tree_absent_is_honest_none_and_potential_reads_oracle_only(
         tmp_path):
     ws = _ws(tmp_path)
     assert phi_tree.tree_phi(ws) is None
-    ir.record_launch(ws, "C-E", "probe")
-    _oracle_all_pass(ws)
-    # no tree: the tree dim is honest-absent; Φ rides the oracle dim
-    # (#1105: read via the ALIVE potential face; the regime stamp rides
-    # the frozen row, the constant stays)
-    assert ir.potential(ws) == pytest.approx(1.0)
+    # no tree: the tree dim is honest-absent (the regime constant stays)
     assert phi_tree.PHI_REGIME == "phi-tree/1"
 
 
@@ -406,37 +325,9 @@ def test_elimination_requires_decisive_witness_and_live_node(tmp_path):
         evidence_ref="ev", step_ref="s", claim_ref="C") is None
 
 
-# ---- regime stamping + the Φ swap in incremental_reward ---------------------
-
-def test_transition_rows_stamp_phi_regime_and_swap_is_potential_based(
-        tmp_path):
-    ws = _ws(tmp_path)
-    st = _store(ws)
-    _mk(st, "H-1")
-    ir.record_launch(ws, "C-P", "probe")
-    phi_launch = ir.potential(ws)
-    _resolve(ws, "H-1")
-    phi_after = ir.potential(ws)
-    assert phi_after > phi_launch  # discovery-of-truth pays, not dilutes
-    # #1105: the regime stamp rode the frozen row — the constant and the
-    # Ng-1999 shaping (a pure potential difference) stay ALIVE
-    assert phi_tree.PHI_REGIME == "phi-tree/1"
-    assert ir.incremental_reward(phi_launch, phi_after) == \
-        pytest.approx(phi_after - phi_launch)
 
 
-def test_potential_renormalizes_over_present_dims_v2(tmp_path):
-    # no organs: 0.0 (absent dims drop, never fabricate)
-    assert ir.potential(_ws(tmp_path / "a")) == 0.0
-    # tree only: the tree term alone (renormalized over present dims)
-    ws = _ws(tmp_path / "b")
-    _mk(_store(ws), "H-1")
-    _resolve(ws, "H-1")
-    assert ir.potential(ws) == pytest.approx(phi_tree.tree_phi(ws))
-    # tree + oracle: weighted mean
-    _oracle_all_pass(ws)
-    expect = (ir.W_TREE * phi_tree.tree_phi(ws) + ir.W_ORACLE * 1.0)
-    assert ir.potential(ws) == pytest.approx(expect)
+
 
 
 # ---- hypothesis_store schema v2 ---------------------------------------------

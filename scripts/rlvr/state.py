@@ -380,7 +380,7 @@ def _oracle_status_progress(ws) -> tuple[int, int] | None:
     _oracle_face document shape ({"cases": {id: {"status": ...}}}).
 
     4-L7: the file lives in the worker-writable runs/ between oracle
-    runs, and this pair feeds Φ's oracle dim (incremental_reward
+    runs, and this pair fed the retired Φ oracle dim (the frozen
     .potential) plus the ch= dim — so only the canonical writer's
     schema-validated shape is banked. A doc missing the
     ``oracle-status/1`` schema tag (the cheap all-pass forgery), with a

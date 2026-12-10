@@ -55,7 +55,7 @@ def warn_spy(monkeypatch):
     monkeypatch.setattr(kunglao_log, "warn", _spy)
     import rlvr.q_cells as _qc            # force the module bindings
     import rlvr.consolidated_ledger as _cl
-    import rlvr.step_grain as _sg
+    import rlvr.step_settle as _sg
     import challenge_ledger as _clead
     import worker_death as _wd
     import write_gate as _wg
@@ -170,13 +170,13 @@ def test_step_grain_inner_counter_corrupt_warns(tmp_path, warn_spy):
     """The exact shape the worker-budget retry-counter fix (issue 472)
     already governs: the outer read warns, the inner counter branch was
     silent."""
-    from rlvr import step_grain
+    from rlvr import step_settle
     ws = tmp_path
     (ws / "claim-register.yaml").write_text(
         "claims:\n- id: C-1\n  dispatch_count: not-a-number\n",
         encoding="utf-8")
-    assert step_grain.dispatch_count(ws, "C-1") == 0
-    assert any("step_grain" in op for op, _ in warn_spy)
+    assert step_settle.dispatch_count(ws, "C-1") == 0
+    assert any("step_settle" in op for op, _ in warn_spy)
 
 
 # ---------- the shared activation face --------------------------------------

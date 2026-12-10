@@ -85,7 +85,7 @@ _Q_CELL_STAMP = "q-cell-obs"
 DISPATCH_TRACE_KINDS = ("ledger", "register", "experience", "provenance")
 
 #: the shape of a claim id a trace row may name. Same family as
-#: incremental_reward._STASH_TOKEN_RE. A value outside this shape is a
+#: launch_stash._STASH_TOKEN_RE. A value outside this shape is a
 #: dirty row, not a claim id.
 _CLAIM_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -834,10 +834,10 @@ def _txn_step_anchor(ws, journal: dict) -> bool:
 def _txn_step_stash(ws, journal: dict) -> bool:
     """Step 2 — the launch stash (the settle face's claim mapping +
     phi_before + branch_budget). Delegates to
-    rlvr.incremental_reward.record_launch (the stash shape's owner);
+    rlvr.launch_stash.record_launch (the stash shape's owner);
     create-only semantics are what the sync barrier guarantees."""
     try:
-        from rlvr import incremental_reward as ir
+        from rlvr import launch_stash as ir
         doc = ir.record_launch(ws, journal["claim"],
                                journal.get("method_family") or "dispatch",
                                branch_budget=journal.get("branch_budget")

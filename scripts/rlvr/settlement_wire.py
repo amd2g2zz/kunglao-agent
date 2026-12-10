@@ -41,7 +41,7 @@ the blind grader's identity.
 
 THE STOP FACE IS BLIND-ONLY. The production stop face has no unblinded
 mode: the unblinded ``settle_step`` judgment survives only as
-``rlvr.step_grain.settle_step``'s library face for direct callers
+``rlvr.step_settle.settle_step``'s library face for direct callers
 (eval harnesses); no environment value can steer a production stop back
 into it. The liveness fingerprint rides the ``settlement-wire/1`` rows
 in the consolidated settlement ledger: a blind settlement event always
@@ -104,9 +104,9 @@ _DEFAULT_RULES = (Path(__file__).resolve().parents[2]
 def _safe_claim(claim) -> str:
     """A parked path component must be a single safe token (claims are
     worker-writable — the same traversal defense as the launch stash)."""
-    from rlvr import incremental_reward as _ir  # noqa: PLC0415 — lazy
+    from rlvr import launch_stash as _ir  # noqa: PLC0415 — lazy
     claim = str(claim or "").strip()
-    if not _ir._safe_stash_token(claim):
+    if not _ir.safe_stash_token(claim):
         raise ValueError(
             f"settlement wire: unsafe claim token {claim!r} — not a "
             f"parkable path component")
@@ -601,10 +601,11 @@ def _bank_settled_verdict(ws: Path, claim: str, res: dict, *,
             # option: no mass landed, so the companion legs stay with
             # whichever face's bank eventually carries the mass
             return dict(bank, route=None)
-        # the bank's companion legs follow the bank (the same satellites
+        # the bank's companion leg follows the bank (the same satellite
         # the round-credit bank drives — its one-bank-per-dispatch guard
-        # hands their ownership to this face): the cross-task store row
-        # and the claim-terminal rollout return. Fail-open telemetry.
+        # hands its ownership to this face): the cross-task store row.
+        # The claim-terminal rollout-return leg was retired with the
+        # frozen trajectory-credit layer.
         try:
             from rlvr import strategy_store as _store  # noqa: PLC0415
             _store.append_store_row(
@@ -616,13 +617,6 @@ def _bank_settled_verdict(ws: Path, claim: str, res: dict, *,
         except Exception as exc:  # noqa: BLE001 — telemetry, never settle
             warn("rlvr.settlement_wire.bank.store",
                  f"{target}: {type(exc).__name__}: {exc}")
-        try:
-            from rlvr import l1_value as _l1  # noqa: PLC0415
-            _l1.record_terminal_return(ws, str(claim), reward,
-                                       signature=bank.get("signature_hash"))
-        except Exception as after_exc:  # noqa: BLE001 — telemetry
-            warn("rlvr.settlement_wire.bank.l1",
-                 f"{claim}: {type(after_exc).__name__}: {after_exc}")
         return dict(bank, route=None)
     except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
         warn("rlvr.settlement_wire.bank",

@@ -441,7 +441,7 @@ def resolve_creator_dispatch(ws: Path, text: str) -> str | None:
     try:
         from _path_hygiene import ensure_scripts_path
         ensure_scripts_path()
-        from rlvr import incremental_reward as _ir
+        from rlvr import launch_stash as _ir
         return _ir.current_dispatch_id(ws, claim)
     except Exception:  # noqa: BLE001 — fail-open: an unstamped fact is a
         # named degradation at settle, never a crash at write

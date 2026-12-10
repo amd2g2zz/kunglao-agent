@@ -99,7 +99,7 @@ def _live_ws(tmp_path: Path) -> Path:
             json.dumps({"action": "rollup_sweep", "claim": "C-001",
                         "actor": "rollup"}) + "\n" +
             json.dumps({"action": "warn", "actor": "telemetry",
-                        "detail": "hooks: incremental_reward."
+                        "detail": "hooks: launch_stash."
                                   "sweep_orphan_launches: 1 orphan launch "
                                   "stash(es) with no transitions row"})
             + "\n")

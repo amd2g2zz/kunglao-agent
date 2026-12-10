@@ -150,7 +150,7 @@ DEMOTION_CITED_OVER_CAP = "cited_over_cap"
 # reward. LAMBDA is a documented policy constant, not a fitted parameter
 # (the state.py precedent). Cost is the caller's normalized units —
 # token/hour scale constants live with the transition ledger
-# (rlvr.incremental_reward COST_TOKENS_DIV / COST_SECONDS_DIV).
+# (the retired transition face's COST_TOKENS_DIV / COST_SECONDS_DIV).
 SORT_COST_LAMBDA = 1.0
 
 # The branch_budget hard constraint's settlement face: overrun is waste
@@ -161,7 +161,7 @@ SORT_COST_LAMBDA = 1.0
 # a usage (or the reverse) cannot overrun and books nothing.
 BUDGET_RETRY_WASTE_UNIT = 1.0
 # cross-linked by comment, not import (the dead_letter.DLQ_ATTEMPTS
-# precedent): rlvr.incremental_reward.COST_SECONDS_DIV is the same
+# precedent): the retired transition face's COST_SECONDS_DIV was the same
 # hour scale — one value per repo, restated here only because the
 # scalar engine's import allowlist stays intra-package-rlvr minimal.
 BUDGET_WALL_DIV = 3_600.0
@@ -1237,7 +1237,7 @@ def _bank_q_cell_credit(ws, row: dict,
 
 def _bank_l1_rollout_return(ws, row: dict, bank: dict | None) -> None:
     """#718: at the claim-terminal first settlement, compute and store
-    the rollout return (rlvr.l1_value — the discounted SUM of the
+    the rollout return (the retired L1 recording face — the discounted SUM of the
     claim's transition rewards plus the terminal ladder credit, #716
     semantics). The dispatch-time state signature rides the L2 bank
     result (the matched dispatch row's recorded state — the state the
@@ -1248,7 +1248,7 @@ def _bank_l1_rollout_return(ws, row: dict, bank: dict | None) -> None:
 
     CUT (#1105, owner ruling 2026-11-28): the rollout-return recording
     is part of the trajectory-credit layer and is FROZEN — the
-    rlvr.l1_value.record_terminal_return call is removed (no rollout
+    the retired rollout-return recording call is removed (no rollout
     return is banked from settlement ever again). The face stays a
     no-op so the first-settlement tick shape (and the repair
     no-refire pin, tests/test_credit_amendment_731) is unchanged."""

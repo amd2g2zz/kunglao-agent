@@ -566,7 +566,7 @@ def test_pre_check_rejects_redispatch_without_plan(tmp_path, capsys):
     # #690: the sync barrier — settle the approval point's step first
     # (the real loop: the dispatched worker completes -> SubagentStop
     # settles -> the re-dispatch attempt reaches the plan gate).
-    from rlvr import step_grain as _sg690
+    from rlvr import step_settle as _sg690
     assert _sg690.settle_step(ws, 'sess-test') is not None
     # the loop stays armed across the settle (the listener lives with the
     # orchestrator session; the test pins the PLAN gate, not the gate order)

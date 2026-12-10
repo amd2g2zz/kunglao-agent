@@ -723,7 +723,7 @@ def test_production_stop_names_claims_whose_revocation_is_unavailable(
     import pytest
 
     from rlvr import production_terminal
-    from rlvr.episode_settle import MissionSettleFrozen
+    from rlvr.production_terminal import MissionSettleFrozen
 
     ws = _completing_mission_with_unattributed_knowledge(tmp_path)
 
@@ -744,7 +744,7 @@ def test_unavailable_revocation_is_reported_once_across_stops(tmp_path):
     import pytest
 
     from rlvr import production_terminal
-    from rlvr.episode_settle import MissionSettleFrozen
+    from rlvr.production_terminal import MissionSettleFrozen
 
     ws = _completing_mission_with_unattributed_knowledge(tmp_path)
 

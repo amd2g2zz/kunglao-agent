@@ -125,7 +125,7 @@ def resume_plan(evidence_dir: Path) -> dict[str, str]:
 
 def _prior_claim_ids(ws: Path) -> set:
     """Prior sanctioned claim set from the transition ledger (the
-    dispatch_id column — incremental_reward's append-only row contract).
+    dispatch_id column — the frozen transition row's read contract).
     1-F10 prior state. loop-state.json is deliberately NOT consulted:
     the same audit's 1-F6 shows it is machine-global, not a
     workspace-sanctioned claim set.
@@ -138,8 +138,8 @@ def _prior_claim_ids(ws: Path) -> set:
     # fallback is retired — the consolidated read face is the ONE face
     # (the wipe guard must never silently empty because the ledger moved,
     # and a missing rlvr core is an ImportError LOUD).
-    from rlvr import incremental_reward as _ir  # noqa: PLC0415
-    rows = _ir.read_transitions(ws)
+    from rlvr import transition_ledger as _tl  # noqa: PLC0415
+    rows = _tl.read_transitions(ws)
     out: set = set()
     for row in rows:
         cid = str((row or {}).get("dispatch_id") or "").strip()

@@ -394,22 +394,16 @@ files:
     r1: 3
   scripts/rlvr/episode_schema.py:
     r1: 3
-  scripts/rlvr/episode_settle.py:
-    r1: 4
   scripts/rlvr/expansion.py:
     r1: 2
   scripts/rlvr/family_playbook.py:
     r1: 2
   scripts/rlvr/feature_prior.py:
     r1: 2
-  scripts/rlvr/incremental_reward.py:
-    r1: 24
   scripts/rlvr/interruption.py:
     r1: 3
   scripts/rlvr/l1_planner.py:
     r1: 1
-  scripts/rlvr/l1_value.py:
-    r1: 5
   scripts/rlvr/learning_seal.py:
     r1: 8
   scripts/rlvr/ledger.py:
@@ -464,8 +458,6 @@ files:
     r1: 5
   scripts/rlvr/step_credit.py:
     r1: 4
-  scripts/rlvr/step_grain.py:
-    r1: 14
   scripts/rlvr/step_ledger.py:
     r1: 7
   scripts/rlvr/strategy_store.py:
@@ -945,10 +937,6 @@ files:
     r1: 7
   tests/test_dispatch_tools_760.py:
     r1: 5
-  tests/test_disposition_producer_988.py:
-    r1: 1
-  tests/test_disposition_reward_986.py:
-    r1: 1
   tests/test_dlq_dead_letter.py:
     r1: 2
   tests/test_doc_pointer_lighting_24.py:
@@ -1007,8 +995,6 @@ files:
     r1: 20
   tests/test_envelopes.py:
     r1: 3
-  tests/test_episode_settle.py:
-    r1: 8
   tests/test_epistemic_pricing_250.py:
     r1: 6
   tests/test_error_response.py:
@@ -1190,8 +1176,6 @@ files:
     r1: 2
   tests/test_ida_scripting_card_163.py:
     r1: 3
-  tests/test_incremental_reward_539.py:
-    r1: 2
   tests/test_index_capability_annotations.py:
     r1: 3
   tests/test_index_docs_contract.py:
@@ -1272,17 +1256,13 @@ files:
   tests/test_kunglao_wait_902.py:
     r1: 6
   tests/test_l1_planner_718.py:
-    r1: 8
+    r1: 3
   tests/test_lane_profile_791.py:
     r1: 3
   tests/test_lane_routing_208.py:
     r1: 1
   tests/test_late_arm_oracle_730.py:
     r1: 2
-  tests/test_launch_schema_wall_654.py:
-    r1: 4
-  tests/test_launch_stash_integrity_654.py:
-    r1: 7
   tests/test_learning_seal_measured_818.py:
     r1: 1
     r2: 1
@@ -1415,7 +1395,7 @@ files:
   tests/test_pdl_collapse_582.py:
     r1: 1
   tests/test_phi_tree_796.py:
-    r1: 10
+    r1: 2
   tests/test_pkg_detect.py:
     r1: 2
   tests/test_plaintext_610.py:
@@ -1493,7 +1473,7 @@ files:
   tests/test_ranker_determinism_792.py:
     r1: 7
   tests/test_rc1_checkpoints_hardening_601.py:
-    r1: 12
+    r1: 11
   tests/test_recall_inject.py:
     r1: 5
   tests/test_recall_quality_814.py:
@@ -1564,9 +1544,6 @@ files:
     r1: 1
   tests/test_reward_settlement_366.py:
     r1: 1
-  tests/test_reward_source_678.py:
-    r1: 6
-    r2: 1
   tests/test_rho_checkpoint.py:
     r1: 2
   tests/test_rho_verifier_823p2.py:
@@ -1690,7 +1667,7 @@ files:
   tests/test_script_harvest_engine_477.py:
     r1: 1
   tests/test_seal_799.py:
-    r1: 11
+    r1: 4
   tests/test_secondstop_anchor_831.py:
     r1: 2
   tests/test_self_cap_smoke.py:
@@ -1769,7 +1746,7 @@ files:
   tests/test_statusline_v2_142.py:
     r1: 9
   tests/test_step_grain_690.py:
-    r1: 8
+    r1: 7
   tests/test_step_ledger_667.py:
     r1: 1
     r2: 1
@@ -1875,8 +1852,6 @@ files:
     r2: 2
   tests/test_trace_identity_879.py:
     r1: 3
-  tests/test_trajectory_freeze_1105.py:
-    r1: 1
   tests/test_trajectory_replay.py:
     r1: 10
     r2: 2
@@ -1940,8 +1915,6 @@ files:
     r1: 5
   tests/test_verify_stale_342.py:
     r1: 8
-  tests/test_verify_transitions_550.py:
-    r1: 5
   tests/test_violation_capture_718.py:
     r1: 1
   tests/test_vm_normalization_10.py:
@@ -1974,7 +1947,7 @@ files:
     r1: 60
     r2: 1
   tests/test_worker_budget_gates_measured_818.py:
-    r1: 9
+    r1: 8
     r2: 1
   tests/test_worker_death_resume_11.py:
     r1: 7
