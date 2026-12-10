@@ -114,7 +114,8 @@ proceed with a hand-rolled implementation at your discretion.
 1. **MAKER, never CHECKER** (§1b) — raw evidence only, NEVER a verdict.
    FORBIDDEN in output: `VERDICT=`, `verify_status:`, `verified:`,
    `PASS`/`FAIL`, "this confirms", "the evidence proves". Setting
-   `status: PROVEN` = violation (PROVEN requires independent verification).
+   `status: PROVEN` = violation (PROVEN is the verifier-side shape; write
+   `VERIFIED`/`INFERRED` per the fact schema below).
 2. **UNCERTAINTY MUST BE MARKED** — incomplete/inferred evidence →
    `confidence: low` + `unverified-part: <what>`; write "unconfirmed: X may
    be A or B (missing C)", never "X is A".
@@ -512,8 +513,8 @@ schemas:
 id: F<NNN>-<slug>                        # e.g. F001-first-finding — the lint refuses `F-001`
 title: "<one-line claim>"
 type: fact
-status: VERIFIED-BY-W<n>-<method>     # NEVER 'PROVEN' — that's the verifier's call
-confidence: medium                      # low/medium/high on YOUR evidence strength
+status: VERIFIED                        # maker vocabulary — never 'PROVEN' (verifier-side)
+confidence: high                        # high for VERIFIED; medium evidence → INFERRED
 created: YYYY-MM-DD
 last_reviewed: YYYY-MM-DD
 sample_refs:
@@ -529,7 +530,7 @@ provenance:                             # lint-required — {role, path} dicts; 
   - {role: recompute_script, path: tools/<category>/<tool>.py}
 boundary_type: observation | confirmed | capability_not_executed | pure_negative | numeric | contradiction | source_derived | link_not_closed | coordinate   # use ONE of these 9
 unit: "<counting basis for any number in claim — REQUIRED when boundary_type=numeric, else omit>"
-source: static_re | dynamic_re | mixed
+source: static-decompile | dynamic-trace | frida-capture   # lint enum (8 values in templates/fact-frontmatter.md)
 verified_by: "W-<n> (<date>) <method>; pending independent verifier"
 reproduce: |
   <bash/python commands that re-derive the evidence>
@@ -540,6 +541,18 @@ actual: |
 self_caveat: "unverified — needs independent verifier pass"
 ---
 ```
+
+**Two-layer fact-status contract (who writes what).** You are the maker, so
+your fact carries ONE of `VERIFIED` (direct, high-confidence evidence),
+`INFERRED` (medium evidence), `NEGATIVE`, `REFUTED`, `OPEN`, `DEFERRED`.
+`PROVEN` + `confidence_band: PROVEN-FULL` is the VERIFIER-side
+post-verification shape on the fact a claim links — the verifier writes it
+after independent verification; you never do. Method/creator provenance
+rides `provenance` / `creator` / `verified`, never the status token.
+`verify_status` (`pending`/`partial`/`passes`) is the separate verifier-gate
+field and is never inherited. The full mapping (claim-register workflow
+state ↔ fact status ↔ verify_status) is stated once in
+`references/schemas/state-mapping.md`.
 
 **Runtime-state facts** — a fact whose `source` is a runtime-observation
 value (`dynamic_re`, `mixed`, `dynamic-trace`, `frida-capture`,

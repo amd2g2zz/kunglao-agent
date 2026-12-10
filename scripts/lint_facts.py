@@ -145,8 +145,8 @@ CONFIDENCE_ZH_RULES = [
 
 # two-layer state mapping (references/schemas/state-mapping.md) — WARNING-only drift check
 WORKFLOW_TO_GATE = {
-    "PROVEN": {"passes"}, "VERIFIED": {"passes"}, "REFUTED": {"passes"},
-    "NEGATIVE": {"passes", "partial"},
+    "PROVEN": {"passes"}, "VERIFIED": {"pending", "partial", "passes"},  # verifier-side / maker shape
+    "REFUTED": {"passes"}, "NEGATIVE": {"passes", "partial"},
     "INFERRED": {"pending", "partial"},
     "OPEN": {"pending"}, "DEFERRED": {"pending"},
 }
@@ -173,7 +173,7 @@ CLAIM_REF_FIELDS = ("claim_id", "claim_ids", "claims")
 KNOWN_FRONTMATTER_KEYS = frozenset({
     "id", "type", "title", "status", "claim_id", "claim_ids", "claims", "claim",
     "created", "last_reviewed", "boundary_type", "promotion_gate", "source",
-    "confidence", "confidence_zh", "verify_status", "verified_by_run",
+    "confidence", "confidence_zh", "confidence_band", "verify_status", "verified_by_run",
     "verifier_sign_off", "provenance", "reproduce", "expected",
     "expected_sha256", "output", "output_sha256", "verified", "facts_used",
     "depends_on", "alternatives", "supersedes", "superseded_by", "iocs",
@@ -777,9 +777,8 @@ def lint_fact(fid: str, fm: dict, fact_ids: set, body: str = "",
     st = fm.get("status")
     if st is not None and st not in VALID_STATUS:
         issues.append(_issue("error", "BAD_STATUS", fid,
-                             f"status {st!r} not in {sorted(VALID_STATUS)} — "
-                             "workflow states (PARTIALLY-VERIFIED/STAMP) belong to "
-                             "claim-register, not frontmatter (see references/schemas/state-mapping.md)"))
+                             f"status {st!r} not in {sorted(VALID_STATUS)} — the maker vocabulary is VERIFIED / INFERRED / NEGATIVE / REFUTED / OPEN / DEFERRED; "
+                             "PROVEN (+ confidence_band: PROVEN-FULL) is the verifier-side post-verification shape; workflow states (PARTIALLY-VERIFIED/STAMP) belong to claim-register, not frontmatter (see references/schemas/state-mapping.md)"))
     for date_field in ("created", "last_reviewed"):
         dv = fm.get(date_field)
         if dv is None:
