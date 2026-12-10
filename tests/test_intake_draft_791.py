@@ -16,6 +16,7 @@ un-skippable; the confirm face is the only stamping path.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -227,3 +228,104 @@ class TestR2R5Pins:
         assert any("declared_ts" in e for e in errors), (
             "an unstamped translation is not a record (R4) — the scaffold "
             "must stay INVALID until the draft is confirmed")
+
+
+# ---------- 4. confirm CLI: the answers file ----------
+
+class TestConfirmCliAnswersFile:
+    """main() --confirm reads the answers file through the advertised
+    JSON/YAML surface: JSON parses first, YAML is the fallback, and a
+    non-mapping file (scalar / list / empty) refuses loudly without
+    stamping the unconfirmed draft."""
+
+    def test_yaml_answers_file_confirms_the_draft(self, tmp_path) -> None:
+        # Arrange
+        ws = _ws(tmp_path, {"lane": "web"})
+        intake_draft.scaffold(ws)
+        answers_path = tmp_path / "answers.yaml"
+        answers_path.write_text(
+            yaml.safe_dump(dict(_ANSWERS), allow_unicode=True,
+                            sort_keys=False),
+            encoding="utf-8")
+
+        # Act
+        rc = intake_draft.main([str(ws), "--confirm", str(answers_path)])
+
+        # Assert
+        assert rc == 0
+        draft = yaml.safe_load(
+            (ws / "runs" / "intake-draft.yaml").read_text(encoding="utf-8"))
+        assert draft["confirmed"] is True
+        assert draft["declared_ts"]
+
+    def test_json_answers_file_still_confirms_the_draft(
+            self, tmp_path) -> None:
+        # Arrange
+        ws = _ws(tmp_path, {"lane": "web"})
+        intake_draft.scaffold(ws)
+        answers_path = tmp_path / "answers.json"
+        answers_path.write_text(json.dumps(dict(_ANSWERS)),
+                                 encoding="utf-8")
+
+        # Act
+        rc = intake_draft.main([str(ws), "--confirm", str(answers_path)])
+
+        # Assert
+        assert rc == 0
+        draft = yaml.safe_load(
+            (ws / "runs" / "intake-draft.yaml").read_text(encoding="utf-8"))
+        assert draft["confirmed"] is True
+        assert draft["declared_ts"]
+
+    def test_yaml_scalar_answers_file_refused_rc2(
+            self, tmp_path, capsys) -> None:
+        # Arrange
+        ws = _ws(tmp_path, {"lane": "web"})
+        intake_draft.scaffold(ws)
+        answers_path = tmp_path / "scalar.yaml"
+        answers_path.write_text("just a scalar\n", encoding="utf-8")
+
+        # Act
+        rc = intake_draft.main([str(ws), "--confirm", str(answers_path)])
+
+        # Assert
+        assert rc == 2
+        assert "answers must be a mapping" in capsys.readouterr().err
+        draft = yaml.safe_load(
+            (ws / "runs" / "intake-draft.yaml").read_text(encoding="utf-8"))
+        assert draft["confirmed"] is False
+
+    def test_json_list_answers_file_refused_rc2(
+            self, tmp_path, capsys) -> None:
+        # Arrange
+        ws = _ws(tmp_path, {"lane": "web"})
+        intake_draft.scaffold(ws)
+        answers_path = tmp_path / "list.json"
+        answers_path.write_text(json.dumps(["q1"]), encoding="utf-8")
+
+        # Act
+        rc = intake_draft.main([str(ws), "--confirm", str(answers_path)])
+
+        # Assert
+        assert rc == 2
+        assert "answers must be a mapping" in capsys.readouterr().err
+        draft = yaml.safe_load(
+            (ws / "runs" / "intake-draft.yaml").read_text(encoding="utf-8"))
+        assert draft["confirmed"] is False
+
+    def test_empty_answers_file_refused_rc2(self, tmp_path, capsys) -> None:
+        # Arrange
+        ws = _ws(tmp_path, {"lane": "web"})
+        intake_draft.scaffold(ws)
+        answers_path = tmp_path / "empty.yaml"
+        answers_path.write_text("", encoding="utf-8")
+
+        # Act
+        rc = intake_draft.main([str(ws), "--confirm", str(answers_path)])
+
+        # Assert
+        assert rc == 2
+        assert "answers must be a mapping" in capsys.readouterr().err
+        draft = yaml.safe_load(
+            (ws / "runs" / "intake-draft.yaml").read_text(encoding="utf-8"))
+        assert draft["confirmed"] is False

@@ -355,12 +355,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         raw = args.confirm.read_text(encoding="utf-8")
-        answers = json.loads(raw)
-        if not isinstance(answers, dict):
+        try:
+            answers = json.loads(raw)
+        except ValueError:
             answers = yaml.safe_load(raw)
     except (OSError, ValueError, yaml.YAMLError) as exc:
         print(f"intake-draft: ERROR unreadable answers file: {exc}",
               file=sys.stderr)
+        return 2
+    if not isinstance(answers, dict):
+        print(f"intake-draft: ERROR answers must be a mapping, got "
+              f"{type(answers).__name__}", file=sys.stderr)
         return 2
     try:
         report = confirm(ws, answers)
