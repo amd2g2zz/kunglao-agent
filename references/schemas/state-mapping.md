@@ -8,16 +8,30 @@ both consumers must implement.
 
 ## 1. Two-layer mapping table
 
-| claim-register workflow state | fact `status` (claim strength) | `verify_status` (verifier gate) | `confidence` | `confidence_zh` |
-|---|---|---|---|---|
-| OPEN | OPEN | pending | (omit) | (omit) |
-| STAMP (claimed, unverified) | INFERRED | pending | medium | 倾向于 (leans-toward) |
-| INFERRED (maker produced, no L1 yet) | INFERRED | pending | medium | 倾向于 (leans-toward) |
-| PARTIALLY-VERIFIED (L1 passed, L2 pending) | INFERRED | partial | medium | 倾向于 (leans-toward) |
-| PARTIALLY-VERIFIED + `boundary_type: pure_negative` | NEGATIVE | partial | high | 不支持 (does-not-support) |
-| PROVEN (maker + independent checker passed) | PROVEN | passes | high | 可确认 (confirms) |
-| DEFERRED | DEFERRED | pending | (omit) | (omit) |
-| REFUTED | REFUTED | passes | high | 可确认 (confirms) |
+| claim-register workflow state | fact `status` (claim strength) | `confidence_band` | `verify_status` (verifier gate) | `confidence` | `confidence_zh` |
+|---|---|---|---|---|---|
+| OPEN | OPEN | (omit) | pending | (omit) | (omit) |
+| STAMP (claimed, unverified) | VERIFIED (direct, high-confidence evidence) or INFERRED (medium) | (omit) | pending | high or medium | 可确认 or 倾向于 (leans-toward) |
+| INFERRED (maker produced, no L1 yet) | VERIFIED (direct, high-confidence evidence) or INFERRED (medium) | (omit) | pending | high or medium | 可确认 or 倾向于 (leans-toward) |
+| PARTIALLY-VERIFIED (L1 passed, L2 pending) | VERIFIED or INFERRED | (omit) | partial | high or medium | 可确认 or 倾向于 (leans-toward) |
+| PARTIALLY-VERIFIED + `boundary_type: pure_negative` | NEGATIVE | (omit) | partial | high | 不支持 (does-not-support) |
+| PROVEN (maker + independent checker passed) | PROVEN (verifier-side) | PROVEN-FULL | passes | high | 可确认 (confirms) |
+| DEFERRED | DEFERRED | (omit) | pending | (omit) | (omit) |
+| REFUTED | REFUTED | (omit) | passes | high | 可确认 (confirms) |
+
+**Who writes which status (the canonical contract).** MAKER-authored facts
+use `status: VERIFIED` (direct, high-confidence evidence) or `INFERRED`
+(medium), or `NEGATIVE`/`REFUTED`/`OPEN`/`DEFERRED`. `status: PROVEN` (+
+`confidence_band: PROVEN-FULL`) is the VERIFIER-side post-verification
+shape on the fact a claim links — the promotion write-back
+(`scripts/fact_status_sync.py`) writes it after the claim settles. The
+maker never writes `PROVEN`; verifier/method provenance rides
+`provenance` / `creator` / `verified`, never the status token.
+`verify_status` is the separate verifier-gate field and is never inherited:
+a maker fact stays `pending` until the gate runs. The delivery face
+(`hooks/dispatch_gate.py::_delivery_verified`) accepts a fact as
+verified-delivery when its `status` is `PROVEN` or `VERIFIED`, or its
+`verify_status` is `passes`.
 
 Note: `confidence_zh` values are the schema's literal five-verb glosses, pinned by
 `scripts/lint_facts.py` (`VALID_CONFIDENCE_ZH` / `CONFIDENCE_ZH_RULES`) — they stay Chinese
