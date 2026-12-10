@@ -1751,11 +1751,11 @@ files:
   - src: references/_INDEX.md
     dest: .claude/references/_INDEX.md
     kind: asset
-    sha256: 269272f4a6ca244fdb5abd5762ff484bed06ccb46cbdb4fc5ad3efe161d642d7
+    sha256: 32c4ff0fb56677a9cfcdbfb639394675c7d5f46677468b8f412a4a82986203f2
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: c67e8b2fcab909838163b81bf89db57ccbd0b3f663ce2a96bd146341d2e43ef8
+    sha256: 5f18a7da44c0cadb67f4aa5a15bf1cc2773167585235a44a50c8ff7931c2e172
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
@@ -1952,10 +1952,6 @@ files:
     dest: .claude/references/orchestration/method-constraints.md
     kind: asset
     sha256: 9482e8bbf9a1a1e8ef245866d668d16b64dfde1c95bbd2dcf44d31381965c8f0
-  - src: references/orchestration/monitor-removal-matrix.md
-    dest: .claude/references/orchestration/monitor-removal-matrix.md
-    kind: asset
-    sha256: fbec44ae259a57b78a12d228f13e7a423a2fc07d131f46d4b72fec0b5828ff29
   - src: references/orchestration/operational-mechanics.md
     dest: .claude/references/orchestration/operational-mechanics.md
     kind: asset
