@@ -27,7 +27,7 @@ files:
   - src: hooks/dispatch_gate.py
     dest: .claude/hooks/dispatch_gate.py
     kind: hook
-    sha256: 332e9acc430c7364f00fd5653bc380797148f85e5e50b8689aaf3b91c84aefe3
+    sha256: 8b9604d1f8c69d088d7b0c44b1ac84086f728a69b85b4aa310160e656cc7550a
   - src: hooks/env_check_gate.py
     dest: .claude/hooks/env_check_gate.py
     kind: hook
@@ -687,7 +687,7 @@ files:
   - src: scripts/intake_draft.py
     dest: .claude/scripts/intake_draft.py
     kind: scaffold
-    sha256: bcfeba8e865f66c78e8c0c70b7bca34efdf47fd4aa45cc5034a571100086177e
+    sha256: d64f92c03b0a96430a0de3e7399ee02420ad934a6418e858b0da036442fdc266
   - src: scripts/intake_promise.py
     dest: .claude/scripts/intake_promise.py
     kind: scaffold
@@ -1715,11 +1715,11 @@ files:
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
-    sha256: 7ab313f38e0241d3651519ebb04d520b49e2527a80005da8e9b65545cf716110
+    sha256: 95c69fbe83835d96910df76faa198fa0478deb2670f44c1014cdece35e761c0a
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 4206ab34b118cfaf3ee1820d70a37974cfb37c11a289ffbf58ddb0a708c397cf
+    sha256: b451e5b2f83c4f00c955fdae44fb95e3c7de6063593faf4f2d935d3bafad4a58
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -1747,7 +1747,7 @@ files:
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: b28ba7cabb7c83ac16c8d3b222224e8780edbe5c76664ef5fe9c25e3bccca5ad
+    sha256: faf84df042ed144fde89d231c63ac4de5111949337831d378c855eb8fc9f1ef0
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
@@ -1903,7 +1903,7 @@ files:
   - src: references/methods/web-re-worker.md
     dest: .claude/references/methods/web-re-worker.md
     kind: asset
-    sha256: 9ea4957f342be8fb4171c4313c2bf2ddd758a659642ee1f4a9b861f5c3d248f9
+    sha256: 682cdeccea693dadc3affa1361495f960643d17f39d796b1f479208906c07613
   - src: references/orchestration/anomaly-baseline.md
     dest: .claude/references/orchestration/anomaly-baseline.md
     kind: asset
@@ -1911,7 +1911,7 @@ files:
   - src: references/orchestration/dispatch-protocol.md
     dest: .claude/references/orchestration/dispatch-protocol.md
     kind: asset
-    sha256: e85a8aff51fa251e807c90ba315577f03baa495c8dfc0df0afa37f377152db7e
+    sha256: 7deee2d4a0bb1fd3fce8f81e2f9f98f8b53ac9f958da01107b555dd14f6ac00c
   - src: references/orchestration/dynamic-re-tool-priority.md
     dest: .claude/references/orchestration/dynamic-re-tool-priority.md
     kind: asset

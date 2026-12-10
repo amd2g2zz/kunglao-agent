@@ -154,10 +154,11 @@ def test_ghidra_disallowing_agents_do_not_gain_ida():
 
 def test_rack_gate_accepts_ida_tool_for_worker():
     import dispatch_gate as dg
-    violation = dg._tools_contract_violation(
+    observation = dg._write_floor_observation(
         ["mcp__ida-pro-mcp__decompile_function", "Write"], "kunglao-worker")
-    assert violation is None, (
-        f"a rack citing the ida MCP bridge must clear #760: {violation}")
+    assert observation is None, (
+        f"a rack citing the ida MCP bridge must clear the rack face: "
+        f"{observation}")
 
 
 # ---------- naming resolution anchor ----------

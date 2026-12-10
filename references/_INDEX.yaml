@@ -41,9 +41,9 @@ files:
   references/methods/ghidra-light.md: 94a2c325b5371b25a5a2b19a7fe222728dbe29fa38a60e6c124a9bfce085927a
   references/methods/go-symbols.md: afc9bd9b811324866aac218764c35acf798a2d021c9abdf72301854c2fb059b9
   references/methods/pefile-signature.md: 97911bb5efb52aa5cdfec2d68c6233f8643d3b8d1cf28e50fd89b645b467bab0
-  references/methods/web-re-worker.md: 9ea4957f342be8fb4171c4313c2bf2ddd758a659642ee1f4a9b861f5c3d248f9
+  references/methods/web-re-worker.md: 682cdeccea693dadc3affa1361495f960643d17f39d796b1f479208906c07613
   references/orchestration/anomaly-baseline.md: a0f5d4177803568f70e4693fcd32787e03e29e4a19a88ab15fb09b5036b84f89
-  references/orchestration/dispatch-protocol.md: e85a8aff51fa251e807c90ba315577f03baa495c8dfc0df0afa37f377152db7e
+  references/orchestration/dispatch-protocol.md: 7deee2d4a0bb1fd3fce8f81e2f9f98f8b53ac9f958da01107b555dd14f6ac00c
   references/orchestration/dynamic-re-tool-priority.md: fa830c01acc31d4822a37ebedd647e222638e25ff254c9b73d77edc3bceb440d
   references/orchestration/failure-modes/case-book.md: 98a1ac931f4b9823e93c6ec29de68d405d29606bc7042a771055d0cfbc0de9ae
   references/orchestration/failure-modes/failure-modes-lifecycle.md: c20d9bdde9adeecfd5eaa2e33040e89a5c66d22b091b38a0d626158b3a959f26
