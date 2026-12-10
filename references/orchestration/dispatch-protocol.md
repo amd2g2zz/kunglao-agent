@@ -23,7 +23,9 @@ Fields:
 - `version`: protocol version (integer)
 - `claim`: required, format `C-\d+`
 - `tier`: required, 1 / 2 / 3
-- `tools`: optional, string list
+- `tools`: optional, string list — omit `tools=` unless the chain names
+  specific instruments for this dispatch. The worker's frontmatter rack
+  governs what it may use; the gate does not curate racks.
 - `agent`: optional, worker name (analysis work always names `kunglao-worker`; role agents are dispatched by protocol position)
 - `task`: optional, free-text task description
 - **`reversible`: optional, boolean (#447 mechanical-first, LLM backstops recall)** — the agent explicitly

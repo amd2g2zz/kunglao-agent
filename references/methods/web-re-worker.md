@@ -336,9 +336,9 @@ never act on a v0-shaped dispatch as if it were current; protocol detail:
   "agent": "web-re-worker"}}
 ```
 
-- Read the tier + tools rack and **self-restrict**: the dispatched rack is
-  validated against your frontmatter `allowedTools` (subset,
-  wildcard-aware) and must keep a write-capable tool.
+- Read the tier + tools rack and **self-restrict** to your frontmatter
+  `allowedTools` rack — it governs what the harness grants; the gate does
+  not validate or curate the dispatched rack.
 - **T1** = cheap offline static (grep/strings + the unpack/deobfuscate CLIs
   on saved bundles). Default for offline lanes.
 - **T2** = medium live probing. **Web claims are typically T1/T2, and a

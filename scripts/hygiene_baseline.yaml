@@ -944,7 +944,7 @@ files:
   tests/test_dispatch_protocol.py:
     r1: 7
   tests/test_dispatch_tools_760.py:
-    r1: 12
+    r1: 5
   tests/test_disposition_producer_988.py:
     r1: 1
   tests/test_disposition_reward_986.py:
@@ -1120,7 +1120,7 @@ files:
   tests/test_function_kg_530.py:
     r1: 1
   tests/test_gate_failclosed.py:
-    r1: 13
+    r1: 12
   tests/test_gate_layers_717.py:
     r1: 4
   tests/test_gate_machinery_measured_818.py:
