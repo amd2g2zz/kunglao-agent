@@ -1084,11 +1084,8 @@ def _policy_action_line(ws, action: str, state) -> str:
             return (f"[event_loop] run_chain: relay {rid} step "
                     f"{plan.get('step')} (claim {claim}) — the next "
                     f"segment resumes from {relay_p}")
-        pending = (Path(ws) / "runs" / ".chain-decisions"
-                   / f"pending-{claim}.json")
-        return (f"[event_loop] run_chain: claim {claim} family "
-                f"{plan.get('family')} decision "
-                f"{plan.get('decision_id')} — pending {pending}")
+        from rlvr import decision_context  # noqa: PLC0415 — lazy (cycle-clean)
+        return "[event_loop] " + decision_context.render_plan_line(ws, plan)
     return (f"[event_loop] policy action: {action} (state "
             f"{json.dumps(state.snapshot(), ensure_ascii=False)[:300]})")
 
@@ -1526,13 +1523,13 @@ def chain_decision(ws: Path | str, state: LoopState) -> dict | None:
             receipt["prior_source"] = "cold_registry"
     if receipt is None:
         return None
-    return {"schema": CHAIN_DECISION_SCHEMA,
-            "decision_id": "cd-" + uuid.uuid4().hex[:12],
-            "claim": claim,
-            "family": str(receipt.get("family") or ""),
-            "prior_chains": _prior_chain_evidence(ws),
-            "signature": state_fp,
-            "receipt": receipt}
+    from rlvr import decision_context  # noqa: PLC0415 — lazy (cycle-clean)
+    return decision_context.attach_to_plan(ws, claim, {
+        "schema": CHAIN_DECISION_SCHEMA,
+        "decision_id": "cd-" + uuid.uuid4().hex[:12],
+        "claim": claim, "family": str(receipt.get("family") or ""),
+        "prior_chains": _prior_chain_evidence(ws),
+        "signature": state_fp, "receipt": receipt}, anchor=state_fp)
 
 
 def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
@@ -1547,7 +1544,8 @@ def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
         claim=str(plan.get("claim") or ""),
         family=str(plan.get("family") or ""),
         prior_chains=plan.get("prior_chains"),
-        signature=str(plan.get("signature") or ""))
+        signature=str(plan.get("signature") or ""),
+        decision_context=plan.get("decision_context"))
     if not result.get("written"):
         raise RuntimeError(
             f"chain decision {plan.get('decision_id')!r} could not be "

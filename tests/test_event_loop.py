@@ -589,6 +589,90 @@ def test_chain_decision_draws_at_the_task_open_signature(tmp_path, monkeypatch):
     assert plan["signature"] == anchor
 
 
+def test_chain_decision_plan_carries_the_decision_context_slice(tmp_path):
+    """decision-context D1/D3: the chain decision's plan detail carries the
+    bounded slice the decision was made from — the five field groups,
+    keyed at the same task-open anchor as the draw."""
+    ws = _decision_ws(tmp_path)
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+
+    plan = event_loop.chain_decision(ws, st)
+
+    ctx = plan["decision_context"]
+    assert ctx["schema"] == "decision-context-slice/1"
+    assert ctx["claim"] == "C-002"
+    assert ctx["anchor"] == plan["signature"]
+    for field in ("hypothesis", "evidence", "dependencies",
+                  "negative_knowledge", "posterior", "budget", "in_flight"):
+        assert field in ctx, (
+            f"the decision-context slice is missing {field}")
+
+
+def test_decide_chain_persists_the_slice_on_the_pending_record(tmp_path):
+    """decision-context D3: the pending decision record (the decision's
+    only hand-off to execution — the face the dispatch family gate binds
+    against) carries the same bounded slice the decision was made from."""
+    ws = _decision_ws(tmp_path)
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+    seen: dict = {}
+
+    def executor(w, action, s):
+        p = Path(w) / "runs" / ".chain-decisions" / "pending-C-002.json"
+        seen["doc"] = json.loads(p.read_text(encoding="utf-8"))
+
+    assert event_loop.decide_chain(ws, st, {"run_chain": executor}) is True
+    doc = seen["doc"]
+    ctx = doc["decision_context"]
+    assert ctx["schema"] == "decision-context-slice/1"
+    assert ctx["claim"] == doc["claim"] == "C-002"
+    assert ctx["anchor"] == doc["signature"]
+    # bounded: the record's slice rides whole, capped lists only
+    assert len(json.dumps(ctx)) <= 4000
+
+
+def test_the_run_chain_line_names_the_slice_fields(tmp_path, capsys):
+    """decision-context D3: the run_chain executor output (the session's
+    chain instruction — the dispatch prompt's context source) names the
+    slice fields; the slice itself rides the pending record (no prose
+    replaces it)."""
+    ws = _decision_ws(tmp_path)
+    st = event_loop.LoopState(ws)
+    st.chain_plan = {"claim": "C-001", "family": "static-symbolic",
+                     "decision_id": "cd-1",
+                     "decision_context": {
+                         "schema": "decision-context-slice/1",
+                         "claim": "C-001", "anchor": "abc123",
+                         "evidence": {"facts_cited": 2, "verified": [],
+                                       "verified_count": 0},
+                         "dependencies": {"ready": True, "blocked_by": [],
+                                          "open_parents": 0},
+                         "negative_knowledge": {"attempts": {},
+                                                 "rejects": {"count": 0,
+                                                             "recent": []}},
+                         "posterior": {"anchor_cell": {}, "families_observed": 0},
+                         "budget": {"fraction": 0.06, "spent": 3.0,
+                                    "hard_cap": 50.0},
+                         "in_flight": {"open_chains": [],
+                                        "open_chain_count": 0,
+                                        "deadline_ts": None,
+                                        "active_workers": 0},
+                     }}
+
+    event_loop.default_executor(ws, "run_chain", st)
+
+    out = capsys.readouterr().out
+    assert "decision-context:" in out
+    assert "evidence=0/2" in out
+    assert "deps=ready" in out
+    assert "negative=none" in out
+    assert "posterior@abc123" in out
+    assert "budget=0.06" in out
+    assert "inflight=0chain" in out
+    assert "deadline=none" in out
+
+
 def test_decide_chain_emits_the_relay_step_instead_of_a_second_decision(
         tmp_path):
     """The loop consults relay_plan FIRST: an open chain yields its relay
