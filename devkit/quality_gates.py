@@ -32,10 +32,15 @@ Gate semantics:
   2. Regression Safety — `pytest -q` must exit 0. Baseline failures
      are tracked separately (devkit/docs/defect_escape_rate.md).
   3. Engineering Quality — `pytest --collect-only -q` must succeed
-     (import errors, syntax errors, missing modules all fail), and the
-     structure ratchet (devkit/structure_audit.py, Issue 1093 —) must pass:
-     maintainability + reuse findings are ranked report-only, while NEW
-     debt beyond devkit/structure-baseline.json fails.
+     (import errors, syntax errors, missing modules all fail), and three
+     devkit checks must pass: the structure ratchet
+     (devkit/structure_audit.py, Issue 1093 —) — maintainability + reuse
+     findings are ranked report-only while NEW debt beyond
+     devkit/structure-baseline.json fails; the compat-residue ratchet
+     (devkit/compat_residue.py) — no file may rise above its recorded
+     backward-compat marker count; and the wiring gate
+     (devkit/wiring_gate.py) — new public scripts/hooks symbols must reach
+     a production entrypoint or ride the audit allowlist.
   4. Test Effectiveness — a committed, FRESH mutation baseline exists
      (devkit/mutation-baseline.json, recorded by
      devkit/mutation_baseline.py --record, #663): schema valid, real
@@ -142,7 +147,7 @@ def _gate2_regression_safety(verbose: bool = True) -> bool:
 
 
 def _gate3_engineering_quality(verbose: bool = True) -> bool:
-    """`pytest --collect-only` must succeed, then the structure ratchet.
+    """`pytest --collect-only` must succeed, then the devkit ratchets.
 
     Cheapest signal for "all modules import cleanly". Import errors /
     syntax errors / missing modules all fail here before any test runs.
@@ -153,6 +158,11 @@ def _gate3_engineering_quality(verbose: bool = True) -> bool:
     devkit/structure-baseline.json fails. Riding this existing gate keeps
     the check on the surfaces that already run (dev pre-commit set and the
     release-check CI lane) — no new always-on mechanism.
+
+    The absent-things checks ride the same gate: compat residue
+    (devkit/compat_residue.py, shrink-only baseline) and wiring
+    reachability (devkit/wiring_gate.py, new public scripts/hooks symbols
+    must reach a production entrypoint or ride the audit allowlist).
     """
     cmd = [sys.executable, "-m", "pytest", "--collect-only", "-q"]
     if verbose:
@@ -163,12 +173,27 @@ def _gate3_engineering_quality(verbose: bool = True) -> bool:
         return False
     try:
         sys.path.insert(0, str(REPO_ROOT / "devkit"))
+        from compat_residue import check as _compat_check
         from structure_audit import check as _structure_check
+        from wiring_gate import check as _wiring_check
     except Exception as exc:
-        print(f"  [fail] structure_audit import error: {exc!r}",
+        print(f"  [fail] gate 3 devkit import error: {exc!r}",
               file=sys.stderr)
         return False
-    return bool(_structure_check(REPO_ROOT, verbose=verbose) == 0)
+    checks = (("compat residue", _compat_check),
+              ("wiring", _wiring_check),
+              ("structure", _structure_check))
+    ok = True
+    for name, fn in checks:
+        try:
+            rc = fn(REPO_ROOT, verbose=verbose)
+        except Exception as exc:
+            print(f"  [fail] {name} check raised: {exc!r}", file=sys.stderr)
+            rc = 1
+        if rc != 0:
+            print(f"  [fail] {name} check failed", file=sys.stderr)
+            ok = False
+    return ok
 
 
 def _gate4_test_effectiveness(verbose: bool = True,

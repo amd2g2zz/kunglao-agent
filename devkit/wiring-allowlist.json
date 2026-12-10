@@ -1,0 +1,5 @@
+{
+  "schema": "wiring-allowlist/1",
+  "policy": "runtime-dispatched exceptions only: every entry carries the symbol, a rationale, and the issue reference that sanctions the exemption",
+  "entries": []
+}

@@ -47,6 +47,11 @@ Exit codes: 0 = clean; 1 = REFUSE (invalid record); 2 = unverifiable
 (tool/env: missing file, non-JSON, origin/dev unresolvable — the check did
 NOT run, so nothing is vouched); 3 = STAGNANT (consistent record but a
 working row crossed the stated stale threshold).
+
+Decision disclosure (devkit/decision_disclosure.py): an accepted segment
+whose handoff is dated at or after the disclosure boundary must carry a
+"## Decisions beyond the spec" section naming each discretionary policy
+choice and its sanction. Older accepted segments are not re-checked.
 """
 from __future__ import annotations
 
@@ -402,6 +407,14 @@ def main(argv: list[str] | None = None) -> int:
 
     chain = record.get("chain") or Path(chain_json).stem
     findings, ancestry = validate(record, stale_hours=args.stale_hours)
+    try:
+        from decision_disclosure import check_record as _disclosure_check
+    except Exception as exc:  # noqa: BLE001 — an unrun check vouches for nothing
+        print(f"chain_acceptance: decision_disclosure import failed: "
+              f"{exc!r}", file=sys.stderr)
+        return RC_UNVERIFIABLE
+    for problem in _disclosure_check(record, chain_json.parent):
+        findings.append(Finding("REFUSE", f"{chain}: {problem}"))
     try:
         _run_ancestry_checks(record, findings, ancestry, args.repo)
     except UnverifiableError as exc:
