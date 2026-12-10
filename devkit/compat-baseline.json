@@ -96,6 +96,12 @@
       },
       "total": 3
     },
+    "scripts/env_check.py": {
+      "matches": {
+        "old_path_marker": 1
+      },
+      "total": 1
+    },
     "scripts/env_manifest.py": {
       "matches": {
         "backcompat": 2,
@@ -161,9 +167,9 @@
     },
     "scripts/mcp_probe.py": {
       "matches": {
-        "backcompat": 4
+        "backcompat": 1
       },
-      "total": 4
+      "total": 1
     },
     "scripts/mechanism_scheduler.py": {
       "matches": {

@@ -157,10 +157,10 @@ Callers under `tests/`, `scripts/e2e/`, `experiments/` and
 `scripts/mock_round_harness.py` do not count.
 
 - Base: staged diff when present (the pre-commit posture); otherwise
-  `$KUNGLAO_DIFF_BASE`, then `git merge-base origin/dev HEAD`.
-- **Degrade posture**: an unresolvable base prints a recorded `[warn]`
-  ("check did not run") and does not fail — never a silent pass. Set
-  `KUNGLAO_DIFF_BASE` or fetch `origin/dev` to run the check.
+  `--base REF`, then `git merge-base origin/dev HEAD`.
+- **Degrade posture**: an unresolvable base goes through the canonical
+  `warn()` ("check did not run") and does not fail — never a silent pass.
+  Pass `--base REF` or fetch `origin/dev` to run the check.
 - Runtime-dispatched symbols (action maps, registry tables) have no
   static caller. They ride `devkit/wiring-allowlist.json`; every entry
   needs `symbol`, a non-empty `rationale`, and an `issue` reference. A

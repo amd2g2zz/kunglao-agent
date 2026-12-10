@@ -12,11 +12,13 @@ do not count — a mechanism exercised only by harnesses is not wired.
 Diff base resolution (first match wins):
   * staged diff present (or ``--staged``): base = HEAD, current = index
     (the pre-commit posture);
-  * ``--base REF`` or ``$KUNGLAO_DIFF_BASE``;
+  * ``--base REF``;
   * ``git merge-base origin/dev HEAD``.
-When no base resolves the check is UNVERIFIABLE: a recorded ``[warn]`` is
-printed and the gate passes — never a silent pass (the warning names the
-reason and the remedy).
+When no base resolves the check is UNVERIFIABLE: the canonical ``warn()``
+records the skip and the gate passes — never a silent pass (the warning
+names the reason and the remedy). The base override is a CLI flag, not a
+runtime switch: the semantics are devkit-only and do not belong in the
+product switch registry.
 
 Production entrypoints (declared):
   * ``scripts/event_loop.py``, ``scripts/kunglao-init.py``,
@@ -48,6 +50,20 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+# Canonical warn (#459): devkit may import scripts/ (never the reverse), so
+# the degrade notice goes through the ONE warn implementation. A partial
+# deploy degrades to the fail-open stderr lifeline.
+_SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+try:
+    from kunglao_log import warn  # noqa: E402
+except Exception:  # noqa: BLE001 — partial-deploy lifeline
+    def warn(op: str, reason: str) -> None:
+        print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
+              file=sys.stderr)
+
 
 SCOPES = ("scripts", "hooks")
 EXPLICIT_ENTRYPOINTS = frozenset({
@@ -140,7 +156,7 @@ def resolve_diff(root: Path, base_ref: str | None = None,
         return DiffPlan("staged", "HEAD",
                         tuple(_parse_name_status(cached.stdout)), "")
 
-    ref = (base_ref or os.environ.get("KUNGLAO_DIFF_BASE", "")).strip()
+    ref = (base_ref or "").strip()
     if ref:
         probe = _git(root, "rev-parse", "--verify", "--quiet",
                      ref + "^{commit}")
@@ -452,9 +468,9 @@ def check(root: Path, base_ref: str | None = None,
           allowlist_path: str | None = None) -> int:
     plan = resolve_diff(root, base_ref=base_ref, staged=staged)
     if plan.mode == "unresolved":
-        print(f"  [warn] wiring gate: diff base unresolved "
-              f"({plan.reason}) — check did not run; set "
-              "KUNGLAO_DIFF_BASE or fetch origin/dev", file=sys.stderr)
+        warn("wiring_gate.diff_base",
+             f"diff base unresolved ({plan.reason}) — check did not run; "
+             "pass --base REF or fetch origin/dev")
         return 0
     notes: list[str] = []
     symbols, symbol_notes = collect_new_symbols(root, plan)
@@ -501,8 +517,7 @@ def _build_parser() -> argparse.ArgumentParser:
                               default=argparse.SUPPRESS)
     check_parser.add_argument("--base", default=None,
                               help="diff base commit-ish (default: staged "
-                                   "diff, $KUNGLAO_DIFF_BASE, then "
-                                   "merge-base origin/dev HEAD)")
+                                   "diff, then merge-base origin/dev HEAD)")
     check_parser.add_argument("--staged", action="store_true",
                               default=None,
                               help="force the staged-diff base")

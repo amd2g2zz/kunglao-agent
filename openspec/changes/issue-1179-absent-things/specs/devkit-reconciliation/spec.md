@@ -31,10 +31,9 @@ issue reference.
 
 #### Scenario: The diff base cannot be resolved
 
-- **WHEN** no staged diff exists, `$KUNGLAO_DIFF_BASE` is unset, and
-  `origin/dev` does not resolve
-- **THEN** the gate emits a recorded warning that the check did not run
-  and does not fail silently
+- **WHEN** no staged diff exists and `origin/dev` does not resolve
+- **THEN** the gate records a canonical warning that the check did not
+  run and does not fail silently
 
 ### Requirement: Backward-compat residue SHALL be shrink-only
 

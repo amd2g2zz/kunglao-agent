@@ -22,9 +22,9 @@
 ## 2. GREEN — wiring
 
 - [x] 2.1 `devkit/wiring_gate.py`: diff-base resolution (staged /
-      `$KUNGLAO_DIFF_BASE` / merge-base), new-public-symbol extraction,
+      `--base` / merge-base), new-public-symbol extraction,
       duplicate-aware caller graph, entrypoint set, allowlist loader,
-      recorded-WARN degrade.
+      canonical-warn degrade.
 - [x] 2.2 `devkit/wiring-allowlist.json`: schema + empty entry list.
 
 ## 3. GREEN — compat residue

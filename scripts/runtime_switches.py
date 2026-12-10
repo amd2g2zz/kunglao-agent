@@ -223,6 +223,10 @@ _ENTRIES: tuple[tuple, ...] = (
      "os.pathsep-separated tool enumeration roots"),
     ("GHIDRA_HOME", "str", "", "ops", "operator",
      "scripts/pkg_detect.py", "Ghidra installation root"),
+    ("IDA_HOME", "str", "", "ops", "operator",
+     "scripts/env_check.py",
+     "local IDA root (bundle-aware: a .app root, its Contents/MacOS dir, "
+     "or a bin dir)"),
     ("TEMP", "str", "", "ops", "operator",
      "scripts/loop_state.py", "host temp root for task-output scans"),
     ("PATH", "str", "", "ops", "operator",

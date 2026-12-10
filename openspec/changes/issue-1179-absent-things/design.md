@@ -20,13 +20,15 @@ Three independent checkers with one shared posture:
 1. a non-empty staged diff, or `--staged`: base = `HEAD`, current = index.
    This is the pre-commit posture and reads the index rather than the
    working tree, so a partially staged file cannot hide a new symbol;
-2. `--base REF` or `$KUNGLAO_DIFF_BASE`;
+2. `--base REF`;
 3. `git merge-base origin/dev HEAD`.
 
-An unresolvable base emits a recorded `[warn]` naming the reason and the
-remedy, and passes. Rationale: a shallow CI clone without `origin/dev`
+An unresolvable base calls the canonical `warn()` naming the reason and
+the remedy, and passes. Rationale: a shallow CI clone without `origin/dev`
 must not become a red build for an environmental reason, but the skip is
-never silent — the warning is the receipt.
+never silent — the warning is the receipt. The base override is a CLI
+flag (`--base`), not a runtime switch: the semantics are devkit-only and
+do not belong in the product switch registry.
 
 **New symbol** means a public top-level `def` / `async def` / `class` in
 the current version of a changed `scripts/**.py` or `hooks/**.py` file
@@ -120,7 +122,7 @@ a `handoff` field relative to the chain directory.
 
 | check | precondition unresolved | posture |
 |---|---|---|
-| wiring | diff base unresolvable | recorded `[warn]`, gate passes |
+| wiring | diff base unresolvable | canonical `warn()`, gate passes |
 | wiring | allowlist malformed | gate fails |
 | compat | baseline missing/malformed, vocabulary drift | gate fails with the re-record command |
 | disclosure | handoff inaccessible | acceptance REFUSEs |

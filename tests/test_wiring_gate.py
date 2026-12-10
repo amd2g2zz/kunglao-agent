@@ -19,7 +19,6 @@ Fixtures pin the shapes the issue names plus the degrade posture:
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -72,12 +71,10 @@ def _commit_base(root: Path) -> None:
 
 
 def _run(root: Path, *args: str) -> subprocess.CompletedProcess:
-    env = dict(os.environ)
-    env.pop("KUNGLAO_DIFF_BASE", None)
     return subprocess.run(
         [sys.executable, str(GATE), "check", "--root", str(root), *args],
         capture_output=True, text=True, timeout=120, cwd=str(root),
-        errors="replace", env=env)
+        errors="replace")
 
 
 def _out(r: subprocess.CompletedProcess) -> str:
@@ -241,7 +238,7 @@ def test_unresolvable_base_is_a_recorded_warn(tmp_path: Path) -> None:
     r = _run(root)
     assert r.returncode == 0, _out(r)
     text = _out(r)
-    assert "[warn]" in text
+    assert "WARN" in text
     assert "did not run" in text
 
 

@@ -512,8 +512,8 @@ schemas:
 id: F<NNN>-<slug>                        # e.g. F001-first-finding — the lint refuses `F-001`
 title: "<one-line claim>"
 type: fact
-status: VERIFIED-BY-W<n>-<method>     # NEVER 'PROVEN' — that's the verifier's call
-confidence: medium                      # low/medium/high on YOUR evidence strength
+status: VERIFIED
+confidence: high
 created: YYYY-MM-DD
 last_reviewed: YYYY-MM-DD
 sample_refs:
@@ -529,7 +529,7 @@ provenance:                             # lint-required — {role, path} dicts; 
   - {role: recompute_script, path: tools/<category>/<tool>.py}
 boundary_type: observation | confirmed | capability_not_executed | pure_negative | numeric | contradiction | source_derived | link_not_closed | coordinate   # use ONE of these 9
 unit: "<counting basis for any number in claim — REQUIRED when boundary_type=numeric, else omit>"
-source: static_re | dynamic_re | mixed
+source: static-decompile | dynamic-trace
 verified_by: "W-<n> (<date>) <method>; pending independent verifier"
 reproduce: |
   <bash/python commands that re-derive the evidence>
@@ -540,6 +540,8 @@ actual: |
 self_caveat: "unverified — needs independent verifier pass"
 ---
 ```
+
+**Two-layer fact-status contract.** Maker writes `VERIFIED` (direct high-confidence) or `INFERRED` (medium), else `NEGATIVE`/`REFUTED`/`OPEN`/`DEFERRED`; `PROVEN` + `confidence_band: PROVEN-FULL` is the verifier-side post-verification shape on the claim-linked fact. Provenance: `provenance`/`creator`/`verified`; `verify_status` separate, never inherited. See `references/schemas/state-mapping.md`.
 
 **Runtime-state facts** — a fact whose `source` is a runtime-observation
 value (`dynamic_re`, `mixed`, `dynamic-trace`, `frida-capture`,
