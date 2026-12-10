@@ -81,3 +81,14 @@ def test_value_table_is_the_offline_report(tmp_path) -> None:
     assert cell["state_signature"] == SIG
     assert cell["action_kind"] == "dispatch"
     assert cell["n"] == 1
+
+
+def test_sample_value_matches_the_bare_betavariate_draw(tmp_path) -> None:
+    """The sampling face is the bare Beta draw with the caller's rng:
+    the planner's seam delegates here, so the identity is pinned."""
+    ws = _ws(tmp_path)
+    assert l1_cells.record_observation(ws, SIG, "dispatch", 1.0)["appended"]
+    fold = l1_cells.fold(l1_cells.default_store(ws))
+    alpha, beta = l1_cells.cell_posterior(fold, SIG, "dispatch")
+    assert l1_cells.sample_value(fold, SIG, "dispatch", random.Random(7)) == \
+        random.Random(7).betavariate(alpha, beta)

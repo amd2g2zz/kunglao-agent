@@ -421,7 +421,7 @@ def plan(ws, candidates, *, store=None, rng: random.Random | None = None,
     for c in sorted(cands, key=lambda c: c.key):
         child = random.Random(f"l1plan/{base}/{c.key}")
         alpha, beta = lv.cell_posterior(fold_view, sig, c.action_kind)
-        theta = child.betavariate(alpha, beta)
+        theta = lv.sample_value(fold_view, sig, c.action_kind, child)
         if c.action_kind == "park":
             value = 0.0            # the do-nothing baseline, by ruling
         elif c.value_hint is not None:

@@ -442,3 +442,21 @@ def test_knowledge_query_reads_the_cross_task_store(tmp_path, monkeypatch):
     assert out2["appended"] is True
     assert lp.knowledge_query(ws, "C-734")["solved"] is False, (
         "the ws's own store rows are never read (leave-one-out)")
+
+
+def test_planner_theta_is_the_l1_cells_sample_draw(tmp_path):
+    """The plan's theta is the l1_cells sampling face's own draw: same
+    (state, action) cell and the same documented child seed — the
+    successor seam, not a parallel betavariate copy (drift pin)."""
+    ws = _ws(tmp_path, [{"id": "C-733", "status": "OPEN"}])
+    sig = _sig(ws)
+    lv.record_observation(ws, sig, "dispatch", 1.0, claim="C-733")
+    store = lv.default_store(ws)
+    fold = lv.fold(store, gamma=1.0)
+    out = lp.plan(ws, [lp.candidate("dispatch", "C-733", cost=1.0)],
+                  store=store, rng=random.Random(0),
+                  state_signature=sig, gamma=1.0, fold_view=fold)
+    base = random.Random(0).getrandbits(64)
+    child = random.Random(f"l1plan/{base}/dispatch/C-733")
+    expected = lv.sample_value(fold, sig, "dispatch", child)
+    assert out["chosen"]["theta"] == pytest.approx(round(expected, 6))
