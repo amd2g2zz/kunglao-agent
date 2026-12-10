@@ -141,3 +141,139 @@ Three in-prompt markers are consumed by `hooks/dispatch_gate.py`, all through th
 - `scripts/priority_ratio.py` — capability-card pure criteria + strategy novelty consumption (#496)
 - `openspec/changes/issue-452-dispatch-protocol/` — full spec/design
 - `openspec/changes/issue-496-decision-teeth/` — decision-teeth spec/design
+
+## Runtime contract (moved from the main skill)
+
+The main skill states these as terse rules; this section carries the full
+operational detail for the dispatch runtime.
+
+### Coordinates-first dispatch (version-scoped)
+
+Before writing a dispatch, resolve each task target to exact coordinates:
+`node .gitnexus/run.cjs context <symbol>` (filePath + startLine/endLine) for
+code, `rg -n` for non-code. Carry them in the envelope as `read_targets`
+plus the `read_fallback` the worker applies when a range has drifted
+(`symbol-first` / `heading-first`, or `exact-or-gap` which ends in a recorded
+GAP, never a tree search). When the coordinates read fine but the content
+does not address the question/scenario, that is a RELEVANCE failure: the
+worker decides per `relevance_fallback` (default `semantic-decide`) — revise
+the plan, request a corrected target, or record the GAP with reasoning.
+`read_targets: none (reasoning: ...)` is the explicit opt-out. Enforcement is
+version-scoped: v1 stays advisory (`pre_check` logs `read_targets_advisory`,
+never rejects), while v2 envelopes (the action tuple: `action_type` /
+`context_recipe` / `verification_mode` / `control`) REQUIRE the block —
+missing/malformed REJECTs as `REJECT readtargets` and logs
+`read_targets_gate`. The worker reads these coordinates FIRST, before the
+recall cards.
+
+### Fire-and-continue
+
+Launch the worker as a BACKGROUND task and return to the tick loop
+immediately — NEVER wait inline on a worker's completion. A foreground Task
+call blocks the whole orchestrator: parallelism collapses to 1, the tick
+loop never fires, smart pings are never sent, and stuck workers sit
+undetected. The per-turn flow: convergence check → dispatch top claims
+(background, ≤3) → immediately re-enter MONITOR (enumerate ALL workers,
+TaskOutput non-blocking, ping silent ones, TaskStop delivered ones).
+Completion is discovered ON A LATER TICK via the worker-status flip +
+TaskOutput — then classify, update `claim-register.yaml`, re-run
+`priority_ratio.py`, dispatch the new top. `hooks/worker_budget_gates.py`
+counts active workers from `runs/worker-status-*.md` (`scan_active_workers`),
+so a dispatched-but-unwritten worker is invisible to the ≤3 gate — which is
+why the worker-side rule (status file FIRST, before any tool use) is
+mandatory, and why the orchestrator must not fire 4 launches in one turn
+assuming the gate will catch it.
+
+### Slots
+
+Slots are a chosen dispatch parameter, never an auto-fill: how many workers
+run concurrently is an EXPLICIT orchestrator decision made per dispatch
+round, range 1..5 (min 1, max 5; 0 and 6 refuse), NOT defaulted and NOT "as
+many as the free slots allow". A conscious choice of 1 is a legal, often
+correct round — serial execution when the next dispatch's shape depends on
+the previous result. The chosen slot count is recorded at the decision row
+for audit. The rl-v2 parameter contract (`scripts/rlvr/action_params.py`,
+the fail-closed spec card) is the enforcement face the loop reads. The
+standing harness gates (≤3 in-flight, worker_budget) still bind on top of the
+chosen count.
+
+### Plan-to-execute
+
+The FIRST dispatch of a claim needs NO pre-existing plan (never ghostwrite
+one); planning is the worker's first act of execution (`runs/plan-C<NN>.md`,
+citing `dispatch-anchor: <dispatch_ts>`). Any re-dispatch beyond the planning
+round requires the plan reference; the plan-author provenance check REJECTS
+an uncited pre-dispatch plan. Plans carry the state machine + `revision: N`;
+re-planning appends a `## revision-N` segment. When `plan_reviser.py --check`
+exits 3 (`suggest_revision`), you MUST produce a revision via `--apply` —
+"no change" still records a no-change revision. The dispatch prompt must
+carry `facts-snapshot:` or the dispatch is REJECTED; deviating from the
+top-ranked claim requires `reasoning:` in the prompt.
+
+### Shelf-miss and online distillation
+
+When a worker's status carries a `shelf-miss: <token>` marker (or
+`runs/distill-trigger.json` exists — the SubagentStop closure stamps it after
+scanning), the tool shelf has no viable candidate for that capability. Handle
+it as a bounded, budget-governed act:
+
+1. **Check the budget**: `runs/distill-budget.json` — per-run caps are hard;
+   the engine CLI is the single spender. No budget → no distillation.
+2. **Dispatch ONE distillation act**: a `kunglao-distill` agent act with the
+   reserved claim id `distill-<attempt-n>` (never in the claim register).
+   Formulation-first retrieval: the dispatch prompt CARRIES the stamped
+   problem formulation + per-facet coverage matrix from
+   `runs/distill-trigger.json` — the facets are the retrieval queries;
+   retrieve PER FACET; hit cards are validated starting points; corpus-lack
+   facets are the web-face priorities. Instruct: retrieval from the local
+   re-library FIRST, then the web face (URL + access date recorded; never
+   directly proven); METHODS extraction over case specifics; case expansion
+   capped at depth 1 / breadth 3.
+3. **Stage**: the act stages its report + candidates under
+   `runs/distill-candidates/<attempt>/`.
+4. **Land**: run the engine's landing face —
+   `uv run --project $REPO python $REPO/scripts/online_distill.py <ws> --land runs/distill-candidates/<attempt>`.
+   The ENGINE validates the report, runs every candidate against the anchored
+   sample bytes, and lands satisfied candidates into `<ws>/tools-local/`
+   (usable immediately in-run). The global shelf is NEVER written at runtime
+   — promotion is a post-run wave through the standing distill quality gate.
+
+Workers land their `shelf-miss` marker the moment full-shelf selection fails;
+distillation frequency is budget-governed, never prohibited.
+
+### Tool-first
+
+The toolfirst gate is ADVISORY (REJECT demoted) — a keyword hit without a
+marker only logs a `toolfirst_advisory` ledger row and proceeds, it never
+rejects. The citation contract stands: a dispatch whose task matches a
+registered `tools/_INDEX.yaml` capability carries `tool-catalog: <tool-name>`
+(or `tool-catalog: none (reasoning: ...)`). T1_DIRECT: if a registered tool
+directly covers the task, execute it first before any decomposition.
+
+### Rotation, Ghidra, playbook topology
+
+When `rotation_induction` fired, a re-hook-and-retry dispatch is REJECTED —
+the prompt carries `rotation-experiment: rotation-characterization` per
+`references/re-library/dynamic/rotation-characterization.md`.
+
+Ghidra jobs: single sweeps via `ghidra-recon`/`ghidra-decompile-functions`;
+long runs async via `ghidra_job` (keep ticking); two-sample diffing via
+`ghidra_diff`.
+
+Every analysis chain runs through `kunglao-worker`; the chain's method family
+(from the recorded chain decision) selects its playbook in
+`references/methods/_INDEX.md`, and the worker's plan names it.
+`route_capability.py` still suggests a tool chain but emits no worker
+recommendation — there is no specialist roster and no agenttype gate. A
+different approach mid-chain is a NEW chain, never a fork.
+
+### Init-worker path
+
+If the workspace lacks init completion, dispatch `kunglao-init-worker`
+(type-aware init; target alignment exits 8 with a pending list the worker
+resolves via AskUserQuestion + `--resolve`). Init runs `toolchain.py` BEFORE
+scaffold and REFUSES on HARD FAIL (exit 4; retry idempotent) — remediation
+follows ownership tiers (AGENT-DO the worker attempts with
+`KUNGLAO_AGENT_DO=1`; HUMAN-ONLY relayed as blockers; LANE-CONDITIONAL
+follows the declared lane). No analysis dispatch on an incomplete workspace;
+T2/T3 dispatches carry a static-gap list.
