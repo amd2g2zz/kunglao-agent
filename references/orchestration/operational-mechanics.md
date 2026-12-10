@@ -372,3 +372,55 @@ independent verifier blind-checks it against the sample's own artifacts. A
 worker that reports "I can't" without lookup evidence = failure (W-27).
 Workers MUST mark uncertain evidence `confidence: low` + `unverified-part` —
 silent conclusions are forbidden (anti analysis-error).
+
+## Rollout deadline timer (one-shot wake)
+
+The rollout this timer guards is one chain. Every dispatch commit arms a
+ONE-SHOT deadline (`runs/rollout-timer-wake.json` carries one wake contract
+per armed rollout). MUSTs:
+
+- after each dispatch, read YOUR rollout's entry and `CronCreate` its `cron`
+  exactly once (never a `*/5` loop);
+- a worker finishing early → `CronDelete` that job (the round-closure hook
+  cancels the timer and learns the outcome);
+- the deadline wake runs
+  `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/rollout_timer_wake.py <WORKSPACE> --wake <rollout_id>`
+  and then performs the graceful wrap-up ONLY — persist evidence → settle →
+  cancel → learn → arm next. It must NOT start, dispatch, resume, or expand
+  any claim.
+
+## Over-envelope worker — settle (kill) then reconcile
+
+The tier-envelope gate (`hooks/worker_budget_gates.py`,
+`check_tier_envelope`) audits every ACTIVE worker against its own recorded
+tier's caps (wall since `dispatched_at` / tool calls / USD spend). An
+over-envelope worker REJECTS the next dispatch with `TIER ENVELOPE TIMEOUT`.
+The gate has already landed the worker's ONE `envelope_timeout` terminal row
+(actual spend/calls — cost honesty) and evaluated the sizing discipline (a
+zero-output TIMEOUT is a granularity fault; repeated faults surface the
+forced-split marker).
+
+Settlement procedure:
+
+1. `TaskStop` the over-envelope worker (killing the process IS the stop).
+2. Rebuild the worker list from ground truth:
+   `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/hook_activation.py <WORKSPACE> --reconcile`
+   — rebuilds `[active_workers]` from the worker status files
+   (`scripts/reconcile_workers.py`), removing the zombie entry.
+3. Re-dispatch. The `envelope_timeout` row feeds the P2 triage:
+   `scripts/rlvr/timeout_triage.py` classifies the timeout into exactly one
+   of `granularity_fault` (sizing record), `envelope_too_tight` (pricing
+   update only), or `method_fail` (the only verdict that feeds method memory
+   a negative).
+
+Repeated zero-output TIMEOUTs flip the forced-split marker
+(`runs/.granularity-faults.json`); decompose the oversized claim at plan
+review via `claim_granularity --split` before re-dispatching.
+
+## Manual fallback (no script)
+
+When the convergence check script is unavailable: scan
+`claim-register.yaml` for OPEN/PARTIALLY-VERIFIED, confirm
+`active_workers < 3`, scan `facts/_INDEX.md` for PARTIAL facts. DISPATCH and
+DISPATCH_VERIFIER act before the turn ends — background launches, never
+awaited inline.

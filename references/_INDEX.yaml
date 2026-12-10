@@ -3,7 +3,7 @@ purpose: Machine-readable index of references/ for the recall engine. files[] pi
   sha256 per file; symptom_map routes worker failure symptoms (F-row ids) to reference
   files. Generated from the F-row tables in references/failure-modes-{lifecycle,monitoring,state}.md.
 files:
-  references/_INDEX.md: 32c4ff0fb56677a9cfcdbfb639394675c7d5f46677468b8f412a4a82986203f2
+  references/_INDEX.md: b5dd9edb534fa860b83941cbdec087ffaab5df85c7858b3f891f18df9888200f
   references/_index-android.md: 4bf60c34cdb8d0302f6bd16efb45bb22e7b29138a9c49acef34d473b01714af1
   references/_index-anti-analysis.md: 939aec08b408d6af4469847604ebe595ba59269ca2645b6551d358881247fccd
   references/_index-dynamic.md: f116cbab64c9017fc86b61980b0c7928684db7322acc84bccb2a8948f08cabab
@@ -18,7 +18,7 @@ files:
   references/contracts/agent-three-state-charter.md: 8719241ce2e1479d770b317598cad3acfd453899dda4b02015851a7acea2cfce
   references/contracts/cli-script-checklist.md: 5119b9be3a005d8a55a73df276eacf3298dfbbea121fe72867fe663a475fc5a5
   references/contracts/cold-start-contract.md: 2bb0ec204731b9402286a765c11a555a162f6a749e771e17fcadd68035543e62
-  references/contracts/convergence-loop.md: 1a59bb26f27c363abf787c6b5eaf5a57fc7036ac9f2b6f267fe41690703151de
+  references/contracts/convergence-loop.md: 0460032239dfa7d9b5bcbef1a900e9745419440821575f8a975270b7cb0e95bd
   references/contracts/distill-pipeline.md: 2964b9f9f3d5099441d0b296271f82b941083d00d4e4c284fdddc36be4a460eb
   references/contracts/downstream-contract.md: 6b753a2089cfa7420188bbc907424e5db1de5f6bf7012386124524c7d40e2f9b
   references/contracts/error-response-taxonomy.md: 270915c4936b2dad956f0a875cd69fe52ca6710a51d88859018e1f9b9363210c
@@ -43,7 +43,8 @@ files:
   references/methods/pefile-signature.md: 97911bb5efb52aa5cdfec2d68c6233f8643d3b8d1cf28e50fd89b645b467bab0
   references/methods/web-re-worker.md: 682cdeccea693dadc3affa1361495f960643d17f39d796b1f479208906c07613
   references/orchestration/anomaly-baseline.md: a0f5d4177803568f70e4693fcd32787e03e29e4a19a88ab15fb09b5036b84f89
-  references/orchestration/dispatch-protocol.md: 7deee2d4a0bb1fd3fce8f81e2f9f98f8b53ac9f958da01107b555dd14f6ac00c
+  references/orchestration/delivery-closeout.md: 6deca2eb2ea53e2ce6f561b5af374ff31f393d820421d49642e53c587b7b46cd
+  references/orchestration/dispatch-protocol.md: d57d933cbc3a4928b3caf09cd6e12894d4993af1805f5692b7dcdbd7105cb9ca
   references/orchestration/dynamic-re-tool-priority.md: fa830c01acc31d4822a37ebedd647e222638e25ff254c9b73d77edc3bceb440d
   references/orchestration/failure-modes/case-book.md: 98a1ac931f4b9823e93c6ec29de68d405d29606bc7042a771055d0cfbc0de9ae
   references/orchestration/failure-modes/failure-modes-lifecycle.md: c20d9bdde9adeecfd5eaa2e33040e89a5c66d22b091b38a0d626158b3a959f26
@@ -52,7 +53,9 @@ files:
   references/orchestration/failure-modes/failure-modes.md: 9e7436cb6e610057ec758037672f2f813244de80620a7cff539672de896b6eab
   references/orchestration/malware-phase-routing.md: d2ca5a7f18c604e34c4136d6c30c7734ea9e7822ff5abab352d8b4f9715e525c
   references/orchestration/method-constraints.md: 9482e8bbf9a1a1e8ef245866d668d16b64dfde1c95bbd2dcf44d31381965c8f0
-  references/orchestration/operational-mechanics.md: 75b2e3f8e3e69b791beb116c796c030b92ba391e8d240df12ff21b6e644983d8
+  references/orchestration/operational-mechanics.md: 4097fbcd9216d175e2c970bf388d377c27a21275081d18b64aaa651c8c165af7
+  references/orchestration/rl-learning-system.md: 57d77a8ba03862bda88c8a3f540d631d95072a7c36d99c2b1b93951a3dde6ea0
+  references/orchestration/skill-lifecycle.md: 44551fe30c982329f94abb0434aa5a9d74dba7e8b5a67f2421300cd6db506053
   references/orchestration/tool-inventory.md: 0fefef7fe4a9ac16821a9ab6f78059c437401c6499a5bf6d132654068a529fb6
   references/orchestration/verify-static-vs-dynamic.md: d0d09cc4a86ba86db1ee59d28858f1a150c22676da0a3d5f1d4a8d4ccc707878
   references/re-library/android/case-distilled/_GAP-REPORT-D1.md: eb60a9708ac9f51c9e85088c68a4e2ad148540a253ead91457debf2fdd2b8444

@@ -174,3 +174,9 @@ Why questions, not a taxonomy: the user explicitly rejected a fixed failure-type
 checklist ("the above was just examples — these are not the only problems"). A menu of 5 failure modes
 becomes a checklist the agent picks from without thinking. The 3 questions
 force reasoning; the gate enforces that the reasoning happens before the next action.
+
+## Fallback (no formal workflow)
+
+With no `worker_budget.py` / `claim_deps.yaml`, the contract reduces to the
+3 jobs + hard prohibitions + §1a-§1d. With no `task_spec.yaml`, ask the user
+ONCE for primary questions — do not invent.
