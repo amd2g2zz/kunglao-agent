@@ -1,0 +1,11 @@
+{
+  "schema": "gc-baseline/1",
+  "legs": {
+    "code": 215,
+    "doc": 756,
+    "spec": 0,
+    "test": 0,
+    "worktree": 1
+  },
+  "note": "Shrink-only: a leg's candidate count may not exceed its recorded value. Re-record only with --write."
+}

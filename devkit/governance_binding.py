@@ -4,7 +4,7 @@
 
 Machine-binds the governance WORDING of the repo to its code (the #819
 closeout-audit generalization: "the repo asserts A, the code does B").
-Three sub-checks:
+Four sub-checks:
 
   (a) deprecated live callers — delegates to scripts/retirement_gate.py
       (the #861 mechanism: RETIRED regex copies + DEPRECATED=True modules
@@ -24,6 +24,12 @@ Three sub-checks:
       deprecated registry is derived mechanically (scripts/*.py carrying
       `DEPRECATED = True`); references in eval string fields are
       violations unless allow-listed in devkit/governance-exceptions.json.
+  (d) instruction-surface retirement — delegates to
+      devkit/instruction_refs.py: a backticked scripts/hooks *.py path
+      that does not resolve, a DEPRECATED module name, or a tombstoned
+      skill name in skills/, agents/ or references/ is a violation.
+      Explicit absence wording on the line ("never shipped", "removed
+      in", "retired") states intent and is not a finding.
 
 Fail-closed: a missing SKILL.md / evals file / zero envelope samples is a
 violation, not a pass. Stdlib-only (devkit convention).
@@ -86,6 +92,13 @@ def _hooks_lib(root: Path):
     # lib_kunglao self-bootstraps its _path_hygiene dependency when loaded
     # by path (see hooks/lib_kunglao.py import fallback).
     return _load_module("lib_kunglao_govbind", root / "hooks" / "lib_kunglao.py")
+
+
+def _instruction_refs():
+    """The sibling scanner, loaded from THIS devkit (it scans any root)."""
+    return _load_module("instruction_refs_govbind",
+                        Path(__file__).resolve().with_name(
+                            "instruction_refs.py"))
 
 
 def _baseline_entries(root: Path) -> list:
@@ -269,10 +282,30 @@ def check_evals(root: Path, verbose: bool = True) -> list:
     return violations
 
 
+# ---------- (d) instruction-surface retirement ----------
+
+def check_instruction_refs(root: Path, verbose: bool = True) -> list:
+    """Return violation strings for sub-check (d)."""
+    try:
+        result = _instruction_refs().scan(root)
+    except (OSError, ValueError) as exc:
+        return [f"(d) instruction scan could not run: {exc}"]
+    violations = []
+    for detail in result["details"]:
+        violations.append(
+            f"(d) {detail['kind']} in {detail['file']}:{detail['line']}: "
+            f"{detail['token']} ({detail['reason']})")
+    if verbose and not violations:
+        print(f"  [ok] (d) instruction surfaces resolve "
+              f"({result['scanned_files']} file(s) scanned)")
+    return violations
+
+
 CHECKS = {
     "callers": check_callers,
     "skill": check_skill_teaching,
     "evals": check_evals,
+    "instructions": check_instruction_refs,
 }
 
 

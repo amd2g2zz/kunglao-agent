@@ -32,7 +32,7 @@ admits an in-scope workspace skill it calls
 (skill, claim, workspace, dispatch/session linkage where known). The claim
 comes from the workspace's live chain context: the open chain first, then
 the live pending chain decision, then the unsettled dispatch-launch stash;
-an absent or ambiguous context records nothing. Recording is fail-open: a
+an absent or ambiguous context yields no usage row. Recording is fail-open: a
 fault is one canonical WARN and never changes the gate's verdict.
 
 ## Promotion

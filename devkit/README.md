@@ -26,8 +26,10 @@ devkit/
 ├── structure_audit.py       ← 结构审计(Issue 1093 — 文件/函数超限 + AST 重复组;报告级,棘轮骑 Gate 3)
 ├── structure-baseline.json  ← 结构审计基线(既有违规;只对新债失败,收缩后重录)
 ├── structure-exclusions.yaml ← 公理钉住的重复组排除表(整组 + 非空理由;不参与基线)
-├── gc/                       ← 产物生命周期回收器(dev-only;七个 leg + harvest 伞 + _common.py + config.yaml,报告级默认)
+├── gc/                       ← 产物生命周期回收器(dev-only;七个 leg + harvest 伞 + ratchet 计数闸 + _common.py + config.yaml,报告级默认)
 │   ├── config.yaml           ← 见证集与阈值(liveness_surfaces=派遣面,declaration_surfaces=登记面,dead_seeds=拆除裁定种子,reconcile/semantic=对账与语义扫描面)
+│   ├── ratchet.py            ← 逐 leg 候选计数闸(CI 触发;devkit/gc/baseline.json 只缩不增,--write 是唯一重录路径)
+│   ├── baseline.json         ← 七 leg 候选计数基线(缩容后由 ratchet.py --write 重录)
 │   ├── code_gc.py            ← 代码腐化扫描(模块级活性 + 符号级保活 + dead_seeds 种子面,ruff/GitNexus 作第三观察者;GitNexus 索引新鲜度门=非 fresh 只降级标注、不清活性)
 │   ├── spec_gc.py            ← openspec 变更生命周期(Rule 4=landed 未归档判定;issue CLOSED 未归档变更=lifecycle 候选,报告级、不搬目录)
 │   ├── test_gc.py            ← 测试生命周期(隔离区 + 过期回收)
@@ -231,6 +233,7 @@ uv run python devkit/quality_gates.py --quiet
 
 # gc  legs(报告级,只出候选,不改仓库;伞入口一条命令聚合七 leg)
 uv run python devkit/gc/harvest.py --out runs/gc-harvest.json
+uv run python devkit/gc/ratchet.py check
 uv run python devkit/gc/code_gc.py scan
 uv run python devkit/gc/spec_gc.py scan
 uv run python devkit/gc/doc_gc.py
