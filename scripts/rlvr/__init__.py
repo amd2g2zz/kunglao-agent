@@ -88,6 +88,7 @@ from . import settlement_wire
 from . import signal_arrival
 from . import signal_guard
 from . import skill_store
+from . import skill_usage
 from . import source_reliability
 from . import state
 from . import step_credit
@@ -180,6 +181,7 @@ __all__ = [
     "rollout_timer_host",
     "signal_guard",
     "skill_store",
+    "skill_usage",
     "route_ledger",
     "scalar",
     "settlement_wire",

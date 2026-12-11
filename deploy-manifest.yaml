@@ -135,7 +135,7 @@ files:
   - src: agents/kunglao-worker.md
     dest: .claude/agents/kunglao-worker.md
     kind: agent
-    sha256: 21a87e7b408fb30dad8cfaed9300dcef556b5aa121aa5ddced616a2bb88d04f1
+    sha256: 07d816e39974027dcfc08355897ec649a0761c541e1812dfa7b83621fc9a45f0
   - src: agents/verdict-scorer.md
     dest: .claude/agents/verdict-scorer.md
     kind: agent
@@ -1355,7 +1355,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: b83abdf37537917d7ac1f638d84d98ae644e2709d7e9dbb9e386600224b17cd4
+    sha256: f4020cb318e6a27fd0ba04a178a1c10a6879922cab6ba6674ba1d32b3b0df46f
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold
