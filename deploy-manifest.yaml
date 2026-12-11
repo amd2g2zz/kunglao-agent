@@ -1763,11 +1763,11 @@ files:
   - src: references/_INDEX.md
     dest: .claude/references/_INDEX.md
     kind: asset
-    sha256: c9e12d855e51557cd0aa7d09d9388c107f8d8aa019e77e312a4c809f1fda9c89
+    sha256: ed7e969d6e2493586e5ab6175877c78ff4958bc6dcce63581e42eb5b26844f0a
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: 061fb85f634d8e1daa764b1e570fa79082448659bf58070b0edf28fc427672d2
+    sha256: d5ae322af4ddf8bff3d18e8c72ea001a557ff968193ce4a0bac6fc19cba29894
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
@@ -1979,11 +1979,11 @@ files:
   - src: references/orchestration/skill-lifecycle.md
     dest: .claude/references/orchestration/skill-lifecycle.md
     kind: asset
-    sha256: 1eac05b062c80c6eb630f0ffe5086d7561afa28c346c46f58279001f65534828
+    sha256: f84dcbd56715f4f1e1f066150f334cc37031791dcb34d5aadb89647ba63ec307
   - src: references/orchestration/tool-inventory.md
     dest: .claude/references/orchestration/tool-inventory.md
     kind: asset
-    sha256: 0fefef7fe4a9ac16821a9ab6f78059c437401c6499a5bf6d132654068a529fb6
+    sha256: f7f8ea6cb2c937ad2c1adccab9bb06a2e15e9618ad55b2f6d47309b356584788
   - src: references/orchestration/verify-static-vs-dynamic.md
     dest: .claude/references/orchestration/verify-static-vs-dynamic.md
     kind: asset
@@ -2715,7 +2715,7 @@ files:
   - src: skills/resume/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/resume/SKILL.md
     kind: asset
-    sha256: 31b441109eb3ff2f98594ddbbe27c55b0319ba02f48c9bdbc7a29f72de2d91e9
+    sha256: b87e7402b648602703f48226bf9c5548e9be9d666b013f0cd6fe2adfafd47a12
   - src: skills/subcommands.yaml
     dest: .claude/skills/kunglao-agent/skills/subcommands.yaml
     kind: asset

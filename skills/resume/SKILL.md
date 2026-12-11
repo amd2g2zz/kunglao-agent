@@ -80,7 +80,8 @@ Two faces, one contract:
      `task_spec.primary_questions` first.
   When the command cannot execute the step itself it hands off explicitly
   to `/kunglao-agent analysis <workspace>` — it never silently stops.
-- The kicker split stands: `scripts/external_kicker.py` recovers the
+- The dead-session split stands: the event-loop listener
+  (`scripts/event_loop.py` — `loop_stalled` / `self_check`) recovers the
   DYING session and writes; resume diagnoses the CRASHED workspace, and
   only the command acts on it.
 
