@@ -38,7 +38,6 @@ files:
   scripts/anomaly_detector.py: 8
   scripts/apkid_scanner.py: 7
   scripts/approach_demotion.py: 3
-  scripts/arm_oracle_cases.py: 2
   scripts/arms_policy.py: 7
   scripts/ask_for_direction_gate.py: 57
   scripts/backtrack_gate.py: 6

@@ -18,8 +18,6 @@ files:
     r1: 5
   scripts/apkid_scanner.py:
     r1: 4
-  scripts/arm_oracle_cases.py:
-    r1: 1
   scripts/arms_policy.py:
     r1: 1
   scripts/ask_for_direction_gate.py:
