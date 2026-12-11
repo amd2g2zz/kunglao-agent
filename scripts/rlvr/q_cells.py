@@ -1,124 +1,74 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""q_cells.py — the #429 §4 action-value layer: Q cells + DTS call site 2.
+"""q_cells.py — the #429 §4 action-value layer: Q cells + the DTS draw.
 
 The RL kernel's round-layer Q table. Cells are keyed by the plan
-contract's binary tuple **(signature_hash, method_family)** — the two
-dimensions the kernel already owns on dev:
+contract's binary tuple **(signature_hash, method_family)**:
 
-  - ``signature_hash``  scripts/state_signature.py (issue 396) — the
-    canonical DISCRETIZED pre-dispatch state, sha256[:12];
-  - ``method_family``   scripts/method_families.py (issue 432) — the
-    closed approach vocabulary (the Q key's action half; a token names
-    the APPROACH, never the tool chain).
+  - signature_hash  scripts/state_signature.py — the canonical
+    discretized pre-dispatch state, sha256[:12];
+  - method_family   scripts/method_families.py — the closed approach
+    vocabulary (the Q key's action half; the tool chain rides as a
+    feature, never a key dim).
 
-## Hierarchical shrinkage toward the global anchor (层级收缩向全局锚)
+## Hierarchical shrinkage toward the global anchor
 
-A cell is sparse — #432 exists precisely because per-claim cells
-fragment into powder. So every cell borrows strength from its family's
-GLOBAL posterior (the aggregate over all OTHER signatures,
-leave-one-out so a family observed only in one cell never self-echoes):
+Every cell borrows strength from its family's GLOBAL posterior (the
+aggregate over all OTHER signatures, leave-one-out so a family observed
+only in one cell never self-echoes):
 
     anchor(f | sig) = family totals − this cell's own counts
-    m_f    = (BASE_ALPHA + s_anchor) / (BASE_ALPHA + BASE_BETA
-                                      + s_anchor + f_anchor)
-    w_f    = min(SHRINK_CAP, s_anchor + f_anchor)     (borrowed weight)
+    m_f = (BASE_ALPHA + s_anchor) / (BASE_ALPHA + BASE_BETA + n_anchor)
+    w_f = min(SHRINK_CAP, n_anchor)
     cell posterior = Beta(BASE_ALPHA + w_f·m_f + s_local,
-                          BASE_BETA  + w_f·(1−m_f) + f_local)
+                          BASE_BETA + w_f·(1−m_f) + f_local)
 
-  - 1-sample cell + strong anchor -> the posterior mean follows the
-    anchor (borrowed strength; the sample alone cannot move it);
-  - local evidence diverges once its mass outgrows the CAPPED anchor
-    weight (SHRINK_CAP = the cap that lets cells specialize);
-  - a family observed NOWHERE stays the wide Beta(1,1) — cold families
-    still rank, exactly through the LLM prior (below).
+SHRINK_CAP (8.0) is a documented policy constant, not a fitted
+parameter: a cell needs ~8 settled rounds before its own signal
+outweighs the family aggregate. Changing it follows the ADR-001
+governance pattern (replay evidence + pins).
 
-SHRINK_CAP is a documented policy constant (8.0), not a fitted
-parameter: a cell needs ~8 settled rounds of local evidence before its
-own signal outweighs the family aggregate. Changing it follows the
-ADR-001 governance pattern (replay evidence + pins; never runtime
-self-tuning).
+## The DTS draw (call site 2)
 
-## DTS call site 2 — envelope method-family sampling (day-one ruling)
+Envelope synthesis samples ∝ P_LLM(proposal) ⊗ Q:
 
-Call site 1 is priority_ratio's claim ordering (untouched here). THIS
-module is call site 2: envelope SYNTHESIS time, per #429 §8's online
-day-one ruling — the LLM is the PRIOR, sampling ∝
-P_LLM(proposal) ⊗ Q:
+    theta_f ~ Beta(cell posterior)     weight_f = P_LLM(f) · theta_f
 
-    theta_f    ~ Beta(cell posterior)          (DTS draw)
-    weight_f   =  P_LLM(f) · theta_f
-    selection  ~ weight / Σ weight             (proportional draw)
+Day one every posterior is the wide Beta(1,1) and the draw degenerates
+to the pure LLM prior — Q is the learned ADJUSTMENT, never the
+proposal channel. The SHIPPED γ default is the posterior store's
+adaptive DTS schedule (floor 0.8 / EMA λ 0.9); an explicit number
+selects a constant-γ calibration face. Age = append-order distance
+from the end of the credit stream (machine-independent, no wall clock);
+rows are append-only and never rewritten.
 
-Day one (no credits banked) every posterior is the wide Beta(1,1) and
-the selection degenerates to the pure LLM prior — Q is the learned
-ADJUSTMENT, it never overrides the proposal channel.
+## Recording face
 
-## γ discount — the DTS read face (owner ruling 2026-09-29)
+``runs/experience.jsonl`` (the consolidated append-only substrate):
+rows {schema: q-cell-obs/1, ts, source: dispatch|settlement,
+signature_hash, method_family, arm_key, claim, agent, credit}. Dispatch
+rows carry credit=None (pending, never posterior mass); settlement rows
+carry the rail-clamped round credit. The dispatch ALLOW tail records
+via ``record_dispatch_observation``; the signature is computed here, so
+the decision faces stay import-clean. Recording is fail-open.
 
-γ applies to the whole posterior tree uniformly (#429 §4) at the FOLD
-read face; raw observation rows are append-only and NEVER rewritten
-(the posterior-store design, #428). Age = append-order distance from
-the end of the credit stream (machine-independent; no wall clock — the
-#251 lesson). DTS REPLACES TS as the system's one engine: the SHIPPED
-default is the #428 store's EX-2-calibrated adaptive schedule
-(``posteriors.default_schedule()`` — floor 0.8 / EMA λ 0.9, imported,
-never duplicated here). There is no plain-TS default and no
-activation-pending shim: a bare fold discounts. An explicit number
-selects a constant-γ schedule (the EX-2 calibration grid face); an
-explicit schedule object selects that schedule. Each observation row is
-decayed once per LATER row, at THAT row's event-time γ (the no-peeking
-recurrence: γ is emitted before the row's own credit is folded in) —
-for a constant γ this is exactly the γ^age weight.
+## Stores and the offline index
 
-## Recording face (the sampler's data spine)
-
-``runs/experience.jsonl`` (the consolidated WHAT-HAPPENED file, #721;
-the single substrate, #804 de-compat) — append-only rows
-{schema: q-cell-obs/1, ts, source: dispatch|settlement, signature_hash,
-method_family, claim, agent, credit}. Dispatch rows carry credit=None
-(pending — structural cell mass, never posterior mass); settlement rows
-carry the rail-clamped round credit r_r ∈ [0,1]. The dispatch-gate
-ALLOW tail records every declared dispatch via
-``record_dispatch_observation`` (hooks/worker_budget_sinks.py); the
-hook NEVER imports state_signature itself (the #396 freeze pins the
-decision faces import-clean) — the signature is computed here, inside
-the module. Recording is fail-open: telemetry never turns an ALLOW
-into anything else, and the #432 gate stays the sole ENFORCEMENT face
-of the vocabulary.
-
-## Store protocol
-
-The posterior store proper is a parallel maker's
-scripts/rlvr/posteriors.py (#428, W2-T1). This module consumes ANY
-object exposing ``observations() -> list[row]`` (the QCellStore
-protocol). ``default_store`` prefers ``posteriors.q_cell_store(ws)``
-when that factory exists (lazy import), else the JSONL face above.
-
-## Offline index
-
-``reindex(root)`` — the deterministic offline index over dispatch
-history: face 1 the consolidated observation log (exact signatures —
-since the #804 usage merge it also carries the usage-ledger columns,
-so it is the only live (family, cell) source), face 2 the unified-log
-dispatch rows (no historical signature recoverable — keyed under the
-workspace's CURRENT signature, flagged as approximated and counted
-pending only; credits join through the observe() face, the W2-T4
-settlement wiring).
+The posterior store is rlvr.posteriors; this module consumes any object
+exposing ``observations() -> list[row]``. ``reindex(root)`` rebuilds the
+offline index from the consolidated log plus the unified dispatch log
+(the latter keyed under the current signature and flagged approximate).
 
 ## Zero-decision posture
 
-Reading and recording only. The sampler is a PURE function
-(store fold + candidates + rng -> receipt); nothing here gates,
-settles, or moves a dispatch decision on its own — the compose face
-(#431, W2-T3) is the sole consumer of the sampler.
+Reading and recording only: nothing here gates, settles, or moves a
+dispatch decision on its own.
 
 ## CLI
 
-  python scripts/rlvr/q_cells.py --reindex <root>   # offline cell index
-  python scripts/rlvr/q_cells.py --cells <ws>       # cell table report
+  python scripts/rlvr/q_cells.py --reindex <root>
+  python scripts/rlvr/q_cells.py --cells <ws>
   python scripts/rlvr/q_cells.py --sample <ws> --prior fam-a:0.6,fam-b:0.4
-  (equivalently PYTHONPATH=scripts python -m rlvr.q_cells ...)
 """
 from __future__ import annotations
 
@@ -147,6 +97,7 @@ from rlvr import action_params as _action_params  # noqa: E402 — the issue-924
 from rlvr import state as ssig  # the package face (issue 420 Phase 2)
 from rlvr import learning_seal as _seal  # #799: the seal
 from rlvr import consolidated_ledger as _cl  # #721: the consolidated files
+from rlvr import settlement_feed as _feed  # the settlement spend + loop-event face
 
 SCHEMA_TAG = "q-cells/1"
 OBS_SCHEMA = "q-cell-obs/1"
@@ -1361,6 +1312,18 @@ def _apply_attribution(row: dict, family: str, view: dict | None,
     row.update(attr)
 
 
+def _apply_cost_cols(row: dict, cost_t, cost_source,
+                     arm_defaulted) -> None:
+    """The settled spend + loud default marker (supplied keys only)."""
+    cost_out, cost_src = _feed.coerce_cost(cost_t, cost_source)
+    if cost_out is not None:
+        row["cost_t"] = cost_out
+        if cost_src:
+            row["cost_source"] = cost_src
+    if arm_defaulted:
+        row["arm_defaulted"] = True
+
+
 def append_observation(ws, signature_hash: str, method_family: str,
                        credit: float | None = None, *, source: str,
                        claim: str | None = None,
@@ -1381,7 +1344,8 @@ def append_observation(ws, signature_hash: str, method_family: str,
                        confidence_band: str | None = None,
                        tier=None, tools=None,
                        sampler_view: dict | None = None,
-                       override_reason: str | None = None) -> dict:
+                       override_reason: str | None = None,
+                       cost_t=None, cost_source=None, arm_defaulted=None) -> dict:
     """Append one observation row (the data spine). Credit clamps into
     [0,1] at this boundary (r_r is rail-clamped per #429 §4; the clamping
     belongs to the caller's rails but the boundary never trusts input).
@@ -1449,13 +1413,11 @@ def append_observation(ws, signature_hash: str, method_family: str,
         "phi_delta": phi_out,
     }
     # #705 agent-level credit: the column is emitted ONLY for
-    # "verification" — the solve path's row stays byte-identical to
-    # pre-#705 (no key at all, not even a null).
+    # "verification"; the solve path's row stays byte-identical.
     if credit_kind:
         row["credit_kind"] = str(credit_kind)
     # #695: the recipe triple rides TOGETHER, only when the view names
-    # a recipe (the none-gap row — no recipe_id — stays byte-identical
-    # to pre-#695; review-1: source "none" must NOT trip the gate).
+    # a recipe (the none-gap row stays byte-identical; "none" never trips).
     if rid_out is not None:
         row["recipe_id"] = rid_out
         row["recipe_propensity"] = rprop_out
@@ -1464,8 +1426,8 @@ def append_observation(ws, signature_hash: str, method_family: str,
     # above already refused every other home).
     if failure_delta_out is not None:
         row["failure_delta"] = failure_delta_out
-    # the amendment audit reason — emitted ONLY when set (the
-    # the established emission discipline: absent = byte-identical row).
+    # the amendment audit reason — emitted only when set (absent = the
+    # byte-identical legacy row).
     if reason:
         row["reason"] = str(reason)
     # #799 R2b: the event-stream documentation columns — the settlement
@@ -1490,6 +1452,7 @@ def append_observation(ws, signature_hash: str, method_family: str,
     # marks the row explicitly and keeps the two probabilities labelled.
     _apply_attribution(row, str(method_family), sampler_view,
                        override_reason)
+    _apply_cost_cols(row, cost_t, cost_source, arm_defaulted)
     row = _seal.sign_row(row)  # #799: every q-cell row seals at write
     appended = _cl.append(ws, "experience", row)
     return {"appended": appended, "row": row}
@@ -1762,7 +1725,8 @@ def observe_settlement(ws, dispatch_id: str, credit,
                        credit_kind: str = "solve",
                        reward: float | None = None,
                        confidence_band: str | None = None,
-                       reason: str | None = None) -> dict:
+                       reason: str | None = None,
+                       cost_t=None) -> dict:
     import asyncio as _asyncio
     try:
         _t = _asyncio.current_task()
@@ -1792,33 +1756,13 @@ def observe_settlement(ws, dispatch_id: str, credit,
     honest gap: no row, never a fabricated bucket. Fail-open: telemetry
     never breaks settlement.
 
-    #545: the matched dispatch row's ``arm_key`` rides the settlement
-    row (keyed consumption — the banked credit lands in the arm cell
-    the dispatch opened, family fallback for legacy rows) and
-    ``phi_delta`` threads to the row (the #548 tiebreaker raw
-    material). The result carries ``arm_key``/``fingerprint`` so the
-    cross-task store's write face (rlvr.strategy_store) can key its row
-    without a second scan.
-
-    #705 agent-level credit: ``credit_kind`` decomposes the settlement
-    into "solve" (produced new evidence — the DEFAULT, bit-identical to
-    the pre-#705 path) and "verification" (confirmed existing knowledge
-    — the row is still recorded for the audit trail but the fold marks
-    it inadmissible, so the Beta posterior never moves). The result
-    carries ``beta_updated: bool`` reporting the decomposition.
-
-    #695 recipe arms: the matched dispatch row's recipe triple
-    (``recipe_id``/``recipe_propensity``/``recipe_source``) rides the
-    settlement row and the result — the credit banks against the
-    DISPATCH-RECORDED recipe (ITT via the #678 trusted chain); no
-    worker narrative is ever read here (the #881 ``steps:`` pattern
-    stays dead).
-
-    #799 R2b: the optional ``reward`` / ``confidence_band`` columns ride
-    the sealed settlement row when the caller supplies them — the event
-    stream self-documents what reward banked and at which band (both had
-    zero presence in the stream); absent when not supplied (the
-    byte-identical legacy row)."""
+    The matched dispatch row's ``arm_key``/``fingerprint``/recipe triple
+    ride the settlement row and the result, so the credit banks against
+    the DISPATCH-RECORDED arm with no second scan (#545, #695); the
+    ``credit_kind`` decomposition (#705) keeps verification rows out of
+    the Beta while ``beta_updated`` reports it. The optional ``reward``
+    / ``confidence_band`` columns (#799) self-document the settled band
+    when supplied; absent keeps the legacy row byte-identical."""
     did = str(dispatch_id or "")
     kind = "verification" if str(credit_kind or "").strip() == \
         "verification" else "solve"
@@ -1831,6 +1775,7 @@ def observe_settlement(ws, dispatch_id: str, credit,
             return {"appended": False, "matched": False,
                     "reason": "unmatched", "dispatch_id": did,
                     "credit_kind": kind, "beta_updated": False}
+        bank_cost, cost_src = _feed.bank_cost(ws, match, cost_t)
         out = append_observation(ws, str(match.get("signature_hash")),
                                  str(match.get("method_family")), credit,
                                  source="settlement",
@@ -1861,7 +1806,11 @@ def observe_settlement(ws, dispatch_id: str, credit,
                                  # the owning settlement face's marker
                                  # (emitted only when set — the default
                                  # row stays byte-identical)
-                                 reason=reason)
+                                 reason=reason,
+                                 cost_t=bank_cost,
+                                 cost_source=cost_src)
+        _feed.emit_settle_event(
+            ws, out.get("row") if out.get("appended") else None)
         return {"appended": out["appended"], "matched": True,
                 "reason": None if out["appended"] else "write-failed",
                 "dispatch_id": did,
@@ -1929,6 +1878,7 @@ def _bank_matched(ws, did: str, match: dict, credit, *,
     above-floor credit needs a valid evidence seal when armed."""
     if kind == CREDIT_KIND_STEP:
         credit = _step_ceiling(did, credit, evidence_seal)
+    bank_cost, cost_src = _feed.settle_cost(ws, match)
     out = append_observation(ws, str(match.get("signature_hash")),
                              str(match.get("method_family")), credit,
                              source=("credit-amendment"
@@ -1941,7 +1891,9 @@ def _bank_matched(ws, did: str, match: dict, credit, *,
                              arm_key_col=match.get("arm_key"),
                              credit_kind=kind,
                              failure_delta=failure_delta,
-                             reason=reason)
+                             reason=reason,
+                             cost_t=bank_cost,
+                             cost_source=cost_src)
     return {"appended": out["appended"], "matched": True,
             "reason": None if out["appended"] else "write-failed",
             "dispatch_id": did,
@@ -2415,14 +2367,13 @@ def record_dispatch_observation(ws, prompt: str, *,
         # an envelope-declared agent_type appends the 5th dim so the
         # dispatch opens the AGENT's own cell.
         meta = envelope_meta if isinstance(envelope_meta, dict) else {}
-        recipe = str(meta.get("context_recipe") or "facts_snapshot")
-        verif = str(meta.get("verification_mode") or "none")
-        meta_tier = meta.get("tier", 0)   # the arm key's tier dim
-
-        # #695 recipe arms: the dispatch-time recipe view (envelope
-        # declaration reconciled against the gate's own arm sampler —
-        # rlvr.recipe_arms, fail-open to the none gap on any miss)
         view = _recipe_view(ws, family, meta, prompt, agent, claim)
+        recipe, verif, real_tier, defaulted = _feed.effective_arm_dims(
+            meta, view, tier)
+        if defaulted:
+            warn("q_cells.arm_defaulted",
+                 f"dispatch arm record defaulted fields {defaulted} — "
+                 f"the v2 envelope must declare the action tuple")
         # #804 usage merge: the usage-ledger columns ride THIS row —
         # tier/tools from the dispatch shape, the #691 sampler
         # reconciliation triple from the gate's view (additive; absence
@@ -2432,8 +2383,9 @@ def record_dispatch_observation(ws, prompt: str, *,
                                  fingerprint=fingerprint,
                                  dispatch_id=dispatch_id,
                                  arm_key_col=arm_key(family, recipe,
-                                                     verif, meta_tier,
+                                                     verif, real_tier,
                                                      meta.get("agent_type")),
+                                 arm_defaulted=bool(defaulted),
                                  action_type=str(meta.get("action_type")
                                                  or "dispatch"),
                                  recipe_id=view.get("recipe_id"),

@@ -84,6 +84,7 @@ from . import rollout_chain
 from . import rollout_relay
 from . import route_ledger
 from . import scalar
+from . import settlement_feed
 from . import settlement_scorer
 from . import settlement_wire
 from . import signal_arrival
