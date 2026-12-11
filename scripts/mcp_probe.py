@@ -594,8 +594,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="output as JSON")
     parser.add_argument("--reproduce", action="store_true",
                         help="machine-parseable output for CI")
-    # #408: the --claude-json flag is DELETED with the surface it fed
-    # (no-backcompat policy).
     parser.add_argument(
         "--mcp-inventory", action="store_true",
         help="enumeration face: list every registered MCP server "

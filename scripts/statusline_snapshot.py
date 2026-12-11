@@ -122,8 +122,8 @@ def _note(op: str, reason: str) -> None:
 
 # #142: snapshot schema version — 2 adds the producer-owned v2 fields
 # (v_hist / h_bits / h_trend / health / now / pq_rows / difficulty and the
-# phase-2 placeholder slots). No-backcompat policy: readers probe the field
-# set, never a version ladder.
+# phase-2 placeholder slots). Readers probe the field set, never a version
+# ladder.
 SCHEMA_VERSION = 2
 
 TICK_MINUTES = TICK_INTERVAL_DEFAULT_MIN          # 5 — elapsed/eta wall bridge
@@ -1278,7 +1278,7 @@ def build_snapshot(ws: Path, now: datetime.datetime | None = None) -> dict:
         # Issue 212: difficulty face (calibrated/raw-signals provenance) + perf
         # face (claims closed/total live ledger, rolling win-rate, heartbeat
         # age, worker liveness). Additive fields — readers probe the field
-        # set, never a version ladder (no-backcompat policy).
+        # set, never a version ladder.
         "difficulty_src": difficulty_face,
         "perf": perf,
         # Issue 218: the Thompson rank face (latest rank_feeds run) + the
@@ -1288,7 +1288,7 @@ def build_snapshot(ws: Path, now: datetime.datetime | None = None) -> dict:
         "rank_log": rank["rank_log"],
         # The verification-debt chip face (D/slope/top + the hot bit).
         # Additive field — readers probe the field set, never a version
-        # ladder (no-backcompat policy).
+        # ladder.
         "vd": vd,
         # Issue 134: rho/Platt calibration face + rho_sampler liveness —
         # PRODUCE only (no gating; consumption is v0.2 #129/#135).

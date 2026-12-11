@@ -732,7 +732,7 @@ def emit_transcript(ws, *, now: datetime | None = None) -> str | None:
     ws = Path(ws)
     parts: list[str] = []
     # the DECISION line rides its own rate limit (the emit face writes
-    # the decision marker — the closure's exact prior behavior)
+    # the decision marker)
     line = emit(ws, now=now)
     if line is not None:
         parts.append(line)

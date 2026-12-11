@@ -79,7 +79,7 @@ class MarkedSplit:
 
 def split_marked(text: str) -> MarkedSplit:
     """Byte-range split on the marker PAIR. Both markers must exist — an
-    open without a close is treated as unmarked (legacy fallback)."""
+    open without a close is treated as unmarked."""
     m = _OPEN_RE.search(text)
     if m is None:
         return MarkedSplit("", None, text)

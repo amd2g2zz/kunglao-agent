@@ -91,7 +91,7 @@ def _seed_every_rel(ws: Path) -> dict[str, dict[str, list[dict]]]:
     """One stamped + one unstamped row per rel, plus the rel's lock file.
     Returns the rows seeded per family per rel (the expectation set)."""
     seeded: dict[str, dict[str, list[dict]]] = {}
-    for family, rels in cli.LEGACY_SOURCES.items():
+    for family, rels in cli.MIGRATION_SOURCES.items():
         seeded[family] = {}
         for rel, schemas in rels.items():
             rows = [
@@ -127,7 +127,7 @@ def _canon(row: dict) -> str:
 # ------------------------------------------------------------ 0. the registry
 
 def test_the_registry_names_every_legacy_rel():
-    rels = [rel for fam in cli.LEGACY_SOURCES.values() for rel in fam]
+    rels = [rel for fam in cli.MIGRATION_SOURCES.values() for rel in fam]
     assert sorted(rels) == sorted(LEGACY_RELS)
 
 
@@ -139,7 +139,7 @@ def test_every_legacy_rel_retires_into_its_family_and_is_deleted(
     ws = _ws(tmp_path)
     seeded = _seed_every_rel(ws)
 
-    report = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    report = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
 
     # every rel retired with its row counts
     for family, rels in seeded.items():
@@ -157,7 +157,7 @@ def test_every_legacy_rel_retires_into_its_family_and_is_deleted(
     for family, rels in seeded.items():
         got = Counter(_canon(r) for r in cl.read(ws, family))
         for rel, rows in rels.items():
-            stamps = cli.LEGACY_SOURCES[family][rel]
+            stamps = cli.MIGRATION_SOURCES[family][rel]
             for row in _effective(rows, stamps):
                 assert got[_canon(row)] >= 1, (family, rel, row)
                 if str(row.get("schema") or "").strip():
@@ -172,14 +172,14 @@ def test_a_rerun_retires_nothing_more_and_changes_no_byte(
     monkeypatch.delenv(cl.STORE_ENV, raising=False)
     ws = _ws(tmp_path)
     _seed_every_rel(ws)
-    assert cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    assert cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
     family_files = {f: cl.family_path(ws, f) for f in cl.FAMILIES}
     before = {f: p.read_bytes() if p.is_file() else None
               for f, p in family_files.items()}
 
-    again = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    again = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
 
-    for family, rels in cli.LEGACY_SOURCES.items():
+    for family, rels in cli.MIGRATION_SOURCES.items():
         for rel in rels:
             assert again[family][rel]["status"] == "absent", (family, rel)
     after = {f: p.read_bytes() if p.is_file() else None
@@ -197,7 +197,7 @@ def test_a_dry_run_writes_and_deletes_nothing(tmp_path, monkeypatch):
     before = {p.relative_to(ws).as_posix(): p.read_bytes()
               for p in ws.rglob("*") if p.is_file()}
 
-    report = cl.migrate(ws, sources=cli.LEGACY_SOURCES, dry_run=True)
+    report = cl.migrate(ws, sources=cli.MIGRATION_SOURCES, dry_run=True)
 
     for family, rels in seeded.items():
         for rel, rows in rels.items():
@@ -219,7 +219,7 @@ def test_a_foreign_stamp_refuses_the_rel_without_appending(tmp_path,
     src = ws / "runs" / "q-cell-log.jsonl"
     _seed(src, [{"schema": "foreign/9", "ts": TS, "claim": "C-1"}])
 
-    report = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    report = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
 
     entry = report["experience"]["runs/q-cell-log.jsonl"]
     assert entry["status"] == "unverified", entry
@@ -238,7 +238,7 @@ def test_a_malformed_source_line_refuses_the_rel(tmp_path, monkeypatch):
         json.dumps({"schema": "q-cell-obs/1", "ts": TS}) + "\n"
         + "{not json\n", encoding="utf-8")
 
-    report = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    report = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
 
     entry = report["experience"]["runs/q-cell-log.jsonl"]
     assert entry["status"] == "unverified", entry
@@ -254,7 +254,7 @@ def test_an_undecodable_source_refuses_the_rel(tmp_path, monkeypatch):
     src = ws / "runs" / "q-cell-log.jsonl"
     src.write_bytes(b'{"schema": "q-cell-obs/1", "v": "\xff\xfe"}\n')
 
-    report = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    report = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
 
     entry = report["experience"]["runs/q-cell-log.jsonl"]
     assert entry["status"] == "unverified", entry
@@ -273,7 +273,7 @@ def test_an_unreadable_source_refuses_the_rel(tmp_path, monkeypatch):
     _seed(src, [{"schema": "q-cell-obs/1", "ts": TS}])
     src.chmod(0)
     try:
-        report = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+        report = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
     finally:
         src.chmod(0o600)
 
@@ -317,9 +317,9 @@ def test_no_production_source_carries_a_removed_name_or_legacy_rel():
         for rel in LEGACY_RELS:
             if rel in text:
                 offenders.append(f"{path.relative_to(ROOT)}: {rel}")
-        if "legacy_path(" in text \
+        if "migration_source_path(" in text \
                 and path.name != "consolidated_ledger.py":
-            offenders.append(f"{path.relative_to(ROOT)}: legacy_path call")
+            offenders.append(f"{path.relative_to(ROOT)}: migration_source_path call")
     assert not offenders, (
         "production sources must not name a removed compat surface "
         "(the R4 CLI registry is the only sanctioned naming site):\n"
@@ -340,7 +340,7 @@ def test_migrate_appends_under_the_held_family_lock_without_deadlock(
     _seed(ws / "runs" / "transitions.jsonl",
           [{"schema": "transition/1", "ts": TS, "dispatch_id": "C-new"}])
 
-    report = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    report = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
 
     assert report["experience"]["runs/transitions.jsonl"]["status"] \
         == "retired"
@@ -363,13 +363,13 @@ def test_revoke_after_full_migration_never_resurrects(tmp_path, monkeypatch):
          "claim_ref": "C-9", "method_family": "old", "fails": 1},
         {"schema": "marl-negative/1", "ts": TS, "workspace_id": mine,
          "claim_ref": "C-keep", "method_family": "keep", "fails": 2}])
-    assert cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    assert cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
     assert not (ws / "marl-negative.jsonl").exists()
 
     out = crystallize_mod.revoke_claim(ws, "C-9")
     assert out["negatives_removed"] == 1
     # the pre-move rel is gone; a re-run can resurrect nothing
-    assert cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    assert cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
     rows = cl.read(ws, "knowledge", schema_prefix="marl-negative")
     assert [r["claim_ref"] for r in rows] == ["C-keep"]
 

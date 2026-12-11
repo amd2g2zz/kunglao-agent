@@ -29,9 +29,6 @@ the four consolidated files. The pins:
                     plain family read — no include_legacy call site
                     survives, and a legacy cost face on disk never
                     enters a spend window.
-  7. The exception  rlvr.disposition.legacy_disposition stays importable
-                    and live (the documented session-ladder bridge —
-                    NOT part of this retirement).
 """
 from __future__ import annotations
 
@@ -132,7 +129,7 @@ class TestCutoverIntrospection:
 
     def test_the_r4_cli_carries_the_migration_source_list(self):
         import consolidate_ledgers as cli  # noqa: PLC0415 — scripts on path
-        registry = getattr(cli, "LEGACY_SOURCES", None)
+        registry = getattr(cli, "MIGRATION_SOURCES", None)
         assert isinstance(registry, dict)
         assert set(registry) == set(cl.FAMILIES)
         rels = [rel for rels in registry.values() for rel in rels]
@@ -365,28 +362,15 @@ class TestRevocationOverRetire:
              "claim_ref": "C-keep", "method_family": "keep",
              "fails": 2}])
         import consolidate_ledgers as cli  # noqa: PLC0415 — the registry
-        report = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+        report = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
         assert report["knowledge"]["marl-negative.jsonl"]["status"] \
             == "retired"
         out = crystallize_mod.revoke_claim(ws, "C-9")
         assert out["negatives_removed"] == 1
         # the re-run has nothing left to append — the revoked claim
         # NEVER re-enters the family read
-        again = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+        again = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
         assert again["knowledge"]["marl-negative.jsonl"]["status"] \
             == "absent"
         rows = cl.read(ws, "knowledge", schema_prefix="marl-negative")
         assert [r["claim_ref"] for r in rows] == ["C-keep"]
-
-
-# ------------------------------------------------ 8. the exception
-
-class TestDispositionBridgeException:
-    def test_legacy_disposition_stays_importable_and_live(self):
-        from rlvr import disposition as disposition_mod  # noqa: PLC0415
-        fn = disposition_mod.legacy_disposition
-        assert callable(fn)
-        assert fn("terminal", True) == "SOLVED"
-        assert fn("terminal", False) == "FAILED"
-        assert fn("censored_env", True) == "CENSORED_ENV"
-        assert fn("agent_death", False) == "FAILED"

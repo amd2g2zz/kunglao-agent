@@ -1270,8 +1270,8 @@ class _DecideInputs:
         them). A case blocks when RED, or PENDING on live instrumentation —
         "unknown" is not "pass", a pending case is not satisfiable. A
         pending case whose instrumentation never ran (scaffold / the runner
-        ran with no client) does NOT block (backward compatibility); an
-        unreadable verdict file blocks as a whole (fail-closed)."""
+        ran with no client) does NOT block; an unreadable verdict file
+        blocks as a whole (fail-closed)."""
         st = self.oracle_status()
         if st["error"]:
             return [f"oracle status unreadable — the acceptance face "

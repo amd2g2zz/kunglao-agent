@@ -10,14 +10,13 @@ Owner ruling 4 (this module's whole contract):
   failures.
 - COUNTEREXAMPLE PRUNING > POSITIVE REUSE: retrieve() returns matching
   entries with FAILURES FIRST, newest first within each class.
-- #127: the old emit_case_hints dispatch-context face (<case-hints>
-  wrapper) is DELETED — it had zero callers (hypothesis_seeder retrieves
-  via case_bank.retrieve directly; the only emit_case_hints callers were
-  this module's own CLI and its tests). Per the no-backcompat policy the
-  half-utilized "wired-but-unread" face ends: the bank's read face is
-  retrieve(), its consumers are the hypothesis seeder and this CLI. The
-  <case-hints> tag stays RESERVED in references/contracts/xml-injection-standard.md
-  for a future dispatch-face producer with an actual consumer contract.
+- the emit_case_hints dispatch-context face (<case-hints> wrapper) has
+  zero callers (hypothesis_seeder retrieves via case_bank.retrieve
+  directly; the only emit_case_hints callers are this module's own CLI
+  and its tests). The bank's read face is retrieve(); its consumers are
+  the hypothesis seeder and this CLI. The <case-hints> tag stays RESERVED
+  in references/contracts/xml-injection-standard.md for a future
+  dispatch-face producer with an actual consumer contract.
 
 Schema (runs/case-bank.jsonl, one JSON object per line):
   {ts, claim_id, method, context_tags, intent_uncertainty, outcome_observed,
@@ -126,9 +125,9 @@ def append(ws: Path, entry: dict) -> dict:
     tags = e.get("context_tags")
     if isinstance(tags, str):
         tags = [tags]
-    # #146: `how` is the structured forensics block — a mapping when
-    # present, refused otherwise (free text is a label, not a lesson);
-    # absent stays absent (back-compat with banked rows).
+    # `how` is the structured forensics block — a mapping when present,
+    # refused otherwise (free text is a label, not a lesson); absent stays
+    # absent (the field is optional).
     how = e.get("how")
     if how is not None and not isinstance(how, dict):
         raise CaseBankError(

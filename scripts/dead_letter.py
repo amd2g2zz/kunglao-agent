@@ -49,13 +49,13 @@ from status_defs import (
 # mark_dead to overwrite RETRACTED -> DEAD.
 from retract_claim import TERMINAL_WITH_RETRACTED
 
-# Legacy pseudo-statuses used by convergence_check.NON_PROVEN_ANSWER — not in
+# Pseudo-statuses used by convergence_check.NON_PROVEN_ANSWER — not in
 # status_defs (they describe "claimed-but-unverified", not a claim lifecycle
 # state) but a dirty-status linter must recognize them as legal literals.
-_LEGACY_PSEUDO = {"STAMP", "UNVERIFIED"}
+_PSEUDO_STATUSES = {"STAMP", "UNVERIFIED"}
 _LEGAL_STATUSES = (
     TERMINAL_WITH_RETRACTED | ACTIVE_STATUSES | PARTIAL_STATUSES
-    | IN_PROGRESS_STATUSES | _LEGACY_PSEUDO
+    | IN_PROGRESS_STATUSES | _PSEUDO_STATUSES
 )
 
 

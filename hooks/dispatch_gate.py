@@ -239,10 +239,9 @@ def _parse_dispatch(text: str) -> tuple[str | None, str | None]:
     try:
         _shared_parse = load_hooks_lib().parse_dispatch
     except Exception as exc:  # pragma: no cover — defensive
-        # No local v0 regex fallback (#863 Package 2, no-backward-compat):
-        # a lib_kunglao outage must surface as an explicit failure — a
-        # silent degrade would resurrect the double-representation the
-        # protocol owners exist to prevent (#444 precedent).
+        # No local v0 regex fallback: a lib_kunglao outage must surface
+        # as an explicit failure — a silent degrade would resurrect the
+        # double-representation the protocol owners exist to prevent.
         return (None, f"lib_kunglao import failed ({exc!r})")
     tier, tools, claim_id = _shared_parse(text)
     if claim_id is None:

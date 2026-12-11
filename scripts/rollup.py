@@ -145,7 +145,7 @@ def _note_exists_for(notes_dir: "Path", cid: str) -> bool:
                     return True
             except Exception:  # noqa: BLE001 — a bad note never blocks the sweep
                 continue
-    except Exception as exc:  # noqa: BLE001 — unreadable dir -> legacy path only
+    except Exception as exc:  # noqa: BLE001 — unreadable dir -> no match
         warn("rollup_notes_scan", f"{type(exc).__name__}: {exc}")
     return False
 
@@ -172,7 +172,7 @@ def _queue_notes_due(workspace: Path, claim_id: str, terminal_status: str) -> bo
                     _c.get("claim_class") or "").lower() == "scaffold":
                 is_scaffold = True
                 break
-    except Exception:  # noqa: BLE001 — unknown class keeps legacy behavior
+    except Exception:  # noqa: BLE001 — unknown class -> not scaffold
         is_scaffold = False
     notes_dir = workspace / "notes"
     due_path = workspace / NOTES_DUE_FILE

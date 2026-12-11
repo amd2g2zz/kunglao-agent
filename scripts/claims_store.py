@@ -687,8 +687,8 @@ def audit_missing_rollouts(ws) -> list:
     C-005 (2026-10-21 android run): a dispatched claim went PROVEN
     with NO settlement row and NO warn — the silent lie. Rule: every
     COMMITTED dispatch whose claim is now TERMINAL must have a banked
-    settlement row matched by the REAL dispatch id (the pre-R2
-    claim-id alias is not consulted — no-backcompat ruling); a gap
+    settlement row matched by the REAL dispatch id (the ledger id is the
+    one key; a claim-id alias is not consulted); a gap
     emits ONE ``missing_rollout`` event (loud).
     Fail-open telemetry: never raises into the settle tick."""
     gaps: list = []
@@ -708,9 +708,8 @@ def audit_missing_rollouts(ws) -> list:
                 continue  # in-flight: owes no settlement yet
             did = str(row.get("dispatch_id") or "")
             # quiet = banked rows exist, or the close recorded a
-            # censored/pending marker (see _settled_quietly). The pre-R2
-            # claim-id alias is NOT consulted (no-backcompat ruling: the
-            # ledger id is the one key).
+            # censored/pending marker (see _settled_quietly). A claim-id
+            # alias is NOT consulted: the ledger id is the one key.
             if _settled_quietly(ws, did, claim):
                 continue
             # Standard 11: count per dispatch, escalate once, degrade

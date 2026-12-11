@@ -60,6 +60,9 @@ def _kunglao_ws(tmp_path: Path) -> Path:
         "claims:\n- id: C-001\n  status: OPEN\n", encoding="utf-8")
     (ws / "analysis_state.txt").write_text(
         "agent_teams_flag=0\nproject_type=windows\n", encoding="utf-8")
+    from init_state import write_init_marker
+    write_init_marker(ws, state_hash="abc", project_type="windows",
+                      seed_count=3)
     return ws
 
 

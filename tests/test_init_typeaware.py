@@ -357,6 +357,8 @@ def test_init_with_type_is_complete(init_ws: Path):
     )
     (init_ws / "runs").mkdir(parents=True, exist_ok=True)
     mod = _load_init_module()
+    mod.write_init_marker(init_ws, state_hash="abc",
+                          project_type="windows", seed_count=0)
     assert mod.is_init_complete(init_ws), \
         "workspace with marker + type should be complete"
 

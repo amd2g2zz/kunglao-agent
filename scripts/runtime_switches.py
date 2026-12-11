@@ -19,7 +19,7 @@ SAFETY DIRECTION
               would silently learn (or silently ablate) and contaminate
               every comparison read from it;
   ops         timeouts, paths, host configuration — no polarity rule;
-              the documented default is simply the previous behavior.
+              the default is documented per switch.
 
 FAIL-CLOSED BOUNDARY
 

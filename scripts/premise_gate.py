@@ -33,9 +33,9 @@ KUNGLAO_PREMISE_EXPIRY_TICKS) or past its ISO deadline gets an
 INVALIDATED(stale) history line appended. The line is what
 convergence_check._active_blockers keys on, so the premise stops being
 active and re-derivation is forced on next need. Append-only: previous
-history bytes are always a byte-prefix of the new file. Legacy-shape
-files are NOT migrated (no-backcompat 2026-09-01) — the write gate
-rejects them on touch; this sweep skips them.
+history bytes are always a byte-prefix of the new file. Blockers outside
+schema v2 are not migrated: the write gate rejects them on touch; this
+sweep skips them.
 
 Tick accounting: runs/.premise-expiry.json carries a monotonic tick
 counter (incremented once per sweep pass — the mechanism runs once per

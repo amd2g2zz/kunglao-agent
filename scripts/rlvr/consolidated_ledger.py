@@ -30,15 +30,14 @@ Row contracts (unchanged, now enforced HERE):
     fcntl is unavailable (single writes stay atomic, CI is single-tenant);
   - identity ts lives on the rows — this module adds nothing to a row.
 
-Post-cutover read contract: the compat window is GONE.
-Every writer was moved onto the family files by R2a/R2b/R2c, so
-``read()`` returns exactly one consolidated file's rows — no legacy
-branch, no legacy include flag, chronology IS file order. The one
-remaining legacy face is ``migrate()``: its per-rel SOURCE LIST is
-explicit (``sources``), owned by the R4 retire CLI
+Post-cutover read contract: every writer was moved onto the family files
+by R2a/R2b/R2c, so ``read()`` returns exactly one consolidated file's
+rows — no alternate branch, no include flag, chronology IS file
+order. The one remaining migration face is ``migrate()``: its per-rel
+SOURCE LIST is explicit (``sources``), owned by the R4 retire CLI
 (scripts/consolidate_ledgers.py), which appends the historical rows into
 the family files, verifies the row counts + native stamps, and then
-DELETES the legacy rel and its ledger lock — never archives.
+DELETES the source rel and its ledger lock — never archives.
 
 Fail-open + warn, house style: reads tolerate absent/dirty files ([]);
 appends refuse loudly (ONE warn) but never raise into a producer.
@@ -209,7 +208,7 @@ def family_path(ws, family: str) -> Path:
     return Path(ws) / CONSOLIDATED[family]
 
 
-def legacy_path(ws, family: str, rel: str) -> Path:
+def migration_source_path(ws, family: str, rel: str) -> Path:
     """One MIGRATION-SOURCE rel. All rels resolve ws-relative: the
     knowledge family is workspace-local, so the guarded-root rels of
     the pre-cross-project era resolve under the workspace as well —
@@ -689,18 +688,18 @@ def _retire_rel(ws, family: str, rel: str, schemas,
                 target: Path, dry_run: bool) -> dict | None:
     """One rel's retire step (None = absent). The caller holds the
     family lock except on the dry-run report."""
-    src = legacy_path(ws, family, rel)
+    src = migration_source_path(ws, family, rel)
     if not src.is_file():
         return None
-    legacy_rows, nonblank = _read_source_rows(src)
-    if legacy_rows is None:
+    source_rows, nonblank = _read_source_rows(src)
+    if source_rows is None:
         return {"status": "unverified", "rows": nonblank, "appended": 0}
-    stamped = [_stamp_row(row, schemas) for row in legacy_rows]
+    stamped = [_stamp_row(row, schemas) for row in source_rows]
     if not all(_native_stamp(row, schemas) for row in stamped):
         warn("rlvr.consolidated_ledger.migrate",
              f"{src}: a row carries a stamp this rel does not register "
              f"{schemas} — rel NOT retired, nothing appended")
-        return {"status": "unverified", "rows": len(legacy_rows),
+        return {"status": "unverified", "rows": len(source_rows),
                 "appended": 0}
     kept, dropped = stamped, 0
     if family == "knowledge":
@@ -712,11 +711,11 @@ def _retire_rel(ws, family: str, rel: str, schemas,
                  f"revoked; the tombstone is the drop's record")
     to_append = _append_plan(kept, target)
     if dry_run:
-        return {"status": "dry-run", "rows": len(legacy_rows),
+        return {"status": "dry-run", "rows": len(source_rows),
                 "appended": len(to_append), "dropped": dropped}
     results = _append_all(target, to_append)
     if not all(results):
-        return {"status": "partial", "rows": len(legacy_rows),
+        return {"status": "partial", "rows": len(source_rows),
                 "appended": sum(1 for r in results if r),
                 "dropped": dropped}
     missing = _missing_from_target(kept, target)
@@ -724,12 +723,12 @@ def _retire_rel(ws, family: str, rel: str, schemas,
         warn("rlvr.consolidated_ledger.migrate",
              f"{src}: {len(missing)} row(s) missing from the family file "
              f"after the append — rel NOT retired")
-        return {"status": "unverified", "rows": len(legacy_rows),
+        return {"status": "unverified", "rows": len(source_rows),
                 "appended": len(to_append), "dropped": dropped}
     if not _delete_source(src):
-        return {"status": "partial", "rows": len(legacy_rows),
+        return {"status": "partial", "rows": len(source_rows),
                 "appended": len(to_append), "dropped": dropped}
-    return {"status": "retired", "rows": len(legacy_rows),
+    return {"status": "retired", "rows": len(source_rows),
             "appended": len(to_append), "dropped": dropped}
 
 
@@ -754,7 +753,7 @@ def migrate(ws, families=None, *,
     APPENDED into the family's consolidated file (values preserved; a
     missing stamp added per ``_stamp_row``), the append is VERIFIED —
     every source row present in the target multiset, every stamp native
-    to the rel — and then the legacy rel AND its ledger lock are
+    to the rel — and then the source rel AND its ledger lock are
     DELETED. No ``runs/archive`` is ever created. Idempotent: rows the
     target already carries are not re-appended, and a re-run over a
     retired rel reports ``absent``. ``dry_run`` reports without writing
@@ -768,7 +767,7 @@ def migrate(ws, families=None, *,
     source list
     (family -> {rel: the stamps its rows may carry}) — the registry
     lives in the R4 CLI surface
-    (scripts/consolidate_ledgers.LEGACY_SOURCES). ``families`` narrows
+    (scripts/consolidate_ledgers.MIGRATION_SOURCES). ``families`` narrows
     the run (None = every family).
     Returns {family: {rel: {status, rows, appended, dropped}}} with
     status in absent|dry-run|retired|unverified|partial."""
@@ -780,7 +779,7 @@ def migrate(ws, families=None, *,
             continue
         target = family_path(ws, family)
         present = [rel for rel in rels
-                   if legacy_path(ws, family, rel).is_file()]
+                   if migration_source_path(ws, family, rel).is_file()]
         if dry_run or not present:
             report[family] = _retire_family(ws, family, rels, target,
                                             dry_run=dry_run)
