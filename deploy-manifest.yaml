@@ -71,7 +71,7 @@ files:
   - src: hooks/skill_cue_gate.py
     dest: .claude/hooks/skill_cue_gate.py
     kind: hook
-    sha256: 1f5655a27c938b16f7bf799a55da3ebf4775606edc73708c54a6772e9946201d
+    sha256: f53dc2c94e142deb8028bb9c7d27b071ca4c5effa9ddd6a58317885a56e44dfa
   - src: hooks/state_anchor.py
     dest: .claude/hooks/state_anchor.py
     kind: hook
@@ -135,7 +135,7 @@ files:
   - src: agents/kunglao-worker.md
     dest: .claude/agents/kunglao-worker.md
     kind: agent
-    sha256: 0476ca2cc188db9e9a40332b1ab4ab492e92388203cf921281e83915d2bee2bc
+    sha256: 07d816e39974027dcfc08355897ec649a0761c541e1812dfa7b83621fc9a45f0
   - src: agents/verdict-scorer.md
     dest: .claude/agents/verdict-scorer.md
     kind: agent
@@ -1139,7 +1139,7 @@ files:
   - src: scripts/settle_round_credit.py
     dest: .claude/scripts/settle_round_credit.py
     kind: scaffold
-    sha256: 90511679fee7d0274c1f778a064894ee4d14a238dd27a2a1a478c832538ad659
+    sha256: 29e7508a94b63f91645fe3884eeff5a76d3b0afc050264b10e92f28f5556c535
   - src: scripts/shell_defaults.py
     dest: .claude/scripts/shell_defaults.py
     kind: scaffold
@@ -1156,6 +1156,10 @@ files:
     dest: .claude/scripts/silent_except_lint.py
     kind: scaffold
     sha256: bdf8488a4b9bb8e550ab397c1ebadb86015b1eee73634e4c1a63de9cb8ac66e9
+  - src: scripts/skill_create.py
+    dest: .claude/scripts/skill_create.py
+    kind: scaffold
+    sha256: 1c712d389323ebace6b62a2f3979e7bb16df0bd1b0ad1f3f7c7e9097bca9c1c7
   - src: scripts/slot_monitor.py
     dest: .claude/scripts/slot_monitor.py
     kind: scaffold
@@ -1351,7 +1355,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: cfab87b59e6f01976c546a9acce8319a789b991af522323403dd249710995c88
+    sha256: 6e2f367df20fa98dc1cfeb4d4f33adc19178f54295dd2737e7cce0b452e35df0
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold
@@ -1659,7 +1663,11 @@ files:
   - src: scripts/rlvr/skill_store.py
     dest: .claude/scripts/rlvr/skill_store.py
     kind: scaffold
-    sha256: 87bf25b8ff08176fb8a617fdb69257e74032895af2d5ef994d130d85779dbb28
+    sha256: 77e128ffba18d05a43b6fbf45969f96acefb14b6d7cc62b52927cf47ab8d13ac
+  - src: scripts/rlvr/skill_usage.py
+    dest: .claude/scripts/rlvr/skill_usage.py
+    kind: scaffold
+    sha256: fbe7dae9e9866e869f61b72741c0490b7ea469ecc63e26cb655814f2bdcbafaa
   - src: scripts/rlvr/source_reliability.py
     dest: .claude/scripts/rlvr/source_reliability.py
     kind: scaffold
@@ -1731,7 +1739,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 8f14d82989ec8880ec1d7e28fc0a012d29efa84c7ca89742fb26ccfe26760d83
+    sha256: 93988e6648e7af335ccb7cb6a4498271fdb703b73bb730e43ee0a7c09dd395ac
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -1755,11 +1763,11 @@ files:
   - src: references/_INDEX.md
     dest: .claude/references/_INDEX.md
     kind: asset
-    sha256: b5dd9edb534fa860b83941cbdec087ffaab5df85c7858b3f891f18df9888200f
+    sha256: ed7e969d6e2493586e5ab6175877c78ff4958bc6dcce63581e42eb5b26844f0a
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: 3e0729ddf77b20d7cd99ba70638f2d708d81650bc39847a1f4f5bfe2bffe2f24
+    sha256: d5ae322af4ddf8bff3d18e8c72ea001a557ff968193ce4a0bac6fc19cba29894
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
@@ -1971,7 +1979,7 @@ files:
   - src: references/orchestration/skill-lifecycle.md
     dest: .claude/references/orchestration/skill-lifecycle.md
     kind: asset
-    sha256: 44551fe30c982329f94abb0434aa5a9d74dba7e8b5a67f2421300cd6db506053
+    sha256: f84dcbd56715f4f1e1f066150f334cc37031791dcb34d5aadb89647ba63ec307
   - src: references/orchestration/tool-inventory.md
     dest: .claude/references/orchestration/tool-inventory.md
     kind: asset
@@ -2387,7 +2395,7 @@ files:
   - src: tools/_INDEX.ext.yaml
     dest: .claude/tools/_INDEX.ext.yaml
     kind: asset
-    sha256: 6b192b34feefe9aff999144fe2e216a542a37bc3a03d3743ffaa5022f1233e30
+    sha256: e79134bcf9e3098ffecf356143ca312a02196d1e81cb01465a744e56796faf27
   - src: tools/_INDEX.md
     dest: .claude/tools/_INDEX.md
     kind: asset
@@ -2687,7 +2695,7 @@ files:
   - src: skills/analysis/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/analysis/SKILL.md
     kind: asset
-    sha256: e23880a783ed4cce0406964f0cff421f920a0d3d6e48f4ac1bb0de90b4a77e51
+    sha256: 159f45de6c805a4f6b6b41a1c8c4fa3ed0cf665671b6236c71e6b9e57de13373
   - src: skills/help/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/help/SKILL.md
     kind: asset
@@ -2699,7 +2707,7 @@ files:
   - src: skills/kunglao-agent/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/SKILL.md
     kind: asset
-    sha256: 31b3705d768724a517859fdb7a28ccf58e5b699a3bb28f691ac05f6ad9d29b58
+    sha256: 402081fe137c398b6a2fa899ff7d4a039e599a09cf20b6503bfbb4c93b2565a1
   - src: skills/kunglao-agent/rules/kunglao-convergence-loop.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/rules/kunglao-convergence-loop.md
     kind: asset
