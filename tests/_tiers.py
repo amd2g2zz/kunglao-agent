@@ -123,6 +123,17 @@ SLOW_MODULES = frozenset({
     "test_stalled_remedy_full_cycle_249",  # issue-249 pinned full cycle (real detector CLI + pre_check + mint)
 })
 
+#: the closure-bench end-to-end experiment — RED by design until the rc6
+#: closure fixes land. It is NOT part of the default gate
+#: tiers: the root conftest marks its items ``bench`` and skips them
+#: unless the dedicated release-check job exports
+#: ``KUNGLAO_CLOSURE_BENCH=1``. The module itself is still tier-eligible
+#: (integration by default) so the census sees it; the skip keeps the
+#: default legs green without dropping it from the gate chain evidence.
+BENCH_MODULES = frozenset({
+    "test_closure_bench",
+})
+
 # routing tag only — see module docstring
 DOCS_MODULES = frozenset({
     "test_agents_hygiene",

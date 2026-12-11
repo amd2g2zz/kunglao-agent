@@ -443,6 +443,61 @@ jobs:
         path: release-receipt.json
         if-no-files-found: error
 
+  closure-bench:
+    # issue #1202: the end-to-end closure experiment — the RED harness that
+    # defines "the loop is fixed". It is RED BY DESIGN until the rc6
+    # closure fixes land (#1198/#1199/#1201/#1197), so the job carries
+    # continue-on-error: true and never blocks the merge gate. Flip it to
+    # required (remove continue-on-error and add it to branch protection)
+    # ONLY after the report shows A1-A14 all PASS — the checklist lives in
+    # openspec/changes/closure-bench/tasks.md.
+    needs: runner-probe
+    runs-on: ubuntu-latest
+    if: needs.runner-probe.outputs.docs_only != 'true'
+    continue-on-error: true
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Ensure git
+      run: |
+        if ! command -v git >/dev/null 2>&1; then
+          sudo apt-get update && sudo apt-get install -y git
+        fi
+        git --version
+
+    - name: Install uv (documented dependency manager)
+      run: |
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    - name: Provision Python 3.11 (uv-managed, host-agnostic)
+      run: |
+        uv python install 3.11
+        uv run python --version
+
+    - name: Install dependencies (locked)
+      run: uv sync --locked
+
+    - name: Closure bench (RED by design — report, not a gate)
+      env:
+        KUNGLAO_CLOSURE_BENCH: '1'
+        KUNGLAO_CLOSURE_BENCH_REPORT: ${{ github.workspace }}/closure-bench-report.json
+      run: |
+        uv run python -m pytest tests/test_closure_bench.py -q \
+          --junitxml=.pytest-closure-bench.xml
+
+    - name: Upload closure-bench report
+      if: always()
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: closure-bench-${{ github.sha }}
+        path: |
+          closure-bench-report.json
+          closure-bench-report.txt
+          .pytest-closure-bench.xml
+        if-no-files-found: warn
+
   windows-closure:
     # The production-host leg (issue #810): memory consolidation died
     # 78/78 on Windows hosts because CI (macOS/Linux) could never
