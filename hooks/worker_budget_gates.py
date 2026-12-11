@@ -25,6 +25,9 @@ from worker_budget_core import (  # noqa: F401 — broad re-export surface:
     _tep, TOOL_ERROR_POLICY_LOADED, _ha_link, _klog,
     _load_yaml, _run_py, _format_worker, _parse_worker_line,
     read_active_workers, _replace_segment, _atomic_write,
+    write_active_workers,  # the segment writer shared with the settle face
+    ENVELOPE_TIMEOUT_ACTION,  # the terminal-row action word
+    emit_envelope_timeout,  # the terminal-row writer shared with settle
     TERMINAL_CLAIM_STATUSES, _claim_statuses,
     parse_dispatch, scan_actual_tools, detect_self_cap, tool_to_constraint,
 )  # noqa: E402,F401
@@ -2195,7 +2198,6 @@ TIER_ENVELOPES: dict[int, dict] = {
     3: {"wall_s": 5400, "calls": 300, "usd": 2.50},
 }
 ENVELOPE_DIMS = ("wall_s", "calls", "usd")
-ENVELOPE_TIMEOUT_ACTION = "envelope_timeout"
 GRANULARITY_FAULT_ACTION = "granularity_fault"
 # a fault is a TIMEOUT with LESS than this many artifacts AND less than
 # this many fan-out dispatches in the worker's window (pinned by tests)
@@ -2203,7 +2205,6 @@ GRANULARITY_FAULT_MIN_OUTPUT = 1
 # consecutive zero-output TIMEOUTs after which the plan-review face must
 # demand a claim split (the forced-split marker)
 GRANULARITY_FAULT_SPLIT_THRESHOLD = 2
-_ENVELOPE_TIMEOUT_STATE = 'runs/.envelope-timeout.json'
 _GRANULARITY_FAULT_STATE = 'runs/.granularity-faults.json'
 # workspace dirs whose fresh files count as the worker's productive output
 _ENVELOPE_OUTPUT_DIRS = ("facts", "evidence", "notes", "deliverables",
@@ -2303,52 +2304,6 @@ def _window_output(ws: Path, since: float,
     return {"artifacts": artifacts, "dispatches": dispatches}
 
 
-def _read_timeout_marks(ws: Path) -> dict:
-    """The already-emitted TIMEOUT markers (fail-open: {} on any problem)."""
-    p = ws / _ENVELOPE_TIMEOUT_STATE
-    if not p.is_file():
-        return {}
-    try:
-        data = json.loads(p.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def _emit_envelope_timeout(ws: Path, worker_id: str, claim_id: str | None,
-                           tier: int, wall_s: float, cons: dict,
-                           overruns: tuple[dict, ...]) -> bool:
-    """ONE envelope_timeout terminal row per over-envelope worker (the
-    dedupe mark keeps re-evaluations from spamming the trajectory while
-    the rejection stays live). Fail-open: observability never gates.
-
-    Returns True when the row was FRESHLY emitted for this worker — False
-    when the worker was already marked, or the emit failed fail-open. The
-    caller counts the sizing fault ONLY on a fresh TIMEOUT: a retry churn
-    against the same stalled worker is one fault, not a growing count."""
-    key = f'{worker_id}:{claim_id}'
-    marks = _read_timeout_marks(ws)
-    if key in marks:
-        return False
-    try:
-        import kunglao_log
-        from harness_common import utc_now_z
-        detail = json.dumps(
-            {"worker": worker_id, "tier": tier, "over": list(overruns),
-             "wall_s": round(wall_s, 1), "calls": cons["calls"],
-             "usd": cons["usd"]},
-            ensure_ascii=False, sort_keys=True)
-        kunglao_log.emit(ws, 'hook:worker_budget', ENVELOPE_TIMEOUT_ACTION,
-                         claim=claim_id or None, detail=detail)
-        _atomic_write(ws / _ENVELOPE_TIMEOUT_STATE, json.dumps(
-            {**marks, key: {"ts": utc_now_z()}}, ensure_ascii=False,
-            sort_keys=True))
-        return True
-    except Exception as exc:  # noqa: BLE001 — logging never breaks the gate
-        warn('envelope_timeout_emit', f'{type(exc).__name__}: {exc}')
-        return False
-
-
 def read_granularity_faults(workspace: str | Path) -> dict:
     """The full sizing-discipline state (fail-open zero view on absence or
     a corrupt store — the retry-counter posture)."""
@@ -2415,6 +2370,26 @@ def forced_split_directive(workspace: str | Path) -> str | None:
             f're-dispatching.')
 
 
+def _envelope_timeout_reason(ws, worker_id: str, claim_id: str | None,
+                             tier: int, wall_s: float, cons: dict,
+                             overruns, fault_tail: str) -> str:
+    """The admission reject text: the overrun dimensions AND the exact
+    sanctioned settle command, so the remedy has an executable face."""
+    command = (f'`uv run --project {_SKILL_ROOT} python '
+               f'{_SKILL_ROOT}/scripts/reconcile_workers.py {ws} '
+               '--settle-over-envelope` (or --settle <worker_id>)')
+    return (f'TIER ENVELOPE TIMEOUT: worker {worker_id} '
+            f'(claim {claim_id}, tier {tier}) exceeded its envelope — '
+            + '; '.join(f"{o['dim']} {o['actual']}>{o['cap']}"
+                        for o in overruns)
+            + f' (actual window: wall {wall_s:.0f}s, calls '
+              f'{cons["calls"]}, usd {cons["usd"]:.2f}). Settle it before '
+              f're-dispatching: run {command}. It lands or keeps the '
+              'envelope_timeout terminal row and its triage '
+              '(granularity / envelope / method) and clears the '
+              '[active_workers] entry.' + fault_tail)
+
+
 def check_tier_envelope(paths: dict, tier: int = 0,
                         now: float | None = None,
                         tc_rows: list[dict] | None = None
@@ -2471,8 +2446,8 @@ def check_tier_envelope(paths: dict, tier: int = 0,
                                     calls=cons["calls"], usd=cons["usd"])
         if not overruns:
             continue
-        timeout_fresh = _emit_envelope_timeout(Path(ws), worker_id, claim_id,
-                                               w_tier, wall_s, cons, overruns)
+        timeout_fresh = emit_envelope_timeout(Path(ws), worker_id, claim_id,
+                                              w_tier, wall_s, cons, overruns)
         fault_tail = ''
         if timeout_fresh:
             # the fault rides the FRESH timeout only — the same stalled
@@ -2498,15 +2473,8 @@ def check_tier_envelope(paths: dict, tier: int = 0,
                 directive = forced_split_directive(Path(ws))
                 if directive:
                     fault_tail = f' {directive}'
-        return (False, (
-            f'TIER ENVELOPE TIMEOUT: worker {worker_id} '
-            f'(claim {claim_id}, tier {w_tier}) exceeded its envelope — '
-            + '; '.join(f"{o['dim']} {o['actual']}>{o['cap']}"
-                        for o in overruns)
-            + f' (actual window: wall {wall_s:.0f}s, calls '
-              f'{cons["calls"]}, usd {cons["usd"]:.2f}). Settle (kill) the '
-              'over-envelope worker before re-dispatching — its '
-              'envelope_timeout terminal row is in the trajectory for the '
-              'P2 triage (granularity / envelope / method).' + fault_tail))
+        return (False, _envelope_timeout_reason(
+            ws, worker_id, claim_id, w_tier, wall_s, cons, overruns,
+            fault_tail))
     return (True, f'{len(workers)} active worker(s) within envelopes '
                   f'(incoming tier={tier})')
