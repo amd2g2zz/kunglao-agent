@@ -295,6 +295,15 @@ def mint_pq_claims(ws) -> list:
     return minted
 
 
+def _seed_candidate_prior(ws) -> None:
+    """The candidate-support feeder on the loop seam: a real workspace
+    with a task_spec gets the weak multi-family seed prior once (an
+    existing seed is a no-op), so a live run's proposal support is not
+    limited to the mock harness."""
+    from rlvr import priors  # noqa: PLC0415 — lazy leaf
+    priors.ensure_intake_prior(ws)
+
+
 def seed_from_task_spec(ws) -> list:
     """The loop's claim-seeding seam (the task_spec -> claims promise):
     mint every unanswered primary question, then emit ONE
@@ -302,6 +311,7 @@ def seed_from_task_spec(ws) -> list:
     rows; idempotent — a turn with nothing new mints nothing and emits
     nothing. A refused seed propagates loudly: the loop never decides
     around questions it could not seed."""
+    _seed_candidate_prior(ws)
     seeded = mint_pq_claims(Path(ws))
     if seeded:
         import kunglao_log

@@ -555,13 +555,6 @@ def _retire_verdict(verdict) -> str:
     return verdict_text
 
 
-def _claim_reference(claim) -> str:
-    claim_text = str(claim or "").strip()
-    if not claim_text:
-        raise ValueError("skill store: outcome claim reference is empty")
-    return claim_text
-
-
 def _demote_homes(ws_path: Path, skill: str):
     active = active_root(ws_path) / skill
     staged = staging_root(ws_path) / skill
@@ -619,7 +612,9 @@ def demote(ws, name, *, claim, outcome_ws=None,
     ws_path = _require_ws(ws)
     skill = _valid_name(name)
     verdict_text = _retire_verdict(verdict)
-    claim_text = _claim_reference(claim)
+    claim_text = str(claim or "").strip()
+    if not claim_text:
+        raise ValueError("skill store: outcome claim reference is empty")
     active, staged, refusal = _demote_homes(ws_path, skill)
     if refusal is not None:
         return refusal
