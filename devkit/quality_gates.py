@@ -65,8 +65,10 @@ Gate semantics:
      (#867): (a) deprecated live callers via scripts/retirement_gate.py
      (baseline ratchet); (b) SKILL.md-taught kunglao_dispatch envelope
      samples must parse through hooks/lib_kunglao.py:parse_dispatch_json;
-     (c) evals/*.json must not pin DEPRECATED-module behavior (devkit/
-     governance_binding.py).
+     (c) evals/*.json must not pin DEPRECATED-module behavior; (d)
+     instruction surfaces (skills/, agents/, references/) must not teach
+     a nonexistent script, a DEPRECATED module, or a tombstoned skill
+     name (devkit/governance_binding.py + devkit/instruction_refs.py).
   9. Discovery Face — machine-binds tool DECLARATION (#866): every
      tools/ __main__ CLI must be discoverable in the same change that
      adds it — a tools/_INDEX.yaml registry row AND a SKILL teaching

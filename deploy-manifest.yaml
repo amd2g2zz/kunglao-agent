@@ -1759,7 +1759,7 @@ files:
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: a8ba79e22b0c3e27cfb942fe771312205e8acb64779f7f28862d424e77c499a3
+    sha256: 3e0729ddf77b20d7cd99ba70638f2d708d81650bc39847a1f4f5bfe2bffe2f24
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
@@ -1975,7 +1975,7 @@ files:
   - src: references/orchestration/tool-inventory.md
     dest: .claude/references/orchestration/tool-inventory.md
     kind: asset
-    sha256: 0fefef7fe4a9ac16821a9ab6f78059c437401c6499a5bf6d132654068a529fb6
+    sha256: f7f8ea6cb2c937ad2c1adccab9bb06a2e15e9618ad55b2f6d47309b356584788
   - src: references/orchestration/verify-static-vs-dynamic.md
     dest: .claude/references/orchestration/verify-static-vs-dynamic.md
     kind: asset
@@ -2707,7 +2707,7 @@ files:
   - src: skills/resume/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/resume/SKILL.md
     kind: asset
-    sha256: 31b441109eb3ff2f98594ddbbe27c55b0319ba02f48c9bdbc7a29f72de2d91e9
+    sha256: b87e7402b648602703f48226bf9c5548e9be9d666b013f0cd6fe2adfafd47a12
   - src: skills/subcommands.yaml
     dest: .claude/skills/kunglao-agent/skills/subcommands.yaml
     kind: asset
