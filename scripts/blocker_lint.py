@@ -18,10 +18,9 @@ Schema v2 (templates/state/blocker.md, mandatory fields):
                     as "evidence" is rejected too (never sufficient).
     expires         tick count (int > 0) or ISO timestamp
 
-No-backcompat ruling (owner, 2026-09-01): legacy-shape blockers are
-REJECTED on write — no compat shims. Files already on disk are the
-write_gate's concern only when touched; the expiry sweep (premise_gate)
-skips them rather than silently migrating them.
+Blockers outside schema v2 are REJECTED on write. Files already on disk
+are the write_gate's concern only when touched; the expiry sweep
+(premise_gate) skips them rather than silently migrating them.
 
 Enforcement point: hooks/write_guard.py adjudicates every Write/Edit
 post-image of a blockers/*.md carrier through lint_blocker_text. This
@@ -162,10 +161,10 @@ def lint_blocker_text(text: str) -> list[str]:
     meta, _body = parse_frontmatter(text)
     if meta is None:
         return [
-            "schema v2 required (no-backcompat ruling 2026-09-01): YAML "
-            "frontmatter missing or unparseable — legacy-shape blockers are "
-            "rejected on write; rewrite from templates/state/blocker.md with "
-            "observed/attributed/probe_evidence/expires (issue 340)"]
+            "schema v2 required: YAML frontmatter missing or unparseable — "
+            "blockers outside v2 are rejected on write; rewrite from "
+            "templates/state/blocker.md with "
+            "observed/attributed/probe_evidence/expires"]
     violations: list[str] = []
     for field in ("observed", "attributed"):
         if field not in meta:

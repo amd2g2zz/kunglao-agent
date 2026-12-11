@@ -620,7 +620,7 @@ def _support_material_present(ws) -> bool:
     return present
 
 
-def _legacy_candidate_support(store, registered) -> tuple:
+def _pre_intake_candidate_support(store, registered) -> tuple:
     """Retain pre-intake proposal sources with current validation."""
     import method_families  # noqa: PLC0415
 
@@ -719,7 +719,7 @@ def _current_candidate_support(store) -> tuple:
     weights: dict[str, float] = {}
     sources: dict[str, list[str]] = {}
     if not _support_material_present(ws):
-        return _legacy_candidate_support(store, registered)
+        return _pre_intake_candidate_support(store, registered)
     try:
         seeded = priors.intake_prior_weights(ws)
     except Exception as exc:  # noqa: BLE001 — invalid intake is not support

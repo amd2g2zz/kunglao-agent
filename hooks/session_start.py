@@ -251,30 +251,23 @@ def main_with_payload(payload: dict) -> int:
 
 
 def main(stdin_stream=None) -> int:
-    """SessionStart entry: JSON payload on stdin (the registered shape);
-    argv positional falls back to the legacy direct call."""
+    """SessionStart entry: JSON payload on stdin (the registered shape)."""
     try:
         stream = stdin_stream if stdin_stream is not None else sys.stdin
         data = stream.read()
     except OSError:
         data = ""
-    if data:
-        try:
-            payload = json.loads(data)
-            if isinstance(payload, dict):
-                return main_with_payload(payload)
-        except (json.JSONDecodeError, ValueError):
-            # not a payload — the legacy argv face below takes over (the
-            # assignment keeps the handler non-silent: input-shape dispatch,
-            # never a swallowed fault; #275-batch3 zero-silent contract)
-            data = ""
-    import argparse
-    ap = argparse.ArgumentParser(description="SessionStart hook")
-    ap.add_argument("workspace", type=Path, nargs="?")
-    args, _unknown = ap.parse_known_args()
-    if args.workspace is None:
+    if not data:
         return 0
-    return session_start(args.workspace)
+    try:
+        payload = json.loads(data)
+    except (json.JSONDecodeError, ValueError):
+        # Input-shape dispatch, never a swallowed fault: a non-JSON
+        # payload is not a SessionStart event.
+        return 0
+    if isinstance(payload, dict):
+        return main_with_payload(payload)
+    return 0
 
 
 if __name__ == "__main__":

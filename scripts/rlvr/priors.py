@@ -49,8 +49,8 @@ tests/test_compute_priors_137.py):
     caller can see what went in.
   - LOUD on explicit inputs: a named path that does not exist or is not a
     directory raises ValueError naming it. A posterior ledger in an
-    UNKNOWN schema version raises PosteriorSchemaError (the no-backcompat
-    version wall — exactly what historical-format replay must detect). A
+    UNKNOWN schema version raises PosteriorSchemaError (the schema version
+    wall — exactly what historical-format replay must detect). A
     DEGRADED (unreadable) ledger in a named workspace raises ValueError —
     silently summing that workspace as empty would fabricate a prior.
   - MISSING state files contribute zero (a workspace may legitimately

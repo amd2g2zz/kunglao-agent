@@ -308,10 +308,10 @@ def _migrate_frontmatter(fid: str, fm: dict, body: str, ws: Path,
             old_bt = m.group(1)
     new: dict = dict(fm)  # never mutate input
     new["type"] = "fact"
-    # legacy boundary vocabulary → schema enum
-    LEGACY_BOUNDARY = {"positive_observation": "observation"}
-    if old_bt in LEGACY_BOUNDARY:
-        old_bt = LEGACY_BOUNDARY[old_bt]
+    # boundary vocabulary → schema enum (one-way migration map)
+    BOUNDARY_MIGRATION_MAP = {"positive_observation": "observation"}
+    if old_bt in BOUNDARY_MIGRATION_MAP:
+        old_bt = BOUNDARY_MIGRATION_MAP[old_bt]
     if old_bt:
         new["boundary_type"] = old_bt
     # id slug

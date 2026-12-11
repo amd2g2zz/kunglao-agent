@@ -525,13 +525,6 @@ def test_uncorroborated_wall_refusal_is_surrender_not_censored(tmp_path):
     assert row["disposition"] != "CENSORED_ENV"
 
 
-def test_legacy_agent_death_is_failed_not_censored():
-    """The evidence-free legacy residual can no longer read as censored."""
-    assert disposition.legacy_disposition("agent_death", False) == "FAILED"
-    assert disposition.legacy_disposition("censored_env", False) == \
-        "CENSORED_ENV"
-
-
 # ---------- the loop-facing stop site (e2e/checkpoints) ----------
 
 def _loop_ctx(tmp_path: Path, *, tick_rc: int):

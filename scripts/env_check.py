@@ -482,7 +482,7 @@ def check_ghidra_typed(ws: Path, project_type: str | None) -> tuple[str, str]:
     baksmali = shutil.which("baksmali")
     present = [n for n, p in (("jadx", jadx), ("baksmali", baksmali)) if p]
     native = tc._probe_native_so(ws)
-    # one shared family ladder (the old PATH-only which() was the asymmetry)
+    # one shared family ladder — PATH-only detection was the asymmetry
     supplies = decompiler_supply.decompiler_supplies(
         ws, GHIDRA_DEFAULT, _ida_home(ws))
     supply_face = ("decompiler supply: " + "; ".join(supplies)) \

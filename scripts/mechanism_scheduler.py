@@ -103,19 +103,6 @@ EVENT_CLASS_MAP = {
     "plan_review": "plan_review",    # #822 review ritual verdict face
 }
 
-# #878 migration mapping: scheduler mechanism -> retired tick-report key.
-# The migration moved the TRIGGER, not the report contract — legacy report
-# consumers read these keys verbatim.
-LEGACY_REPORT_KEYS = {
-    "env_probe": "env_state",
-    "workspace_monitor": "monitor",
-    "stale_feedback": "feedback",
-    "verify_watch": "verify_watch",
-    "notes_rollup": "rollup_sweep",
-    "think_seat": "think",
-    "policy_retro": "backtrack",
-}
-
 
 from harness_common import utc_now_z as utc_now  # #863 Family F: single source (was a local def)
 

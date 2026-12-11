@@ -719,6 +719,7 @@ class TestT3GateThirdCheck:
             "# [initialized] state_hash=abc seeds=0\nclaims:\n", encoding="utf-8")
         (ws / "analysis_state.txt").write_text(
             "agent_teams_flag=0\nproject_type=windows\n", encoding="utf-8")
+        _marker_type(ws, "windows")
         return ws
 
     def _payload(self, ws: Path) -> dict:

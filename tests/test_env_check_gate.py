@@ -19,11 +19,13 @@ from env_check_gate import (  # pytest.ini pythonpath = . hooks scripts tools
     FLAG_NAME,
     evaluate,
 )
+from init_state import write_init_marker
 
 
 def _kunglao_ws(tmp_path: Path) -> Path:
-    """Kunglao workspace, FULLY initialized (#304): [initialized] marker in
-    claim-register.yaml + project_type declared in analysis_state.txt."""
+    """Kunglao workspace, FULLY initialized (#304/#625): the state file
+    carries [initialized] + project_type; analysis_state.txt records the
+    project type."""
     ws = tmp_path / "ws"
     ws.mkdir(parents=True)
     (ws / "claim-register.yaml").write_text(
@@ -31,6 +33,8 @@ def _kunglao_ws(tmp_path: Path) -> Path:
         "claims:\n- id: C-001\n  status: OPEN\n", encoding="utf-8")
     (ws / "analysis_state.txt").write_text(
         "agent_teams_flag=0\nproject_type=windows\n", encoding="utf-8")
+    write_init_marker(ws, state_hash="abc", project_type="windows",
+                      seed_count=3)
     return ws
 
 
