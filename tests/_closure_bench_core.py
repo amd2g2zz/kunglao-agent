@@ -295,7 +295,7 @@ class ClosureBenchCore:
                 hid = f"H-CB-{qid}-{n}"
                 try:
                     store.create(Hypothesis(
-                        id=hid, claim_id=cid, competitor_group=f"pq-{qid}",
+                        id=hid, claim_id=cid, competitor_group=f"cb-{qid}",
                         candidates=[cand],
                         predicted_observation=f"{cand} predicts the checker"))
                     seen.append(hid)
@@ -515,7 +515,12 @@ class ClosureBenchCore:
         src = _resolve_fixture(
             "generator_good.py" if kind == "success"
             else "generator_bad.py")
-        shutil.copy(src, self.ws / "evidence" / "generator.py")
+        # a failure round's wrong candidate never clobbers the success
+        # arm's artifact: it lands beside it for the parser/checker to
+        # reject, while evidence/generator.py keeps the working output.
+        target = ("generator.py" if kind == "success"
+                  else "generator-rejected.py")
+        shutil.copy(src, self.ws / "evidence" / target)
         (self.ws / "runs" / f"worker-status-{WORKER}.md").write_text(
             "status: DONE\ntokens: 1000\nduration_s: 2\n", encoding="utf-8")
         self._write_fact(claim, kind)
