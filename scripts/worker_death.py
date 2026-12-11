@@ -70,6 +70,22 @@ from harness_common import utc_now
 RECORD_NAME = ".worker-death-{stem}.json"
 RECORD_SCHEMA = 1
 
+
+def is_dead(mtime: datetime, now: datetime | None = None) -> bool:
+    """The death line as a predicate: silence beyond
+    DEAD_WORKER_MINUTES means the worker is GONE (no more writes, ever).
+
+    ``mtime`` and ``now`` are UTC-aware; naive input is read as UTC so a
+    caller can never mix naive and aware datetimes. Consumers that rebuild
+    a liveness ledger (reconcile_workers) call THIS predicate instead of
+    restating the threshold."""
+    moment = utc_now() if now is None else now
+    if mtime.tzinfo is None:
+        mtime = mtime.replace(tzinfo=timezone.utc)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return (moment - mtime) > timedelta(minutes=DEAD_WORKER_MINUTES)
+
 # Worker-product dirs scanned for the artifact snapshot (the issue's
 # 已完成产物清单). runs/ is included (plan-<task>.md is the FIRST artifact a
 # dispatched worker writes — #239) but its machine surface is excluded below.

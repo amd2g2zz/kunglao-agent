@@ -24,7 +24,8 @@ from worker_budget_core import (  # noqa: F401 — broad re-export surface:
     load_hooks_lib,
     _ratio_rank, _EvidenceView, _PRIORITY_AVAILABLE,
     _tep, TOOL_ERROR_POLICY_LOADED, _ha_link, _klog,
-    _load_yaml, _run_py, _atomic_write, read_active_workers,
+    _load_yaml, _run_py, _atomic_write, read_active_workers, register_dispatch_worker,
+    _cancel_registration_timer,  # per-dispatch deadline timer, terminal face
 )  # noqa: E402,F401
 from worker_budget_core import check_claim_status_change  # noqa: E402,F401
 from worker_budget_gates import (
@@ -44,7 +45,7 @@ from worker_budget_gates import (
     check_zero_output_circuit,  # #256: A4 thrash breaker in the production battery
     check_step_settled,  # #690: settle->update->decide sync barrier
     check_branch_budget,  # #690: branch_budget.retries hard constraint
-    register_worker, remove_worker,
+    remove_worker,
     toolfirst_pass_record,  # #880 approval-point pass face + operation label
 )  # noqa: E402,F401
 
@@ -133,12 +134,15 @@ REJECT_FIXES: dict[str, dict[str, str]] = {
         'additionalContext': (
             'a P6 tier-envelope TIMEOUT: an active worker exceeded its own '
             'tier caps (wall / tool calls / USD) - further dispatches stay '
-            'rejected until it is settled. Fix: stop the over-envelope '
-            'worker (its envelope_timeout terminal row is already in the '
-            'trajectory with the actual spend/calls for settlement triage: '
-            'granularity / envelope / method), reconcile the worker list '
-            'runs/analysis_state.txt [active_workers], then re-dispatch. '
-            'Repeated zero-output TIMEOUTs flip the forced-split marker '
+            'rejected until it is settled. Fix: run the sanctioned settle '
+            'command '
+            'uv run --project <skill> python <skill>/scripts/reconcile_workers.py <ws> --settle-over-envelope '
+            '(or --settle <worker_id>). It lands or keeps the '
+            'envelope_timeout terminal row and its timeout triage '
+            '(granularity / envelope / method), clears the worker\'s '
+            'runs/analysis_state.txt [active_workers] entry, and prints '
+            'what it settled; then re-dispatch. Repeated zero-output '
+            'TIMEOUTs flip the forced-split marker '
             '(runs/.granularity-faults.json) - decompose the oversized '
             'claim at plan review via claim_granularity --split.'
         ),
@@ -1579,13 +1583,9 @@ def pre_check(payload: dict, paths: dict) -> int:
     _claims_dispatch_txn(paths, cid=cid, prompt=prompt, agent=agent_name,
                          tier=tier, method_family=mf_value, budget=_budget,
                          actor=row_agent or worker_id, dispatch_id=_did800)
-    register_worker(paths['state'], {
-        'worker_id': worker_id,
-        'claim_id': cid or '',
-        'dispatched_at': int(time.time()),
-        'tier': tier,
-        'tools': tools,
-    })
+    register_dispatch_worker(paths, {
+        'worker_id': worker_id, 'claim_id': cid or '', 'tier': tier,
+        'dispatched_at': int(time.time()), 'tools': tools}, _did800, mf_value)
     # The release tail's dispatch-face span - ONE start row per
     # released face, keyed on the ONE dispatch ledger id (the id the
     # claims txn just wrote into the launch stash; a txn that did not
@@ -1983,7 +1983,7 @@ def post_check(payload: dict, paths: dict) -> int:
         paths, worker_id, tool_result,
         description=payload.get('tool_input', {}).get('description') or '')
     if worker_id:
-        remove_worker(paths['state'], worker_id)
+        _cancel_registration_timer(paths, remove_worker(paths['state'], worker_id))
     scan_actual_tools(tool_result)  # post-hoc audit (informational)
     # #475: same-tool consecutive-error hysteresis — the #309 policy's first
     # mechanical consumer (warn at 3, disable+escalate at 5, success resets).
