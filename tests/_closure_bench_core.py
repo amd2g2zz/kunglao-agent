@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """tests/_closure_bench_core.py — the closure-bench experiment core.
 
 THE SINGLE SUBSTITUTED SEAM (enumerated; nothing else is faked)
