@@ -1431,32 +1431,12 @@ def execute(ws: Path | str, action: str, state: LoopState,
 #: dispatch is the chain's first step, not the decision itself.
 CHAIN_DECISION_SCHEMA = "chain-decision/1"
 
-#: claim statuses a NEW chain may bind to (the ref semantics' open set).
-_CLAIM_OPEN_STATUSES = frozenset({"OPEN", "IN_PROGRESS"})
-
 
 def _has_open_chain(ws: Path | str) -> bool:
     """One live chain at a time: while a chain is open the loop works
     INSIDE it (step actions); a new chain decision waits for terminal."""
     from rlvr import rollout_chain
     return bool(rollout_chain.chains(Path(ws), status="open"))
-
-
-def _next_dispatchable_claim(ws: Path | str) -> str | None:
-    """The first dispatchable claim in register order (deterministic).
-    Terminal rows never surface; an empty register has no claim."""
-    import yaml
-    data = yaml.safe_load((Path(ws) / "claim-register.yaml")
-                          .read_text(encoding="utf-8")) or []
-    rows = data if isinstance(data, list) else data.get("claims") or []
-    for r in rows:
-        if not isinstance(r, dict):
-            continue
-        if str(r.get("status") or "OPEN").upper() in _CLAIM_OPEN_STATUSES:
-            cid = str(r.get("id") or "")
-            if cid:
-                return cid
-    return None
 
 
 def _prior_chain_evidence(ws: Path | str) -> list[dict]:
@@ -1492,27 +1472,29 @@ def _cold_start_receipt(ws: Path | str,
         q_cells.InMemoryStore(), rng=rng)
 
 
-def chain_decision(ws: Path | str, state: LoopState) -> dict | None:
+def chain_decision(ws: Path | str, state: LoopState,
+                   seed: int | None = None) -> dict | None:
     """The loop's chain-level decision: bind the next rollout chain.
 
     The method family is drawn by the experience store's sampler — the
-    same face the dispatch gate reconciles against — which is conditioned
-    on settled credit, i.e. the terminal rows of PRIOR chains. With no
-    declared candidate support the draw falls back to the registered
-    vocabulary (cold-start exploration, marked ``prior_source:
-    cold_registry``). The draw binds to the first dispatchable claim; the
+    same face the dispatch gate reconciles against — conditioned on
+    settled credit at the task-open anchor. The CLAIM is the selection
+    law's choice: one DTS draw per dispatchable claim from its own
+    (anchor, family) cell, ranked by drawn value/cost (the
+    rlvr.dispatch_selection law — the register order is not the
+    selection). ``seed`` pins the draw sequence (the decide face's
+    session seed); absent, the shipped q_cells seed source applies. The
     returned receipt is the plan the loop records and executes (dispatch
     is the chain's first step, not the decision itself).
 
-    None = nothing to decide (no dispatchable claim, or no candidate at
-    all) — the caller keeps the step-action path for in-chain work.
+    None = nothing to decide (no dispatchable claim, no candidate at
+    all, or no selection) — the caller keeps the step-action path for
+    in-chain work.
     """
     if int(state.dispatchable or 0) <= 0:
         return None
-    claim = _next_dispatchable_claim(ws)
-    if not claim:
-        return None
     from rlvr import q_cells
+    from rlvr import dispatch_selection
     from rlvr.strategy_store import PosteriorStrategyStore
     # the decision reads the SAME cell the learning bank keys: the
     # task-open frozen anchor, never a fresh state snapshot hash
@@ -1524,13 +1506,22 @@ def chain_decision(ws: Path | str, state: LoopState) -> dict | None:
             receipt["prior_source"] = "cold_registry"
     if receipt is None:
         return None
+    family = str(receipt.get("family") or "")
+    selection = dispatch_selection.select_claims(
+        ws, state_fp, family, seed=seed)
+    claim = str(selection.get("chosen") or "")
+    if not claim:
+        return None
     from rlvr import decision_context  # noqa: PLC0415 — lazy (cycle-clean)
-    return decision_context.attach_to_plan(ws, claim, {
+    plan = decision_context.attach_to_plan(ws, claim, {
         "schema": CHAIN_DECISION_SCHEMA,
         "decision_id": "cd-" + uuid.uuid4().hex[:12],
-        "claim": claim, "family": str(receipt.get("family") or ""),
+        "claim": claim, "family": family,
         "prior_chains": _prior_chain_evidence(ws),
-        "signature": state_fp, "receipt": receipt}, anchor=state_fp)
+        "signature": state_fp, "receipt": receipt,
+        "selection": selection}, anchor=state_fp)
+    plan["decision_context"]["selection"] = selection
+    return plan
 
 
 def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
@@ -1561,11 +1552,12 @@ def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
 
 
 def decide_chain(ws: Path | str, state: LoopState,
-                 executors: dict) -> bool:
+                 executors: dict, seed: int | None = None) -> bool:
     """Record and execute one chain decision. Returns True when a chain
     plan was produced (the run_chain step was executed); False keeps the
-    step-action path. chain-decision-execution-binding 7.3: the relay is
-    consulted FIRST — an open
+    step-action path. ``seed`` pins the claim-selection draw (the decide
+    face's --seed; None = the shipped seed source). chain-decision-
+    execution-binding 7.3: the relay is consulted FIRST — an open
     chain yields its relay step (continue / verify / settle) instead of
     a second decision (the relay is the only continuation path)."""
     from rlvr import rollout_relay  # noqa: PLC0415 — lazy (cycle)
@@ -1583,7 +1575,7 @@ def decide_chain(ws: Path | str, state: LoopState,
         # no relay step (the settled/legacy edge): the open chain still
         # blocks a second decision — settle or close it first
         return False
-    plan = chain_decision(ws, state)
+    plan = chain_decision(ws, state, seed=seed)
     if plan is None:
         return False
     import kunglao_log

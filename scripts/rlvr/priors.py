@@ -420,6 +420,22 @@ def read_intake_prior(ws) -> dict | None:
     return doc
 
 
+def ensure_intake_prior(ws) -> dict:
+    """The production feeder: write the weak multi-family seed prior
+    ONCE, when the workspace has a task_spec and no seed yet.
+
+    ``seed_intake_prior`` is the one writer (its own boundary rules:
+    no task_spec or no registered family -> nothing written; total mass
+    ``BETA_SEED_CAP`` over the registered vocabulary). An existing
+    readable seed is a byte-identical no-op — later turns never rewrite
+    it. A corrupt/partial seed reads None and is rewritten: a sampler
+    with a broken support file must not stay unsupported. Returns the
+    written doc, or {} when nothing was written."""
+    if read_intake_prior(ws) is not None:
+        return {}
+    return seed_intake_prior(ws)
+
+
 def intake_prior_lead(doc: dict | None) -> str | None:
     """The doc's top family by mean alpha/(alpha+beta); ties break
     alphabetically (deterministic); None-safe on doc/empty."""
