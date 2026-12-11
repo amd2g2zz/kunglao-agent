@@ -195,7 +195,7 @@ files:
   - src: scripts/arm_oracle_cases.py
     dest: .claude/scripts/arm_oracle_cases.py
     kind: scaffold
-    sha256: d6679829d62794e180e5d6c52e431e8a5c8d02a813499a970adf78ade8721711
+    sha256: c7e7319e9e4d3efcf1f3748b54f31f8624cbc13bc065d24cc0366c4d35c3f856
   - src: scripts/arms_policy.py
     dest: .claude/scripts/arms_policy.py
     kind: scaffold
@@ -1735,11 +1735,11 @@ files:
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
-    sha256: f83fc4ce9045712beca0f93621199c5ec1f2d9f54af488d2714fe63bb964b4c8
+    sha256: 03dc78432f63bc202c4b80e2c62eec5286d79549e30b78c94ab2536c0a327af8
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: b03f5968fd200b8124567ae4a9f019e3cd25d16024330780b4d8080f1dc5a3e1
+    sha256: 1a9d2f0934e4f58d4da985f99edc95fb88b4b5bd6084217bc6103c8e506fe020
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
