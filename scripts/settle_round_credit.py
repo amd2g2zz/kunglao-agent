@@ -984,16 +984,12 @@ def run(ws: Path, *, dry_run: bool = False) -> dict:
         if not dry_run:
             out["banked"] = len(banked)
             out["amended"] = len(amended)
-            # Fresh leg first, so the attribution stays meaningful: the
-            # fresh run reports what THIS pass's bank list observed and
-            # the amendment reports the back-fill. Both dedup against
-            # the ledger, so the reverse order would still be
-            # double-count safe — it would just credit every observation
-            # to the amendment and report the fresh leg as a no-op.
-            # #773 Gate C: the degeneracy breaker — a dead signal freezes
-            # the posterior-moving legs (contract rl-signal-contract/1 §3).
-            # Fail-open: a guard failure never blocks settlement
-            # bookkeeping; the signal_degenerate blocker is the loud face.
+            # Fresh leg first: it reports what THIS pass banked; the
+            # amendment back-fills and both dedup against the ledger, so
+            # the reverse order stays double-count safe. The degeneracy
+            # breaker freezes the posterior-moving legs on a dead signal
+            # (rl-signal-contract/1 §3), fail-open: a guard failure never
+            # blocks settlement bookkeeping — the blocker is the loud face.
             out.update(_settle_case_legs(ws, banked, amended,
                                          skip=set(routes)))
     else:
@@ -1027,6 +1023,8 @@ def run(ws: Path, *, dry_run: bool = False) -> dict:
             # face: one canonical warn, never a settle-pass death)
             _skill_store.demote_failed_uses(ws, cid,
                                             str(d.get("status") or ""))
+        # promotion executor: evidence-gated, after the demotions
+        out["skill_promotions"] = _skill_store.promote_staged(ws)
     from rlvr import scalar as _sc
     out["censored"] = sorted(cid for cid, route in routes.items()
                              if route[0] == _sc.ROUTE_CENSORED)

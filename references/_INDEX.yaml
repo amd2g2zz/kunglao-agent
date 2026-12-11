@@ -3,7 +3,7 @@ purpose: Machine-readable index of references/ for the recall engine. files[] pi
   sha256 per file; symptom_map routes worker failure symptoms (F-row ids) to reference
   files. Generated from the F-row tables in references/failure-modes-{lifecycle,monitoring,state}.md.
 files:
-  references/_INDEX.md: b5dd9edb534fa860b83941cbdec087ffaab5df85c7858b3f891f18df9888200f
+  references/_INDEX.md: c9e12d855e51557cd0aa7d09d9388c107f8d8aa019e77e312a4c809f1fda9c89
   references/_index-android.md: 4bf60c34cdb8d0302f6bd16efb45bb22e7b29138a9c49acef34d473b01714af1
   references/_index-anti-analysis.md: 939aec08b408d6af4469847604ebe595ba59269ca2645b6551d358881247fccd
   references/_index-dynamic.md: f116cbab64c9017fc86b61980b0c7928684db7322acc84bccb2a8948f08cabab
@@ -55,7 +55,7 @@ files:
   references/orchestration/method-constraints.md: 9482e8bbf9a1a1e8ef245866d668d16b64dfde1c95bbd2dcf44d31381965c8f0
   references/orchestration/operational-mechanics.md: 7e1a841562a12a0eb0e2fa94e8c51a217e6b4b6efb11e7b4f489cb81df24e473
   references/orchestration/rl-learning-system.md: 57d77a8ba03862bda88c8a3f540d631d95072a7c36d99c2b1b93951a3dde6ea0
-  references/orchestration/skill-lifecycle.md: 44551fe30c982329f94abb0434aa5a9d74dba7e8b5a67f2421300cd6db506053
+  references/orchestration/skill-lifecycle.md: 1eac05b062c80c6eb630f0ffe5086d7561afa28c346c46f58279001f65534828
   references/orchestration/tool-inventory.md: 0fefef7fe4a9ac16821a9ab6f78059c437401c6499a5bf6d132654068a529fb6
   references/orchestration/verify-static-vs-dynamic.md: d0d09cc4a86ba86db1ee59d28858f1a150c22676da0a3d5f1d4a8d4ccc707878
   references/re-library/android/case-distilled/_GAP-REPORT-D1.md: eb60a9708ac9f51c9e85088c68a4e2ad148540a253ead91457debf2fdd2b8444

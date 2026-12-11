@@ -155,7 +155,7 @@ positional argument, so there is no separate partial-argument flow.
 
 ## Learned-skill lifecycle
 
-Skill authoring inside the loop is tool use, not a new action: a chain that needs a procedure skill writes a candidate with the existing `skill-create` capability into `<workspace>/.claude/skill-staging/` ONLY — never straight into `.claude/skills/` (a candidate is invisible to the loader until promoted). Promotion is evidence-gated: an executable cue that passes in the workspace plus at least two independent settled outcomes (distinct workspaces); a candidate touching gates, tools, credentials or the harness requires owner approval. A failed/refuted settled outcome for a chain that used the skill demotes it back to staging with a tombstone row (the settle pass wires this — never rank-based).
+Skill authoring inside the loop is tool use, not a new action: a chain that needs a procedure skill writes a candidate with the existing `skill-create` capability (`scripts/skill_create.py`) into `<workspace>/.claude/skill-staging/` ONLY — never straight into `.claude/skills/` (a candidate is invisible to the loader until promoted). Promotion is evidence-gated: an executable cue that passes in the workspace plus at least two independent settled chains in this workspace; a candidate touching gates, tools, credentials or the harness requires owner approval (an `owner_approval` reference in the candidate frontmatter). A failed/refuted settled outcome for a chain that used the skill demotes it back to staging with a tombstone row (the settle pass wires this — never rank-based).
 
 ## Examples
 

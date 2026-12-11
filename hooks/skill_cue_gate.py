@@ -30,6 +30,14 @@ Verdict matrix (fail-closed wherever the event cannot be adjudicated):
 Registration: ``scripts/wire_up_settings.WIRE_UP_HOOK_WIRING`` row
 ``("PreToolUse", "Skill", "skill_cue_gate.py")`` — the registry every
 wire-up/selfcheck derives from.
+
+Usage recording: the ALLOW tail of an in-scope, cue-passing workspace
+skill calls ``rlvr.skill_usage.record_use`` — the sanctioned writer that
+appends one ``skill-outcome/1`` row through
+``rlvr.skill_store.record_outcome``. The claim is resolved from the
+workspace's live chain context (open chain, live pending decision, else
+unsettled dispatch stash); absent or ambiguous context records nothing.
+A recording fault is one canonical warn and never changes the verdict.
 """
 from __future__ import annotations
 
@@ -43,6 +51,19 @@ ensure_scripts_path()
 
 RC_ALLOW = 0
 RC_DENY = 2
+
+
+def _trace_fault(op: str, reason: str) -> None:
+    """The canonical warn, with a stderr lifeline for a partial deploy
+    (the hook must never crash on its telemetry face)."""
+    try:
+        from kunglao_log import warn
+    except Exception:  # noqa: BLE001 — partial-deploy lifeline
+        print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
+              file=sys.stderr)
+        return
+    warn(op, reason)
+
 
 _NO_IDENTITY = (
     "skill_cue_gate: DENY — the PreToolUse Skill payload carries no "
@@ -143,6 +164,21 @@ def _scope_denial(store, ws: Path, skill: str, frontmatter: dict,
     return None
 
 
+def _record_use(ws: Path, skill: str, payload: dict) -> None:
+    """Record one usage row at the gate's ALLOW tail through the store's
+    sanctioned writer (the claim comes from the workspace's live chain
+    decision or dispatch context). Fail-open: a recording fault is one
+    canonical warn and never changes the verdict."""
+    try:
+        from rlvr import skill_usage  # noqa: PLC0415 — lazy sibling leaf
+        skill_usage.record_use(
+            ws, skill,
+            session_id=str(payload.get("session_id") or ""))
+    except Exception as exc:  # noqa: BLE001 — the gate verdict stands
+        _trace_fault("skill_cue_gate.record_use",
+                     f"{type(exc).__name__}: {exc}")
+
+
 def adjudicate(payload, *, store=None) -> tuple[int, str, str | None]:
     """The verdict: (rc, stderr_text, additional_context)."""
     if not isinstance(payload, dict):
@@ -180,9 +216,8 @@ def adjudicate(payload, *, store=None) -> tuple[int, str, str | None]:
             and _is_product_package(skill_md)):
         # the deployed product package root (the manifest's
         # SKILL_PACKAGE_DEST) is product placed by deployment, not a
-        # learned skill: the mis-recall gate does not apply to it. The
-        # structure check above is what earns the exemption — name alone
-        # never does (a same-named non-package dir stays gated).
+        # learned skill: the mis-recall gate does not apply; the
+        # structure check above earns the exemption, never the name.
         return RC_ALLOW, "", None
 
     cue = store.evaluate_cue(ws, skill)
@@ -201,6 +236,7 @@ def adjudicate(payload, *, store=None) -> tuple[int, str, str | None]:
               or _scope_denial(store, ws, skill, frontmatter, active))
     if denial:
         return RC_DENY, denial, None
+    _record_use(ws, skill, payload)
     return RC_ALLOW, "", None
 
 

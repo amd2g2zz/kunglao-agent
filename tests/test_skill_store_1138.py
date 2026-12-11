@@ -5,10 +5,12 @@
 A candidate lives under .claude/skill-staging/<name>/ and is invisible to
 the active list; an admitted skill lives under .claude/skills/<name>/.
 Promotion needs an executable cue that passes in the promoting workspace
-and at least two independent verified outcomes deduplicated by workspace;
-outcomes are verified through the settled round_credit ledger via the
-existing settled-credit accessor. Demotion moves an active skill back to
-staging and appends a tombstone row naming the settled evidence.
+and at least two independent settled chains in the SAME workspace,
+deduplicated by claim (learning reads stay within the task; outcomes
+recorded in another workspace are not admission evidence). Outcomes are
+verified through the settled round_credit ledger via the existing
+settled-credit accessor. Demotion moves an active skill back to staging
+and appends a tombstone row naming the settled evidence.
 """
 from __future__ import annotations
 
@@ -67,22 +69,18 @@ def _candidate(ws: Path, skill_md: str | None = None,
     assert res["created"], res
 
 
-def _two_workspace_evidence(store_ws: Path, tmp_path: Path) -> list[Path]:
-    out = []
-    for claim, name in (("C-1", "ws-b"), ("C-2", "ws-c")):
-        ows = _ws(tmp_path, name)
-        _settle(ows, claim)
-        rec = store.record_outcome(store_ws, FAMILY, claim=claim,
-                                   outcome_ws=ows)
+def _same_workspace_evidence(store_ws: Path,
+                             claims=("C-1", "C-2")) -> None:
+    for claim in claims:
+        _settle(store_ws, claim)
+        rec = store.record_outcome(store_ws, FAMILY, claim=claim)
         assert rec["recorded"], rec
-        out.append(ows)
-    return out
 
 
 def _active_skill(tmp_path: Path) -> Path:
     store_ws = _ws(tmp_path, "store")
     _candidate(store_ws)
-    _two_workspace_evidence(store_ws, tmp_path)
+    _same_workspace_evidence(store_ws)
     res = store.promote(store_ws, FAMILY)
     assert res["promoted"], res
     return store_ws
@@ -103,7 +101,7 @@ def test_candidate_is_not_active_and_not_listed(tmp_path):
 def test_promotion_without_cue_is_refused(tmp_path):
     ws = _ws(tmp_path, "store")
     _candidate(ws, _skill_md(cue_check=None))
-    _two_workspace_evidence(ws, tmp_path)
+    _same_workspace_evidence(ws)
     res = store.promote(ws, FAMILY)
     assert res["promoted"] is False, res
     assert res["reason"].startswith("cue"), res
@@ -115,7 +113,7 @@ def test_promotion_without_cue_is_refused(tmp_path):
 def test_failing_cue_blocks_promotion(tmp_path):
     ws = _ws(tmp_path, "store")
     _candidate(ws, _skill_md(cue_check="false"))
-    _two_workspace_evidence(ws, tmp_path)
+    _same_workspace_evidence(ws)
     res = store.promote(ws, FAMILY)
     assert res["promoted"] is False, res
     assert res["reason"].startswith("cue"), res
@@ -138,47 +136,59 @@ def test_unevaluable_cue_is_not_a_pass(tmp_path, skill_md, reason):
 def test_promotion_with_one_outcome_fails(tmp_path):
     ws = _ws(tmp_path, "store")
     _candidate(ws)
-    ows = _ws(tmp_path, "ws-b")
-    _settle(ows, "C-1")
-    store.record_outcome(ws, FAMILY, claim="C-1", outcome_ws=ows)
+    _settle(ws, "C-1")
+    store.record_outcome(ws, FAMILY, claim="C-1")
+    res = store.promote(ws, FAMILY)
+    assert res["promoted"] is False, res
+    assert res["reason"] == "insufficient-evidence", res
+    assert res["outcomes"] == 1, res
+    assert res["claims"] == ["C-1"], res
+    assert not (ws / ".claude" / "skills" / FAMILY).exists()
+
+
+def test_two_rows_for_one_claim_count_once(tmp_path):
+    ws = _ws(tmp_path, "store")
+    _candidate(ws)
+    _settle(ws, "C-1")
+    for _ in range(2):
+        rec = store.record_outcome(ws, FAMILY, claim="C-1")
+        assert rec["recorded"], rec
+    res = store.promote(ws, FAMILY)
+    assert res["promoted"] is False, res
+    assert res["reason"] == "insufficient-evidence", res
+    assert res["outcomes"] == 1, res
+
+
+def test_cross_workspace_evidence_is_not_admission(tmp_path):
+    ws = _ws(tmp_path, "store")
+    other = _ws(tmp_path, "other")
+    _candidate(ws)
+    _settle(other, "C-1")
+    _settle(other, "C-2")
+    for claim in ("C-1", "C-2"):
+        rec = store.record_outcome(ws, FAMILY, claim=claim,
+                                   outcome_ws=other)
+        assert rec["recorded"], rec
     res = store.promote(ws, FAMILY)
     assert res["promoted"] is False, res
     assert res["reason"] == "insufficient-evidence", res
     assert not (ws / ".claude" / "skills" / FAMILY).exists()
 
 
-def test_two_outcomes_from_one_workspace_count_once(tmp_path):
-    ws = _ws(tmp_path, "store")
-    _candidate(ws)
-    ows = _ws(tmp_path, "ws-b")
-    _settle(ows, "C-1")
-    _settle(ows, "C-2")
-    for claim in ("C-1", "C-2"):
-        rec = store.record_outcome(ws, FAMILY, claim=claim, outcome_ws=ows)
-        assert rec["recorded"], rec
-    res = store.promote(ws, FAMILY)
-    assert res["promoted"] is False, res
-    assert res["reason"] == "insufficient-evidence", res
-    assert res["outcomes"] == 2, res
-    assert res["workspaces"] == [str(ows.resolve())], res
-
-
 def test_unsettled_outcome_is_not_evidence(tmp_path):
     ws = _ws(tmp_path, "store")
     _candidate(ws)
-    ows_b = _ws(tmp_path, "ws-b")
-    ows_c = _ws(tmp_path, "ws-c")
-    _settle(ows_b, "C-1")
-    for claim, ows in (("C-1", ows_b), ("C-2", ows_c)):
+    _settle(ws, "C-1")
+    for claim in ("C-1", "C-2"):
         # C-2 is recorded but not settled: the outcome log is the claim,
         # the settled ledger is the evidence
-        rec = store.record_outcome(ws, FAMILY, claim=claim, outcome_ws=ows)
+        rec = store.record_outcome(ws, FAMILY, claim=claim)
         assert rec["recorded"], rec
     res = store.promote(ws, FAMILY)
     assert res["promoted"] is False, res
     assert res["reason"] == "insufficient-evidence", res
     # the outcome log alone is not evidence: the settled ledger decides
-    _settle(ows_c, "C-2")
+    _settle(ws, "C-2")
     res = store.promote(ws, FAMILY)
     assert res["promoted"] is True, res
 
@@ -195,9 +205,8 @@ def test_two_independent_outcomes_promote(tmp_path):
 # --------------------------------------------------------------- demotion
 def test_demotion_returns_to_staging_and_writes_tombstone(tmp_path):
     ws = _active_skill(tmp_path)
-    ows = _ws(tmp_path, "ws-fail")
-    _settle(ows, "C-9", credited=False)
-    res = store.demote(ws, FAMILY, claim="C-9", outcome_ws=ows,
+    _settle(ws, "C-9", credited=False)
+    res = store.demote(ws, FAMILY, claim="C-9",
                        verdict=store.OUTCOME_REFUTED, reason="probe refuted")
     assert res["demoted"] is True, res
     assert res["tombstone"] is True, res
@@ -211,14 +220,25 @@ def test_demotion_returns_to_staging_and_writes_tombstone(tmp_path):
     assert row["skill"] == FAMILY, row
     assert row["claim"] == "C-9", row
     assert row["verdict"] == store.OUTCOME_REFUTED, row
-    assert row["workspace"] == str(ows.resolve()), row
+    assert row["workspace"] == str(ws.resolve()), row
     assert row["credit_ref"] == "round_credit/C-9", row
+
+
+def test_demotion_refuses_cross_workspace_evidence(tmp_path):
+    ws = _active_skill(tmp_path)
+    other = _ws(tmp_path, "other")
+    _settle(other, "C-9", credited=False)
+    res = store.demote(ws, FAMILY, claim="C-9", outcome_ws=other,
+                       verdict=store.OUTCOME_REFUTED)
+    assert res["demoted"] is False, res
+    assert res["reason"] == "out-of-scope-workspace", res
+    assert (ws / ".claude" / "skills" / FAMILY / "SKILL.md").is_file()
+    assert store.tombstones(ws) == []
 
 
 def test_demotion_requires_settled_evidence(tmp_path):
     ws = _active_skill(tmp_path)
-    ows = _ws(tmp_path, "ws-fail")
-    res = store.demote(ws, FAMILY, claim="C-unsettled", outcome_ws=ows,
+    res = store.demote(ws, FAMILY, claim="C-unsettled",
                        verdict=store.OUTCOME_FAILED)
     assert res["demoted"] is False, res
     assert res["reason"] == "unsettled-outcome", res
@@ -241,16 +261,13 @@ def test_no_rank_top_k_or_capacity_path(tmp_path):
                              name, re.IGNORECASE)]
     assert suspects == [], suspects
     ws = _ws(tmp_path, "store")
-    evidence = []
-    for claim, name in (("C-1", "ws-b"), ("C-2", "ws-c")):
-        ows = _ws(tmp_path, name)
-        _settle(ows, claim)
-        evidence.append(ows)
+    _settle(ws, "C-1")
+    _settle(ws, "C-2")
     for skill in ("skill-a", "skill-b", "skill-c"):
         assert store.create_candidate(ws, skill, _skill_md())["created"]
-        for i, ows in enumerate(evidence):
-            assert store.record_outcome(ws, skill, claim=f"C-{i + 1}",
-                                        outcome_ws=ows)["recorded"]
+        for i in range(2):
+            assert store.record_outcome(ws, skill,
+                                        claim=f"C-{i + 1}")["recorded"]
         res = store.promote(ws, skill)
         assert res["promoted"] is True, (skill, res)
     assert store.list_active(ws) == ["skill-a", "skill-b", "skill-c"]

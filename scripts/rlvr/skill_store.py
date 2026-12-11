@@ -17,18 +17,23 @@ executable cue::
       timeout: <seconds>
 
 Promotion is admission by evidence, never by rank or capacity: the cue
-must pass in the promoting workspace AND at least two independent
-verified outcomes must exist, deduplicated by workspace. An outcome is a
-recorded (claim, workspace) reference; it counts only when that
-workspace's settled round_credit ledger holds the claim with positive
-credited content, read through rollout_chain's settled-credit accessor —
-settlement is never recomputed here. Staging may grow without bound;
-there is no top-k, no line budget and no eviction.
+must pass in the promoting workspace AND at least two independent settled
+chains in that workspace must support the candidate, deduplicated by
+claim. Learning reads never cross workspaces: an outcome row recorded in
+another workspace is not admission evidence here. An outcome counts only
+when this workspace's settled round_credit ledger holds the claim with
+positive credited content, read through rollout_chain's settled-credit
+accessor — settlement is never recomputed here. A candidate declaring a
+privileged surface (gate, tool, credential, harness) is held until its
+frontmatter carries an owner approval reference. Staging may grow
+without bound; there is no top-k, no line budget and no eviction.
 
 Demotion is evidence-triggered. A failed or refuted settled outcome
 demotes the skill back to staging and appends one tombstone row to
-runs/skill-tombstones.jsonl. A tombstone persistence fault is one
-canonical WARN; it is never silent.
+runs/skill-tombstones.jsonl. The demotion also appends a barrier row to
+the skill's outcome log: prior outcomes stop counting, so re-admission
+needs fresh settled chains. A tombstone or barrier persistence fault is
+one canonical WARN; it is never silent.
 
 Writes are atomic: files land through a same-directory temp file plus
 os.replace, promotion/demotion are single directory renames, and the
@@ -63,6 +68,7 @@ TOMBSTONES_REL = "runs/skill-tombstones.jsonl"
 
 SCHEMA_OUTCOME = "skill-outcome/1"
 SCHEMA_TOMBSTONE = "skill-tombstone/1"
+SCHEMA_DEMOTION = "skill-demotion/1"
 
 OUTCOME_VERIFIED = "verified"
 OUTCOME_FAILED = "failed"
@@ -83,8 +89,20 @@ _RETIREMENT_STATUS_MAP = {
     "DEAD": OUTCOME_FAILED,
 }
 
-#: the admission floor: distinct workspaces with a verified outcome
-MIN_INDEPENDENT_WORKSPACES = 2
+#: the admission floor: independent settled chains (distinct claims) in
+#: the promoting workspace
+MIN_INDEPENDENT_OUTCOMES = 2
+
+#: candidate surfaces held for owner approval; the declaration rides the
+#: SKILL.md frontmatter (`sensitive: true` or a category list) and the
+#: name/description/scope/tags are scanned for the same category words
+_SENSITIVE_TERMS = {
+    "credential": ("credential", "credentials", "secret", "password",
+                   "apikey", "api-key"),
+    "gate": ("gate", "gates", "hook", "hooks", "settings"),
+    "harness": ("harness", "allowedtools"),
+    "tool": ("tool", "tools", "toolchain", "install"),
+}
 
 #: cue execution bounds (seconds)
 DEFAULT_CUE_TIMEOUT_S = 30.0
@@ -299,12 +317,47 @@ def create_candidate(ws, name, skill_md: str) -> dict:
     return {"created": True, "skill": skill, "path": str(skill_dir)}
 
 
+def validate_skill_md(name, skill_md) -> dict:
+    """Validate a candidate's SKILL.md before staging: parseable
+    frontmatter, the requested name, a non-empty description and a valid
+    executable cue. Returns ``{"ok", "reason", "frontmatter", "cue"}``;
+    the reason words name the first failed check."""
+    try:
+        skill = _valid_name(name)
+    except ValueError as exc:
+        return {"ok": False, "reason": str(exc), "frontmatter": None,
+                "cue": None}
+    if not isinstance(skill_md, str) or not skill_md.strip():
+        return {"ok": False, "reason": "skill-md-empty",
+                "frontmatter": None, "cue": None}
+    doc = parse_frontmatter(skill_md)
+    if doc is None:
+        return {"ok": False, "reason": "no-frontmatter",
+                "frontmatter": None, "cue": None}
+    declared = doc.get("name")
+    if not isinstance(declared, str) or declared.strip() != skill:
+        return {"ok": False, "reason": "name-mismatch", "frontmatter": doc,
+                "cue": None}
+    description = doc.get("description")
+    if not isinstance(description, str) or not description.strip():
+        return {"ok": False, "reason": "description-missing",
+                "frontmatter": doc, "cue": None}
+    cue, why = _cue_of(skill_md)
+    if cue is None:
+        return {"ok": False, "reason": why, "frontmatter": doc,
+                "cue": None}
+    return {"ok": True, "reason": "", "frontmatter": doc, "cue": cue}
+
+
 # ------------------------------------------------------------- the outcomes
 def record_outcome(ws, name, *, claim, outcome_ws=None,
-                   verdict: str = OUTCOME_VERIFIED) -> dict:
+                   verdict: str = OUTCOME_VERIFIED,
+                   dispatch_id: str | None = None,
+                   session_id: str | None = None) -> dict:
     """Append one outcome reference to the skill's evidence log. The row
     names the workspace where the use happened and the settled-ledger
-    claim it points at; nothing is admitted here."""
+    claim it points at; nothing is admitted here. Dispatch and session
+    linkage ride the row only when known."""
     ws_path = _require_ws(ws)
     skill = _valid_name(name)
     claim_text = str(claim or "").strip()
@@ -322,6 +375,10 @@ def record_outcome(ws, name, *, claim, outcome_ws=None,
     row = {"schema": SCHEMA_OUTCOME, "skill": skill, "claim": claim_text,
            "workspace": str(outcome.resolve()), "verdict": verdict_text,
            "ts": _utc_now()}
+    if str(dispatch_id or "").strip():
+        row["dispatch_id"] = str(dispatch_id).strip()
+    if str(session_id or "").strip():
+        row["session_id"] = str(session_id).strip()
     try:
         _append_jsonl(home[1] / OUTCOMES_FILE, row)
     except OSError as exc:
@@ -346,34 +403,94 @@ def _settled(workspace: str, claim: str) -> dict | None:
     return rollout_chain._settled_credit(Path(workspace), claim)
 
 
+def _evidence_rows(ws_path: Path, skill: str) -> list[dict]:
+    """Outcome rows after the last demotion barrier: demotion resets the
+    evidence window, so only fresh settled chains re-admit."""
+    rows = list_outcomes(ws_path, skill)
+    cut = 0
+    for index, row in enumerate(rows):
+        if row.get("schema") == SCHEMA_DEMOTION:
+            cut = index + 1
+    return rows[cut:]
+
+
 def verified_outcomes(ws, name) -> list[dict]:
     """Recorded outcomes that count as admission evidence: the verdict is
-    verified AND the referenced claim reads as settled with positive
-    credited content through the settled-credit accessor. Each returned
-    row is the evidence row joined with the settled references."""
+    verified, the use happened in THIS workspace, the referenced claim
+    reads as settled with positive credited content through the
+    settled-credit accessor, and the claim has not already been counted.
+    Each returned row is the evidence row joined with the settled
+    references; learning reads stay inside the task's workspace."""
     skill = _valid_name(name)
+    ws_path = Path(ws)
+    here = str(ws_path.resolve())
+    seen: set[str] = set()
     out: list[dict] = []
-    for row in list_outcomes(ws, skill):
+    for row in _evidence_rows(ws_path, skill):
         if str(row.get("verdict") or "") != OUTCOME_VERIFIED:
             continue
         claim = str(row.get("claim") or "").strip()
         workspace = str(row.get("workspace") or "").strip()
-        if not claim or not workspace:
+        if not claim or workspace != here or claim in seen:
             continue
         settled = _settled(workspace, claim)
         if settled is None:
             continue
         if float(settled.get("credit_units") or 0.0) <= 0.0:
             continue
+        seen.add(claim)
         out.append({**row, **settled})
     return out
 
 
 # -------------------------------------------------------- promotion admission
+def candidate_sensitivity(ws, name) -> dict:
+    """The candidate's declared privileged surface: frontmatter
+    ``sensitive`` plus the category words in its name, description,
+    scope and tags. ``owner_approval`` is the release reference that
+    lifts the hold."""
+    skill = _valid_name(name)
+    skill_md = staging_root(Path(ws)) / skill / SKILL_FILE
+    try:
+        doc = parse_frontmatter(skill_md.read_text(encoding="utf-8")) or {}
+    except OSError as exc:
+        warn("rlvr.skill_store.candidate_sensitivity", f"{skill}: {exc}")
+        doc = {}
+    declared = doc.get("sensitive")
+    categories: set[str] = set()
+    if isinstance(declared, bool):
+        if declared:
+            categories.add("declared")
+    elif isinstance(declared, str):
+        if declared.strip():
+            categories.add(declared.strip().lower())
+    elif isinstance(declared, list):
+        categories |= {str(item).strip().lower()
+                       for item in declared if str(item).strip()}
+    tags = doc.get("tags")
+    if isinstance(tags, (list, tuple)):
+        tags_text = " ".join(str(item) for item in tags)
+    else:
+        tags_text = str(tags or "")
+    probe = " ".join([skill, str(doc.get("description") or ""),
+                      str(doc.get("scope") or ""), tags_text])
+    for category, terms in _SENSITIVE_TERMS.items():
+        if any(re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])",
+                         probe, re.IGNORECASE) for term in terms):
+            categories.add(category)
+    approval = doc.get("owner_approval")
+    if isinstance(approval, (list, tuple)):
+        approval = " ".join(str(item) for item in approval)
+    return {"sensitive": bool(categories),
+            "categories": sorted(categories),
+            "owner_approval": str(approval or "").strip()}
+
+
 def promote(ws, name) -> dict:
-    """Admit a candidate: cue passes in this workspace and at least two
-    independent verified outcomes (distinct workspaces). No rank, no
-    top-k, no capacity."""
+    """Admit a candidate: its cue passes in this workspace, at least two
+    independent settled chains (distinct claims) in this workspace
+    support it, and a sensitive surface carries an owner approval
+    reference. No rank, no top-k, no capacity."""
     ws_path = _require_ws(ws)
     skill = _valid_name(name)
     staged = staging_root(ws_path) / skill
@@ -382,16 +499,20 @@ def promote(ws, name) -> dict:
         return {"promoted": False, "reason": "no-candidate", "skill": skill}
     if active.exists():
         return {"promoted": False, "reason": "active-exists", "skill": skill}
+    sensitivity = candidate_sensitivity(ws_path, skill)
+    if sensitivity["sensitive"] and not sensitivity["owner_approval"]:
+        return {"promoted": False, "reason": "owner-approval-required",
+                "skill": skill, "categories": sensitivity["categories"]}
     cue = evaluate_cue(ws_path, skill)
     if not cue["ok"]:
         return {"promoted": False, "reason": f"cue-refused:{cue['reason']}",
                 "skill": skill, "cue": cue}
     outcomes = verified_outcomes(ws_path, skill)
-    workspaces = sorted({str(Path(row["workspace"])) for row in outcomes})
-    if len(workspaces) < MIN_INDEPENDENT_WORKSPACES:
+    claims = sorted({str(row["claim"]) for row in outcomes})
+    if len(claims) < MIN_INDEPENDENT_OUTCOMES:
         return {"promoted": False, "reason": "insufficient-evidence",
-                "skill": skill, "outcomes": len(outcomes),
-                "workspaces": workspaces}
+                "skill": skill, "outcomes": len(claims), "claims": claims,
+                "workspace": str(ws_path.resolve())}
     try:
         active.parent.mkdir(parents=True, exist_ok=True)
         os.replace(staged, active)
@@ -400,35 +521,106 @@ def promote(ws, name) -> dict:
         return {"promoted": False, "reason": f"move-failed:{exc}",
                 "skill": skill}
     return {"promoted": True, "reason": "promoted", "skill": skill,
-            "outcomes": len(outcomes), "workspaces": workspaces,
+            "outcomes": len(claims), "claims": claims,
             "path": str(active)}
 
 
+def promote_staged(ws) -> list[dict]:
+    """The settle pass's promotion executor: attempt every staged
+    candidate whose evidence already meets the floor. Candidates below
+    the floor are skipped without running their cue; a per-candidate
+    fault is one canonical warn and never stops the sweep."""
+    ws_path = Path(ws)
+    out: list[dict] = []
+    for skill in list_candidates(ws_path):
+        try:
+            if len(verified_outcomes(ws_path, skill)) \
+                    < MIN_INDEPENDENT_OUTCOMES:
+                continue
+            out.append(promote(ws_path, skill))
+        except Exception as exc:  # noqa: BLE001 — one bad skill never
+            warn("rlvr.skill_store.promote_staged",  # stops the sweep
+                 f"{skill}: {type(exc).__name__}: {exc}")
+            out.append({"promoted": False, "reason": "error", "skill": skill})
+    return out
+
+
 # --------------------------------------------------------------- demotion
-def demote(ws, name, *, claim, outcome_ws=None,
-           verdict: str, reason: str = "") -> dict:
-    """Demote an active skill on a failed or refuted settled outcome:
-    move it back to staging, then append one tombstone row naming the
-    evidence. A tombstone persistence fault is one WARN, never silent,
-    and never undoes the demotion."""
-    ws_path = _require_ws(ws)
-    skill = _valid_name(name)
+def _retire_verdict(verdict) -> str:
     verdict_text = str(verdict or "").strip()
     if verdict_text not in RETIREMENT_VERDICTS:
         raise ValueError(
             "skill store: demotion evidence must be failed or refuted, "
             f"got {verdict!r}")
-    claim_text = str(claim or "").strip()
-    if not claim_text:
-        raise ValueError("skill store: outcome claim reference is empty")
+    return verdict_text
+
+
+def _demote_homes(ws_path: Path, skill: str):
     active = active_root(ws_path) / skill
     staged = staging_root(ws_path) / skill
     if not (active / SKILL_FILE).is_file():
-        return {"demoted": False, "reason": "not-active", "skill": skill}
+        return active, staged, {"demoted": False, "reason": "not-active",
+                                "skill": skill}
     if staged.exists():
-        return {"demoted": False, "reason": "staging-exists", "skill": skill}
+        return active, staged, {"demoted": False, "reason": "staging-exists",
+                                "skill": skill}
+    return active, staged, None
+
+
+def _demotion_workspace(ws_path: Path, outcome_ws, skill: str):
     outcome = Path(outcome_ws) if outcome_ws is not None else ws_path
     workspace = str(outcome.resolve())
+    if workspace != str(ws_path.resolve()):
+        return workspace, {"demoted": False,
+                           "reason": "out-of-scope-workspace",
+                           "skill": skill}
+    return workspace, None
+
+
+def _write_demotion_records(ws_path: Path, staged: Path, skill: str,
+                            claim_text: str, workspace: str,
+                            verdict_text: str, settled: dict,
+                            reason: str) -> bool:
+    barrier = {"schema": SCHEMA_DEMOTION, "skill": skill,
+               "claim": claim_text, "workspace": workspace,
+               "verdict": verdict_text, "ts": _utc_now()}
+    try:
+        _append_jsonl(staged / OUTCOMES_FILE, barrier)
+    except OSError as exc:
+        warn("rlvr.skill_store.demote_barrier", f"{skill}: {exc}")
+    tombstone = {"schema": SCHEMA_TOMBSTONE, "skill": skill,
+                 "claim": claim_text, "workspace": workspace,
+                 "verdict": verdict_text, "reason": str(reason or ""),
+                 "credit_ref": settled.get("credit_ref"),
+                 "credit_units": settled.get("credit_units"),
+                 "ts": _utc_now()}
+    try:
+        _append_jsonl(Path(ws_path) / TOMBSTONES_REL, tombstone)
+        return True
+    except OSError as exc:
+        warn("rlvr.skill_store.demote_tombstone", f"{skill}: {exc}")
+        return False
+
+
+def demote(ws, name, *, claim, outcome_ws=None,
+           verdict: str, reason: str = "") -> dict:
+    """Demote an active skill on a failed or refuted settled outcome:
+    move it back to staging, append a barrier row to its outcome log
+    (prior evidence stops counting) and one tombstone row naming the
+    evidence. A persistence fault is one WARN, never silent, and never
+    undoes the demotion. Only evidence from this workspace can demote."""
+    ws_path = _require_ws(ws)
+    skill = _valid_name(name)
+    verdict_text = _retire_verdict(verdict)
+    claim_text = str(claim or "").strip()
+    if not claim_text:
+        raise ValueError("skill store: outcome claim reference is empty")
+    active, staged, refusal = _demote_homes(ws_path, skill)
+    if refusal is not None:
+        return refusal
+    workspace, refusal = _demotion_workspace(ws_path, outcome_ws, skill)
+    if refusal is not None:
+        return refusal
     settled = _settled(workspace, claim_text)
     if settled is None:
         return {"demoted": False, "reason": "unsettled-outcome",
@@ -440,18 +632,9 @@ def demote(ws, name, *, claim, outcome_ws=None,
         warn("rlvr.skill_store.demote", f"{skill}: {exc}")
         return {"demoted": False, "reason": f"move-failed:{exc}",
                 "skill": skill}
-    tombstone = {"schema": SCHEMA_TOMBSTONE, "skill": skill,
-                 "claim": claim_text, "workspace": workspace,
-                 "verdict": verdict_text, "reason": str(reason or ""),
-                 "credit_ref": settled.get("credit_ref"),
-                 "credit_units": settled.get("credit_units"),
-                 "ts": _utc_now()}
-    try:
-        _append_jsonl(Path(ws_path) / TOMBSTONES_REL, tombstone)
-        persisted = True
-    except OSError as exc:
-        warn("rlvr.skill_store.demote_tombstone", f"{skill}: {exc}")
-        persisted = False
+    persisted = _write_demotion_records(
+        ws_path, staged, skill, claim_text, workspace, verdict_text,
+        settled, reason)
     return {"demoted": True, "tombstone": persisted, "skill": skill,
             "reason": "", "path": str(staged)}
 
@@ -483,7 +666,8 @@ def demote_failed_uses(ws, claim, status) -> list[dict]:
         for skill in list_active(ws_path):
             try:
                 used = any(
-                    str(row.get("claim") or "").strip() == claim_text
+                    row.get("schema") == SCHEMA_OUTCOME
+                    and str(row.get("claim") or "").strip() == claim_text
                     and str(row.get("workspace") or "").strip() == here
                     for row in list_outcomes(ws_path, skill))
                 if not used:
