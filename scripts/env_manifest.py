@@ -38,8 +38,8 @@ Hard rules:
     (DHCP live-discovery, cached IPs forbidden) and generic guidance;
   * layout consumers (dispatch_gate._resolve_workspace /
     convergence_check._resolve_ws / lib_kunglao.iter_worker_states) read
-    names from here; absent manifest -> DEFAULT_LAYOUT, the pre-#450
-    literals, byte-identical (backward-compat anchor).
+    names from here; absent manifest -> DEFAULT_LAYOUT (pinned by tests +
+    renderer goldens).
 
 CLI: env_manifest.py <workspace> [--render | --probe | --json]
      --render  env documentation section (markdown; garbage -> exit 1)
@@ -69,10 +69,9 @@ from _boot import reconfigure_stdout  # single boot module (own dir is on path)
 reconfigure_stdout()
 
 MANIFEST_FILENAME = "env-facts.yaml"
-# Pre-rename facts name (#450 governance 2026-08-19: it collided with the
-# #478 deploy ledger). Now the #478 ledger's own name — load_manifest
-# checks it as a fallback but a ledger-shaped file there raises.
-LEGACY_MANIFEST_FILENAME = "env-manifest.yaml"
+# The deployment ledger's filename (written by init/upgrade); load_manifest
+# never consumes it as environment facts.
+DEPLOY_LEDGER_FILENAME = "env-manifest.yaml"
 
 # The #478 deploy_env ledger shape (kunglao-init.py writes exactly this):
 # no version key, has generated/project_type/components. F1 collision
@@ -130,9 +129,8 @@ class LayoutConventions:
     runs_dir: str = "runs"
 
 
-# The backward-compatibility anchor: these ARE the pre-#450 literals. The
-# three layout consumers get every name from here; absent manifest ->
-# behavior byte-identical to pre-#450 (pinned by tests + renderer goldens).
+# The layout anchor: the three layout consumers get every name from here;
+# absent manifest -> this default (pinned by tests + renderer goldens).
 DEFAULT_LAYOUT = LayoutConventions()
 
 DEFAULT_VM = VmIdentity()
@@ -220,13 +218,12 @@ def _load_manifest_file(path: Path) -> dict | None:
     _require_mapping(data, path.name)
     if _is_deploy_ledger(data):
         raise ValueError(
-            f"{path.name} holds the #478 deployment ledger shape "
+            f"{path.name} holds the deployment ledger shape "
             f"({{{', '.join(_DEPLOY_LEDGER_KEYS)}}}, no version) — that is "
             "deploy_env's install record, not environment facts, and is "
             "never consumed as a manifest. Environment facts live in "
-            f"{MANIFEST_FILENAME} (renamed from {LEGACY_MANIFEST_FILENAME}, "
-            "issue #450 governance 2026-08-19: the old name collides with "
-            "the #478 ledger). Record facts there by hand or via --probe.")
+            f"{MANIFEST_FILENAME}. Record facts there by hand or via "
+            "--probe.")
     version = data.get("version", MANIFEST_VERSION)
     if version != MANIFEST_VERSION:
         raise ValueError(
@@ -240,25 +237,22 @@ def load_manifest(ws: Path) -> dict | None:
 
     Single loading point. Fail-closed on defect: unparseable, unreadable
     (Windows share lock / permission), non-mapping, an unsupported
-    version, or #478 ledger content raises ValueError — garbage never
-    silently becomes invented environment facts (mirror of #449
-    load_task_spec review M2; consumers treat it as a stop event or fall
-    back conservative with a warning).
+    version, or deployment-ledger content raises ValueError — garbage
+    never silently becomes invented environment facts (consumers treat it
+    as a stop event or fall back conservative with a warning).
 
-    F1 collision defense: the pre-rename name env-manifest.yaml is read
-    as a fallback only when env-facts.yaml is absent. A version-carrying
-    manifest written before the rename still loads; the #478 deploy
-    ledger (present in every init'd workspace) raises with guidance
-    instead of being parsed as a manifest — previously it silently
-    resolved with source "manifest-file".
+    The deployment ledger name (env-manifest.yaml, present in every init'd
+    workspace) is never a facts source: when env-facts.yaml is absent and
+    that file exists, it is still validated so a deployment-ledger
+    collision stays loud with guidance; its content is never returned.
     """
     path = Path(ws) / MANIFEST_FILENAME
     if path.exists():
         return _load_manifest_file(path)
-    legacy = Path(ws) / LEGACY_MANIFEST_FILENAME
-    if not legacy.exists():
-        return None
-    return _load_manifest_file(legacy)
+    deployed = Path(ws) / DEPLOY_LEDGER_FILENAME
+    if deployed.exists():
+        _load_manifest_file(deployed)
+    return None
 
 
 # ---------- per-family parsing (strict where ambiguity would mislead) ----------
@@ -713,12 +707,11 @@ def _cmd_probe(ws: Path) -> int:
             print(f"ERROR: {exc} — refusing to overwrite (fix "
                   f"{path} by hand)", file=sys.stderr)
             return RC_MANIFEST_DEFECT
-    legacy = Path(ws) / LEGACY_MANIFEST_FILENAME
-    if legacy.exists():
-        print(f"probe: {LEGACY_MANIFEST_FILENAME} present — that name "
-              "belongs to the deployment ledger (or a pre-rename "
-              f"facts file); probe never reads or writes it. Facts go in "
-              f"{MANIFEST_FILENAME}; merge any pre-rename facts by hand.")
+    deployed = Path(ws) / DEPLOY_LEDGER_FILENAME
+    if deployed.exists():
+        print(f"probe: {DEPLOY_LEDGER_FILENAME} present — that is the "
+              "deployment ledger; probe never reads or writes it. Facts "
+              f"go in {MANIFEST_FILENAME}.")
     updates, notes = _probe_facts()
     for n in notes:
         print(n)

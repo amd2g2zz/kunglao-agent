@@ -1398,11 +1398,11 @@ def _lane_intake(ws: Path, explicit_lane: str | None,
 
     Precedence (shared pending-decision contract): --lane > --resolve answer >
     task_spec.yaml lane:. An explicit/answered lane is persisted into the
-    contract so later runs never re-ask. An undeclared lane falls back to
-    the LEGACY default (malware) when the workspace already carries a task
-    contract or a mounted sample — the pre-lane behavior, byte-identical.
-    A workspace that declares NOTHING (no lane, no contract, no sample) is
-    ASKED: exit RC_PENDING_DECISIONS with the lane decision, zero scaffold.
+    contract so later runs never re-ask. An undeclared lane defaults to the
+    malware lane when the workspace already carries a task contract or a
+    mounted sample — the sample's structural signature. A workspace that
+    declares NOTHING (no lane, no contract, no sample) is ASKED: exit
+    RC_PENDING_DECISIONS with the lane decision, zero scaffold.
     Returns (lane, exit_code | None)."""
     lane, source, error = lane_spec.resolve(ws, explicit_lane, answers)
     if error is not None:
@@ -1419,9 +1419,9 @@ def _lane_intake(ws: Path, explicit_lane: str | None,
             print(f"kunglao-init: lane={lane} recorded (task_spec.yaml)")
         return lane, None
     if (ws / lane_spec.TASK_SPEC_FILENAME).exists() or files:
-        # Legacy contract: a task_spec without the field, or a mounted
-        # sample (the malware lane's structural signature). Current
-        # behavior, never re-interviewed.
+        # A task_spec without the lane field, or a mounted sample (the
+        # malware lane's structural signature): the malware lane applies,
+        # never re-interviewed.
         return lane_spec.DEFAULT_LEGACY, None
     return None, emit_pending(ws, [lane_decision()])
 
@@ -3109,8 +3109,8 @@ def initialize(ws: Path, hooks_json: Path | None,
     digest = compute_state_hash(ws, register_text=draft)
     reg = ws / "claim-register.yaml"
     atomic_write(reg, claim_register_text(sample, sample_sha, state_hash=digest, project_type=project_type, lane=lane))
-    # #625: dedicated state file is the PRIMARY completeness truth (YAML
-    # comment stays as legacy fallback) — a YAML rewrite can no longer drop it.
+    # #625: the dedicated state file is the completeness truth — a YAML
+    # rewrite cannot drop it.
     write_init_marker(ws, state_hash=digest, project_type=project_type,
                       seed_count=reg.read_text(encoding="utf-8").count("id: C-"))
 

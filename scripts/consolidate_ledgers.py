@@ -42,12 +42,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from rlvr import consolidated_ledger as cl  # noqa: E402
 
-#: family -> {legacy rel: the schema stamps rows in that rel may carry}.
-#: THE retire source list (moved here from the consolidated core; the
-#: retire path consumes this registry). All rels resolve ws-relative
-#: (the knowledge family is workspace-local since cross-project
-#: learning went off — see rlvr.consolidated_ledger.legacy_path).
-LEGACY_SOURCES: dict[str, dict[str, tuple[str, ...]]] = {
+#: family -> {source rel: the schema stamps rows in that rel may carry}.
+#: THE retire source list (the retire path consumes this registry). All
+#: rels resolve ws-relative (the knowledge family is workspace-local since
+#: cross-project learning went off — see
+#: rlvr.consolidated_ledger.migration_source_path).
+MIGRATION_SOURCES: dict[str, dict[str, tuple[str, ...]]] = {
     "experience": {
         "runs/transitions.jsonl": ("transition/1",),
         "runs/q-cell-log.jsonl": ("q-cell-obs/1",),
@@ -161,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: unknown families {sorted(unknown)} — known: "
                   f"{list(cl.FAMILIES)}", file=sys.stderr)
             return 2
-    report = cl.migrate(ws, families, sources=LEGACY_SOURCES,
+    report = cl.migrate(ws, families, sources=MIGRATION_SOURCES,
                         dry_run=args.dry_run)
     refused = _print_migration(report)
     if args.json_out:

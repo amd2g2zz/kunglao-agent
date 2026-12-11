@@ -19,7 +19,7 @@ resistance is unknown gets the protective posture, not the cheap one.
 Policy table (defaults — one-line rationale each; the 1/1/2/2 + F/F/T/T
 shape from the #16 plan):
 
-  easy   required_independent_verifications=1  — LEGACY PIN: exactly today's
+  easy   required_independent_verifications=1  — OWNER PIN: exactly today's
          behavior; simple samples must NOT be complexified (owner ruling).
   easy   redteam_rounds=1                      — one adversarial pass, as today.
   easy   associated_task_consistency=False     — no sweep: a simple sample's

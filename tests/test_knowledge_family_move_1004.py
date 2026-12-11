@@ -520,14 +520,14 @@ class TestStoreRootResolution:
         by design; the global store file is simply no longer touched)."""
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        assert cl.legacy_path(ws, "knowledge", "posterior-store.jsonl") \
+        assert cl.migration_source_path(ws, "knowledge", "posterior-store.jsonl") \
             == ws / "posterior-store.jsonl"
-        assert cl.legacy_path(ws, "knowledge", "marl-negative.jsonl") \
+        assert cl.migration_source_path(ws, "knowledge", "marl-negative.jsonl") \
             == ws / "marl-negative.jsonl"
-        assert cl.legacy_path(ws, "knowledge",
+        assert cl.migration_source_path(ws, "knowledge",
                               "runs/posterior-store.jsonl") \
             == ws / "runs" / "posterior-store.jsonl"
-        assert cl.legacy_path(ws, "knowledge",
+        assert cl.migration_source_path(ws, "knowledge",
                               "runs/feature-table.jsonl") \
             == ws / "runs" / "feature-table.jsonl"
 
@@ -931,7 +931,7 @@ class TestRetireCollision:
             _credit_row("ws", 0.9, "C-0")])
         import consolidate_ledgers as _cli  # noqa: PLC0415 — the registry
         report = cl.migrate(ws, ["knowledge"],
-                            sources=_cli.LEGACY_SOURCES)
+                            sources=_cli.MIGRATION_SOURCES)
         statuses = {rel: entry["status"]
                     for rel, entry in report["knowledge"].items()}
         assert statuses == {

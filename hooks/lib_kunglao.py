@@ -975,10 +975,9 @@ def scan_done_artifact_violations(workspace: Path, states: list | None = None) -
             continue
         declared = s["artifacts"]
         if not declared:
-            # #550: bare done is a violation, full stop (user ruling 2026-08-25:
-            # no legacy-compat path). The production hole (C-400: done trusted,
-            # no facts file) lived exactly here — a done worker must declare
-            # what it delivered.
+            # bare done is a violation, full stop. The production hole
+            # (done trusted, no facts file) lived exactly here — a done
+            # worker must declare what it delivered.
             violations.append({"worker": s["file"].stem,
                                "kind": "done-undeclared", "missing": []})
             continue

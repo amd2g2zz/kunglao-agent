@@ -991,7 +991,7 @@ def _real_did(ws, did: str) -> str:
     attribution joins the facts' creator=C-NN); the q-cell bank is
     rollout-grained (the ONE keyed ledger's identity). Soft face: no
     ledger row keeps the row's own id — the claim-grained run() pass
-    already excludes off-ledger claims (no-backcompat), and non-claim
+    already excludes off-ledger claims, and non-claim
     settlement kinds keep their identity untouched."""
     try:
         import claims_store as _cstore  # noqa: PLC0415 — lazy sibling
@@ -1008,8 +1008,8 @@ def _settlement_seams(settlement: dict, row: dict,
     """The settlement's additive-when-present seams: the sorted
     observation face, the budget-overrun audit trail, and the named
     producer-attribution degradation (a credited fact without the
-    creating-dispatch stamp keeps the legacy fallback — named, never a
-    silent guess). Legacy rows stay byte-identical."""
+    creating-dispatch stamp keeps the row's own identity — named, never a
+    silent guess). Rows without the stamp keep their identity untouched."""
     if "r_sorted" in row:
         settlement["r_sorted"] = row["r_sorted"]
     if "budget_overrun" in row:

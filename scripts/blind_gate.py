@@ -39,10 +39,8 @@ import yaml
 # later be promoted to PROVEN (after obtaining sign-off) or REFUTED.
 STAMP = "STAMP"
 
-# Required fields in a verifier_sign_off block. #53: verdict is REQUIRED —
-# the "default to CONFIRMED" shim for pre-verdict blocks was removed
-# (no-backcompat ruling 2026-09-01, #863 Package 2 discipline): a
-# verdict-less block is an invalid sign-off, not an implicit CONFIRMED.
+# Required fields in a verifier_sign_off block: verdict is REQUIRED — a
+# verdict-less block is an invalid sign-off, never an implicit CONFIRMED.
 _REQUIRED_FIELDS = ("verifier_id", "refute_attempt", "sign_off_at", "verdict")
 
 # ---- inference-scope gate (issue #48, a2b5e25c problem 2) ----

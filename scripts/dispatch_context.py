@@ -447,8 +447,8 @@ def validate_context_shape(ctx: dict) -> None:
     if not str(ctx["dispatch_ts"]).endswith("Z"):
         raise ValueError(
             f"context dispatch_ts {ctx['dispatch_ts']!r} is not UTC Z-form")
-    # #692 WP4: providers is OPTIONAL (#527 backward compat); when present
-    # it must be the select_providers face: {capability, providers, ...}.
+    # providers is OPTIONAL; when present it must be the select_providers
+    # face: {capability, providers, ...}.
     if "providers" in ctx:
         prov = ctx["providers"]
         if not isinstance(prov, dict) or "capability" not in prov \

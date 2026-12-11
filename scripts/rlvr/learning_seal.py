@@ -17,12 +17,12 @@ Posture:
   seal (additive ``"seal"`` key only); learners refuse unsealed/forged
   rows FAIL-CLOSED on the learning path (loud warn, the store bytes stay
   untouched — telemetry, never a crash of the mission path).
-- unarmed = the channel rides legacy byte-identically; ONE per-process
-  notice names the repair path (a hard fail-closed here would kill the
-  live loop on every unprovisioned box — the notice keeps the gap
-  visible instead).
-- no backcompat window (owner ruling 2026-09-01): when armed, a record
-  without a valid seal is refused, legacy rows included.
+- unarmed = the channel writes unsealed rows byte-identically; ONE
+  per-process notice names the repair path (a hard fail-closed here would
+  kill the live loop on every unprovisioned box — the notice keeps the
+  gap visible instead).
+- when armed, a record without a valid seal is refused, including rows
+  that predate the seal.
 """
 from __future__ import annotations
 

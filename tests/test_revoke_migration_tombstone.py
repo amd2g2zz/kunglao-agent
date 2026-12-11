@@ -92,7 +92,7 @@ def test_a_revoke_before_the_retire_never_resurrects_the_negative(
           [_neg(mine, "C-gone"), _neg(mine, "C-keep")])
 
     out = crystallize.revoke_claim(ws, "C-gone")
-    report = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    report = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
 
     assert out == {"negatives_removed": 0, "broadcasts_removed": 0}
     assert _negative_claims(ws) == ["C-keep"]
@@ -108,7 +108,7 @@ def test_a_revoke_before_the_retire_never_resurrects_the_broadcast(
           [_bank(mine, "C-gone"), _bank(mine, "C-keep")])
 
     crystallize.revoke_claim(ws, "C-gone")
-    report = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    report = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
 
     assert _bank_claims(ws) == ["C-keep"]
     assert report["knowledge"]["posterior-store.jsonl"]["dropped"] == 1
@@ -124,7 +124,7 @@ def test_the_credit_series_is_never_tombstoned(tmp_path, monkeypatch):
           [_bank(mine, "C-gone", credit_kind="step")])
 
     crystallize.revoke_claim(ws, "C-gone")
-    report = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    report = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
 
     assert report["knowledge"]["posterior-store.jsonl"]["dropped"] == 0
     assert [r.get("credit_kind") for r in cl.read(
@@ -137,7 +137,7 @@ def test_a_foreign_workspace_row_is_never_tombstoned(tmp_path, monkeypatch):
     _seed(ws / "marl-negative.jsonl", [_neg("other-workspace", "C-gone")])
 
     crystallize.revoke_claim(ws, "C-gone")
-    report = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    report = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
 
     assert report["knowledge"]["marl-negative.jsonl"]["dropped"] == 0
     assert _negative_claims(ws) == ["C-gone"]
@@ -153,7 +153,7 @@ def test_the_retire_report_counts_the_tombstoned_rows(tmp_path, monkeypatch):
           [_neg(mine, "C-gone"), _neg(mine, "C-keep")])
 
     crystallize.revoke_claim(ws, "C-gone")
-    report = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    report = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
 
     entry = report["knowledge"]["marl-negative.jsonl"]
     assert entry == {"status": "retired", "rows": 2, "appended": 1,
@@ -170,7 +170,7 @@ def test_a_dry_run_reports_the_tombstone_and_writes_nothing(
     before = {p.relative_to(ws).as_posix(): p.read_bytes()
               for p in ws.rglob("*") if p.is_file()}
 
-    report = cl.migrate(ws, sources=cli.LEGACY_SOURCES, dry_run=True)
+    report = cl.migrate(ws, sources=cli.MIGRATION_SOURCES, dry_run=True)
 
     entry = report["knowledge"]["marl-negative.jsonl"]
     assert (entry["status"], entry["dropped"]) == ("dry-run", 1)
@@ -248,10 +248,10 @@ def test_a_second_retire_changes_no_byte_after_a_tombstoned_run(
     _seed(ws / "marl-negative.jsonl",
           [_neg(mine, "C-gone"), _neg(mine, "C-keep")])
     crystallize.revoke_claim(ws, "C-gone")
-    assert cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    assert cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
     before = cl.family_path(ws, "knowledge").read_bytes()
 
-    again = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    again = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
 
     assert again["knowledge"]["marl-negative.jsonl"]["status"] == "absent"
     assert cl.family_path(ws, "knowledge").read_bytes() == before
@@ -263,10 +263,10 @@ def test_a_revoke_after_the_retire_stays_family_only(tmp_path, monkeypatch):
     mine = workspace_id_of(ws)
     _seed(ws / "marl-negative.jsonl",
           [_neg(mine, "C-gone"), _neg(mine, "C-keep")])
-    assert cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    assert cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
 
     out = crystallize.revoke_claim(ws, "C-gone")
-    again = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
+    again = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
 
     assert out["negatives_removed"] == 1
     assert _negative_claims(ws) == ["C-keep"]

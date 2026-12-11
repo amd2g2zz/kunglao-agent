@@ -18,9 +18,8 @@
 
   持久层 — PosteriorLedger → `<ws>/runs/posteriors.yaml`，schema
   `posteriors-schema/1`（版本字段强制；未知版本显式 raise
-  PosteriorSchemaError 响亮失败，不静默——no-backcompat 政策下读者必须
-  能探测格式）。缺失→空、坏 YAML→空+告警字段（fail-open，与 #103
-  分层一致：坏字节降级不阻塞）。
+  PosteriorSchemaError 响亮失败，读者必须能探测格式）。缺失→空、坏
+  YAML→空+告警字段（fail-open，与 #103 分层一致：坏字节降级不阻塞）。
 
 边界（issue #106 Scope）：本卡只交付对象定义 + 更新律 + 持久化 + 熵——
 纯库、全测。谁消费它们做排序（#107/#108 的 decide/priority_ratio 接线）
@@ -218,7 +217,7 @@ class PosteriorLedger:
             raise PosteriorSchemaError(
                 f"posteriors ledger schema mismatch: expected "
                 f"{SCHEMA_ID!r}, got {doc.get('schema')!r} — refusing to "
-                f"read an unknown format (no-backcompat policy)")
+                f"read an unknown format")
         led = cls()
         for cid, d in (doc.get("cases") or {}).items():
             try:

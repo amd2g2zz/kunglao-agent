@@ -540,10 +540,10 @@ def adjudicate(ws: Path, shadow: Path, carrier: str, rel: Path) -> list[str]:
     Leg 3 (notes_writer #528): supersedes-chain adjudication of the note
     post-image — a correction without `supersedes:`, a pointer at a
     nonexistent note, or an inherited verify_status stamp is blocked.
-    Leg 4 (#340 scope A): blocker schema v2 on the premise carrier — an
+    Leg 4 (scope A): blocker schema v2 on the premise carrier — an
     environment-capability attribution without non-empty probe_evidence
     is rejected at write time (error text alone is never evidence), and
-    legacy-shape blockers are rejected per the no-backcompat ruling.
+    blockers outside schema v2 are rejected at write time.
     """
     violations: list[str] = []
     from lint_facts import lint_index, lint_workspace

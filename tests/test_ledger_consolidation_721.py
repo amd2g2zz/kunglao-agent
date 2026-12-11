@@ -14,7 +14,7 @@ The card's pins:
      structural addition, and only where a pre-stamp row lacked it) the
      legacy rel and its ledger lock are DELETED; no runs/archive is
      created. A re-run reports the rel absent and appends nothing. The
-     migration source list is EXPLICIT (the R4 CLI's LEGACY_SOURCES
+     migration source list is EXPLICIT (the R4 CLI's MIGRATION_SOURCES
      registry — the Issue 1004 R3 schema cutover deleted the in-core
      compat window, so no dual-read pins remain: the family read is the
      ONE read; the R4 suite pins the retire semantics in
@@ -46,7 +46,7 @@ TS = "2026-10-16T00:00:00Z"
 #: the migration source list — single-sourced from the R4 CLI surface
 #: (the issue-1004 R3 schema cutover moved the registry there)
 import consolidate_ledgers as _cli  # noqa: E402
-SOURCES = _cli.LEGACY_SOURCES
+SOURCES = _cli.MIGRATION_SOURCES
 
 
 def _ws(tmp_path: Path) -> Path:
