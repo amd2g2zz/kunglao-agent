@@ -192,8 +192,8 @@ def test_spawn_failure_is_fail_open(monkeypatch, tmp_path, capsys):
 
 def test_spawn_turns_the_starvation_state_into_an_admitting_gate(
         spawn, tmp_path, capsys):
-    """The #1165 acceptance: before the hook the workspace is UNARMED and
-    the dispatch gate's heartbeat leg REJECTs; after the spawn's
+    """The starvation acceptance: before the hook the workspace is UNARMED
+    and the dispatch gate's heartbeat leg REJECTs; after the spawn's
     self-registration both admit."""
     spawn_calls, state = spawn
     state["effect"] = _self_register
