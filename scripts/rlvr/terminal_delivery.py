@@ -120,19 +120,14 @@ def _load_judge():
     """Load scripts/completion_gate.py under its shared unique name.
 
     The Stop shim and this face must share ONE module object (the judge
-    is a pure function; the module-level warn dedupe stays process-wide)."""
-    import importlib.util
+    is a pure function; the module-level warn dedupe stays process-wide).
+    Delegates to the canonical by-path loader (get-or-create: the same
+    name/path pair the Stop shim uses)."""
+    from _hooks_path import load_module_by_path
 
-    name = "completion_gate_scripts"
-    mod = sys.modules.get(name)
-    if mod is not None:
-        return mod
-    path = Path(__file__).resolve().parents[1] / "completion_gate.py"
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module_by_path(
+        "completion_gate_scripts",
+        Path(__file__).resolve().parents[1] / "completion_gate.py")
 
 
 def _judge(ws: Path) -> dict:

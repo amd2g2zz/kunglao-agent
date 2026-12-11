@@ -1707,7 +1707,7 @@ files:
   - src: scripts/rlvr/terminal_delivery.py
     dest: .claude/scripts/rlvr/terminal_delivery.py
     kind: scaffold
-    sha256: f44f25fee544e47600faf46233b5d62b5ce79e7cad2757548360a0c7726b01c6
+    sha256: 126380518ac31b519f40b02ea721213d6cd83655a0f97af3bee9147bdcc7607b
   - src: scripts/rlvr/termination.py
     dest: .claude/scripts/rlvr/termination.py
     kind: scaffold
