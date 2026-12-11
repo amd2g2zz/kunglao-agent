@@ -99,6 +99,7 @@ from . import step_settle
 from . import stopping
 from . import strategic_action
 from . import strategy_store
+from . import terminal_delivery
 from . import termination
 from . import timeout_triage
 from . import transition_ledger
@@ -196,6 +197,7 @@ __all__ = [
     "stopping",
     "strategic_action",
     "strategy_store",
+    "terminal_delivery",
     "termination",
     "timeout_triage",
     "transition_ledger",

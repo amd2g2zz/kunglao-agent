@@ -19,7 +19,7 @@ files:
   - src: hooks/completion_gate.py
     dest: .claude/hooks/completion_gate.py
     kind: hook
-    sha256: fd43790afd37d931fb3187691c51eaaa3770a3266ad4d6d3b7bfd96927eeeb66
+    sha256: ffe4a31141e9d10c9571bf21bdbeb29195a8a9af14b410af08098f7013c81680
   - src: hooks/cost_input_capture.py
     dest: .claude/hooks/cost_input_capture.py
     kind: hook
@@ -355,7 +355,7 @@ files:
   - src: scripts/decide_face.py
     dest: .claude/scripts/decide_face.py
     kind: scaffold
-    sha256: 024829c04a6c3676a4013a27a1b90eab6e5f516816b6eab06ad4c667b5bb6f14
+    sha256: 7d4f0fcb948347d791215b1900b9528788ddf44c51e4a9b581ee62e63c5d6078
   - src: scripts/decision_lint.py
     dest: .claude/scripts/decision_lint.py
     kind: scaffold
@@ -547,7 +547,7 @@ files:
   - src: scripts/event_loop.py
     dest: .claude/scripts/event_loop.py
     kind: scaffold
-    sha256: 9ede545850797abae8694f25d20c23b5c01477c0352c9c21fd2450415c7682d4
+    sha256: e368c747471c08a11aba5baa5e578bce287e9e61209410566f2776e5f014d3a2
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
@@ -631,7 +631,7 @@ files:
   - src: scripts/hook_exit_codes.py
     dest: .claude/scripts/hook_exit_codes.py
     kind: scaffold
-    sha256: 918d0e5dfc8d1ee319308b810bf144cfa7644c5e5483c5981240bfe062c59607
+    sha256: ae95adbd064a7a0c7f993c6f9e1cfbc903b99f1414666b8cb9f442da37744bdd
   - src: scripts/hooks_selfcheck.py
     dest: .claude/scripts/hooks_selfcheck.py
     kind: scaffold
@@ -1355,7 +1355,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: 6e2f367df20fa98dc1cfeb4d4f33adc19178f54295dd2737e7cce0b452e35df0
+    sha256: 128a7e4e536e7e6b64038af02d758785e9b8fc00729473e1f855c8a006af3ab3
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold
@@ -1704,6 +1704,10 @@ files:
     dest: .claude/scripts/rlvr/strategy_store.py
     kind: scaffold
     sha256: e644b29b8d83b7a5d2802ea687928123fb795dd6a80fd5ece4aa7996d5c76e81
+  - src: scripts/rlvr/terminal_delivery.py
+    dest: .claude/scripts/rlvr/terminal_delivery.py
+    kind: scaffold
+    sha256: f44f25fee544e47600faf46233b5d62b5ce79e7cad2757548360a0c7726b01c6
   - src: scripts/rlvr/termination.py
     dest: .claude/scripts/rlvr/termination.py
     kind: scaffold
@@ -2707,7 +2711,7 @@ files:
   - src: skills/kunglao-agent/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/SKILL.md
     kind: asset
-    sha256: 402081fe137c398b6a2fa899ff7d4a039e599a09cf20b6503bfbb4c93b2565a1
+    sha256: 2cecf4c07d25d24db7710f92d4c73170cb8e0303bd5305f3cc4de14df4a62d94
   - src: skills/kunglao-agent/rules/kunglao-convergence-loop.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/rules/kunglao-convergence-loop.md
     kind: asset
