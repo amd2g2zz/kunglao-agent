@@ -309,7 +309,10 @@ def _parse_now(value: str | None) -> float | None:
     try:
         return float(value)
     except ValueError:
-        pass
+        return _parse_iso_now(value)
+
+
+def _parse_iso_now(value: str) -> float:
     try:
         return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(
             tzinfo=timezone.utc).timestamp()

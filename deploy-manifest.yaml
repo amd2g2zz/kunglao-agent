@@ -1011,7 +1011,7 @@ files:
   - src: scripts/reconcile_workers.py
     dest: .claude/scripts/reconcile_workers.py
     kind: scaffold
-    sha256: 220eccb6254f4586e4837b79129a983d734508146c4162c1860de36af2dc0264
+    sha256: 58ceb01ad35b26a891065a1d13be0e8dd4373b1a2b04e9181009f33e4b2a0d51
   - src: scripts/recov_metrics.py
     dest: .claude/scripts/recov_metrics.py
     kind: scaffold
@@ -1727,7 +1727,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 16bbbb23bbd37feee70a91ac26dc2e7e2e45803fc0189153f61d7575b3fa6862
+    sha256: 8f14d82989ec8880ec1d7e28fc0a012d29efa84c7ca89742fb26ccfe26760d83
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -2383,7 +2383,7 @@ files:
   - src: tools/_INDEX.ext.yaml
     dest: .claude/tools/_INDEX.ext.yaml
     kind: asset
-    sha256: c1587e7f5a873db7066813810b79dc4d7f062477288282646b7da0ea3d11ba26
+    sha256: 6b192b34feefe9aff999144fe2e216a542a37bc3a03d3743ffaa5022f1233e30
   - src: tools/_INDEX.md
     dest: .claude/tools/_INDEX.md
     kind: asset

@@ -217,7 +217,7 @@ def test_the_envelope_reject_guidance_names_the_command():
 # ------------------------------------------- 2. death-aware reconcile rebuild
 
 def test_reconcile_drops_a_dead_in_progress_status(tmp_path):
-    """Silence beyond DEAD_WORKER_MINUTES = gone (the #11 death line): the
+    """Silence beyond DEAD_WORKER_MINUTES = gone (the death line): the
     rebuilt ledger must not resurrect the slot."""
     ws = _ws(tmp_path)
     _write_status(ws, "w-dead", "in-progress", age_s=3 * 3600)
