@@ -124,8 +124,15 @@ positional argument, so there is no separate partial-argument flow.
    `primary_questions` entry, `answers_question` validated against the PQ
    set, idempotent; the loop's decide face re-seeds automatically. Never
    hand-edit `claim-register.yaml`.
-4. **Convergence loop** — each turn is ONE MDP step, taken through the
-   decide face (never by reading the decision machinery's source):
+4. **Convergence loop** — SessionStart auto-arms the loop: when the
+   resolved analysis workspace has no live listener, the hook spawns a
+   detached `event_loop.py <workspace> listen --session
+   <claude-session-id>` (the listener self-registers its pid — process
+   liveness is the credential; no cron). Still unarmed → the manual
+   fallback is a resident `event_loop.py <workspace> listen` (or
+   `register --session <id>` from the session process). Each turn is ONE
+   MDP step, taken through the decide face (never by reading the
+   decision machinery's source):
    `event_loop.py <workspace> armed` (rc 0 = a live listener + refs) →
    `event_loop.py <workspace> decide --session <id>` (one MDP step: it
    records the `chain_decision` row and the pending decision, then

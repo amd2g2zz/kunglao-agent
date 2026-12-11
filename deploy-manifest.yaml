@@ -67,7 +67,7 @@ files:
   - src: hooks/session_start.py
     dest: .claude/hooks/session_start.py
     kind: hook
-    sha256: f8591cbd46568bb6c27236e2755825f393b2b1a1ba73d1f24ef3c6c1fd15eec9
+    sha256: 73d443afbad23184b1069db4bdbc5ef2aa5e23e7a53512f179f86e96a3396e21
   - src: hooks/skill_cue_gate.py
     dest: .claude/hooks/skill_cue_gate.py
     kind: hook
@@ -2687,7 +2687,7 @@ files:
   - src: skills/analysis/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/analysis/SKILL.md
     kind: asset
-    sha256: 66fa2dacdaa56538cb16d2fe9add0e68ee94d4df58c3f8110733c507d52029c1
+    sha256: e23880a783ed4cce0406964f0cff421f920a0d3d6e48f4ac1bb0de90b4a77e51
   - src: skills/help/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/help/SKILL.md
     kind: asset
@@ -2707,7 +2707,7 @@ files:
   - src: skills/resume/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/resume/SKILL.md
     kind: asset
-    sha256: 4edd852627251411ccaf213747bd78135d89f913492f3f658b09f5a3b8a4d317
+    sha256: 31b441109eb3ff2f98594ddbbe27c55b0319ba02f48c9bdbc7a29f72de2d91e9
   - src: skills/subcommands.yaml
     dest: .claude/skills/kunglao-agent/skills/subcommands.yaml
     kind: asset

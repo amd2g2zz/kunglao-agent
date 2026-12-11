@@ -56,7 +56,7 @@ resume <workspace> [--json]`) and covers:
 | rc | verdict | meaning |
 |---|---|---|
 | 0 | RESUMABLE | state coherent, loop armed (live listener + refs non-empty) — the COMMAND follows through after the safe preconditions (see Handoff contract); the CLI itself only reads |
-| 1 | NEEDS-MANUAL | a manual step first: loop not armed (register a listener: `event_loop.py <ws> register --session <id>`), missing claim-register, or BLOCKED/INVALID decision |
+| 1 | NEEDS-MANUAL | a manual step first: loop not armed (SessionStart auto-arms a detached listener; if it is still unarmed, register manually: `event_loop.py <ws> register --session <id>`), missing claim-register, or BLOCKED/INVALID decision |
 | 2 | NO-STATE | nothing to resume — initialize with `/kunglao-agent:init` |
 
 ## Handoff contract — read-only CLI, follow-through command
