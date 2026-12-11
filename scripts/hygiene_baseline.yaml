@@ -621,10 +621,6 @@ files:
     r1: 4
   tests/test_audit_guard_reviewgate_799.py:
     r1: 4
-  tests/test_audit_legacy_proven.py:
-    r1: 1
-  tests/test_audit_traceability.py:
-    r1: 2
   tests/test_backtrack_loop_882.py:
     r1: 6
   tests/test_baksmali_index.py:

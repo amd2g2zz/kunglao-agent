@@ -139,7 +139,7 @@ files:
   - src: agents/verdict-scorer.md
     dest: .claude/agents/verdict-scorer.md
     kind: agent
-    sha256: fc1a87f054e4856e96e3d6f3209c6bd112e4fb3c8b2dbce89fe390eccb20245a
+    sha256: 64a23b30597473ed2a1540e536b8daec459eb7062b0fa961848296bbb90663a9
   - src: scripts/_boot.py
     dest: .claude/scripts/_boot.py
     kind: scaffold
@@ -1735,11 +1735,11 @@ files:
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
-    sha256: f83fc4ce9045712beca0f93621199c5ec1f2d9f54af488d2714fe63bb964b4c8
+    sha256: 3481b67b83436bfd3d74687c37e044d208c639114b7ffe82afacb2d22755c7d2
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 93988e6648e7af335ccb7cb6a4498271fdb703b73bb730e43ee0a7c09dd395ac
+    sha256: 8ffcb8898c6a4ae4feb885fd9558ff3ef71e4f60768ebd3e1ccb756a3038e0b5
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -1763,11 +1763,11 @@ files:
   - src: references/_INDEX.md
     dest: .claude/references/_INDEX.md
     kind: asset
-    sha256: ed7e969d6e2493586e5ab6175877c78ff4958bc6dcce63581e42eb5b26844f0a
+    sha256: c5e56fa0802ffe0dccce40d5a4195b8b4683247d7f54c2ad860c4f62e64cc5c6
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: d5ae322af4ddf8bff3d18e8c72ea001a557ff968193ce4a0bac6fc19cba29894
+    sha256: ff8ac5f4e7f4d837160d999bd11a4c9319ff4dc49d2221c6de6d63533db60d78
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
@@ -1807,7 +1807,7 @@ files:
   - src: references/_index-tools.md
     dest: .claude/references/_index-tools.md
     kind: asset
-    sha256: 5f1d7d7c8a9d7a9a26e471278cbb561fbc083dd0e0cc8628506995fb92b740f9
+    sha256: 15a58778938d85d22d62cfde04415dccc172474820a49142644a40a3d72b7408
   - src: references/_index-web.md
     dest: .claude/references/_index-web.md
     kind: asset
@@ -1868,10 +1868,6 @@ files:
     dest: .claude/references/contracts/rubrics/llm-settlement-rubric.md
     kind: asset
     sha256: 82cf48a3b2967943338ba3e84cd894eebf5daa8144814c03ca90f1ff36f29a5b
-  - src: references/contracts/rubrics/llm-verdict-scorer-rubric.md
-    dest: .claude/references/contracts/rubrics/llm-verdict-scorer-rubric.md
-    kind: asset
-    sha256: 25d864a67f08075ae985c107359e01bea9ed42bc6919c6ab39b4beacfed711c5
   - src: references/contracts/wal-protocol.md
     dest: .claude/references/contracts/wal-protocol.md
     kind: asset
@@ -2203,7 +2199,7 @@ files:
   - src: references/re-library/tools/shelf/kunglao-toolshelf.md
     dest: .claude/references/re-library/tools/shelf/kunglao-toolshelf.md
     kind: asset
-    sha256: 27cedfa69dfa48e6b81de7123210aabff2ed6b71f300506d7f771ab76eb7de82
+    sha256: 959021ed0856d1c21e9e851f6edbea5686172d4a991ba0da22d7c0779a105651
   - src: references/re-library/tools/static/tools-advanced.md
     dest: .claude/references/re-library/tools/static/tools-advanced.md
     kind: asset
@@ -2387,7 +2383,7 @@ files:
   - src: tools/README.md
     dest: .claude/tools/README.md
     kind: asset
-    sha256: eb96b2993559a9312041d7618016c1da3f5dbb67e66f7e0c2ca7de96c1a994aa
+    sha256: 3096278fde7360656eba10cec7c37486e75946455fa3208f39a321a5f23a2cc3
   - src: tools/_INDEX.ext.map.yaml
     dest: .claude/tools/_INDEX.ext.map.yaml
     kind: asset
@@ -2399,15 +2395,15 @@ files:
   - src: tools/_INDEX.md
     dest: .claude/tools/_INDEX.md
     kind: asset
-    sha256: f816bd40e0664f39fd402f40283c475ec1d23fb22f685044a18807b98c197fea
+    sha256: 6d2ad01ad6dd9e919e8e17b15796e56a2317c03150bc4d2229d17ff9aabbec17
   - src: tools/_INDEX.yaml
     dest: .claude/tools/_INDEX.yaml
     kind: asset
-    sha256: ae6823c7a439247ad9a2d15b49a96b20e986621f1aece1573e19f1368aec8fe7
+    sha256: 6c482c82ae72887c4e603abaa2e8bf9d8fe7bd6d093508dc9b03b02221076971
   - src: tools/_index-auxiliary.md
     dest: .claude/tools/_index-auxiliary.md
     kind: asset
-    sha256: b3b360c754b408500a17f1806f7087164b7aa299a40189412b8c2629c7cf616b
+    sha256: f36c4284622b5b7a41e9dfdff29853706f6b44940b3bd5fa01ef1c15646dcfe6
   - src: tools/_index-crypto.md
     dest: .claude/tools/_index-crypto.md
     kind: asset
@@ -2455,11 +2451,7 @@ files:
   - src: tools/auxiliary/README.md
     dest: .claude/tools/auxiliary/README.md
     kind: asset
-    sha256: b40f7603a56c88cb801f4cf5de9238796639cc6d6de0c5558ce99f463f22200b
-  - src: tools/auxiliary/audit_legacy_proven.py
-    dest: .claude/tools/auxiliary/audit_legacy_proven.py
-    kind: asset
-    sha256: 73346d5e36a486e8a169be9d9da1f3323b07377ee4fb206132a5e7680f0272be
+    sha256: 6e72dbeac69b0eeeed239e1085bbed6f28d4c0d05b2ba6325049d78c128ec8d1
   - src: tools/auxiliary/capture_golden.py
     dest: .claude/tools/auxiliary/capture_golden.py
     kind: asset

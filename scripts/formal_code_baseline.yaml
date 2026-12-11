@@ -332,7 +332,6 @@ files:
   tools/_lib/negative_cache.py: 4
   tools/_lib/stdio.py: 1
   tools/_lib/workspace_manifest.py: 2
-  tools/auxiliary/audit_legacy_proven.py: 3
   tools/auxiliary/capture_golden.py: 2
   tools/auxiliary/measure_blind_coverage.py: 4
   tools/auxiliary/measure_cold_start.py: 4

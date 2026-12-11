@@ -4,7 +4,7 @@ description: 'The repo''s own toolshelf of `tools/` CLIs: static triage
   (die_probe, pe_analyze, disasm_dump, overlay_scan, shellcode_scan, stack-strings, extract-syscalls,
   go-buildinfo-carve, binary-sweep, call-site-args, c_normalize, opaque_pred, disasm_constant_check, yara-scan,
   yara-gen), ghidra family (run_ghidra_postscript, ghidra_job async + ghidra_diff), crypto-tool, android
-  providers (apk_mem_gate, baksmali_index), pipelines/aux (build_evidence_index, audit_legacy_proven,
+  providers (apk_mem_gate, baksmali_index), pipelines/aux (build_evidence_index,
   measure_blind_coverage, capture_golden, measure_cold_start, sanitize). When choosing an in-repo CLI
   for a RE task or checking what the shelf can already do — pair with the per-tool contract entries in
   `tools/_index-<category>.md`.'
@@ -95,7 +95,6 @@ python tools/static/apk_mem_gate.py <workspace> <target>   # verdict gates the j
 | CLI | What it answers | Reach for when |
 |---|---|---|
 | `build_evidence_index` | registers raw evidence into `evidence/_index.json` (+_INDEX.md) with sha256 + Admiralty reliability | before writing facts that must cite raw evidence (provenance gate P2 rejects unindexed paths) |
-| `audit_legacy_proven` | audits PROVEN claims along BLIND sign-off + index-traceability dimensions | hygiene sweep: which PROVEN claims lack verifier/raw-evidence backing |
 | `measure_blind_coverage` | BLIND coverage metrics over PROVEN facts | quantifying verifier coverage before delivery |
 | `capture_golden` | captures byte-exact golden master fixtures (`tests/fixtures/golden/`) | locking CLI behavior before a refactor (phase-0 freeze flow) |
 | `measure_cold_start` | cold-start token baseline over workspace state files | measuring init/context cost of a workspace layout |

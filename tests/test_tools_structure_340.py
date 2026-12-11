@@ -48,7 +48,6 @@ TOOLS = ROOT / "tools"
 META_TOOLS = {"tool-search.py", "validate_index.py", "ext-scan.py"}
 
 MOVED_TOOLS = {
-    "tools/auxiliary/audit_legacy_proven.py": "tools/audit_legacy_proven.py",
     "tools/auxiliary/capture_golden.py": "tools/capture_golden.py",
     "tools/auxiliary/measure_blind_coverage.py": "tools/measure_blind_coverage.py",
     "tools/auxiliary/measure_cold_start.py": "tools/measure_cold_start.py",
@@ -75,7 +74,7 @@ COMMON_BYTE_SCAN = (
 # was removed entirely by #355).
 LEGACY_REFS = [
     "tools/lib_disasm.py", "tools/measure_cold_start.py",
-    "tools/audit_legacy_proven.py", "tools/build_evidence_index.py",
+    "tools/build_evidence_index.py",
     "tools/measure_blind_coverage.py", "tools/disasm_constant_check.py",
     "tools/capture_golden.py", "tools/_index-aux.md",
     "tools/_index-pipeline.md", "tools/static/_common.py",

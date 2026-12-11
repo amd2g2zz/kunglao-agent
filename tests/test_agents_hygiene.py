@@ -56,7 +56,7 @@ def test_no_conflict_markers(path: Path) -> None:
         f"{path.name}: leftover merge-conflict markers"
     )
 
-# ---------- #790 follow-up: tooling-matrix pins (docs/agent-tooling-matrix.md) ----------
+# ---------- #790 follow-up: tooling-matrix pins (the agent frontmatter is the authority) ----------
 
 def _fm(role: str) -> dict:
     import yaml
