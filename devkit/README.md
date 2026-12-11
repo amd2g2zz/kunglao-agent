@@ -84,6 +84,11 @@ Gate 7 (Doc Sync)                — 写作层漂移门(#446)
 Gate 8 (Governance Binding)      — 治理绑定(#505)
 Gate 9 (Discovery Face)          — 发现面一致性
 Gate 10 (Liveness)               — 活体指纹门(#772):账本证据证明面真的 fire 过
+Gate 11 (Hygiene Battery)        — CI lint-hygiene 命令集的本地执行:注释/docstring
+                                   里的 tracker 引用、静默 except、invocation 卫生、
+                                   依赖面、formal-code 标记、ruff、CI YAML 自检、
+                                   release manifest/CLI、global-rule 子集、结构完整性
+                                   (devkit/hygiene_battery.py)
 ```
 
 devkit/ 只关心**怎么跑 gates**;**每个 gate 该验什么**写在 `devkit/docs/`。
