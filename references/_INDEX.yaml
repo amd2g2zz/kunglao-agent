@@ -53,7 +53,7 @@ files:
   references/orchestration/failure-modes/failure-modes.md: 9e7436cb6e610057ec758037672f2f813244de80620a7cff539672de896b6eab
   references/orchestration/malware-phase-routing.md: d2ca5a7f18c604e34c4136d6c30c7734ea9e7822ff5abab352d8b4f9715e525c
   references/orchestration/method-constraints.md: 9482e8bbf9a1a1e8ef245866d668d16b64dfde1c95bbd2dcf44d31381965c8f0
-  references/orchestration/operational-mechanics.md: 4097fbcd9216d175e2c970bf388d377c27a21275081d18b64aaa651c8c165af7
+  references/orchestration/operational-mechanics.md: 7e1a841562a12a0eb0e2fa94e8c51a217e6b4b6efb11e7b4f489cb81df24e473
   references/orchestration/rl-learning-system.md: 57d77a8ba03862bda88c8a3f540d631d95072a7c36d99c2b1b93951a3dde6ea0
   references/orchestration/skill-lifecycle.md: 44551fe30c982329f94abb0434aa5a9d74dba7e8b5a67f2421300cd6db506053
   references/orchestration/tool-inventory.md: 0fefef7fe4a9ac16821a9ab6f78059c437401c6499a5bf6d132654068a529fb6

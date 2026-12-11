@@ -71,7 +71,7 @@ When the situation in the left column matches, read the right column; the inline
 | When | Read |
 | --- | --- |
 | RL learning-system detail: select/assign/execute/terminate/settle/credit/belief, disposition, ledger ownership | `references/orchestration/rl-learning-system.md` |
-| Event-loop liveness, worker ping cadence, TaskStop delivery, over-envelope settle/kill + reconcile, rollout deadline timer | `references/orchestration/operational-mechanics.md` |
+| Event-loop liveness, worker ping cadence, TaskStop delivery, over-envelope settle + reconcile, per-dispatch deadline timer | `references/orchestration/operational-mechanics.md` |
 | Online distillation (shelf-miss) protocol | `references/contracts/distill-pipeline.md` |
 | Dispatch envelope fields, markers, parse order | `references/orchestration/dispatch-protocol.md` |
 | Learned-skill authoring, promotion, retirement detail | `references/orchestration/skill-lifecycle.md` |
@@ -230,7 +230,7 @@ The shape is fixed: a **v1 canonical JSON envelope** opening the dispatch prompt
 
 **Isolation-first**: never enable agent teams (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` never set — teammates share a task list and mailbox, breaking subagent isolation); workers report only to the orchestrator and never message each other. SendMessage orchestrator↔worker pings are the sanctioned channel (`[ping HH:MM] step? stuck? eta?`). Delivery = TaskStop a delivered worker before any further dispatch/verify action.
 
-**Over-envelope worker (settle/kill)**: a dispatch REJECTED with `TIER ENVELOPE TIMEOUT` means a worker exceeded its tier's wall/call/USD caps. TaskStop it, run `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/hook_activation.py <WORKSPACE> --reconcile` (rebuilds `[active_workers]` from status files), then re-dispatch. The gate already landed the worker's ONE `envelope_timeout` terminal row; triage feeds on it (`scripts/rlvr/timeout_triage.py`: granularity / envelope / method). Mechanics: `references/orchestration/operational-mechanics.md`.
+**Over-envelope worker (settle)**: a dispatch REJECTED with `TIER ENVELOPE TIMEOUT` means a worker exceeded its tier's wall/call/USD caps. Run `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/reconcile_workers.py <WORKSPACE> --settle-over-envelope` (or `--settle <worker_id>`): it lands/keeps the worker's ONE `envelope_timeout` terminal row, runs the triage (`scripts/rlvr/timeout_triage.py`: granularity / envelope / method), clears its `[active_workers]` entry, and prints what it settled; then re-dispatch. Mechanics: `references/orchestration/operational-mechanics.md`.
 
 **Init-worker path**: if init is incomplete, dispatch `kunglao-init-worker` (type-aware; target alignment exits 8 with a pending list resolved via AskUserQuestion + `--resolve`). Init runs `toolchain.py` BEFORE scaffold and REFUSES on HARD FAIL (exit 4; retry idempotent) — remediation follows ownership tiers (AGENT-DO with `KUNGLAO_AGENT_DO=1`; HUMAN-ONLY relayed as blockers; LANE-CONDITIONAL follows the declared lane). No analysis dispatch on an incomplete workspace.
 

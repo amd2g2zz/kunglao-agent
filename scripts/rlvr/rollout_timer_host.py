@@ -130,11 +130,14 @@ def _publish_wake(ws: Path, payload: dict | None, rollout_id: str) -> None:
 
 def arm_for_dispatch(ws, claim: str, dispatch_id: str, *,
                      method_family: str | None = None,
+                     base_estimate_min: float | None = None,
                      now: datetime | None = None) -> dict | None:
     """Arm the dispatch's one-shot deadline timer and publish the wake
     contract. The rollout identity is the dispatch ledger id minted at
-    the approval point. Returns the timer's arm result or ``None`` (a
-    failed arm is ONE warn — the dispatch verdict is never disturbed)."""
+    the approval point. ``base_estimate_min`` overrides the policy's cold
+    start (the registration face passes its tier envelope's wall cap).
+    Returns the timer's arm result or ``None`` (a failed arm is ONE warn
+    — the dispatch verdict is never disturbed)."""
     try:
         rid = str(dispatch_id or "").strip()
         who = str(claim or "").strip()
@@ -145,7 +148,8 @@ def arm_for_dispatch(ws, claim: str, dispatch_id: str, *,
         result = rollout_timer.arm(
             workspace, rid, claim=who, kind=kind,
             difficulty=difficulty_family(workspace),
-            now=now or datetime.now(timezone.utc))
+            now=now or datetime.now(timezone.utc),
+            base_estimate_min=base_estimate_min)
         _publish_wake(workspace, {
             **result["wake"],
             "claim": who,
@@ -157,6 +161,93 @@ def arm_for_dispatch(ws, claim: str, dispatch_id: str, *,
         warn("rollout_timer_host.arm",
              f"{type(exc).__name__}: {exc}")
         return None
+
+
+def worker_rollout_id(worker_id, dispatched_at) -> str:
+    """The deterministic rollout id a worker registration arms.
+
+    The worker row's own identity (id + dispatch stamp) is the key the
+    terminal path can recompute, so every registered dispatch — including
+    the non-claim-transition class (redteam / remediation / probe) — owns
+    a timer whose id survives in ``analysis_state.txt``."""
+    wid = str(worker_id or "").strip() or "worker"
+    try:
+        stamp = int(dispatched_at or 0)
+    except (TypeError, ValueError):
+        stamp = 0
+    return f"worker:{wid}:{stamp}"
+
+
+def arm_for_registration(ws, *, worker_id, claim, dispatched_at=0,
+                         dispatch_rollout_id: str | None = None,
+                         method_family: str | None = None,
+                         base_estimate_min: float | None = None,
+                         now: datetime | None = None) -> dict | None:
+    """Arm the one-shot deadline for EVERY registered worker dispatch.
+
+    The claim-transition commit arms the dispatch ledger id; this face
+    covers dispatches that never transition a claim. When the supplied
+    dispatch ledger id already owns a timer row, the commit face armed it
+    and this face SKIPS — one dispatch, one timer. Otherwise the
+    deterministic worker rollout id owns a fresh timer.
+
+    Fail-open: one warn + ``None``; the dispatch verdict is already
+    decided at this point."""
+    try:
+        workspace = Path(ws)
+        dispatch_id = str(dispatch_rollout_id or "").strip()
+        if dispatch_id:
+            existing = rollout_timer.timer_state(workspace, dispatch_id)
+            if existing is not None:
+                return {"rollout_id": dispatch_id, "skipped": True,
+                        "state": existing.get("state"),
+                        "claim": existing.get("claim")}
+        rid = worker_rollout_id(worker_id, dispatched_at)
+        existing = rollout_timer.timer_state(workspace, rid)
+        if existing is not None:
+            return {"rollout_id": rid, "skipped": True,
+                    "state": existing.get("state"),
+                    "claim": existing.get("claim")}
+        who = str(claim or "").strip() or str(worker_id or "").strip()
+        result = arm_for_dispatch(
+            workspace, who, rid, method_family=method_family,
+            base_estimate_min=base_estimate_min, now=now)
+        if result is None:
+            return None
+        return {"rollout_id": rid, "skipped": False,
+                "idempotent": bool(result.get("idempotent")),
+                "row": result.get("row")}
+    except Exception as exc:  # noqa: BLE001 — telemetry, never the dispatch
+        warn("rollout_timer_host.registration",
+             f"{type(exc).__name__}: {exc}")
+        return None
+
+
+def cancel_worker_timers(ws, *, worker_id, claim=None, dispatched_at=0,
+                         reason: str = "worker terminal") -> list[dict]:
+    """Cancel the worker's timer(s) when its terminal hook removes the
+    row: the worker-derived registration id AND the claim's latest
+    committed dispatch id (the claim-transition arm). Unknown/canceled
+    ids are silent no-ops, so no orphan timer or wake contract survives a
+    finished worker."""
+    try:
+        workspace = Path(ws)
+        ids = [worker_rollout_id(worker_id, dispatched_at)]
+        claim_token = str(claim or "").strip()
+        if claim_token:
+            latest = _resolve_rollout_id(workspace, claim_token)
+            if latest:
+                ids.append(latest)
+        receipts: list[dict] = []
+        for rid in dict.fromkeys(rid for rid in ids if rid):
+            receipt = discard_rollout_timer(workspace, rid, reason=reason)
+            if receipt is not None:
+                receipts.append(receipt)
+        return receipts
+    except Exception as exc:  # noqa: BLE001 — telemetry, never the stop
+        warn("rollout_timer_host.cancel_worker",
+             f"{type(exc).__name__}: {exc}")
+        return []
 
 
 def _actual_minutes(receipt: dict) -> float | None:

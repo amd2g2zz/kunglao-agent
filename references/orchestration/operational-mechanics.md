@@ -132,7 +132,8 @@ Mechanical aid: `hooks/worker_pulse.py` injects a
 `TASKSTOP: W-<n> delivered — TaskStop now` reminder at the delivery moment
 (PostToolUse on Agent, when the completed dispatch's worker status file shows
 a final state). Slot accounting self-heals: `scripts/reconcile_workers.py`
-excludes `done` workers from `[active_workers]`.
+excludes `done` workers — and workers silent beyond the death line — from
+`[active_workers]`.
 
 ## kunglao-monitor runs in the background
 
@@ -375,14 +376,20 @@ silent conclusions are forbidden (anti analysis-error).
 
 ## Rollout deadline timer (one-shot wake)
 
-The rollout this timer guards is one chain. Every dispatch commit arms a
-ONE-SHOT deadline (`runs/rollout-timer-wake.json` carries one wake contract
-per armed rollout). MUSTs:
+The rollout this timer guards is one chain. EVERY registered dispatch arms
+a ONE-SHOT deadline (`runs/rollout-timer-wake.json` carries one wake
+contract per armed rollout). A claim-transition dispatch arms its timer at
+the dispatch commit (rollout id = the dispatch ledger id); a dispatch that
+does not transition a claim (redteam / remediation / probe) arms at worker
+registration with a worker-derived rollout id. One dispatch owns exactly
+one timer — the registration face reuses an already-armed dispatch id
+instead of arming a second one. MUSTs:
 
 - after each dispatch, read YOUR rollout's entry and `CronCreate` its `cron`
   exactly once (never a `*/5` loop);
 - a worker finishing early → `CronDelete` that job (the round-closure hook
-  cancels the timer and learns the outcome);
+  cancels the timer and learns the outcome; the worker terminal hook
+  cancels any registration timer, so no orphan wake survives);
 - the deadline wake runs
   `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/rollout_timer_wake.py <WORKSPACE> --wake <rollout_id>`
   and then performs the graceful wrap-up ONLY — persist evidence → settle →
@@ -403,15 +410,23 @@ forced-split marker).
 Settlement procedure:
 
 1. `TaskStop` the over-envelope worker (killing the process IS the stop).
-2. Rebuild the worker list from ground truth:
-   `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/hook_activation.py <WORKSPACE> --reconcile`
-   — rebuilds `[active_workers]` from the worker status files
-   (`scripts/reconcile_workers.py`), removing the zombie entry.
-3. Re-dispatch. The `envelope_timeout` row feeds the P2 triage:
+2. Run the sanctioned settle face:
+   `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/reconcile_workers.py <WORKSPACE> --settle-over-envelope`
+   (or `--settle <worker_id>` for a named zombie). It lands or keeps the
+   gate's ONE `envelope_timeout` terminal row, runs the timeout triage
+   (`scripts/rlvr/timeout_triage.py`), removes the worker's
+   `analysis_state.txt [active_workers]` entry — the SAME ledger the
+   admission gate reads — and prints what it settled.
+3. Re-dispatch. The triage feeds on the terminal row:
    `scripts/rlvr/timeout_triage.py` classifies the timeout into exactly one
    of `granularity_fault` (sizing record), `envelope_too_tight` (pricing
    update only), or `method_fail` (the only verdict that feeds method memory
    a negative).
+
+The every-turn rebuild (`hook_activation.py <WORKSPACE> --reconcile`, or
+`reconcile_workers.py <WORKSPACE>`) rewrites the same ledger from worker
+status files and EXCLUDES a worker whose status file is silent beyond
+`liveness_policy.DEAD_WORKER_MINUTES` — a dead worker never keeps a slot.
 
 Repeated zero-output TIMEOUTs flip the forced-split marker
 (`runs/.granularity-faults.json`); decompose the oversized claim at plan
