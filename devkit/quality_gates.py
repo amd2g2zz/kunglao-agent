@@ -5,7 +5,7 @@
 Runs the registered quality gates (Requirement Correctness / Regression
 Safety / Engineering Quality / Test Effectiveness / Subagent Review /
 Agents Contract / Doc Sync / Governance Binding / Discovery Face /
-Liveness) against the current working tree. The GATES registry
+Liveness / Hygiene Battery) against the current working tree. The GATES registry
 below is the single source of truth for the gate count — docstrings and
 hook templates must not hardcode a number that can drift (G-class
 lesson, #498). Exit 0 only if all gates pass. Fault-injection fixtures
@@ -73,6 +73,13 @@ Gate semantics:
      mention or references/ entry — with a baseline ratchet for
      pre-gate debt (devkit/discovery_gate.py,
      devkit/.discovery-gate-baseline.txt; disposition via PR 866-b).
+  10. Liveness — the ledger fingerprints that prove system faces FIRED,
+     not just compile (devkit/liveness_gate.py).
+  11. Hygiene Battery — the CI lint-hygiene command set executed
+     locally: formal-content hygiene, silent-except, invocation
+     hygiene, dependency surface, formal-code markers, ruff, CI YAML
+     selfcheck, release manifest/CLI, global-rule subset, and
+     structural integrity (devkit/hygiene_battery.py).
 """
 from __future__ import annotations
 
@@ -478,6 +485,22 @@ def _gate10_liveness(verbose: bool = True) -> bool:
     return rc == 0
 
 
+def _gate11_hygiene_battery(verbose: bool = True) -> bool:
+    """Hygiene Battery — Gate 11. Runs the repo-owned lint gates the
+    release-check ``lint-hygiene`` job runs, so a tracker reference in a
+    new docstring, a silent except handler, an invocation/dependency
+    drift, a ruff violation, or a structural break fails locally instead
+    of in CI (devkit/hygiene_battery.py)."""
+    try:
+        sys.path.insert(0, str(REPO_ROOT / "devkit"))
+        from hygiene_battery import run_battery
+    except Exception as exc:
+        print(f"  [fail] hygiene_battery import error: {exc!r}",
+              file=sys.stderr)
+        return False
+    return run_battery(REPO_ROOT, verbose=verbose) == 0
+
+
 GATES = {
     1: ("Requirement Correctness", _gate1_requirement_correctness),
     2: ("Regression Safety",      _gate2_regression_safety),
@@ -489,6 +512,7 @@ GATES = {
     8: ("Governance Binding",     _gate8_governance_binding),
     9: ("Discovery Face",         _gate9_discovery_face),
     10: ("Liveness",              _gate10_liveness),
+    11: ("Hygiene Battery",       _gate11_hygiene_battery),
 }
 
 
