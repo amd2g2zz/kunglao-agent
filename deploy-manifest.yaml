@@ -551,7 +551,7 @@ files:
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
-    sha256: ff4ba3a7e2bde10225a6eada72d50397f1d6e65cc01c14995d007bcfdfab0a90
+    sha256: 54fc14dcec1c29e2184bf0b24fe259f83f890b65d6b4f98f31c973c26b683922
   - src: scripts/evidence_certify.py
     dest: .claude/scripts/evidence_certify.py
     kind: scaffold
