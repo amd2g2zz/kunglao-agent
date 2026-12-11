@@ -51,15 +51,15 @@ def _skill_md() -> str:
             "---\n\n# probe skill\n")
 
 
-def _active_skill(store_ws: Path, tmp_path: Path) -> None:
+def _active_skill(store_ws: Path, tmp_path: Path | None = None) -> None:
     """One admitted skill in store_ws's active set (two independent
-    settled outcomes through the production settlement face)."""
+    settled chains in the SAME workspace through the production
+    settlement face)."""
     assert store.create_candidate(store_ws, FAMILY, _skill_md())["created"]
-    for claim, name in (("C-1", "ws-b"), ("C-2", "ws-c")):
-        ows = _ws(tmp_path, name)
-        _settle_row(ows, claim)
+    for claim in ("C-1", "C-2"):
+        _settle_row(store_ws, claim)
         assert store.record_outcome(
-            store_ws, FAMILY, claim=claim, outcome_ws=ows)["recorded"]
+            store_ws, FAMILY, claim=claim)["recorded"]
     assert store.promote(store_ws, FAMILY)["promoted"]
     assert store.list_active(store_ws) == [FAMILY]
 

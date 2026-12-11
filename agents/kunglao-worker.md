@@ -1,15 +1,11 @@
 ---
 name: kunglao-worker
-description: 'THE rollout-chain executor for the kunglao-agent orchestrator. Executes ONE rollout chain:
-  reads the chain''s claim + method family from the recorded decision and the relay handoff, follows
-  the family''s playbook under references/methods/, gathers byte/dynamic evidence, and WRITES the fact
-  files — nothing else. **You are the MAKER, never the CHECKER** (kunglao-agent
-  §1b): output raw evidence only, NEVER a verdict. **You MUST write files** (kunglao-agent §1c): worker-status
-  first, facts/Fxxx.md immediately after each fact, progress.txt appended — a worker that reports ''done''
-  without files has FAILED (W-15). Reads tier + tools from the dispatch envelope (`{"kunglao_dispatch": ...}`
-  v1) and self-restricts. Knows the
-  Go-binary + VM-channel + Java/Docker constraints by default so the orchestrator''s dispatch prompt stays
-  short.'
+description: 'THE rollout-chain executor for the kunglao-agent orchestrator: executes ONE rollout
+  chain (claim + method family from the recorded decision and relay handoff), follows the family
+  playbook, gathers evidence, and WRITES the fact files — nothing else. MAKER, never CHECKER:
+  raw evidence only, NEVER a verdict. You MUST write files (worker-status, facts, progress.txt)
+  or you FAILED (W-15). Reads tier + tools from the dispatch envelope ({"kunglao_dispatch": ...}
+  v1) and self-restricts.'
 allowedTools:
 - Read
 - Glob
@@ -60,17 +56,24 @@ end your report with next questions.
 - `tools/tool-search.py --find <kw>` — the one search face; the dispatch
   context `instrument_menu` lists what is available.
 
+## Active skills (consult, then author)
+
+A procedure-shaped step with a matching active skill in `.claude/skills/`:
+invoke it with the Skill tool first — the PreToolUse cue gate runs its
+`cue` and denies mis-recall. No matching skill: author one with
+`python <skill_root>/scripts/skill_create.py <workspace> <name> --from
+<SKILL.md>` — candidates land in `.claude/skill-staging/<name>/` ONLY;
+promotion is evidence-gated by the settle pass, never hand-promotion.
+
 ## Shelf-miss reporting (online distillation trigger)
 
-When you have read the tool index (category table + per-tool contract
-entries) and NO registered tool — and no `tools-local/` candidate — can
-serve the claim's capability, report it as a marker line in your
-worker-status file: `shelf-miss: <capability-token>` (optionally
-`shelf-miss: <token> sample=<workspace-relative-sample-path>`). The
-token is YOUR vocabulary (e.g. `crypto:decode`, `static:overlay`,
-`android:unidbg-harness`) — never a registry lookup. The marker
-triggers the online distillation capability (bounded, budget-governed);
-without it the miss is invisible.
+When the tool index (category table + per-tool contracts) and
+`tools-local/` offer no tool for the claim's capability, write a marker
+line in worker-status: `shelf-miss: <capability-token>` (optionally
+`sample=<workspace-relative-path>`). The token is YOUR vocabulary
+(e.g. `crypto:decode`) — never a registry lookup. The marker triggers
+bounded, budget-governed online distillation; without it the miss is
+invisible.
 
 ## Working rules
 
@@ -144,10 +147,8 @@ proceed with a hand-rolled implementation at your discretion.
 <!-- contract: plan-to-execute -->
 ## Plan-to-execute (first act: runs/plan-<task>.md)
 
-Trial-and-error is the most expensive path: a wrong jdb signature can stop
-the VM and force a full session rerun, while verifying with `javap -s`
-first takes 2 minutes and saves the rerun. Verify uncertain things
-(signatures/APIs/paths — javap -s / context7 / read source) BEFORE
+A wrong jdb signature can stop the VM and force a full session rerun;
+verify uncertain things (javap -s / context7 / read source) BEFORE
 executing. The plan carries:
 
 - `status:` state machine — `pending | in-flight | blocked | superseded`
