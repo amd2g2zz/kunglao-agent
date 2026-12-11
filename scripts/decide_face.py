@@ -15,9 +15,11 @@ Order (the loop body's own ``_decision_step``, one step):
   2. ``event_loop.decide_chain`` — the relay FIRST (an open chain yields
      its continuation step; never a second decision), else a new chain
      decision recorded through the existing faces (the chain-decision
-     row, the pending decision record, the decision-context slice);
-  3. the step-action policy (Thompson; ``--seed`` pins the draw — same
-     seed + same state = the same action line).
+     row, the pending decision record, the decision-context slice; the
+     claim is the DTS selection law's draw at the task-open anchor);
+  3. the step-action policy (Thompson; ``--seed`` pins the chain
+     decision's claim selection and the policy draw — same seed + same
+     state = the same action line).
 
 THE CHAIN PLAN (plan first, then the instruction): a new chain decision's
 complete action sequence is authored BEFORE the run_chain line prints —
@@ -336,7 +338,7 @@ def decide_once(ws: Path | str, *, seed: int | None = None) -> int:
         return DECIDE_RC_TERMINAL
     executors = event_loop._resolve_action_executors(event_loop.ACTIONS)
     executors["run_chain"] = _decide_run_chain_executor
-    if event_loop.decide_chain(ws, state, executors):
+    if event_loop.decide_chain(ws, state, executors, seed=seed):
         return DECIDE_RC_CHAIN_PLAN
     action = event_loop.ThompsonPolicy(seed=seed).sample(state.snapshot())
     import kunglao_log

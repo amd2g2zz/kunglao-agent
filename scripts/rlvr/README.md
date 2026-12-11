@@ -106,6 +106,17 @@ scripts/rlvr/
 │                        #   by the issue-800 dispatch-ledger repeat
 │                        #   count) + probe-price/1 telemetry emit +
 │                        #   the issue-801 consumption account face
+├── dispatch_selection.py  # the claim-level DTS selection law of the
+│                        #   chain decision — one Beta draw per
+│                        #   dispatchable claim from its own (task-open
+│                        #   anchor, method family) cell (q_cells fold;
+│                        #   untried = Beta(1,1)), multiplied by the
+│                        #   decision slice's valuation factors and
+│                        #   ranked by value/cost; the family cost prior
+│                        #   is the settled-history median at the anchor,
+│                        #   cold default the family cost table; the
+│                        #   dispatch-selection/1 receipt carries every
+│                        #   candidate's drawn value/cost
 └── README.md            # this document
 ```
 

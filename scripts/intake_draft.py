@@ -228,6 +228,12 @@ def _confirm_task_spec(ws: Path, answers: dict, report: dict) -> None:
                 yaml.safe_dump(spec, allow_unicode=True, sort_keys=False),
                 encoding="utf-8")
             report["task_spec"] = spec_path
+    if report.get("task_spec") is not None:
+        # the candidate-support feeder: a confirmed task spec seeds the
+        # weak multi-family prior once, so the sampler's proposal support
+        # is non-degenerate from the first decision (fail-open writer).
+        from rlvr import priors  # noqa: PLC0415 — lazy leaf
+        priors.ensure_intake_prior(ws)
 
 
 def _confirm_goal_op(ws: Path, fields: dict, answers: dict, ts: str,

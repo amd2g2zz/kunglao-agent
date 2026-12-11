@@ -27,6 +27,7 @@ from . import crystallize
 from . import dashboard
 from . import decision_context
 from . import dispatch_reject
+from . import dispatch_selection
 from . import disposition
 from . import disposition_measure
 from . import disposition_producer
@@ -120,6 +121,7 @@ __all__ = [
     "decision_context",
     "deliverable_checker",
     "dispatch_reject",
+    "dispatch_selection",
     "disposition",
     "disposition_measure",
     "disposition_producer",
