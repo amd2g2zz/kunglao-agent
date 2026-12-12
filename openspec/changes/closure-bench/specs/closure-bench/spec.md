@@ -188,3 +188,44 @@ on pass and non-positive on fail; it SHALL NOT be NEUTRAL. Owner: P0+P1.
   passing terminal status
 - **THEN** the reward is 1.0 / `SETTLED_GREEN`; with `fail` and a failing
   terminal status it is 0.0 / `SETTLED_RED`
+
+### Requirement: v3 — the acceptance instrument SHALL run the real agent
+
+The release-train acceptance SHALL be a headless Claude Code session
+that loads the kunglao-agent plugin and runs the keygen-challenge fixture
+against the real behavioral oracle. The scripted closure/learning
+benches SHALL remain fast contract tests, not the acceptance criterion.
+
+#### Scenario: the real skill drives the task
+
+- **WHEN** the acceptance driver launches the session
+- **THEN** the session loads the plugin's kunglao-agent skills and runs
+  the task in a temp workspace
+
+### Requirement: v3 — the driver SHALL launch the session under caps
+
+The driver SHALL prepare a temp workspace with the real `kunglao-init`
+and launch `claude -p` with a restricted allowlist, no bypassed
+permissions, and a hard timeout, assistant-turn cap and budget cap. The
+exact CLI line SHALL be recorded for reproducibility.
+
+#### Scenario: the session starts under caps
+
+- **WHEN** the driver launches the live session
+- **THEN** the workspace is temp, the plugin is loaded, and every cap and
+  the exact CLI line are recorded
+
+### Requirement: v3 — the report SHALL carry the outcome and telemetry
+
+The `live-bench/1` report SHALL carry the behavioral oracle outcome,
+verdict delivery, wall time, tokens/cost (or the stream-based estimate
+when the run was killed), dispatches/rejects/stalls, learning signals
+and the transcript path. A run SHALL pass only when the oracle passes
+AND the verdict is delivered.
+
+#### Scenario: one informational live run is reported honestly
+
+- **WHEN** the first live run completes, times out, or is capped
+- **THEN** the report records the outcome, cost (or its estimate),
+  telemetry and the transcript path, and a failed run is reported as a
+  failed run
