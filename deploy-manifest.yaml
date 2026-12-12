@@ -19,7 +19,7 @@ files:
   - src: hooks/completion_gate.py
     dest: .claude/hooks/completion_gate.py
     kind: hook
-    sha256: ffe4a31141e9d10c9571bf21bdbeb29195a8a9af14b410af08098f7013c81680
+    sha256: cbc515d88ebd7026b98f580c314c1c53ac9447010d907b42725a2107eed486a0
   - src: hooks/cost_input_capture.py
     dest: .claude/hooks/cost_input_capture.py
     kind: hook
@@ -355,7 +355,7 @@ files:
   - src: scripts/decide_face.py
     dest: .claude/scripts/decide_face.py
     kind: scaffold
-    sha256: 8d1c4b470d8a511edc3a7640f7dd2d92a5d6192dfcf75123482b7220fb30874d
+    sha256: 6d4bc67311a9c661c5e304285a49b568198e5bb901716ba7db54925fca7a9214
   - src: scripts/decision_lint.py
     dest: .claude/scripts/decision_lint.py
     kind: scaffold
@@ -547,7 +547,7 @@ files:
   - src: scripts/event_loop.py
     dest: .claude/scripts/event_loop.py
     kind: scaffold
-    sha256: c16abcf907df63ee4a28bed7725e730a804e43f923aa238d7e19ef5988e2a651
+    sha256: 31a64fd4307c89c48b1e7561a81b70715e1ce7b8dd0fbd09dc22ba539b70c610
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
@@ -1715,7 +1715,7 @@ files:
   - src: scripts/rlvr/terminal_delivery.py
     dest: .claude/scripts/rlvr/terminal_delivery.py
     kind: scaffold
-    sha256: 126380518ac31b519f40b02ea721213d6cd83655a0f97af3bee9147bdcc7607b
+    sha256: 476c83451b5c22f604c5e554efac5317098ca463e1452d16e600963d435a8f74
   - src: scripts/rlvr/termination.py
     dest: .claude/scripts/rlvr/termination.py
     kind: scaffold

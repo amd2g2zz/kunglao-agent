@@ -233,6 +233,172 @@ def test_stalled_decide_does_not_pretend_the_mission_is_terminal(
     assert not (ws / "evidence" / "verdict.json").exists()
 
 
+# ------------------------------------------------- loop-exit delivery
+
+
+def _all_terminal() -> list[dict]:
+    return [
+        {"id": "C-1", "status": "PROVEN", "answers_question": "pq1"},
+        {"id": "C-2", "status": "PROVEN", "answers_question": "pq2"},
+    ]
+
+
+def _terminal_record(ws: Path) -> dict:
+    return json.loads(
+        (ws / "runs" / "terminal-delivery.json").read_text(encoding="utf-8"))
+
+
+def test_decide_turn_refs_empty_exit_delivers(tmp_path: Path) -> None:
+    """The decide turn's refs-empty exit runs the terminal delivery.
+
+    An all-terminal mission exiting refs-empty owns a FULL delivery:
+    verdict.json plus the terminal record; the exit reason is unchanged.
+    """
+    import event_loop
+
+    ws = _converging(tmp_path / "ws")
+    state = event_loop.LoopState(ws)
+    reason = event_loop._decision_step(
+        ws, state, event_loop.ThompsonPolicy(seed=1), {})
+
+    assert reason == "refs-empty"
+    assert (ws / "evidence" / "verdict.json").is_file()
+    assert _terminal_record(ws)["status"] == "delivered"
+
+
+def test_refs_empty_after_the_chain_step_delivers(tmp_path, monkeypatch):
+    """The post-decide_chain refs-empty return delivers too.
+
+    The chain step is the turn that can close the last claim; the exit
+    must not skip the delivery the terminal branch performs.
+    """
+    import event_loop
+
+    ws = _write_mission(tmp_path / "ws", [
+        {"id": "C-1", "status": "PROVEN", "answers_question": "pq1"},
+        {"id": "C-2", "status": "OPEN", "answers_question": "pq2"},
+    ], facts=True)
+
+    def closing_chain(ws_, state_, executors_):
+        write_claims_register(ws_, _all_terminal())
+        return True
+
+    monkeypatch.setattr(event_loop, "decide_chain", closing_chain)
+    state = event_loop.LoopState(ws)
+    reason = event_loop._decision_step(
+        ws, state, event_loop.ThompsonPolicy(seed=1), {})
+
+    assert reason == "refs-empty"
+    assert (ws / "evidence" / "verdict.json").is_file()
+    assert _terminal_record(ws)["status"] == "delivered"
+
+
+def test_refs_empty_after_the_policy_step_delivers(tmp_path, monkeypatch):
+    """The post-action refs-empty return delivers as well."""
+    import event_loop
+
+    ws = _write_mission(tmp_path / "ws", [
+        {"id": "C-1", "status": "PROVEN", "answers_question": "pq1"},
+        {"id": "C-2", "status": "OPEN", "answers_question": "pq2"},
+    ], facts=True)
+
+    class _ClosingPolicy:
+        def sample(self, snapshot):
+            return "close-claim"
+
+    def close_claim(ws_, action, state_):
+        write_claims_register(ws_, _all_terminal())
+
+    monkeypatch.setattr(event_loop, "decide_chain", lambda *a, **k: False)
+    state = event_loop.LoopState(ws)
+    reason = event_loop._decision_step(
+        ws, state, _ClosingPolicy(), {"close-claim": close_claim})
+
+    assert reason == "refs-empty"
+    assert (ws / "evidence" / "verdict.json").is_file()
+    assert _terminal_record(ws)["status"] == "delivered"
+
+
+def test_listener_preloop_exit_delivers(tmp_path: Path) -> None:
+    """The listener's empty-set early return delivers the terminal state."""
+    import asyncio
+
+    import event_loop
+
+    ws = _converging(tmp_path / "ws")
+    event_loop.register_listener(ws, session="orch")
+    event_loop.consume(ws)
+    reason = asyncio.run(event_loop.run_loop(ws, session="orch"))
+
+    assert reason == "refs-empty"
+    assert (ws / "evidence" / "verdict.json").is_file()
+    assert _terminal_record(ws)["status"] == "delivered"
+
+
+def test_listener_poll_beat_exit_delivers(tmp_path, monkeypatch):
+    """The poll-beat refs-empty break delivers as well.
+
+    The pre-loop check sees a wake source, the source drains, and the
+    next 1s poll beat finds no refs and nothing left to wake the loop.
+    """
+    import asyncio
+
+    import event_loop
+
+    ws = _converging(tmp_path / "ws")
+    event_loop.register_listener(ws, session="orch")
+    event_loop.consume(ws)
+    calls = {"n": 0}
+
+    def one_pending_source(ws_):
+        calls["n"] += 1
+        return calls["n"] == 1  # only the pre-loop check sees a source
+
+    monkeypatch.setattr(event_loop, "_pending_sources", one_pending_source)
+    reason = asyncio.run(event_loop.run_loop(ws, session="orch"))
+
+    assert calls["n"] >= 2
+    assert reason == "refs-empty"
+    assert (ws / "evidence" / "verdict.json").is_file()
+    assert _terminal_record(ws)["status"] == "delivered"
+
+
+def test_refs_empty_exit_with_open_claims_does_not_deliver(
+        tmp_path, monkeypatch):
+    """A refs-empty exit whose register still shows non-terminal claims
+    is left unchanged — the Stop interlock owns partial deliveries."""
+    import event_loop
+
+    ws = _stalled(tmp_path / "ws")
+    state = event_loop.LoopState(ws)
+    monkeypatch.setattr(state, "refs_empty", lambda: True)
+
+    reason = event_loop._decision_step(
+        ws, state, event_loop.ThompsonPolicy(seed=1), {})
+
+    assert reason == "refs-empty"
+    assert not (ws / "evidence" / "verdict.json").exists()
+    assert not (ws / "runs" / "terminal-delivery.json").exists()
+
+
+def test_terminal_delivery_is_idempotent_at_loop_exits(tmp_path: Path) -> None:
+    """An already-delivered mission is not re-delivered by a later exit."""
+    import event_loop
+
+    ws = _converging(tmp_path / "ws")
+    event_loop._decision_step(ws, event_loop.LoopState(ws),
+                              event_loop.ThompsonPolicy(seed=1), {})
+    verdict_before = (ws / "evidence" / "verdict.json").read_bytes()
+    terminal_before = (ws / "runs" / "terminal-delivery.json").read_bytes()
+
+    event_loop._decision_step(ws, event_loop.LoopState(ws),
+                              event_loop.ThompsonPolicy(seed=1), {})
+
+    assert (ws / "evidence" / "verdict.json").read_bytes() == verdict_before
+    assert (ws / "runs" / "terminal-delivery.json").read_bytes() \
+        == terminal_before
+
+
 # ------------------------------------------------- the completion interlock
 
 
@@ -316,6 +482,25 @@ def test_explicit_pause_still_passes_the_interlock(tmp_path: Path) -> None:
         {"cwd": str(ws), "hook_event_name": "Stop"})
     assert rc == 0
     assert out == ""
+
+
+def test_explicit_pause_outranks_an_expired_window(tmp_path: Path) -> None:
+    """An operator pause beats the automatic expiry: paused + expired
+    passes and delivers nothing. The expiry warning keeps its one-shot
+    face."""
+    shim = _load_shim()
+    ws = _hook_ws(_stalled(tmp_path / "ws"),
+                  expires_at=OPEN_EXPIRED, paused=True)
+
+    rc, out, err = _run_hook(
+        lambda: shim.process_event({"cwd": str(ws)}),
+        {"cwd": str(ws), "hook_event_name": "Stop"})
+
+    assert rc == 0
+    assert out == ""
+    assert "WARNING" in err  # expiry stays loud, it just does not block
+    assert not (ws / "evidence" / "verdict.json").exists()
+    assert not (ws / "runs" / "terminal-delivery.json").exists()
 
 
 def test_new_exit_code_joins_the_registry() -> None:

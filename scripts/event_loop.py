@@ -1410,6 +1410,20 @@ def terminal(action: str, state: LoopState) -> bool:
     return state.refs_empty()
 
 
+def terminal_deliver(ws: Path | str, trigger: str, *, require_full: bool = False) -> None:
+    """Every loop exit runs the shared terminal delivery judgment.
+
+    ``require_full`` marks the refs-empty exits: partial deliveries are
+    the Stop interlock's face, never a refs-empty exit's."""
+    from rlvr import terminal_delivery  # noqa: PLC0415 — lazy (cycle)
+    terminal_delivery.deliver_loop_exit(ws, trigger, require_full=require_full)
+
+
+def _refs_empty_exit(ws: Path | str, reason: str) -> str:
+    terminal_deliver(ws, "loop:refs-empty", require_full=True)
+    return reason
+
+
 def execute(ws: Path | str, action: str, state: LoopState,
             executors: dict) -> None:
     """The OUTPUT face: run the declared executor for the action (only
@@ -1609,12 +1623,7 @@ def _decision_step(ws: Path | str, state: LoopState, policy: ThompsonPolicy,
         reason = "terminal" if not state.refs_empty() else "refs-empty"
         # The terminal judgment is the stop; the stop must DELIVER (the
         # deterministic verdict/judge/task-row/terminal-record phase).
-        try:
-            from rlvr import terminal_delivery
-            terminal_delivery.deliver(ws, f"loop:{reason}")
-        except Exception as exc:  # noqa: BLE001 — the exit stays loud
-            print(f"[event_loop] terminal delivery FAILED "
-                  f"({type(exc).__name__}: {exc})", file=sys.stderr)
+        terminal_deliver(ws, f"loop:{reason}", require_full=(reason == "refs-empty"))
         kunglao_log.emit(ws, actor="event_loop", action="converge",
                          detail=f"loop exit: {reason}")
         return reason
@@ -1624,14 +1633,14 @@ def _decision_step(ws: Path | str, state: LoopState, policy: ThompsonPolicy,
     # decision only when no chain is open
     if decide_chain(ws, state, executors):
         if state.refs_empty() and not _pending_sources(ws):
-            return "refs-empty"
+            return _refs_empty_exit(ws, "refs-empty")
         return None
     action = policy.sample(state.snapshot())
     kunglao_log.emit(ws, actor="event_loop", action="policy_action",
                      detail=f"policy arm: {action}")
     execute(ws, action, state, executors)
     if state.refs_empty() and not _pending_sources(ws):
-        return "refs-empty"
+        return _refs_empty_exit(ws, "refs-empty")
     return None
 
 
@@ -2007,7 +2016,7 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
         # unconsumed rows / due timer) -> nothing can ever wake the loop;
         # exit immediately instead of sleeping forever.
         if state.refs_empty() and not _pending_sources(ws):
-            return reason
+            return _refs_empty_exit(ws, reason)
         while True:
             try:
                 event = await asyncio.wait_for(queue.get(), timeout=1.0)
@@ -2016,7 +2025,7 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
                 # equivalence): service the faces, then re-check the exit
                 _poll_faces(ws)
                 if state.refs_empty() and not _pending_sources(ws):
-                    reason = "refs-empty"
+                    reason = _refs_empty_exit(ws, "refs-empty")
                     break
                 continue
             step = await _mdp_step(ws, event, state, policy, emitter,

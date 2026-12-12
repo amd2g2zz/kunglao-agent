@@ -80,8 +80,14 @@ HOOK_CONSUMERS = [
     "state_anchor.py",
 ]
 
+RLVR_CONSUMERS = [
+    "terminal_delivery.py",
+]
+
 # Build (path, fname) tuples so parametrize can resolve scripts/ vs hooks/
-ALL_CONSUMERS = [(SCRIPTS, f) for f in CONSUMERS] + [(HOOKS, f) for f in HOOK_CONSUMERS]
+ALL_CONSUMERS = ([(SCRIPTS, f) for f in CONSUMERS]
+                 + [(HOOKS, f) for f in HOOK_CONSUMERS]
+                 + [(SCRIPTS / "rlvr", f) for f in RLVR_CONSUMERS])
 
 
 @pytest.mark.parametrize("dirpath,fname", ALL_CONSUMERS)
@@ -94,6 +100,13 @@ def test_consumer_uses_shared_status_module(dirpath, fname):
     assert "PARTIAL_STATUSES = {" not in text, f"{fname} still defines PARTIAL_STATUSES"
     assert "status_defs" in text, f"{fname} does not import status_defs"
     assert "from status_defs import" in text, f"{fname} does not use 'from status_defs import'"
+
+
+def test_terminal_delivery_aliases_the_canonical_terminal_set():
+    """The delivery face's TERMINAL_STATUSES IS status_defs.TERMINAL."""
+    from rlvr import terminal_delivery
+
+    assert terminal_delivery.TERMINAL_STATUSES is status_defs.TERMINAL
 
 
 # ---------- module compiles & docstring has the operating manual ----------

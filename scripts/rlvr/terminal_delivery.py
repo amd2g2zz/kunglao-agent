@@ -45,11 +45,9 @@ import yaml
 from harness_common import utc_now_z
 from _common import atomic_write_text
 from rlvr import reward
+from status_defs import TERMINAL as TERMINAL_STATUSES
 
 SCHEMA = "terminal-delivery/1"
-TERMINAL_STATUSES = frozenset({
-    "PROVEN", "VERIFIED", "NEGATIVE", "REFUTED",
-    "DEFERRED", "STALE", "SUPERSEDED", "DEAD"})
 
 _VERDICT_REL = Path("evidence") / "verdict.json"
 _TERMINAL_REL = Path("runs") / "terminal-delivery.json"
@@ -114,6 +112,101 @@ def activation_expired(ws: Path) -> bool:
     except (ImportError, ValueError, TypeError, OSError):
         return False
     return datetime.now(tz=timezone.utc) > exp
+
+
+def activation_paused(ws: Path) -> bool:
+    """Read-only: the completion gate is EXPLICITLY paused/overridden off.
+
+    An explicit operator opt-out outranks the automatic expiry window
+    (the pinned semantics: pause passes, expiry alone is the wake-up
+    call). An explicit ``user_override: on`` outranks a stale pause row,
+    mirroring hook_activation.is_active_strict's precedence."""
+    try:
+        import hook_activation
+        state = hook_activation.read_state(Path(ws))
+    except (ImportError, OSError):
+        return False
+    override = state.get("user_override")
+    override = (override.get("completion_gate")
+                if isinstance(override, dict) else None)
+    if override == "on":
+        return False
+    if override == "off":
+        return True
+    paused = state.get("paused_hooks")
+    return "completion_gate" in (paused if isinstance(paused, list) else [])
+
+
+def activation_flags(ws: Path) -> tuple[bool, bool]:
+    """The Stop interlock's read face: ``(expired, explicitly_paused)``."""
+    return activation_expired(ws), activation_paused(ws)
+
+
+def _delivered(ws: Path) -> bool:
+    """A completed FULL delivery: the terminal record and its verdict."""
+    try:
+        doc = json.loads(
+            (ws / _TERMINAL_REL).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(doc, dict):
+        return False
+    verdict = doc.get("verdict")
+    if not isinstance(verdict, dict):
+        return False
+    return (doc.get("status") == "delivered"
+            and doc.get("partial") is False
+            and verdict.get("written") is True
+            and (ws / _VERDICT_REL).is_file())
+
+
+def delivery_due(ws: Path | str, *, require_full: bool = False) -> dict:
+    """The loop-exit delivery judgment — every loop exit runs this face.
+
+    A mission owes a delivery when it is initialized (task_spec present)
+    and no completed FULL delivery exists. ``require_full`` marks the
+    refs-empty exits: the refs read already said no non-terminal claim
+    remains, so a register that still shows open claims is a race the
+    loop exit must not turn into a partial verdict (partial deliveries
+    are the Stop interlock's face); such an exit stays unchanged.
+    """
+    ws = Path(ws)
+    claims = _read_claims(ws)
+    if claims is None:
+        return {"due": False, "reason": "no-register", "claims": []}
+    if not (ws / "task_spec.yaml").is_file():
+        return {"due": False, "reason": "no-task-spec", "claims": []}
+    terminal_ids = [str(c.get("id")) for c in claims
+                    if c.get("id") and _status(c) in TERMINAL_STATUSES]
+    open_ids = [str(c.get("id")) for c in claims
+                if c.get("id") and _status(c) not in TERMINAL_STATUSES]
+    if not terminal_ids and not open_ids:
+        return {"due": False, "reason": "no-claims", "claims": []}
+    if open_ids and require_full:
+        return {"due": False, "reason": "open-claims", "claims": open_ids}
+    if _delivered(ws):
+        return {"due": False, "reason": "already-delivered", "claims": []}
+    return {"due": True, "reason": "undelivered",
+            "claims": open_ids or terminal_ids}
+
+
+def deliver_loop_exit(ws: Path | str, trigger: str, *,
+                      require_full: bool = False) -> dict:
+    """The loop-exit delivery phase: judge, then deliver when due.
+
+    Every loop exit calls this one shared face; a failure stays loud on
+    stderr and never raises into the loop, so the exit reason is
+    unchanged."""
+    try:
+        face = delivery_due(ws, require_full=require_full)
+        if not face.get("due"):
+            return {"status": "skipped", "reason": face.get("reason")}
+        return deliver(ws, trigger=trigger)
+    except Exception as exc:  # noqa: BLE001 — the exit stays loud
+        print(f"[terminal_delivery] {trigger} FAILED "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
+        return {"status": "failed",
+                "reason": f"{type(exc).__name__}: {exc}"}
 
 
 def _load_judge():
