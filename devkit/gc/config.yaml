@@ -19,15 +19,16 @@ worktree:
 # — reported as "declared:" context on a finding, never a keep-alive. The
 # split mirrors scripts/relib_audit.py's seed/diagnostic faces.
 code:
-  # dead_seeds — the demolition ruling's seed table (the D1-D5 faces).
-  # A seed is reported with its OWN witness edges as evidence: liveness
-  # here reads as "the edge list to cut", never as a keep-alive.
-  dead_seeds:
-    - scripts/heartbeat.py
-    - scripts/rlvr/liveness.py
-    - scripts/scheduler_watch.py
-    - scripts/scheduler_events.py
-    - hooks/heartbeat_touch.py
+  # dead_seeds — demolition targets that exist in the tree. A seed is
+  # reported with its OWN witness edges as evidence: liveness here reads
+  # as "the edge list to cut", never as a keep-alive. The table is empty
+  # by decision: every retired face was deleted from the tree, and
+  # hooks/heartbeat_touch.py is RETAINED as the statusline data-plane
+  # writer — the event loop has no timers and no tool-use event stream
+  # that could refresh the snapshot, so deleting the hook would remove a
+  # capability without a successor. The retention decision is recorded
+  # in the batch handoff; a seed naming an absent file is stale config.
+  dead_seeds: []
   liveness_surfaces:
     - scripts/event_loop.py
     - scripts/mechanisms.yaml
