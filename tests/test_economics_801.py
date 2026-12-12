@@ -209,7 +209,8 @@ class TestCockpitRatio:
             _tx_row(50, 1000, sidechain=True),
         ]) + "\n", encoding="utf-8")
         ratio = cic.compute_ratio(tx)
-        assert ratio == pytest.approx(5000 / 1000)
+        # analysis spend = sidechain input (50) + output (1000).
+        assert ratio == pytest.approx(5000 / 1050)
         assert ratio > 1
 
     def test_healthy_ratio_below_one(self, tmp_path):
@@ -219,7 +220,7 @@ class TestCockpitRatio:
             _tx_row(500, 10, sidechain=False),
             _tx_row(10, 5000, sidechain=True),
         ]) + "\n", encoding="utf-8")
-        assert cic.compute_ratio(tx) == pytest.approx(0.1)
+        assert cic.compute_ratio(tx) == pytest.approx(500 / 5010)
 
     def test_process_event_writes_cockpit_and_alarms(self, tmp_path):
         import cost_input_capture as cic
@@ -277,9 +278,10 @@ class TestRc1RegressionRunner:
         h1 = hours["2026-10-20T01"]
         h2 = hours["2026-10-20T02"]
         assert h1["alarm"] is True
-        assert h1["ratio"] == pytest.approx(60000 / 3000)
+        # analysis spend = sidechain input + output.
+        assert h1["ratio"] == pytest.approx(60000 / (10 + 3000))
         assert h2["alarm"] is False
-        assert h2["ratio"] == pytest.approx(60000 / 90000)
+        assert h2["ratio"] == pytest.approx(60000 / (10 + 90000))
         assert out["alarm_hours"] == 1
 
 

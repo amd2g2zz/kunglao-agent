@@ -25,6 +25,37 @@ the process IS the unregister. The retired faces (heartbeat cron, tick
 continuity, durable /loop registrar, runs/.heartbeat-tick.json) are
 documented in `docs/design/loop-engineering.md` v3.
 
+### Wake-cadence alarm (one-shot contract, #1197)
+
+The one-shot wake sources are the SubagentStop closure
+(`settle.appended` / `worker.completed`) and the fired deadline
+(`worker.reap-window`). `scripts/wake_contract.py` measures the decision
+loop around them — it schedules nothing:
+
+- every decision turn appends ONE `decision_turn` metric row
+  (`runs/.wake-metrics.jsonl`) plus the canonical klog row;
+- an inter-turn gap > 5 minutes **while dispatchable work exists**, or a
+  consumed wake event whose event→decision latency > 5 minutes,
+  appends a `gap_alarm` metric row and emits `wake_gap_alarm` (loud,
+  never silent).
+
+A turn that consumed the event inside the bound stays silent. There is
+no periodic tick, no cron and no renewal: a >5-minute gap is the alarm,
+not a schedule.
+
+### Control-plane cost breaker (#1197)
+
+The cockpit face (`runs/.cockpit-ratio.json`) measures machine input
+(orchestrator rows) over analysis SPEND (worker rows: input + cache +
+output). A sample with no worker spend is `analysis_blind` and never
+alarms. Dispatch admission enforces `machine <= analysis × k` with the
+recorded constant `k = 2.0` (runtime override
+`KUNGLAO_COST_BREAKER_K`); a tripped breaker refuses with
+`REJECT costbreaker`, lands the durable dispatch-reject row, and names
+the escape `KUNGLAO_COST_BREAKER=0` (an operator decision). Absent,
+stale (>30 min) or blind samples fail open — the breaker never
+deadlocks a cold start.
+
 ## Active workers heartbeat (the tick loop)
 
 The orchestrator is a daemon (convergence-loop behavior #4). **Workers are

@@ -208,7 +208,7 @@ Act on the decision + exit code — it is a command, not a suggestion:
 
 ## The dispatch contract
 
-The shape is fixed: a **v1 canonical JSON envelope** opening the dispatch prompt — `{"kunglao_dispatch": {"version": 1, "claim": "C-NN", "tier": <N>, "tools": [...], "agent": "<agent>", "authorization": {"targets": [...], "excluded": [...], "authorization_ref": "..."}}}` — parsed by `hooks/lib_kunglao.py:parse_dispatch` (single source; the legacy text prefix is RETIRED — replay-only). T1 = cheap (grep/strings/DIE/decompile), T2 = medium (emulation), T3 = expensive (VM/Frida). `trace_id` and `creator: C-<NNN>` ride the envelope/facts; field semantics: `references/orchestration/dispatch-protocol.md`.
+The shape is fixed: a **v2 action-tuple JSON envelope** opening the dispatch prompt — `{"kunglao_dispatch": {"version": 2, "claim": "C-NN", "tier": <N>, "tools": [...], "agent": "<agent>", "action_type": "...", "context_recipe": "...", "verification_mode": "...", "control": "continue", "authorization": {"targets": [...], "excluded": [...], "authorization_ref": "..."}}}` — parsed by `hooks/lib_kunglao.py:parse_dispatch` (single source; the legacy text prefix is RETIRED — replay-only). T1 = cheap (grep/strings/DIE/decompile), T2 = medium (emulation), T3 = expensive (VM/Frida). `trace_id` and `creator: C-<NNN>` ride the envelope/facts; field semantics: `references/orchestration/dispatch-protocol.md`.
 
 **Authorization scope** — `authorization` is copied verbatim from `task_spec.yaml` (`targets`/`excluded`/`authorization_ref`; exact match, no globs). Without it the dispatch is unauthorized: a refusal on an authorized target is `SURRENDER`, on an out-of-scope target `OUT_OF_SCOPE`.
 

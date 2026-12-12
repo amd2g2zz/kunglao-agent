@@ -47,12 +47,36 @@ COST_RE = re.compile(
 COST_SCHEMA = "cost-event/1"
 
 # #801 Face 3: the machine:analysis cockpit ratio — machine-overhead input
-# tokens (orchestrator transcript rows) over analysis-output tokens
-# (sidechain/worker rows). The rc1 death shape (harness out-competing the
-# analysis) becomes observable HOURS early: alarm at ratio > 1.
+# tokens (orchestrator transcript rows) over analysis SPEND (sidechain /
+# worker rows: input incl. cache reads + output). The rc1 death shape
+# (harness out-competing the analysis) becomes observable HOURS early:
+# alarm at ratio > 1.
 COCKPIT_RATIO_REL = Path("runs") / ".cockpit-ratio.json"
 COCKPIT_RATIO_ALARM = 1.0
 RATIO_ALARM_ACTION = "cockpit_ratio_alarm"
+
+# Control-plane circuit breaker: the dispatching session may not
+# out-spend the analysis side beyond k x. The live corrected sample
+# (cc-cleanner) measured machine 189.3M over worker spend 199.2M =
+# ratio 0.95, so k=2.0 leaves ~2x headroom before refusing a dispatch.
+# Conservative by construction: the breaker refuses work, so the default
+# k stays low and the runtime switch is the recorded escape.
+COST_BREAKER_K = 2.0
+COST_BREAKER_SWITCH = "KUNGLAO_COST_BREAKER"
+COST_BREAKER_K_SWITCH = "KUNGLAO_COST_BREAKER_K"
+#: a cockpit sample older than this is not evidence for a refusal (one
+#: hook-activation TTL, the same liveness line the session renews);
+#: stale -> fail-open, never a silent trip.
+COCKPIT_FACE_TTL_MIN = 30.0
+
+#: the dispatch gate's repair guidance (one source with the verdict).
+COST_BREAKER_FIX = (
+    'control-plane cost breaker: orchestrator machine input exceeded '
+    'analysis spend x k (runs/.cockpit-ratio.json names machine / '
+    'analysis_total / ratio / k; analysis = worker input + cache + '
+    'output). Fix the cost profile first. The recorded escape is the '
+    'operator switch KUNGLAO_COST_BREAKER=0; KUNGLAO_COST_BREAKER_K '
+    'overrides k.')
 
 # #801 R2c: unactuated detector evaluations are BILLED CONSUMPTION. A
 # detector_eval row with no detector_fired for the same detector is
@@ -80,12 +104,24 @@ WORKER_MEMO_REL = Path("runs") / ".cockpit-worker-memo.json"
 WORKER_MEMO_SCHEMA = "cockpit-worker-memo/1"
 
 
-def _fold_rows(transcript_path: str | Path) -> tuple[int, int]:
-    """(machine_input, analysis_output) over ONE transcript JSONL:
-    isSidechain-falsy rows' input tokens incl. cache reads, isSidechain-
-    truthy rows' output tokens. Rows without a usage face are skipped."""
+def _fold_rows(transcript_path: str | Path) -> tuple[int, int, int]:
+    """(machine_input, analysis_input, analysis_output) over ONE
+    transcript JSONL.
+
+    machine_input  — orchestration-side rows' input incl. cache reads.
+    analysis_input — worker-side rows' input incl. cache reads.
+    analysis_output — worker-side rows' output.
+
+    The analysis DENOMINATOR is worker SPEND (input + cache +
+    output), not output alone. A real run measured worker input 198M vs
+    worker output 0.88M; counting output only made the cockpit alarm
+    report ``analysis=0`` / 1e7 ratios while the analysis side was
+    working. The machine side keeps its exact scope (orchestrator input),
+    so the ratio stays machine-overhead over analysis spend.
+    """
     machine = 0
-    analysis = 0
+    analysis_in = 0
+    analysis_out = 0
     with Path(transcript_path).open("r", encoding="utf-8",
                                     errors="replace") as f:
         for line in f:
@@ -110,10 +146,11 @@ def _fold_rows(transcript_path: str | Path) -> tuple[int, int]:
                 int(usage.get("cache_read_input_tokens") or 0)
             outp = int(usage.get("output_tokens") or 0)
             if row.get("isSidechain"):
-                analysis += outp
+                analysis_in += inp
+                analysis_out += outp
             else:
                 machine += inp
-    return machine, analysis
+    return machine, analysis_in, analysis_out
 
 
 def _load_worker_memo(memo_path: Path | None) -> dict[str, dict]:
@@ -143,20 +180,27 @@ def _memo_fingerprint(entry: object) -> tuple[int, int] | None:
         return None
 
 
-def _worker_output_tokens(path: Path, memo: dict[str, dict],
-                         fingerprint: tuple[int, int]) -> int:
-    """Analysis-side tokens (isSidechain-truthy rows' output) of one worker
-    transcript. A file whose size and mtime_ns match the memo is folded by
-    the memo; anything else folds from disk and rewrites its entry."""
+def _worker_tokens(path: Path, memo: dict[str, dict],
+                   fingerprint: tuple[int, int]) -> tuple[int, int]:
+    """Analysis-side spend (input incl. cache, output) of one worker
+    transcript. A file whose size and mtime_ns match the memo is folded
+    by the memo; anything else folds from disk and rewrites its entry.
+    A memo entry without the corrected input field is a MISS (recompute)
+    — the old shape never carried the input spend and must not serve a
+    zero."""
     if _memo_fingerprint(memo.get(path.name)) == fingerprint:
         try:
-            return max(0, int(memo[path.name].get("tokens") or 0))
-        except (TypeError, ValueError):
-            return 0
-    _machine, analysis = _fold_rows(path)
+            entry = memo[path.name]
+            if "input_tokens" in entry:
+                return (max(0, int(entry.get("input_tokens") or 0)),
+                        max(0, int(entry.get("tokens") or 0)))
+        except (TypeError, ValueError) as exc:
+            warn("cockpit_worker_memo_entry",
+                 f"{path.name}: {type(exc).__name__}: {exc} (recompute)")
+    _machine, analysis_in, analysis_out = _fold_rows(path)
     memo[path.name] = {"size": fingerprint[0], "mtime_ns": fingerprint[1],
-                       "tokens": analysis}
-    return analysis
+                       "input_tokens": analysis_in, "tokens": analysis_out}
+    return analysis_in, analysis_out
 
 
 def _fold_session(transcript_path: str | Path,
@@ -164,11 +208,11 @@ def _fold_session(transcript_path: str | Path,
     """The whole-session fold: the main transcript plus the worker
     transcripts beside it. The machine side stays orchestrator input only
     — widening it would move the ratio's numerator; the analysis side is
-    every isSidechain-truthy row's output, wherever that row is written.
-    An unreadable worker transcript loses its own contribution (one
-    rate-limited warn) and never drops the sample; the counts keep the
-    blind spot visible in the face."""
-    machine, analysis = _fold_rows(transcript_path)
+    every isSidechain-truthy row's SPEND (input incl. cache + output),
+    wherever that row is written. An unreadable worker transcript loses
+    its own contribution (one rate-limited warn) and never drops the
+    sample; the counts keep the blind spot visible in the face."""
+    machine, analysis_in, analysis_out = _fold_rows(transcript_path)
     memo = _load_worker_memo(Path(worker_memo) if worker_memo else None)
     seen: set[str] = set()
     unread = 0
@@ -176,8 +220,10 @@ def _fold_session(transcript_path: str | Path,
         seen.add(path.name)
         try:
             stat = path.stat()
-            analysis += _worker_output_tokens(
+            w_in, w_out = _worker_tokens(
                 path, memo, (stat.st_size, stat.st_mtime_ns))
+            analysis_in += w_in
+            analysis_out += w_out
         except OSError as exc:
             unread += 1
             warn("cockpit_worker_fold",
@@ -192,23 +238,27 @@ def _fold_session(transcript_path: str | Path,
         except OSError as exc:
             warn("cockpit_worker_memo_write",
                  f"{type(exc).__name__}: {exc}")
-    return {"machine_input": machine, "analysis_output": analysis,
+    return {"machine_input": machine, "analysis_input": analysis_in,
+            "analysis_output": analysis_out,
+            "analysis_total": analysis_in + analysis_out,
             "worker_transcripts": len(seen), "worker_unread": unread}
 
 
 def _fold_usage(transcript_path: str | Path,
                 *, worker_memo: str | Path | None = None) -> tuple[int, int]:
-    """(machine_input, analysis_output) — the _fold_session pair, kept as
+    """(machine_input, analysis_spend) — the _fold_session pair, kept as
     the tuple face compute_ratio and the replay runners consume."""
     face = _fold_session(transcript_path, worker_memo=worker_memo)
-    return face["machine_input"], face["analysis_output"]
+    return face["machine_input"], face["analysis_total"]
 
 
 def compute_ratio(transcript_path: str | Path,
                   *, worker_memo: str | Path | None = None) -> float:
-    """machine_input / analysis_output over a Claude Code session (the rc1
-    arithmetic — see _fold_usage, now over the whole session). Denominator
-    floored at 1."""
+    """machine_input / analysis_spend over a Claude Code session (the rc1
+    arithmetic — see _fold_usage, now over the whole session). The
+    analysis side is worker spend (input incl. cache + output); the
+    denominator is floored at 1 only for the arithmetic, while the FACE
+    marks an empty sample ``analysis_blind`` and does not alarm."""
     machine, analysis = _fold_usage(transcript_path,
                                     worker_memo=worker_memo)
     return machine / max(analysis, 1)
@@ -275,32 +325,48 @@ def detector_consumption(ws: Path) -> dict | None:
     }
 
 
+def _face_doc(fold: dict) -> dict:
+    """The persisted cockpit face from one session fold. The analysis
+    denominator is worker spend; an empty sample is marked blind and
+    never alarms."""
+    machine = fold["machine_input"]
+    analysis_in = fold["analysis_input"]
+    analysis_out = fold["analysis_output"]
+    total = fold["analysis_total"]
+    blind = total <= 0
+    ratio = machine / max(total, 1)
+    return {
+        "ts": datetime.now(timezone.utc).isoformat(
+            timespec="seconds").replace("+00:00", "Z"),
+        "machine_input_tokens": machine,
+        "analysis_input_tokens": analysis_in,
+        "analysis_output_tokens": analysis_out,
+        "analysis_total_tokens": total,
+        "analysis_blind": blind,
+        "worker_transcripts": fold["worker_transcripts"],
+        "worker_unread": fold["worker_unread"],
+        "ratio": None if blind else ratio,
+        "alarm": (not blind) and ratio > COCKPIT_RATIO_ALARM,
+    }
+
+
 def cockpit_ratio(ws: Path, transcript_path: str | Path) -> dict | None:
     """Persist the live ratio face + alarm when ratio > 1 (fail-open).
 
-    Writes {ts, machine_input_tokens, analysis_output_tokens, ratio,
-    alarm[, detector]} to ws/runs/.cockpit-ratio.json; on alarm also emits
-    the registered `cockpit_ratio_alarm` ledger row. The `detector` block
-    (#801 R2c: eval/fire/unactuated consumption) rides when a readable
-    workspace ledger exists. Returns the face dict, or None on any
-    read/parse trouble (nothing written, nothing alarmed).
+    Writes the _face_doc to ws/runs/.cockpit-ratio.json; on alarm also
+    emits the registered `cockpit_ratio_alarm` ledger row. The analysis
+    denominator is worker SPEND (input + cache + output); a sample with
+    no analysis-side row is marked `analysis_blind` and does NOT alarm
+    (the pre-worker window must not read as a 1e7 ratio over
+    analysis=0). The `detector` block (#801 R2c: eval/fire/unactuated
+    consumption) rides when a readable workspace ledger exists. Returns
+    the face dict, or None on any read/parse trouble (nothing written,
+    nothing alarmed).
     """
     try:
         fold = _fold_session(transcript_path,
                              worker_memo=Path(ws) / WORKER_MEMO_REL)
-        machine = fold["machine_input"]
-        analysis = fold["analysis_output"]
-        ratio = machine / max(analysis, 1)
-        face = {
-            "ts": datetime.now(timezone.utc).isoformat(
-                timespec="seconds").replace("+00:00", "Z"),
-            "machine_input_tokens": machine,
-            "analysis_output_tokens": analysis,
-            "worker_transcripts": fold["worker_transcripts"],
-            "worker_unread": fold["worker_unread"],
-            "ratio": ratio,
-            "alarm": ratio > COCKPIT_RATIO_ALARM,
-        }
+        face = _face_doc(fold)
         det = detector_consumption(Path(ws))
         if det is not None:
             face["detector"] = det
@@ -318,6 +384,7 @@ def cockpit_ratio(ws: Path, transcript_path: str | Path) -> dict | None:
         (Path(ws) / COCKPIT_RATIO_REL).write_text(
             json.dumps(face, ensure_ascii=False), encoding="utf-8")
         if face["alarm"]:
+            ratio = face["ratio"]
             warn("cockpit_ratio",
                  f"machine:analysis ratio {ratio:.2f} > "
                  f"{COCKPIT_RATIO_ALARM} — harness out-competing analysis")
@@ -328,7 +395,12 @@ def cockpit_ratio(ws: Path, transcript_path: str | Path) -> dict | None:
                 emit(Path(ws), actor="hook:cost_input_capture",
                      action=RATIO_ALARM_ACTION,
                      detail=f"ratio={ratio:.4f}; "
-                            f"machine={machine}; analysis={analysis}")
+                            f"machine={face['machine_input_tokens']}; "
+                            f"analysis={face['analysis_total_tokens']}; "
+                            f"analysis_input="
+                            f"{face['analysis_input_tokens']}; "
+                            f"analysis_output="
+                            f"{face['analysis_output_tokens']}")
             except Exception as exc:  # noqa: BLE001 — telemetry fail-open
                 warn("cockpit_ratio_emit",
                      f"{type(exc).__name__}: {exc}")
@@ -339,6 +411,126 @@ def cockpit_ratio(ws: Path, transcript_path: str | Path) -> dict | None:
     except Exception as exc:  # noqa: BLE001 — the face never breaks the hook
         warn("cockpit_ratio", f"{type(exc).__name__}: {exc}")
         return None
+
+
+def _cockpit_sample(ws: Path, moment: datetime
+                    ) -> tuple[dict | None, float | None, str]:
+    """(face, age_s, reason): the fresh cockpit face, or None with the
+    fail-open reason (absent / malformed / unparseable / stale)."""
+    try:
+        face = json.loads((Path(ws) / COCKPIT_RATIO_REL).read_text(
+            encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, None, "no cockpit sample"
+    if not isinstance(face, dict):
+        return None, None, "malformed cockpit sample"
+    try:
+        face_ts = datetime.fromisoformat(
+            str(face.get("ts") or "").replace("Z", "+00:00"))
+        if face_ts.tzinfo is None:
+            face_ts = face_ts.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None, None, "unparseable cockpit timestamp"
+    age_s = max(0.0, (moment.astimezone(timezone.utc) - face_ts)
+                .total_seconds())
+    if age_s > COCKPIT_FACE_TTL_MIN * 60.0:
+        return None, age_s, (f"stale sample ({age_s / 60.0:.1f} min > "
+                             f"{COCKPIT_FACE_TTL_MIN:.0f} min)")
+    return face, age_s, ""
+
+
+def _cost_counts(face: dict) -> tuple[int, int] | None:
+    """(machine, analysis_spend) from a face, or None when malformed.
+    The older face shape is input + output (input absent -> output)."""
+    try:
+        machine = int(face.get("machine_input_tokens") or 0)
+        if "analysis_total_tokens" in face:
+            analysis = int(face.get("analysis_total_tokens") or 0)
+        else:
+            analysis = int(face.get("analysis_input_tokens") or 0) + \
+                int(face.get("analysis_output_tokens") or 0)
+    except (TypeError, ValueError):
+        return None
+    return machine, analysis
+
+
+def breaker_verdict(ws: Path, *, k: float | None = None,
+                    now: datetime | None = None) -> dict:
+    """The control-plane circuit breaker: machine <= analysis x k.
+
+    Runtime-switched policy: ``KUNGLAO_COST_BREAKER`` (protection default
+    ON) is the escape, ``KUNGLAO_COST_BREAKER_K`` overrides the recorded
+    constant ``COST_BREAKER_K``. A sample that is absent, stale beyond
+    ``COCKPIT_FACE_TTL_MIN`` or analysis-blind FAILS OPEN with its reason
+    named (never a fabricated trip). A tripped verdict is a refusal the
+    caller must make loud; this function only judges.
+    """
+    moment = now or datetime.now(timezone.utc)
+    verdict = {"tripped": False, "reason": "", "k": COST_BREAKER_K,
+               "machine": None, "analysis": None, "ratio": None,
+               "sample_age_s": None}
+    try:
+        from runtime_switches import get_bool, get_float
+        if not get_bool(COST_BREAKER_SWITCH):
+            verdict["reason"] = "disabled by switch"
+            return verdict
+        verdict["k"] = float(k if k is not None else get_float(COST_BREAKER_K_SWITCH))
+    except Exception as exc:  # noqa: BLE001 — partial deploy: no breaker
+        warn("cost_breaker_switch", f"{type(exc).__name__}: {exc}")
+        verdict["reason"] = "switch registry unavailable (fail-open)"
+        return verdict
+    if not (verdict["k"] > 0):
+        verdict["reason"] = "non-positive k (fail-open)"
+        return verdict
+    face, age_s, reason = _cockpit_sample(Path(ws), moment)
+    verdict["sample_age_s"] = None if age_s is None else round(age_s, 3)
+    if face is None:
+        verdict["reason"] = reason
+        return verdict
+    counts = _cost_counts(face)
+    if counts is None:
+        verdict["reason"] = "malformed cockpit counters"
+        return verdict
+    machine, analysis = counts
+    if analysis <= 0:
+        verdict["reason"] = "analysis-blind (no worker spend sample)"
+        return verdict
+    ratio = machine / max(analysis, 1)
+    verdict.update({"machine": machine, "analysis": analysis,
+                    "ratio": round(ratio, 6)})
+    if ratio > verdict["k"]:
+        verdict["tripped"] = True
+        verdict["reason"] = (f"machine={machine} > analysis={analysis} "
+                             f"x k={verdict['k']:.2f} (ratio "
+                             f"{ratio:.2f})")
+    return verdict
+
+
+def check_cost_breaker(paths: dict) -> tuple[bool, str]:
+    """The dispatch-admission tripwire for the control-plane cost breaker
+    (``machine <= analysis x k``). The verdict lives in
+    ``breaker_verdict``; this gate converts a tripped verdict into the
+    named refusal and passes every fail-open face through.
+
+    Absent/stale/analysis-blind samples, a missing workspace or an
+    import failure never refuse a dispatch — the breaker must not become
+    a cold-start deadlock (the analysis side grows only by dispatching).
+    """
+    ws = paths.get('workspace') if isinstance(paths, dict) else None
+    if not ws:
+        return True, ''
+    try:
+        verdict = breaker_verdict(Path(ws))
+    except Exception as exc:  # noqa: BLE001 — a guard, never a crash
+        warn('cost_breaker_probe', f'{type(exc).__name__}: {exc}')
+        return True, ''
+    if not verdict.get('tripped'):
+        return True, ''
+    return (False,
+            'control-plane cost breaker tripped: '
+            f"{verdict.get('reason')} — the analysis side is worker spend "
+            '(input + cache + output); fix the cost profile or set '
+            'KUNGLAO_COST_BREAKER=0 as the recorded escape')
 
 
 def resolve_ws(payload: dict) -> Path | None:

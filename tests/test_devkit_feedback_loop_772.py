@@ -264,11 +264,11 @@ def _live_ws(tmp_path: Path) -> Path:
     # check) is the per-check fingerprints' evidence; the closure
     # faces prove themselves on their own artifacts.
     checks = ",".join(sorted(
-        ["stepsettled", "workers", "max_retries", "cap", "branchbudget",
-         "tools", "hostchan", "deadline", "envelope", "tiercons", "tier",
-         "selfcap", "heartbeat", "drift", "health", "envfresh",
-         "envpremise", "backtrack", "zerooutput", "plan", "granularity",
-         "toolfirst", "toolsearch", "handroll", "rotation",
+        ["costbreaker", "stepsettled", "workers", "max_retries", "cap",
+         "branchbudget", "tools", "hostchan", "deadline", "envelope",
+         "tiercons", "tier", "selfcap", "heartbeat", "drift", "health",
+         "envfresh", "envpremise", "backtrack", "zerooutput", "plan",
+         "granularity", "toolfirst", "toolsearch", "handroll", "rotation",
          "methodfamily", "priority", "snapshot"]))
     (ws / "runs" / "gate-telemetry.jsonl").write_text(
         json.dumps({"gate": "worker_battery", "rc": 0, "msg": checks})

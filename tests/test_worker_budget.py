@@ -812,6 +812,7 @@ REJECT_NAMES = [
     'batteryreg',  # issue 805: the hook battery registration launch gate
     'envelope',  # P6 guards: tier wall/call/spend envelope TIMEOUT gate
     'readtargets',  # coordinates-first v2 gate: read_targets is required
+    'costbreaker',  # control-plane cost breaker (machine <= analysis x k)
     # rollout-worker-topology (#1135): 'agenttype' is RETIRED from the
     # battery (specialist claim routing retired — the router emits no
     # worker recommendation, so nothing rejects an agent choice).
@@ -840,6 +841,7 @@ REJECT_FIX_KEYWORDS = {
     'devreason': 'agent-reasoning',
     'envfresh': 'env_repair_l1',   # #475: L1 repair script must be named
     'granularity': 'claim_granularity.py',  # issue 241: the mint entrypoint
+    'costbreaker': 'KUNGLAO_COST_BREAKER',  # the recorded operator escape
     'methodfamily': 'method_families.yaml',  # #432: the registry path
     'stepsettled': 'SubagentStop',  # #690: the settle face that lifts the barrier
     'branchbudget': 'branch_budget',  # #690: the exhausted budget names itself

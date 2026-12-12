@@ -476,9 +476,15 @@ class CheckpointResult:
 
 @dataclass
 class DispatchRequest:
-    """Machine-readable dispatch file (the v1 canonical envelope + the
+    """Machine-readable dispatch file (the v2 action-tuple envelope + the
     prompt the orchestrator/agent executes; written by --emit-dispatch
-    and by the C6 loop's orchestrator face)."""
+    and by the C6 loop's orchestrator face).
+
+    The emitter side is locked to the v2 action tuple — the four
+    fields are declared on the request and serialized on EVERY path, so
+    the admission battery's ``envelope_v1_shape`` defect cannot be
+    produced by this lawful emitter again.
+    """
     claim: str
     workspace: str
     prompt_file: str
@@ -488,6 +494,11 @@ class DispatchRequest:
     tools: tuple[str, ...] = ("grep", "python3")
     agent: str = "kunglao-worker"
     emitted_ts: str = ""
+    # The v2 action tuple (explicit fields, never back-filled).
+    action_type: str = "dispatch"
+    context_recipe: str = "facts_snapshot"
+    verification_mode: str = "none"
+    control: str = "continue"
     # kernel-facing hook (audit §4): set only when the run declares a
     # method family; the envelope gains the key ONLY when set, so the v1
     # canonical envelope stays byte-compatible for current runs.
@@ -510,8 +521,12 @@ class DispatchRequest:
         out = {
             "schema_version": self.schema_version,
             "kunglao_dispatch": {
-                "version": 1, "claim": self.claim, "tier": self.tier,
+                "version": 2, "claim": self.claim, "tier": self.tier,
                 "tools": list(self.tools), "agent": self.agent,
+                "action_type": self.action_type,
+                "context_recipe": self.context_recipe,
+                "verification_mode": self.verification_mode,
+                "control": self.control,
             },
             "run_id": self.run_id, "claim": self.claim,
             "workspace": self.workspace, "prompt_file": self.prompt_file,
