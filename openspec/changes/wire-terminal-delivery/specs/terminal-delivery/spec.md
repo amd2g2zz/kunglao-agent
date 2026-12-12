@@ -20,6 +20,16 @@ durable terminal record `runs/terminal-delivery.json`.
   from the machine oracle status
 - **AND** `runs/terminal-delivery.json` records `status: delivered`
 
+#### Scenario: Every refs-empty loop exit delivers the terminal state
+
+- **WHEN** a decide or listener loop exit finds no refs left and the
+  register is fully terminal, but no completed delivery exists
+- **THEN** that exit runs the same terminal delivery: `evidence/verdict.json`
+  and `runs/terminal-delivery.json` (`status: delivered`) are written
+- **AND** an already-delivered mission is not delivered twice, and a
+  register still showing non-terminal claims is left to the Stop
+  interlock's partial delivery
+
 #### Scenario: Delivery failures are loud, never silent
 
 - **WHEN** the verdict cannot be scored or written
@@ -65,5 +75,6 @@ one-shot slept marker + warning, no auto-renew, no state write.
 #### Scenario: Delivered mission or explicit pause
 
 - **WHEN** the mission is fully delivered with an expired activation, or the
-  operator explicitly paused the gate
+  operator explicitly paused the gate (even when the activation window has
+  since expired)
 - **THEN** the Stop passes through as before

@@ -416,21 +416,21 @@ def _undelivered_interlock(ws: Path) -> int | None:
     None = no queued work: the caller keeps the normal judge path. The
     activation read is read-only (expiry never renews or writes), so an
     expired window cannot silence an undelivered mission. An explicit
-    pause still passes, and a delivered mission passes through as before.
+    pause outranks expiry; a delivered mission passes as before.
     """
     module = _delivery_module()
     if module is not None:
         try:
             face = module.undelivered(ws)
-            expired = module.activation_expired(ws)
+            expired, paused = module.activation_flags(ws)
         except Exception as exc:  # noqa: BLE001 — defer to the judge faces
             warn("undelivered_face", f"{type(exc).__name__}: {exc}")
-            face, expired = {"owed": False, "claims": []}, False
+            face, expired, paused = {"owed": False, "claims": []}, False, False
     else:
-        face, expired = {"owed": False, "claims": []}, False
+        face, expired, paused = {"owed": False, "claims": []}, False, False
     active = _kunglao_active(ws)
-    if not (face.get("owed") and (active or expired)):
-        return None if active else 0  # not activated -> pass-through
+    if paused or not (face.get("owed") and (active or expired)):
+        return 0 if paused else (None if active else 0)  # paused/inactive
     # TTL-independent interlock: an expired activation may never silence
     # an undelivered mission. The partial delivery is written HERE, then
     # the stop is refused loudly (expiry stays the wake-up call; this
