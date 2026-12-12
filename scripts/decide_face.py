@@ -317,6 +317,21 @@ def _decide_run_chain_executor(ws, action: str, state) -> None:
     event_loop.default_executor(ws, action, state)
 
 
+def _terminal_deliver(ws, trigger: str) -> None:
+    """The loop's terminal DELIVERY phase — the production caller.
+
+    The terminal judgment is the only stop condition; this phase turns it
+    into the delivery its name promised: the verdict file, the completion
+    judgment and the task rollout rows are written here (deterministic
+    code, no LLM). A failure stays loud."""
+    try:
+        from rlvr import terminal_delivery
+        terminal_delivery.deliver(ws, trigger=trigger)
+    except Exception as exc:  # noqa: BLE001 — the terminal exit stays loud
+        print(f"[event_loop] decide: terminal delivery FAILED "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
+
+
 def decide_once(ws: Path | str, *, seed: int | None = None) -> int:
     """One MDP step over the current state — the ``decide`` subcommand's
     body. Mirrors ``_decision_step``'s order: the terminal judgment
@@ -333,6 +348,7 @@ def decide_once(ws: Path | str, *, seed: int | None = None) -> int:
     state.workers_active = int(r["workers"])
     if event_loop.terminal("wait", state):
         reason = "terminal" if not state.refs_empty() else "refs-empty"
+        _terminal_deliver(ws, f"decide:{reason}")
         print(f"[event_loop] decide: loop exit ({reason}) — no action "
               "of this loop's space applies")
         return DECIDE_RC_TERMINAL

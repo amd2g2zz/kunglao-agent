@@ -13,8 +13,11 @@ Activation gating: current fail-open / fail-closed boundaries (post
     under cwd or cwd/malware-analysis-workspace) → pass-through (D9:
     nothing kunglao-related is running)
   - workspace resolved but NOT activated (no .hook_state.json, gate not
-    strict-active, or expired) → pass-through (the gate is opt-in via
-    activation)
+    strict-active, or expired) → pass-through EXCEPT queued (non-terminal)
+    claims: an expired activation still blocks loudly (partial delivery,
+    exit 8) — expiry may never silently disable completion; no auto-renew.
+  - workspace resolved + ACTIVE + queued claims → the same loud block:
+    a session cannot stop while its claim queue is undelivered.
   - activated + NO task-oracle.yaml → BLOCK, exit 3 (#200: an activated
     workspace must be oracle-anchored at Phase 0 — a missing oracle means
     the run was never anchored, and refusing completion is fail-closed,
@@ -100,10 +103,12 @@ try:
     EXIT_NOTES_DUE = int(_ExitCode.NOTES_DUE)
     EXIT_NOTES_FAKE = int(_ExitCode.NOTES_FAKE)
     EXIT_SUMMARY_FAKE = int(_ExitCode.SUMMARY_FAKE)
+    EXIT_UNDELIVERED = int(_ExitCode.UNDELIVERED)
 except Exception:  # noqa: BLE001 — fail-open literal fallback (partial deploy)
     EXIT_NOTES_DUE = 5
     EXIT_NOTES_FAKE = 6
     EXIT_SUMMARY_FAKE = 7
+    EXIT_UNDELIVERED = 8
 # #831: ledger-anchored second-stop sanction event type (ledger CONTRACT line
 # format identical to rollup._append_ledger: json.dumps ensure_ascii=False).
 SECOND_STOP_EVENT = "second_stop_pass"
@@ -392,6 +397,65 @@ def _load_judge():
         "completion_gate_scripts", SKILL_DIR / "scripts" / "completion_gate.py")
 
 
+# ---------- the terminal delivery interlock ----------
+
+def _delivery_module():
+    """The terminal-delivery face (scoped sys.path); None = loud fallback."""
+    try:
+        with scripts_on_path():
+            from rlvr import terminal_delivery
+        return terminal_delivery
+    except Exception as exc:  # noqa: BLE001 — the judge path stays alive
+        warn("terminal_delivery_face", f"{type(exc).__name__}: {exc}")
+        return None
+
+
+def _undelivered_interlock(ws: Path) -> int | None:
+    """Queued claims at Stop -> partial delivery + loud block.
+
+    None = no queued work: the caller keeps the normal judge path. The
+    activation read is read-only (expiry never renews or writes), so an
+    expired window cannot silence an undelivered mission. An explicit
+    pause still passes, and a delivered mission passes through as before.
+    """
+    module = _delivery_module()
+    if module is not None:
+        try:
+            face = module.undelivered(ws)
+            expired = module.activation_expired(ws)
+        except Exception as exc:  # noqa: BLE001 — defer to the judge faces
+            warn("undelivered_face", f"{type(exc).__name__}: {exc}")
+            face, expired = {"owed": False, "claims": []}, False
+    else:
+        face, expired = {"owed": False, "claims": []}, False
+    active = _kunglao_active(ws)
+    if not (face.get("owed") and (active or expired)):
+        return None if active else 0  # not activated -> pass-through
+    # TTL-independent interlock: an expired activation may never silence
+    # an undelivered mission. The partial delivery is written HERE, then
+    # the stop is refused loudly (expiry stays the wake-up call; this
+    # gate never auto-renews).
+    delivered = {"status": "unavailable"}
+    if module is not None:
+        try:
+            delivered = module.deliver(ws, trigger="stop:undelivered")
+        except Exception as exc:  # noqa: BLE001 — the refusal stays loud
+            warn("terminal_delivery", f"{type(exc).__name__}: {exc}")
+    ids = ", ".join(str(c) for c in face.get("claims") or [])
+    reason = (
+        f"UNDELIVERED: {len(face.get('claims') or [])} claim(s) not "
+        f"terminal ({ids}) — the session cannot stop with queued work; "
+        f"a partial-delivery verdict was written to evidence/verdict.json "
+        f"(status={delivered.get('status')}) and "
+        f"runs/terminal-delivery.json. Finish or settle the claims, then "
+        f"stop again. Expiry is the wake-up call: re-arm with "
+        f"hook_activation.py <workspace> --renew (no auto-renew).")
+    warn("stop_undelivered", reason)
+    print(json.dumps({"decision": "block", "reason": reason},
+                     ensure_ascii=False))
+    return EXIT_UNDELIVERED
+
+
 # ---------- the Stop-event core ----------
 
 def process_event(payload: dict) -> int:
@@ -457,14 +521,14 @@ def process_event(payload: dict) -> int:
         reason = ("second stop without oracle sanction - task-oracle.yaml "
                   "must record adjudication.stop_hook_active with "
                   "{second_stop: true, last_decision: PASS} to pass")
-        print(json.dumps({"decision": "block", "reason": reason},
-                         ensure_ascii=False))
+        print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
         return 1
     ws = _resolve_workspace(payload)
     if ws is None:
         return 0  # no workspace markers → pass-through (D9)
-    if not _kunglao_active(ws):
-        return 0  # not activated → pass-through
+    gate = _undelivered_interlock(ws)
+    if gate is not None:
+        return gate
     if not (ws / ORACLE_FILE).exists():
         # #200: activated + NO task oracle → block with exit 3 (D6 family: a
         # kunglao workspace must be pre-anchored at Phase 0; missing oracle
@@ -474,8 +538,7 @@ def process_event(payload: dict) -> int:
         reason = ("no task-oracle.yaml in an activated workspace - the "
                   "orchestrator must register the oracle at Phase 0 before "
                   "completion can be judged")
-        print(json.dumps({"decision": "block", "reason": reason},
-                         ensure_ascii=False))
+        print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
         return 3
     try:
         import yaml

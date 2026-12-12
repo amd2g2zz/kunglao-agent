@@ -54,12 +54,12 @@ def test_exit_codes_four_to_seven_are_pinned_members():
 
 
 def test_completion_gate_row_documents_full_vocabulary():
-    """Every code the judge (0-4) or the shim (1/3/5/6/7) can emit is
+    """Every code the judge (0-4) or the shim (1/3/5/6/7/8) can emit is
     documented, and exit 1 is documented as a deliberate fail-closed
     block — NOT a crash (#472 exit-1 dual-meaning resolution)."""
     sem = HOOK_EXIT_SEMANTICS["completion_gate"]
     documented = {int(code) for code in sem}
-    assert documented == {0, 1, 2, 3, 4, 5, 6, 7}
+    assert documented == {0, 1, 2, 3, 4, 5, 6, 7, 8}
     assert "deliberate" in sem[ExitCode.GENERAL_ERROR].lower()
     assert "not a crash" in sem[ExitCode.GENERAL_ERROR].lower()
 
