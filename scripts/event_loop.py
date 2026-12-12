@@ -82,6 +82,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from status_defs import TERMINAL  # noqa: E402 — the canonical terminal set
+import wake_contract  # noqa: E402 — the one-shot wake instrument
 
 SCHEMA = "event-loop/1"
 REG_REL = Path("runs") / ".event-loop.json"
@@ -1950,9 +1951,7 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
                     ws, actor="event_loop", action="mech_reject",
                     detail=f"A16 mechanism pass failed: "
                            f"{type(exc).__name__}: {exc}")
-    # The DECISION step: a chain plan when a new chain may open (the
-    # decision product is the rollout chain, conditioned on prior
-    # chains); the step-action policy otherwise (in-chain work).
+    wake_contract.record_event_turn(ws, event, state.dispatchable)
     return _decision_step(ws, state, policy, executors)
 
 

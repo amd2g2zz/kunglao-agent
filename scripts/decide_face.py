@@ -91,9 +91,22 @@ CHAIN_PLAN_DIR_REL = Path("runs") / "chain-plan"
 #: from the relay handoff, an independent verification pass, then the
 #: settlement/closure pass).
 CHAIN_PLAN_STEPS = ("dispatch", "continue", "verify", "settle")
+
+#: The decide face's dispatch step carries the v2 action tuple.
+#: The emitter-side lockout: every lawful emitter declares all four
+#: fields; the reader keeps v1 parseable for historical replay.
+DISPATCH_ACTION_ENVELOPE = {
+    "version": 2,
+    "action_type": "dispatch",
+    "context_recipe": "facts_snapshot",
+    "verification_mode": "none",
+    "control": "continue",
+}
 _STEP_DESCRIPTIONS = {
     "dispatch": "launch the kunglao-worker on claim {claim} with family "
-                "{family} per the v1 dispatch envelope (the chain's "
+                "{family} per the v2 action-tuple dispatch envelope "
+                "(action_type=dispatch, context_recipe=facts_snapshot, "
+                "verification_mode=none, control=continue — the chain's "
                 "first step)",
     "continue": "resume worker segments from the relay handoff for claim "
                 "{claim} until its work is complete",
@@ -163,14 +176,21 @@ def _plan_actions(claim: str, family: str, values: dict) -> list[dict]:
     }
     actions = []
     for seq, action in enumerate(CHAIN_PLAN_STEPS, start=1):
-        actions.append({
+        row = {
             "seq": seq,
             "action": action,
             "description": _STEP_DESCRIPTIONS[action].format(
                 claim=claim, family=family),
             "expected_value": round(float(step_values[action]), 4),
             "depends_on": [] if seq == 1 else [seq - 1],
-        })
+        }
+        if action == "dispatch":
+            # The machine-readable emitter face — the execution face
+            # copies this tuple into the dispatch prompt; all four v2
+            # action fields are declared here, never defaulted later.
+            row["envelope"] = dict(DISPATCH_ACTION_ENVELOPE,
+                                   claim=claim, tier=1)
+        actions.append(row)
     return actions
 
 
@@ -346,6 +366,17 @@ def decide_once(ws: Path | str, *, seed: int | None = None) -> int:
     r = event_loop.refs(ws)
     state.dispatchable = int(r["claims"])
     state.workers_active = int(r["workers"])
+    # The per-turn face is a decision turn too — record it on the same
+    # wake-contract instrument as the loop body (ONE row per turn, a
+    # >5-minute gap with dispatchable work = loud alarm). The instrument
+    # schedules nothing; this face stays a pure one-shot step.
+    try:
+        import wake_contract as _wc1197
+        _wc1197.record_turn(ws, source="decide",
+                            dispatchable=state.dispatchable)
+    except Exception as exc:  # noqa: BLE001 — telemetry never gates the step
+        print(f"[event_loop] wake instrument FAILED "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
     if event_loop.terminal("wait", state):
         reason = "terminal" if not state.refs_empty() else "refs-empty"
         _terminal_deliver(ws, f"decide:{reason}")

@@ -556,6 +556,11 @@ def _rank_dispatchable(ctx: RunContext) -> tuple[list[str],
 _DISPATCH_ARM_CONTEXT = {"context_recipe": "facts_snapshot",
                          "verification_mode": "none", "tier": 1}
 
+# The v2 action-tuple emitter faces live in ONE small module.
+from e2e.envelopes import (  # noqa: E402 — after the module-level context
+    _distill_envelope, _expand_envelope, _redteam_envelope,
+    _verifier_envelope, _worker_envelope)
+
 
 def _pooled_or_flat(store, counts: dict[str, int],
                     ws: str) -> dict[str, float]:
@@ -715,22 +720,13 @@ def _launch_dispatch(ctx: RunContext, claim: str, dispatched: set[str]
     ctx.attempts[claim] = attempt + 1
     dispatch_id = mint_dispatch_id()
     receipt = dict(sample_receipt or {"family": None, "candidates": {}})
-    # #539 WS1: the v2 action tuple — action_type dispatch (the worker
-    # act), context recipe = the facts-snapshot assembly this prompt
-    # actually ships, verification_mode none (verification is a SEPARATE
-    # act, never bundled into the maker)
-    dispatch_meta: dict = {
-        "version": 2, "claim": claim,
-        "tools": ["grep", "python3"],
-        "agent": "kunglao-worker",
-        "action_type": "dispatch",
-        **_DISPATCH_ARM_CONTEXT,
-        # v2 enforces read_targets; the harness dispatch targets a
-        # synthetic sample, not a repo coordinate — declare the opt-out.
-        "read_targets": "none (reasoning: e2e checkpoint harness - "
-                        "synthetic sample, no repo coordinate)"}
-    if method_family:
-        dispatch_meta["method_family"] = method_family
+    # #539 WS1: the v2 action tuple — action_type dispatch (the
+    # worker act), context recipe = the facts-snapshot assembly this
+    # prompt actually ships, verification_mode none (verification is a
+    # SEPARATE act, never bundled into the maker), control continue. The
+    # ONE emitter face (_worker_envelope) also carries the v2 read_targets
+    # opt-out: the harness dispatch targets a synthetic sample.
+    dispatch_meta: dict = _worker_envelope(claim, method_family)
     prompt_file = Path(ctx.state.evidence_dir) / f"dispatch-prompt-{claim}.md"
     prompt_file.parent.mkdir(parents=True, exist_ok=True)
     prompt_file.write_text(
@@ -1373,14 +1369,7 @@ def _run_verifier_act(ctx: RunContext, claim: str, dispatched: set[str],
     prompt_file = Path(ctx.state.evidence_dir) / f"dispatch-prompt-V-{claim}.md"
     prompt_file.parent.mkdir(parents=True, exist_ok=True)
     prompt_file.write_text(
-        json.dumps({"kunglao_dispatch": {
-            "version": 2, "claim": claim, "tier": 1,
-            "agent": "kunglao-verifier",
-            "action_type": "verify",
-            "context_recipe": "facts_snapshot",
-            "verification_mode": "replay_probe",
-            "read_targets": "none (reasoning: e2e checkpoint harness - "
-                            "synthetic sample, no repo coordinate)"}})
+        json.dumps({"kunglao_dispatch": _verifier_envelope(claim)})
         + "\n\n"
         + _verifier_dispatch_text(
             claim, _stamp, llm_faces.CLAUDE_ACT_TIMEOUT_S,
@@ -1518,9 +1507,7 @@ def _maybe_redteam(ctx: RunContext, claim: str, promote: dict,
     prompt_file = (Path(ctx.state.evidence_dir)
                    / f"dispatch-prompt-RT-{claim}.md")
     prompt_file.write_text(
-        json.dumps({"kunglao_dispatch": {
-            "version": 1, "claim": claim, "tier": 1,
-            "agent": "kunglao-redteam"}})
+        json.dumps({"kunglao_dispatch": _redteam_envelope(claim)})
         + f"\n\nclaim: {claim}\n\n"
         "RED-TEAM contract (maker-checker #819): you are the ATTACKER — "
         "REFUTE the claim by deriving the answer independently from raw "
@@ -1766,14 +1753,7 @@ def _maybe_expand(ctx: RunContext, dispatched: set[str],
                        / "dispatch-prompt-EXPAND.md")
         prompt_file.parent.mkdir(parents=True, exist_ok=True)
         prompt_file.write_text(
-            json.dumps({"kunglao_dispatch": {
-                "version": 2, "claim": "EXPANSION", "tier": 1,
-                "agent": "kunglao-worker",
-                "action_type": "expand",
-                "context_recipe": "facts_snapshot",
-                "verification_mode": "none",
-                "read_targets": "none (reasoning: e2e checkpoint harness - "
-                                "synthetic sample, no repo coordinate)"}})
+            json.dumps({"kunglao_dispatch": _expand_envelope()})
             + "\n\ndiscovery contract (#546): the tried families have "
             "collapsed. Generate "
             + str(ex.EXPAND_HYPOTHESES_N)
@@ -1932,10 +1912,7 @@ def _maybe_distill(ctx: RunContext, detail: dict) -> None:
     prompt_file = Path(ctx.state.evidence_dir) / f"dispatch-prompt-{attempt}.md"
     prompt_file.parent.mkdir(parents=True, exist_ok=True)
     prompt_file.write_text(
-        json.dumps({"kunglao_dispatch": {
-            "version": 1, "claim": f"distill-{attempt}", "tier": 1,
-            "tools": ["Read", "Grep", "Glob", "Bash", "WebSearch"],
-            "agent": "kunglao-distill"}})
+        json.dumps({"kunglao_dispatch": _distill_envelope(attempt)})
         + f"\ntoken: {trigger.token}\n"
         + (f"sample: {trigger.sample_hint}\n"
            if trigger.sample_hint else "")

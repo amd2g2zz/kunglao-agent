@@ -89,6 +89,16 @@ _ENTRIES: tuple[tuple, ...] = (
     ("KUNGLAO_VERIFY_STALE_TICKS", "float", 12.0, "protection", "operator",
      "scripts/convergence_check.py",
      "stale-verification threshold in ticks"),
+    ("KUNGLAO_COST_BREAKER", "bool", True, "protection", "operator",
+     "hooks/worker_budget_sinks.py",
+     "control-plane cost breaker: refuse a dispatch while machine input "
+     "exceeds the analysis spend x k. Protection default ON; exact 0 is "
+     "the recorded escape (an operator decision, not a code change)"),
+    ("KUNGLAO_COST_BREAKER_K", "float", 2.0, "protection", "operator",
+     "hooks/cost_input_capture.py",
+     "the breaker constant k (machine <= analysis x k); the recorded "
+     "default 2.0 leaves ~2x headroom over the corrected live sample "
+     "(ratio 0.95) and is never silently overridden by a code path"),
     ("KUNGLAO_T1_MIN_WRITES", "int", 6, "protection", "operator",
      "scripts/verification_ladder.py",
      "minimum verified writes before a tier-1 round credit"),

@@ -44,7 +44,7 @@ files:
   references/methods/web-re-worker.md: 682cdeccea693dadc3affa1361495f960643d17f39d796b1f479208906c07613
   references/orchestration/anomaly-baseline.md: a0f5d4177803568f70e4693fcd32787e03e29e4a19a88ab15fb09b5036b84f89
   references/orchestration/delivery-closeout.md: 6deca2eb2ea53e2ce6f561b5af374ff31f393d820421d49642e53c587b7b46cd
-  references/orchestration/dispatch-protocol.md: d57d933cbc3a4928b3caf09cd6e12894d4993af1805f5692b7dcdbd7105cb9ca
+  references/orchestration/dispatch-protocol.md: 20bcc534f571c985ae7746528ec95ba204a0491c3d95b330403b71e03fcfcb35
   references/orchestration/dynamic-re-tool-priority.md: fa830c01acc31d4822a37ebedd647e222638e25ff254c9b73d77edc3bceb440d
   references/orchestration/failure-modes/case-book.md: 98a1ac931f4b9823e93c6ec29de68d405d29606bc7042a771055d0cfbc0de9ae
   references/orchestration/failure-modes/failure-modes-lifecycle.md: c20d9bdde9adeecfd5eaa2e33040e89a5c66d22b091b38a0d626158b3a959f26
@@ -53,7 +53,7 @@ files:
   references/orchestration/failure-modes/failure-modes.md: 9e7436cb6e610057ec758037672f2f813244de80620a7cff539672de896b6eab
   references/orchestration/malware-phase-routing.md: d2ca5a7f18c604e34c4136d6c30c7734ea9e7822ff5abab352d8b4f9715e525c
   references/orchestration/method-constraints.md: 9482e8bbf9a1a1e8ef245866d668d16b64dfde1c95bbd2dcf44d31381965c8f0
-  references/orchestration/operational-mechanics.md: 7e1a841562a12a0eb0e2fa94e8c51a217e6b4b6efb11e7b4f489cb81df24e473
+  references/orchestration/operational-mechanics.md: 5f17d66da9e8f8de5693a28b82de0f3ad9fc97ced110e0c4c56e57215a65a4ff
   references/orchestration/rl-learning-system.md: 57d77a8ba03862bda88c8a3f540d631d95072a7c36d99c2b1b93951a3dde6ea0
   references/orchestration/skill-lifecycle.md: f84dcbd56715f4f1e1f066150f334cc37031791dcb34d5aadb89647ba63ec307
   references/orchestration/tool-inventory.md: f7f8ea6cb2c937ad2c1adccab9bb06a2e15e9618ad55b2f6d47309b356584788

@@ -93,14 +93,17 @@ def test_worker_output_tokens_in_sidechain_files_count_into_analysis(
     machine, analysis = cic._fold_usage(tx)
 
     # Assert: machine = orchestrator input incl. cache reads; analysis =
-    # every worker output token, none of which the main file carries.
+    # every worker's SPEND (input + cache + output — the corrected
+    # denominator replaced the output-only split), none of which the main
+    # file carries.
     assert machine == 1507
-    assert analysis == 1200, ("worker transcripts are where the analysis "
-                              "side lives; a fold that misses them reports "
-                              "0")
+    assert analysis == 11199, ("worker transcripts are where the analysis "
+                               "side lives; a fold that misses them reports "
+                               "0")
 
 
-def test_worker_input_tokens_do_not_enter_the_machine_side(tmp_path):
+def test_worker_input_tokens_enter_analysis_not_the_machine_side(
+        tmp_path):
     # Arrange
     tx = _session(tmp_path, [_row(sidechain=False, inp=1000)],
                   workers={"agent-a.jsonl": [_row(sidechain=True, inp=9999,
@@ -109,10 +112,12 @@ def test_worker_input_tokens_do_not_enter_the_machine_side(tmp_path):
     # Act
     machine, analysis = cic._fold_usage(tx)
 
-    # Assert: the machine:analysis scope is orchestrator input over worker
-    # output — widening the machine side would move the ratio's numerator.
+    # Assert: worker input/cache spend is the ANALYSIS denominator (the
+    # corrected split — the live run's 198M worker input tokens were the
+    # missing spend). The machine:analysis scope keeps orchestrator input
+    # as the numerator.
     assert machine == 1000
-    assert analysis == 1
+    assert analysis == 9999 + 8888 + 1
 
 
 # --------------------------------------------------------------------- (c)
