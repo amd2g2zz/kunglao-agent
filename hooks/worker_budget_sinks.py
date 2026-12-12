@@ -28,6 +28,7 @@ from worker_budget_core import (  # noqa: F401 — broad re-export surface:
     _cancel_registration_timer,  # per-dispatch deadline timer, terminal face
 )  # noqa: E402,F401
 from worker_budget_core import check_claim_status_change  # noqa: E402,F401
+from cost_input_capture import check_cost_breaker, COST_BREAKER_FIX  # noqa: E402
 from worker_budget_gates import (
     check_workers_lt_3, check_promotion_attempts, check_tools_allowed,
     check_max_retries,  # #427: the #604 breaker wired into live enforcement
@@ -101,6 +102,7 @@ def _gate_verdict(text: str) -> str:
 
 
 REJECT_FIXES: dict[str, dict[str, str]] = {
+    'costbreaker': {'additionalContext': COST_BREAKER_FIX},
     'workers': {
         'additionalContext': (
             'active workers >= MAX_WORKERS (3) - slot-full, the loop has no '
@@ -1362,10 +1364,8 @@ def pre_check(payload: dict, paths: dict) -> int:
     except Exception:  # noqa: BLE001 - budget parse is advisory, fail-open
         _budget = {}
     checks = [
-        # #690: the settle->update->decide sync barrier FIRST — zero
-        # dispatches issued while a prior step is unsettled (the grain
-        # fix's dispatch bound; the fail-open stale line lives inside
-        # barrier_verdict).
+        ('costbreaker', check_cost_breaker(paths)),
+        # #690: the settle->update->decide sync barrier (the grain bound).
         ('stepsettled', check_step_settled(paths)),
         ('workers', check_workers_lt_3(paths)),
         # issue #427: the #604 silent-failure circuit breaker graduates

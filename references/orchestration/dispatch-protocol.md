@@ -12,6 +12,22 @@ Design goals:
 - **Evolvable**: versioned; new versions add fields without breaking old callers
 - **Machine-parseable**: JSON > regex; the gate tries JSON first
 
+## Protocol v2 (the emitter contract, #1197)
+
+Every lawful EMITTER ships the v2 action tuple:
+```json
+{"kunglao_dispatch": {"version": 2, "claim": "C-409", "tier": 1,
+  "tools": ["pe_analyze", "strings-classify"], "agent": "kunglao-worker",
+  "action_type": "dispatch", "context_recipe": "facts_snapshot",
+  "verification_mode": "none", "control": "continue"}}
+```
+The four action fields are non-empty on every emitter path (decide-face
+chain-plan dispatch, e2e worker/verifier/redteam/distill/expand dispatch,
+`DispatchRequest`, blind-gate redteam remediation). The READER keeps v1
+parseable for historical replay; an emitter that omits a field is a loud
+defect (`gate_error:envelope_v1_shape` naming the gaps), never a silently
+served shape.
+
 ## Protocol v1 (new)
 
 JSON prefix embedded in the Agent tool prompt:
@@ -94,7 +110,7 @@ Fields:
 
 ## Parse order
 
-1. **First**: JSON prefix parse (`version: 1` → v1 path)
+1. **First**: JSON prefix parse (`version: 1 | 2` → the matching path)
 2. **Fallback**: v0 regex (`[T<N> tools=...]` → v0 path)
 3. **Failure**: emit a warning (breaks the silent return 0), return 0
 

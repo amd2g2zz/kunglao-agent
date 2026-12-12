@@ -816,7 +816,7 @@ class TestPromotionGateHonored:
 # ---------------------------------------------------------------------------
 
 class TestDispatchRequest:
-    def test_serializes_the_v1_envelope(self, tmp_path):
+    def test_serializes_the_v2_action_tuple_envelope(self, tmp_path):
         req = model.DispatchRequest(
             claim="C-004", workspace=str(tmp_path), prompt_file="p.md",
             run_id="r1")
@@ -826,6 +826,13 @@ class TestDispatchRequest:
         assert doc["tier"] == 1
         assert doc["agent"] == "kunglao-worker"
         assert json.loads(json.dumps(doc))["tools"] == ["grep", "python3"]
+        # every lawful emitter path ships the v2 action tuple.
+        env = doc["kunglao_dispatch"]
+        assert env["version"] == 2
+        for field in ("action_type", "context_recipe",
+                      "verification_mode", "control"):
+            assert str(env.get(field) or "").strip(), (
+                f"DispatchRequest omitted {field}")
 
 
 # ---------------------------------------------------------------------------

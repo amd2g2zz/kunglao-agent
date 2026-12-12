@@ -206,6 +206,7 @@ EMIT_ACTIONS = [
     "death_verdict_rejected",
     "decide_fail_open",   # #569 kunglao-decide._conservative_blocked exception face
     "decision_snapshot",  # #818 batch-1: decide() per-verdict input snapshot
+    "decision_turn",      # one decision turn consumed (source/gap/latency on the detail; the wake-contract instrument)
     "detector_eval",      # #127 a detector ran (detail JSON carries `detector` name + counters)
     "detector_fired",     # #127 a detector FIRED on the pathology it exists for (liveness evidence)
     "dispatch",
@@ -385,6 +386,7 @@ EMIT_ACTIONS = [
     "verify",
     "verify_status_change",  # #718 verify_status_watch disk-vs-stream reconciliation
     "violation_sed_tamper",  # #718 violation_capture out-of-band carrier rewrite
+    "wake_gap_alarm",     # inter-turn gap / wake-latency bound crossed while dispatchable work exists
     "warn",               # the centralized warn()'s ledger face (one row per dedupe window, actor=telemetry)
     "warn_breaker_tripped",  # #801 R2a: a warn family crossed the repetition bound — ownership action taken (circuit-break/escalate/downgrade)
     "worker_dismissed",   # #244 settle→dispose stop signal (settlement-confirmed dismissal face)

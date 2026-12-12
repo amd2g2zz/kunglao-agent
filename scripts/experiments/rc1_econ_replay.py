@@ -13,9 +13,16 @@ Usage:
     python scripts/experiments/rc1_econ_replay.py <transcript.jsonl> [--ws <workspace>]
 
 Row arithmetic (identical live face: hooks/cost_input_capture.py):
-  machine  = rows with isSidechain falsy  -> input_tokens + cache_read_input_tokens
-  analysis = rows with isSidechain truthy -> output_tokens
-  ratio    = machine / max(analysis, 1)   (per hour; alarm > 1)
+  machine         = rows with isSidechain falsy  -> input_tokens + cache_read_input_tokens
+  analysis_input  = rows with isSidechain truthy -> input_tokens + cache_read_input_tokens
+  analysis_output = rows with isSidechain truthy -> output_tokens
+  analysis_spend  = analysis_input + analysis_output   (corrected split)
+  ratio           = machine / max(analysis_spend, 1)   (per hour; alarm > 1)
+
+The analysis DENOMINATOR is worker SPEND, not output alone. A live
+run measured worker input 198M vs worker output 0.88M; the output-only
+split reported analysis=0 / 1e7 ratios while the analysis side was
+working.
 
 Executor: DuckDB when importable (the canonical SQL is embedded below and
 executed verbatim); otherwise a documented stdlib fold with the SAME
@@ -23,7 +30,8 @@ output schema (the queries stay replayable on any CI box). Exit 0 always
 on a readable transcript; rc 2 on usage error.
 
 Output (stdout, JSON):
-  {"hours": [{"hour", "machine_input_tokens", "analysis_output_tokens",
+  {"hours": [{"hour", "machine_input_tokens", "analysis_input_tokens",
+              "analysis_output_tokens", "analysis_spend_tokens",
               "ratio", "alarm"}...],
    "alarm_hours": <int>, "total_ratio": <float>}
 With --ws, the same object also lands in <ws>/runs/.rc1-econ-replay.json.
@@ -59,6 +67,10 @@ SELECT
                 + COALESCE(usage.cache_read_input_tokens, 0)
              ELSE 0 END) AS machine_input_tokens,
     SUM(CASE WHEN COALESCE(isSidechain, FALSE)
+             THEN COALESCE(usage.input_tokens, 0)
+                + COALESCE(usage.cache_read_input_tokens, 0)
+             ELSE 0 END) AS analysis_input_tokens,
+    SUM(CASE WHEN COALESCE(isSidechain, FALSE)
              THEN COALESCE(usage.output_tokens, 0)
              ELSE 0 END) AS analysis_output_tokens
 FROM read_json(?, format='newline_delimited')
@@ -67,10 +79,11 @@ GROUP BY hour ORDER BY hour
 """
 
 
-def _fold(path: Path) -> dict:
+def _fold(path: Path) -> tuple[dict, dict, dict]:
     """The stdlib twin of CANONICAL_SQL — same grouping, same schema."""
     machine_by_hour: dict[str, int] = defaultdict(int)
-    analysis_by_hour: dict[str, int] = defaultdict(int)
+    analysis_in_by_hour: dict[str, int] = defaultdict(int)
+    analysis_out_by_hour: dict[str, int] = defaultdict(int)
     with path.open("r", encoding="utf-8", errors="replace") as f:
         for line in f:
             line = line.strip()
@@ -86,12 +99,16 @@ def _fold(path: Path) -> dict:
             ts = str(row.get("timestamp") or "")
             hour = ts[:13] if len(ts) >= 13 else "unknown"
             if row.get("isSidechain"):
-                analysis_by_hour[hour] += int(usage.get("output_tokens") or 0)
+                analysis_in_by_hour[hour] += (
+                    int(usage.get("input_tokens") or 0)
+                    + int(usage.get("cache_read_input_tokens") or 0))
+                analysis_out_by_hour[hour] += int(
+                    usage.get("output_tokens") or 0)
             else:
                 machine_by_hour[hour] += (
                     int(usage.get("input_tokens") or 0)
                     + int(usage.get("cache_read_input_tokens") or 0))
-    return machine_by_hour, analysis_by_hour
+    return machine_by_hour, analysis_in_by_hour, analysis_out_by_hour
 
 
 def replay(transcript: Path) -> dict:
@@ -101,27 +118,35 @@ def replay(transcript: Path) -> dict:
         import duckdb  # type: ignore
         con = duckdb.connect()
         rows = con.execute(CANONICAL_SQL, [str(transcript)]).fetchall()
-        for hour, machine, analysis in rows:
+        for hour, machine, analysis_in, analysis_out in rows:
             hours.append({"hour": hour,
                           "machine_input_tokens": int(machine),
-                          "analysis_output_tokens": int(analysis)})
+                          "analysis_input_tokens": int(analysis_in),
+                          "analysis_output_tokens": int(analysis_out)})
     except ImportError:
         # #275 batch-3: the fallback is fail-open but never silent — ONE
         # rate-limited canonical-warn trace names the degraded executor.
         warn("rc1_econ_replay",
              "duckdb unavailable — documented stdlib fold (same schema)")
-        machine_by_hour, analysis_by_hour = _fold(transcript)
-        for hour in sorted(set(machine_by_hour) | set(analysis_by_hour)):
+        machine_by_hour, analysis_in_by_hour, analysis_out_by_hour = _fold(
+            transcript)
+        for hour in sorted(set(machine_by_hour) | set(analysis_in_by_hour)
+                           | set(analysis_out_by_hour)):
             hours.append({"hour": hour,
                           "machine_input_tokens": machine_by_hour.get(hour, 0),
+                          "analysis_input_tokens":
+                              analysis_in_by_hour.get(hour, 0),
                           "analysis_output_tokens":
-                              analysis_by_hour.get(hour, 0)})
+                              analysis_out_by_hour.get(hour, 0)})
     for h in hours:
+        h["analysis_spend_tokens"] = (h["analysis_input_tokens"]
+                                      + h["analysis_output_tokens"])
         h["ratio"] = (h["machine_input_tokens"]
-                      / max(h["analysis_output_tokens"], 1))
-        h["alarm"] = h["ratio"] > ALARM_RATIO
+                      / max(h["analysis_spend_tokens"], 1))
+        h["alarm"] = (h["analysis_spend_tokens"] > 0
+                      and h["ratio"] > ALARM_RATIO)
     total_m = sum(h["machine_input_tokens"] for h in hours)
-    total_a = sum(h["analysis_output_tokens"] for h in hours)
+    total_a = sum(h["analysis_spend_tokens"] for h in hours)
     return {"hours": hours,
             "alarm_hours": sum(1 for h in hours if h["alarm"]),
             "total_ratio": total_m / max(total_a, 1)}

@@ -88,6 +88,16 @@ HEARTBEAT_STALE_MINUTES = 35
 # this value is NEW in #754, not a surveyed pre-existing constant.
 TICK_INTERVAL_DEFAULT_MIN = 5
 
+# The control-plane wake bound. The event-wakeup topology is
+# one-shot (worker completion / fired deadline), never a periodic tick;
+# the live run measured 14 decisions in 9h22m (median inter-turn gap 22
+# min, max 93) while dispatchable work existed. The contract's acceptance
+# is a >5-minute inter-turn gap = a loud alarm, measured by
+# scripts/wake_contract.py at the decision loop. Same 5 as the retired
+# tick cadence because that is the human-visible "session is awake" line,
+# but this value gates an ALARM — it schedules nothing.
+DECISION_GAP_ALARM_MIN = 5
+
 # scripts/hooks_selfcheck.py + scripts/statusline_snapshot.py (#412): the
 # component-truth staleness allowance, in TICKS. The self-check rewrites
 # runs/.hooks-selfcheck.json at tick step 0, and the statusline component
