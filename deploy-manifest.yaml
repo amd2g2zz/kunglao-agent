@@ -99,11 +99,11 @@ files:
   - src: hooks/worker_budget_gates.py
     dest: .claude/hooks/worker_budget_gates.py
     kind: hook
-    sha256: d315ff06f11184918c8264fcbc2f5779c07677658920306b62adf7c70335b2f5
+    sha256: 5e2d9827a949be653494f5b3ebff6be1006d85f508172e66a2de5a43efdc7a8e
   - src: hooks/worker_budget_sinks.py
     dest: .claude/hooks/worker_budget_sinks.py
     kind: hook
-    sha256: dbc7775a9b646d13915880952c116533f750b0acdadff92c22a3e2ca968f8ba4
+    sha256: 5fa299fda759a77fa59a7d0ddee38c04dbc0a1fdfe6eb0c8f231822e6e1bae19
   - src: hooks/worker_pulse.py
     dest: .claude/hooks/worker_pulse.py
     kind: hook
@@ -363,7 +363,7 @@ files:
   - src: scripts/decision_pending.py
     dest: .claude/scripts/decision_pending.py
     kind: scaffold
-    sha256: c172f0f91ca4db7515ff8425b010baa45580b9af4c24268716bf560f9d1fa70a
+    sha256: 52f998f414ba23e5e2a33740c7dc4e97326a2eb3ef83a54da2ecf189953b4747
   - src: scripts/decision_view.py
     dest: .claude/scripts/decision_view.py
     kind: scaffold
@@ -1308,6 +1308,10 @@ files:
     dest: .claude/scripts/verify_status_watch.py
     kind: scaffold
     sha256: f3384ea78e8450a963a92e2896264a269310d8120058bfb39af4f404be54bd74
+  - src: scripts/vm_detonation_choice.py
+    dest: .claude/scripts/vm_detonation_choice.py
+    kind: scaffold
+    sha256: 1fd0e60b7da9a719623533b0e126e03b7e55a70a8e5e5a5b414435c8a9d5d10f
   - src: scripts/wait_dispose.py
     dest: .claude/scripts/wait_dispose.py
     kind: scaffold
@@ -1779,7 +1783,7 @@ files:
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: 8194f94fe5723d675f99663efafe7075d0128657378eb09e4f61edecf708b984
+    sha256: 84ce9654216354c21b7e52d247dc3b40b7f265423bbe48b40b9c8f0482801f20
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
@@ -1863,7 +1867,7 @@ files:
   - src: references/contracts/machine-check-contract.md
     dest: .claude/references/contracts/machine-check-contract.md
     kind: asset
-    sha256: ee18ddcb78f20f1e6afb0759c51f0105db709e138291e0abf47f8ef138977b4a
+    sha256: 2cc22d860cf666aabfc3c330dd1c7eedd8d96bd0045c07bb1ba98271639ef5aa
   - src: references/contracts/reward-rules.yaml
     dest: .claude/references/contracts/reward-rules.yaml
     kind: asset
@@ -1931,7 +1935,7 @@ files:
   - src: references/methods/web-re-worker.md
     dest: .claude/references/methods/web-re-worker.md
     kind: asset
-    sha256: 682cdeccea693dadc3affa1361495f960643d17f39d796b1f479208906c07613
+    sha256: b3aa4cf3ea256abdd0e5f81d39752012f7bf1ef0a2f52154574d1d016439c3b3
   - src: references/orchestration/anomaly-baseline.md
     dest: .claude/references/orchestration/anomaly-baseline.md
     kind: asset
@@ -2388,6 +2392,10 @@ files:
     dest: .claude/templates/unidbg/harness.java.tmpl
     kind: asset
     sha256: 8c607d2962336e7949a792258fba1995def304e383e915afa78240eda5cba14c
+  - src: templates/web/vm_runner.js.tmpl
+    dest: .claude/templates/web/vm_runner.js.tmpl
+    kind: asset
+    sha256: 34e910dc6c7816ea06b8a1dfb827052bb63ed83e23bc9c1edaf8ab8be290d228
   - src: templates/winrate_curve.html.j2
     dest: .claude/templates/winrate_curve.html.j2
     kind: asset
@@ -2403,7 +2411,7 @@ files:
   - src: tools/_INDEX.ext.yaml
     dest: .claude/tools/_INDEX.ext.yaml
     kind: asset
-    sha256: e79134bcf9e3098ffecf356143ca312a02196d1e81cb01465a744e56796faf27
+    sha256: b13ec64f5c05edebe4eac4d29b083b742ad713433b938748a9d4637f2bf57adb
   - src: tools/_INDEX.md
     dest: .claude/tools/_INDEX.md
     kind: asset
@@ -2711,7 +2719,7 @@ files:
   - src: skills/kunglao-agent/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/SKILL.md
     kind: asset
-    sha256: ddb07e7558f713772ebd69908b048f93b46c87b3ad3e7f352948344973ae32d5
+    sha256: e532c160465ed87131f778b4a9cdb73cc348dea3f0728947b3de705206f739a6
   - src: skills/kunglao-agent/rules/kunglao-convergence-loop.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/rules/kunglao-convergence-loop.md
     kind: asset

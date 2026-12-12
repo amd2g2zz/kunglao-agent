@@ -161,12 +161,12 @@ REJECT_FIXES: dict[str, dict[str, str]] = {
     },
     'tools': {
         'additionalContext': (
-            'a dispatched tool requires a task_spec constraint that is '
-            'forbidden. Fix: dispatch with tools whose constraints are allowed '
-            'only - vm_detonation=forbidden means static tools '
-            '(grep / xxd / mcp__ghidra__*) and NO vmr-shell / rev-frida / '
-            'mcp__x64dbg__*. To use VM tools, get user authorisation and set '
-            'task_spec.constraints.vm_detonation: allowed first, then re-dispatch.'
+            'a dispatched tool requires a forbidden task_spec constraint. Fix: run uv run --project <skill> <skill>/scripts/vm_detonation_choice.py <ws> --tool '
+            '<gated-tool>; it emits a kind="choice" pending decision '
+            '(allow-for-task / keep-forbidden / static-reconstruction). Collect '
+            'the answer via the native question capability, re-enter with '
+            '--resolve <answers.json>; only that path may change '
+            'task_spec.constraints.vm_detonation — never edit task_spec yourself.'
         ),
     },
     'hostchan': {

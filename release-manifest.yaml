@@ -83,6 +83,8 @@ assets:
     - templates/frida/dex-dump-art.js.tmpl
     - templates/frida/android-bypass-phase1.js.tmpl
     - templates/unidbg/harness.java.tmpl   # #165 unidbg minimal-harness skeleton (adapt)
+    # issue 1200: captured-VM execution route (web lane, adapt-expected)
+    - templates/web/vm_runner.js.tmpl
 
     - templates/scripts/decryption-analysis.py.tmpl
     - templates/scripts/disasm-pipeline.py.tmpl

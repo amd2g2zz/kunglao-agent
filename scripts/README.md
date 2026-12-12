@@ -186,6 +186,7 @@ scripts (count in parens) · `tests` = exercised by tests/ only.
 | `planning_actions.py` | the policy tier's escrow/revoke attribution face — record settleable `policy.*` actions (producing step_ref + claim_ref + propensity) into runs/planning-actions.jsonl, revoke against the recorded producing step (one revoke per action; refusals = None + one warn, fail-open); consumption (pricing/escrow close) lands with the controller | CLI, tests |
 | `plan_reviser.py` | plan state machine + suggest_revision triggers + incremental revision segments | tests, SKILL contract |
 | `premature_termination_detect.py` | premature-done declaration detector | lib(1), tests |
+| `vm_detonation_choice.py` | task_spec constraint collision → USER CHOICE (owner ruling): `constraints.vm_detonation: forbidden` + a gated-tool route emits a `kind="choice"` PendingDecisionList (allow-for-task / keep-forbidden / static-reconstruction, exit 8, zero task_spec writes); the agent collects the answer via the native question capability and re-enters with `--resolve` — the resolved choice is persisted (`runs/vm-detonation-choice.json`) and audited (append-only ledger), and ONLY allow-for-task rewrites the constraint (via the sanctioned ws_yaml setter); never a silent self-edit | hooks/worker_budget_sinks (reject guidance), tests |
 | `provenance_gate.py` | PROVEN provenance chain gate | lib(1), tests |
 | `troubleshooting_gate.py` | report completeness gate | tests |
 | `review_gate.py` | review evidence mint/check (key-init/mint/check) | tests, docs |

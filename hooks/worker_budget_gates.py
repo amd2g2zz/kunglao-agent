@@ -574,7 +574,11 @@ def check_tools_allowed(tools: list[str], task_spec_path: Path) -> tuple[bool, s
     for t in tools:
         c = tool_to_constraint(t)
         if c and constraints.get(c) == 'forbidden':
-            return (False, f'tool {t!r} requires {c}=allowed but task_spec forbids it')
+            return (False, f'tool {t!r} requires {c}=allowed but task_spec '
+                           f'forbids it — surface the user choice via '
+                           f'scripts/vm_detonation_choice.py '
+                           f'<ws> --tool {t} and re-enter with --resolve; '
+                           f'never edit task_spec yourself')
     return (True, 'tools allowed')
 
 

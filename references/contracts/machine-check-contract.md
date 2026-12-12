@@ -62,6 +62,30 @@ The exception is accepted if and only if: `claim_kind` is in the map's
 boundary_type table below). `reason` is required. Unknown boundary_type →
 exception disabled (fail closed).
 
+## Reproduction currency
+
+For a reproduction-flavored question (`verification_method: reproduction` /
+`replay-evidence`, or a question carrying `reproduction: true`), the
+accepted deliverable is a **runnable generator plus a behavioral replay
+result**:
+
+1. **Runnable generator** — the captured algorithm executes offline on the
+   declared session inputs (a harness script in the workspace, not a
+   transcript of a live session) and emits the value the carrying request
+   needs.
+2. **Behavioral replay** — the emitted value is accepted by the target's
+   own oracle: a status flip (e.g. 412 -> 200) or a server accept on a
+   paired fresh input.
+
+For this route static reconstruction is optional, never the required
+route. Phrase such a question against a paired input->value sample or the
+behavioral oracle, never "byte-exact vs rotating online values" —
+per-session rotation is documented target behavior, not a reproduction
+divergence. When the answer is declared `reproduction: true`, the
+controlled-comparison record remains `scripts/replay_equivalence.py`
+(matched pairs / covering array); the behavioral replay is the grade, and
+the pair artifact is that run's controlled comparison.
+
 ## Validation hooks
 
 | Entry point | Behavior |
