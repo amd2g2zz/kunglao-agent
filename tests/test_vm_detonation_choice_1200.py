@@ -21,15 +21,10 @@ Pinned here:
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
 import yaml
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "hooks"))
 
 import vm_detonation_choice as choice  # noqa: E402  (RED: module absent)
 from worker_budget_gates import check_tools_allowed  # noqa: E402
