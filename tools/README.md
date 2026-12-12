@@ -69,7 +69,7 @@ tools/
 ├── crypto/                # crypto category: crypto-tool.py + algorithms.py (shared module)
 ├── static/                # static category: static CLIs + shared common.py (#340 dual-module merge) + yara-rules/
 ├── ghidra/                # ghidra category: run_ghidra_postscript.py + postScript Java sources + job_store.py
-├── auxiliary/             # auxiliary category: sanitize/audit/capture/measure tools
+├── auxiliary/             # auxiliary category: sanitize/capture/measure tools
 └── pipelines/             # pipelines category: build_evidence_index.py
 ```
 

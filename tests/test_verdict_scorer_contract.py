@@ -43,7 +43,7 @@ BANNED_TERMS = [
 ]
 
 # Required frontmatter fields that must remain
-# #790 governance: scorer is a PURE READ-SIDE judge (docs/agent-tooling-matrix.md)
+# #790 governance: scorer is a PURE READ-SIDE judge (the agent frontmatter is the authority)
 # — Write removed; Bash/WEB/mcp analysis families explicitly denied.
 REQUIRED_FRONTMATTER = {
     "allowedTools": ["Read", "Glob", "Grep",
