@@ -8,7 +8,7 @@ no need to open any .py source. Any doc that forces the agent to read source
 to use it is a defect — this test mechanically asserts that premise.
 
 Contract:
-1. Every registered tool in tools/_INDEX.yaml (29 total) has a contract entry
+1. Every registered tool in tools/_INDEX.yaml has a contract entry
    (H3 `### <name>`) in its category index md
 2. An entry has 6 required segments: Purpose / Usage / Inputs / Outputs /
    exit code / when_not (REQUIRED_SEGMENTS) — the segment names are shared
@@ -95,7 +95,7 @@ def _all_tools_md() -> list[Path]:
 
 # ---------- 1. registered tool -> category-md contract entry ----------
 
-def test_yaml_registry_has_29_tools() -> None:
+def test_yaml_registry_has_the_expected_tool_count() -> None:
     tools = _yaml_tools()
     assert len(tools) == 43, f"expected 43 registered tools, got {len(tools)}"  # 43 since the artifact sweep (legacy PROVEN audit CLI retired); 44 since the 365 distill-engine card (hybrid-distill registration, aux category); 43 since sign_candidate_verify (wave-2 distillation); 42 since js_env_diagnose (wave-2 distillation); 41 since js_obfuscation_detect (wave-2 distillation); 40 since cipher_identify (wave-2 distillation); 39 since #46 (ida-decompile registration); 38 since #866-b (ghidra_diff registration); 37 since #884 (jsvmp-triage, web category; 36 since #728 wakaru-unbundle/webcrack-deobfuscate; 34 since #692)
     names = [t["name"] for t in tools]
