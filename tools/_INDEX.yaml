@@ -422,21 +422,6 @@ tools:
     cost_hint: {mem_gb: 0.5, time: cheap}
     quality: {pipeline:evidence-index: high}
 
-  # -- aux: legacy PROVEN audit (issue #284 registration) --
-  - name: audit-legacy-proven
-    category: auxiliary
-    capability: aux:proven-audit
-    description: Audit legacy PROVEN claims
-    tier: T1
-    cost_tier: cheap
-    input_output: {input: 'input: workspace (claim-register.yaml + facts/_INDEX.md) (CLI: tools/auxiliary/audit_legacy_proven.py)', output: legacy PROVEN claim audit (BLIND signature dimension + index traceability)}
-    when_not: not needed when no legacy PROVEN claims require audit cleanup
-    provider: audit-legacy-proven
-    produces: [aux:proven-audit]
-    requires: []
-    cost_hint: {mem_gb: 0.5, time: cheap}
-    quality: {aux:proven-audit: high}
-
   # -- aux: golden master capture (issue #284 registration) --
   - name: capture-golden
     category: auxiliary

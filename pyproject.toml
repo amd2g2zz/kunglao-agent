@@ -220,7 +220,6 @@ max-complexity = 12
 "scripts/write_gate.py" = ["C901", "E501"]
 "scripts/write_guard_unlock.py" = ["E501"]
 "tools/_lib/workspace_manifest.py" = ["E501"]
-"tools/auxiliary/audit_legacy_proven.py" = ["E501"]
 "tools/auxiliary/capture_golden.py" = ["E501"]
 "tools/auxiliary/measure_cold_start.py" = ["E501"]
 "tools/auxiliary/sanitize.py" = ["E501"]
