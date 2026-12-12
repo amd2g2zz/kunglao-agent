@@ -337,19 +337,13 @@ def _decide_run_chain_executor(ws, action: str, state) -> None:
     event_loop.default_executor(ws, action, state)
 
 
-def _terminal_deliver(ws, trigger: str) -> None:
-    """The loop's terminal DELIVERY phase — the production caller.
+def _terminal_deliver(ws, trigger: str, *, require_full: bool = False) -> None:
+    """The decide face's terminal delivery call.
 
-    The terminal judgment is the only stop condition; this phase turns it
-    into the delivery its name promised: the verdict file, the completion
-    judgment and the task rollout rows are written here (deterministic
-    code, no LLM). A failure stays loud."""
-    try:
-        from rlvr import terminal_delivery
-        terminal_delivery.deliver(ws, trigger=trigger)
-    except Exception as exc:  # noqa: BLE001 — the terminal exit stays loud
-        print(f"[event_loop] decide: terminal delivery FAILED "
-              f"({type(exc).__name__}: {exc})", file=sys.stderr)
+    The delivery judgment and its loud failure line live in the one
+    shared ``event_loop.terminal_deliver`` phase (the loop-side exit
+    face); this wrapper keeps the decide face's call site named."""
+    event_loop.terminal_deliver(ws, trigger, require_full=require_full)
 
 
 def decide_once(ws: Path | str, *, seed: int | None = None) -> int:
@@ -379,7 +373,8 @@ def decide_once(ws: Path | str, *, seed: int | None = None) -> int:
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
     if event_loop.terminal("wait", state):
         reason = "terminal" if not state.refs_empty() else "refs-empty"
-        _terminal_deliver(ws, f"decide:{reason}")
+        _terminal_deliver(ws, f"decide:{reason}",
+                          require_full=(reason == "refs-empty"))
         print(f"[event_loop] decide: loop exit ({reason}) — no action "
               "of this loop's space applies")
         return DECIDE_RC_TERMINAL

@@ -10,7 +10,17 @@ Three candidate seams were evaluated against the live failure:
    returned rc 20. The delivery runs there and in the listen loop's
    `_decision_step` terminal branch (one shared `event_loop.terminal_deliver`).
    It is the only place where "the loop is terminal" is decided, it is
-   deterministic, and it has the workspace path without a subagent.
+   deterministic, and it has the workspace path without a subagent. EVERY
+   loop exit calls that one shared face: the terminal branch, the decide
+   face's refs-empty returns after a chain/action step, and the listener's
+   pre-loop and poll-beat refs-empty exits. The delivery judgment gates it
+   (`terminal_delivery.delivery_due`): an initialized mission whose register
+   is fully terminal but has no completed delivery owes the FULL delivery —
+   the refs-empty shape the Stop interlock cannot catch (`owed=False`); an
+   already-delivered mission is skipped (idempotent); a register with open
+   claims is delivered PARTIALLY only at a terminal-by-judgment exit
+   (converged / exhausted / budget), never at a refs-empty exit whose refs
+   read already said no non-terminal claim remains.
 2. **Stop hook (CHOSEN, safety net / partial mode).** The Stop shim is the
    only completion interlock and fires exactly when a session tries to end.
    It owns the stalled/undelivered case: queued claims with no terminal
@@ -51,8 +61,11 @@ Three candidate seams were evaluated against the live failure:
 - At Stop: if queued claims exist and the hook is active OR the activation
   is expired → partial delivery, `warn` (stderr) + block JSON, exit
   `UNDELIVERED = 8`. No renewal, no state write (#613).
-- Explicit pause (`paused_hooks`) and a delivered mission with an expired
-  activation keep the old pass-through.
+- Explicit pause (`paused_hooks` / `user_override: off`) and a delivered
+  mission with an expired activation keep the old pass-through. An explicit
+  pause outranks the expiry window: the operator's opt-out passes even when
+  the activation has since expired, while expiry keeps its own one-shot
+  warning face (#613).
 - Second-stop adjudication, oracle checks, notes/summary gates and the
   production terminal settlement keep their existing precedence and faces.
 
