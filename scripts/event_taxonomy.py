@@ -360,6 +360,7 @@ EMIT_ACTIONS = [
     "t2_queue_built",     # issue 429 §1 T2 ladder rung: round-close priority queue over sides persisted (verification_ladder)
     "taint_candidates",   # #692 WP5 hypothesis_seeder dexdc-taint->competitor extension
     "task_terminal_settlement",
+    "terminal_delivery",  # the terminal delivery phase's per-claim row; production emitter: rlvr/terminal_delivery
     "tick_gate_refused",  # P6 guards tick-arming gate: a LOOP-arm launch on an unarmed workspace refused (structured refusal row + stderr, no session)
     "tick_summary",  # one audit row per loop tick joining decision/targets/launched/landed/skipped/promotions (scripts/tick_summary, the derived-JOIN row)
     "timeline_render_skipped",  # issue 293 progress_timeline render skip decisions (view write declined)

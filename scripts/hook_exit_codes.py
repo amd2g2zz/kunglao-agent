@@ -41,6 +41,9 @@ class ExitCode(IntEnum):
     NOTES_DUE = 5           # completion_gate shim: owed durable-result notes (#762 K1b)
     NOTES_FAKE = 6          # completion_gate shim: notes fail structural discrimination (#834)
     SUMMARY_FAKE = 7        # completion_gate shim: summary evaporates uncertainty (#826)
+    UNDELIVERED = 8         # completion_gate shim: queued claims remain at Stop
+                            # — a partial-delivery verdict is written,
+                            # the stop is refused loudly; TTL-independent.
 
 
 HOOK_EXIT_SEMANTICS = {
@@ -78,6 +81,7 @@ HOOK_EXIT_SEMANTICS = {
         ExitCode.NOTES_DUE: "owed durable-result notes remain (#628/#762 K1b) — write notes/<claim-id>.md to clear",
         ExitCode.NOTES_FAKE: "notes fail structural discrimination (#834) — copied fact bodies or dangling fact-ids",
         ExitCode.SUMMARY_FAKE: "summary evaporates uncertainty (#826) — no provisional section / unconveyed facts",
+        ExitCode.UNDELIVERED: "UNDELIVERED: queued claims remain at Stop — a partial-delivery verdict is written and the stop is refused loudly; expiry never silences delivery (no auto-renew)",
     },
     "workguard_gate": {
         ExitCode.OK: "turn exit allowed — actionable set empty (legal sleep) or pass-through face",
