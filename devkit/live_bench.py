@@ -106,9 +106,13 @@ ALLOWED_TOOLS = (
 )
 
 
-def _utc_now() -> str:
-    from datetime import datetime, timezone
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def _utc_z() -> str:
+    """The sanctioned UTC clock (harness_common.utc_now_z)."""
+    scripts = str(ROOT / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    from harness_common import utc_now_z
+    return utc_now_z()
 
 
 def _read_json(path: Path) -> dict:
@@ -208,7 +212,7 @@ def run_live(work_dir: Path, ws: Path, timeout_s: int,
     transcript = work_dir / "transcript.stream.jsonl"
     stderr_path = work_dir / "session.stderr.log"
     started = time.monotonic()
-    started_ts = _utc_now()
+    started_ts = _utc_z()
     env = dict(os.environ)
     env["CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"] = "0"
     with transcript.open("w", encoding="utf-8") as out, \
@@ -247,7 +251,7 @@ def run_live(work_dir: Path, ws: Path, timeout_s: int,
     return {"exit_code": proc.returncode, "timed_out": timed_out,
             "turn_cap_hit": state["turn_cap_hit"],
             "stream_turns": state["turns"], "wall_s": wall,
-            "started_ts": started_ts, "finished_ts": _utc_now(),
+            "started_ts": started_ts, "finished_ts": _utc_z(),
             "cli_line": argv, "cli_line_text": shlex.join(argv),
             "prompt": prompt,
             "transcript": str(transcript),
@@ -826,8 +830,8 @@ def build_report(*, work_dir: Path, ws: Path, init: dict, run: dict,
             "natural-language fallback is defined as NL_PROMPT; not run "
             "in this first cut" if prompt_mode == "slash" else
             "slash-command form bypassed for this run"),
-        "started_ts": run.get("started_ts") or _utc_now(),
-        "finished_ts": run.get("finished_ts") or _utc_now(),
+        "started_ts": run.get("started_ts") or _utc_z(),
+        "finished_ts": run.get("finished_ts") or _utc_z(),
         "caps": {"budget_usd": float(run.get("budget_usd") or 0),
                  "timeout_s": int(run.get("timeout_s") or 0),
                  "turn_cap": int(run.get("turn_cap") or 0)},
