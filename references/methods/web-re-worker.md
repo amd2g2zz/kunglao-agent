@@ -155,6 +155,7 @@ not rejected, but branch them anyway.
 | classic obfuscation traces (rotated string array / `0x` identifiers / flattened switch state machine / eval-Function packing / emoji skin) | `webcrack input.js -o <out>/` to restore the classic layer |
 | combination (obfuscation + bundling present together) | **webcrack first, wakaru second** — deobfuscation makes module structure visible again |
 | VM dispatcher (central switch loop / massive bytecode array / native API overrides) | boundary strategy: hook the interpreter entry/exit points, no full devirtualization |
+| page ships a decoded second stage (code-evaluation wrapper or script resource) | captured-VM execution route below: capture -> persist -> local node harness -> dynamic cookie -> behavioral replay |
 
 **Signed-parameter locating workflow (quickref five steps, each with its camoufox anchor)**:
 1. **Scope** — take the parameter name and carrying request as fixed by the dispatch prompt.
@@ -169,6 +170,49 @@ not rejected, but branch them anyway.
    records entry/exit parameters; at the VM layer use the boundary strategy instead of brute force.
 5. **Verify by replay** — recompute the parameter offline from identical inputs; `verify_signer_offline(request_id,
    signature)` is the independent recheck. Replay mismatch = hypothesis, not fact.
+
+## Captured-VM execution route (reproduction)
+
+When the page hands you a decoded second stage (the algorithm already
+shipped as a code string in a code-evaluation wrapper or a script
+resource), the fastest route is to RUN that stage locally — not to
+reconstruct it statically. This is a first-class route, not a shortcut;
+static reconstruction is optional depth, never the required route.
+
+1. **Capture** — inject the eval/Function proxy before navigation
+   (`inject_hook_preset` / `evaluateOnNewDocument`), or attach
+   `Debugger.scriptParsed` -> `Debugger.getScriptSource` over CDP when the
+   stage arrives as a script resource. Record WHICH channel fired and the
+   exact session inputs that produced the value: timestamp, seed cookie,
+   UA/fingerprint fields.
+2. **Persist** — write the decoded stage under
+   `evidence/runtime-scripts/<session>-stage.js` plus a sidecar inputs JSON;
+   sha256 both and register the directory in the DONE-line `artifacts:`
+   declaration (the same rule as unpack_out dirs).
+3. **Execute** — copy `templates/web/vm_runner.js.tmpl` into the workspace
+   and run it under the pinned local Node harness with the sidecar inputs.
+   The stage executes in a node:vm sandbox with explicit stubs only,
+   emitting the dynamic cookie/value as one JSON line on stdout.
+4. **Replay** — send the carrying request with the generated value and
+   grade with a behavioral oracle: the status flip (e.g. 412 -> 200) or the
+   server's accept on a paired fresh input. When the question is declared
+   `reproduction: true`, record the controlled pairs as
+   `evidence/replay-*.json` (schema: `scripts/replay_equivalence.py`).
+5. **Anti-hook / self-check** — disable instrumentation after capture
+   (`remove_hooks` / `reset_browser_state`) before the replay so the target
+   never sees the hook. If the stage detects the sandbox, compare the
+   runner output against a live-session value on the same inputs and fix
+   the stub set first: a mismatch under fixed inputs is a hypothesis, not a
+   failed route.
+
+**Acceptance currency** — the accepted reproduction deliverable is the
+runnable generator plus a behavioral replay result; static reconstruction
+is optional depth. The rule lives in
+`references/contracts/machine-check-contract.md` (Reproduction currency).
+Phrase q2-type questions against a paired input->value sample or the
+behavioral oracle, never "byte-exact vs rotating online values" —
+per-session rotation is documented target behavior, not a reproduction
+divergence.
 
 **Headless-first policy**: start from the headless form of `launch_browser()`. Escalation ladder over anti-headless fingerprint signals, in order:
 webdriver trait probing → headless UA / window-size fingerprint challenge →

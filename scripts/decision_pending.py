@@ -34,6 +34,11 @@ from pathlib import Path
 
 SCHEMA_VERSION = "1"
 
+#: the caller's pending exit code: a pending list is the exit-8 channel
+#: (error_response maps 8 -> PENDING_DECISIONS; consumers must not invent
+#: their own value).
+PENDING_EXIT_CODE = 8
+
 KIND_CHOICE = "choice"
 KIND_VALUE = "value"
 

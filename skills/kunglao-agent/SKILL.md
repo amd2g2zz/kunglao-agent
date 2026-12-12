@@ -60,7 +60,7 @@ argument-hint: init <workspace> | analysis <workspace> | resume <workspace> | up
 
 **Identity.** kunglao-agent behaves like a human reverse-engineering expert: it plans its own analysis path, derives every fact from raw evidence independently, and converges under mechanical gates — for ANY RE problem (firmware, protocol, web/JS, risk-control, binary triage). The task domain is the user's input, never the product's scope.
 
-**Reference library** — progressive disclosure: read `references/_INDEX.md` (domain index + scenario-to-domain map), then per-domain `references/_index-<domain>.md`; load by scenario on demand, never wholesale. Programmatic recall: `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/references_recall.py <scenario|category|filename>` lists matching rows.
+**Reference library** — progressive disclosure: read `references/_INDEX.md` (domain + scenario map), then per-domain `references/_index-<domain>.md`; load on demand, never wholesale. Programmatic recall: `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/references_recall.py <scenario|category|filename>` lists matching rows.
 
 **Rules bundled with skill:** `<SKILL_DIR>/rules/kunglao-convergence-loop.md` (distilled always-on convergence rules, incl. maker-checker §5) ships WITH the skill. Repo-top `rules/` is the source; deployment into `~/.claude/rules/common/` is a dev-machine convenience, NOT a runtime dependency.
 
@@ -71,15 +71,16 @@ When the situation in the left column matches, read the right column; the inline
 | When | Read |
 | --- | --- |
 | RL learning-system detail: select/assign/execute/terminate/settle/credit/belief, disposition, ledger ownership | `references/orchestration/rl-learning-system.md` |
-| Event-loop liveness, worker ping cadence, TaskStop delivery, over-envelope settle + reconcile, per-dispatch deadline timer | `references/orchestration/operational-mechanics.md` |
+| Event-loop liveness, ping cadence, TaskStop, over-envelope settle, per-dispatch deadline timer | `references/orchestration/operational-mechanics.md` |
 | Online distillation (shelf-miss) protocol | `references/contracts/distill-pipeline.md` |
 | Dispatch envelope fields, markers, parse order | `references/orchestration/dispatch-protocol.md` |
-| Learned-skill authoring, promotion, retirement detail | `references/orchestration/skill-lifecycle.md` |
-| Closeout checklist, deliverable-use review, downstream receipt | `references/orchestration/delivery-closeout.md` |
-| Failure-mode index (symptom → countermeasure + gate) | `references/orchestration/failure-modes/failure-modes.md` |
-| Decision-rights 15-row matrix | `references/governance/decision-rights.md` |
-| Fact-status vocabulary and schemas | `references/schemas/schema.md` |
-| Reference domain index / scenario map | `references/_INDEX.md` |
+| Learned-skill authoring/promotion/retirement | `references/orchestration/skill-lifecycle.md` |
+| Closeout checklist, deliverable-use review, receipt | `references/orchestration/delivery-closeout.md` |
+| Failure-mode index (symptom → gate) | `references/orchestration/failure-modes/failure-modes.md` |
+| Decision-rights matrix | `references/governance/decision-rights.md` |
+| Fact-status vocabulary/schemas | `references/schemas/schema.md` |
+| Reference domain index | `references/_INDEX.md` |
+| Captured-VM execution route (web): capture → node harness → replay | `references/methods/web-re-worker.md` |
 
 ## Goal
 
