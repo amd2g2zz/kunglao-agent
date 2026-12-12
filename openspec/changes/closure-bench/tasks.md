@@ -60,3 +60,18 @@
 - [x] 7.2 Quality gates 1 3 4 8 9 11 ALL-PASS (bench excluded from tiers).
 - [x] 7.3 Ruff on the new module and fixtures; openspec strict valid.
 - [x] 7.4 Deploy manifest unaffected (tests/fixtures are not deployed).
+
+## 8. Live-bench v3 (the acceptance instrument)
+
+- [x] 8.1 `devkit/live_bench.py`: temp workspace via the real
+  `kunglao-init` (hooks wired), plugin-dir loaded `claude -p`
+  stream-json session with a restricted allowlist, no bypassed
+  permissions, hard timeout + assistant-turn cap + budget cap; parses
+  the stream and the workspace ledger; evaluates the fixture oracle;
+  writes `live-bench/1` JSON + summary with the exact CLI line.
+- [x] 8.2 One informational live run recorded (outcome, cost estimate,
+  hooks/smoke evidence, telemetry, transcript); the failure and its cap
+  are reported honestly.
+- [ ] 8.3 Follow-up (needs owner budget): a longer sample (N>=3) with a
+  per-run cap, pass rate, cost mean/CI; wire the driver into the
+  release-train checklist.
