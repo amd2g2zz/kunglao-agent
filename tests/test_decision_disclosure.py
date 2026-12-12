@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -193,7 +194,11 @@ def test_handoff_path_override_is_honoured(tmp_path: Path) -> None:
 
 def test_working_segments_are_not_checked_yet(tmp_path: Path) -> None:
     chain_dir = tmp_path / "chain"
-    record = _record(POST_TS)
+    # a working row is not disclosure-checked; the timestamp must sit
+    # inside the working-row staleness window (12h) — a fixed calendar
+    # date would turn this test red once the clock passes the threshold
+    now_ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    record = _record(now_ts)
     record["segments"][0]["status"] = "working"
     record["segments"][0]["owner"] = "s1-agent"
     _write(chain_dir / "chain.json", json.dumps(record, indent=2))

@@ -95,7 +95,7 @@ files:
   - src: hooks/worker_budget_core.py
     dest: .claude/hooks/worker_budget_core.py
     kind: hook
-    sha256: de835873624fef676ddfccfae9572ade7d6a9aba6966c660b4b37114853e9451
+    sha256: 5633a11338ec048d1eaec39af0b28591688f1104900d3af2109d4f6c5f49c0ee
   - src: hooks/worker_budget_gates.py
     dest: .claude/hooks/worker_budget_gates.py
     kind: hook
