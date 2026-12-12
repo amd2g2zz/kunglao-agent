@@ -35,7 +35,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
 import re
@@ -551,14 +550,12 @@ def _read_jsonl_cache(telemetry: dict) -> list[dict]:
 
 def _fixture_checker():
     """Load the fixture checker in the driver (trusted) process."""
-    spec = importlib.util.spec_from_file_location(
-        "live_bench_fixture_checker", FIXTURE / "checker.py")
-    if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load fixture checker "
-                          f"{FIXTURE / 'checker.py'}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    scripts = str(ROOT / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    from _hooks_path import load_module_by_path
+    return load_module_by_path("live_bench_fixture_checker",
+                               FIXTURE / "checker.py")
 
 
 def evaluate_oracle(ws: Path, timeout_s: int = 90) -> dict:
@@ -592,13 +589,10 @@ def evaluate_oracle(ws: Path, timeout_s: int = 90) -> dict:
                    solved=False)
         return out
     extractor = (
-        "import importlib.util, json, sys\n"
-        "spec = importlib.util.spec_from_file_location("
-        "'live_bench_generator', sys.argv[1])\n"
-        "if spec is None or spec.loader is None:\n"
-        "    raise ImportError('generator unloadable')\n"
-        "mod = importlib.util.module_from_spec(spec)\n"
-        "spec.loader.exec_module(mod)\n"
+        "import json, sys\n"
+        "sys.path.insert(0, " + repr(str(ROOT / "hooks")) + ")\n"
+        "from _path_hygiene import load_module_by_path\n"
+        "mod = load_module_by_path('live_bench_generator', sys.argv[1])\n"
         "challenges = json.loads(sys.argv[2])\n"
         "print(json.dumps([str(mod.generate(str(c))) "
         "for c in challenges]))\n")
