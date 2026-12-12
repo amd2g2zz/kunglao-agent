@@ -63,6 +63,12 @@ TURN_CAP_COUNTING = (
 
 #: The task context appended to either prompt form.
 TASK_CONTEXT = """\
+FIRST, before any workspace action: invoke the kunglao-agent skill with
+the Skill tool and follow its loop end-to-end. Do not improvise the
+workflow from workspace files — the skill body is the contract. (A run
+whose transcript shows no skill-body load is recording planner behavior,
+not the skill's loop, and is marked invalid.)
+
 This is an initialized kunglao-agent workspace (task_spec.yaml is the
 engagement; the captured artifact is checker.py). Solve the task through
 the real skill loop (intake / decide / dispatch workers / settle credit):
@@ -72,6 +78,18 @@ outputs checker.py accepts for every challenge in checker.CHALLENGES.
 Work only inside the workspace, use no network, keep the session bounded,
 and finish through the skill's verdict/completion path
 (evidence/verdict.json)."""
+
+#: Distinctive SKILL.md phrases used to prove the skill BODY entered the
+#: session (availability in the init skill list is not usage). A run with
+#: zero markers measured an agent improvising from workspace files, not
+#: the skill's loop — it is reported as invalid, never as a pass.
+#: Only phrases that occur in NO other deployable surface (references/,
+#: agents/) qualify — a marker copied into a reference file the session
+#: may read would false-positive the check.
+SKILL_LOAD_MARKERS = (
+    "Settler drain first",
+    "Never call an analysis tool directly",
+)
 
 #: The slash-command form (the skill's intended entry, expanded by -p).
 SLASH_PROMPT = "/kunglao-agent:analysis {ws}\n\n" + TASK_CONTEXT
@@ -86,12 +104,15 @@ def build_prompt(ws: Path, mode: str = "slash") -> str:
         return NL_PROMPT.format(ws=str(ws))
     return SLASH_PROMPT.format(ws=str(ws))
 
-#: The restricted tool set: read/write inside the working tree, run
-#: local analysis commands, dispatch the skill's subagents; no network
-#: tools, no MCP, no unrestricted shell.
+#: The tool set: read/write inside the working tree, dispatch the skill's
+#: subagents, and shell access (compound commands ARE the agent's natural
+#: form; per-command allowlists produced artificial permission denials that
+#: distorted the measured behavior — recorded instrument decision). The
+#: real boundaries are: temp workspace, no network tools (WebSearch /
+#: WebFetch disallowed), empty MCP config, no --dangerously-skip.
 ALLOWED_TOOLS = (
     "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "LS", "Task",
-    "Agent", "Skill", "TodoWrite",
+    "Agent", "Skill", "TodoWrite", "Bash",
     "Bash(uv run *)", "Bash(python *)", "Bash(python3 *)",
     "Bash(ls *)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)",
     "Bash(grep *)", "Bash(rg *)", "Bash(find *)", "Bash(sed *)",
@@ -197,6 +218,10 @@ def build_argv(work_dir: Path, budget_usd: float,
             "--plugin-dir", str(ROOT),
             "--output-format", "stream-json", "--verbose",
             "--permission-mode", "default",
+            # project settings only: the workspace's kunglao hooks load,
+            # the host's user-level hooks (GateGuard etc.) do not — they
+            # fired inside earlier runs and distorted the measurement
+            "--setting-sources", "project",
             "--strict-mcp-config", "--mcp-config", str(empty_mcp),
             "--max-budget-usd", str(budget_usd),
             "--disallowedTools", "WebSearch", "WebFetch",
@@ -331,10 +356,17 @@ def parse_stream(path: Path) -> dict:
                 if entry is not None:
                     tools.append(entry)
     usage = result.get("usage") or {}
+    try:
+        body = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        body = ""
+    markers_found = [m for m in SKILL_LOAD_MARKERS if m in body]
     return {
         "assistant_events": assistant_events,
         "init": init,
         "hook_events": hook_events,
+        "skill_load": {"markers_found": markers_found,
+                       "loaded": bool(markers_found)},
         "num_turns": result.get("num_turns"),
         "subtype": result.get("subtype"),
         "is_error": result.get("is_error"),
@@ -811,6 +843,7 @@ def build_report(*, work_dir: Path, ws: Path, init: dict, run: dict,
                  prompt_mode: str) -> dict:
     solved = bool(oracle.get("solved"))
     verdict_ok = bool(telemetry["verdict"]["written"])
+    skill_loaded = bool((stream.get("skill_load") or {}).get("loaded"))
     usage = stream.get("usage") or {}
     return {
         "schema": SCHEMA,
@@ -843,6 +876,7 @@ def build_report(*, work_dir: Path, ws: Path, init: dict, run: dict,
                    ("num_turns", "subtype", "is_error", "cost_usd",
                     "duration_ms", "session_id", "permission_denials")},
         "session": stream.get("init") or {},
+        "skill_load": stream.get("skill_load") or {},
         "usage": usage,
         "assistant_usage_sum": stream.get("assistant_usage_sum") or {},
         "tool_calls": stream.get("tool_calls") or [],
@@ -856,7 +890,10 @@ def build_report(*, work_dir: Path, ws: Path, init: dict, run: dict,
         "outcome": {
             "solved": solved,
             "verdict_delivered": verdict_ok,
-            "run_pass": solved and verdict_ok,
+            "skill_loaded": skill_loaded,
+            "run_pass": solved and verdict_ok and skill_loaded,
+            "run_valid": skill_loaded,
+            "invalid_reason": None if skill_loaded else "skill-not-loaded",
         },
     }
 
@@ -877,7 +914,10 @@ def write_report(report: dict, work_dir: Path) -> tuple[Path, Path]:
         f"live-bench/1 task={report['task']}",
         f"  outcome: solved={outcome['solved']} "
         f"verdict_delivered={outcome['verdict_delivered']} "
-        f"run_pass={outcome['run_pass']}",
+        f"skill_loaded={outcome.get('skill_loaded')} "
+        f"run_pass={outcome['run_pass']}"
+        + (f" (INVALID: {outcome.get('invalid_reason')})"
+           if not outcome.get("run_valid", True) else ""),
         f"  run: exit={run.get('exit_code')} "
         f"timed_out={run.get('timed_out')} "
         f"turn_cap_hit={run.get('turn_cap_hit')} "

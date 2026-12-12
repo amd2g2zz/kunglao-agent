@@ -449,7 +449,7 @@ def detect_self_cap(description: str) -> tuple[bool, list[str]]:
     The caller (pre_check) decides whether to reject or just log.
     """
     # allowlist: explicit negation phrases
-    negation = re.compile(r'\b(?:no\s+self[- ]?cap|no\s+time\s+cap|no\s+budget|without\s+(?:a\s+)?time\s+cap|drop\s+time\s+cap|until\s+(?:it[''’]?s\s+)?(?:closed|done)|don[''’]?t\s+stop\s+for)\b', re.IGNORECASE)
+    negation = re.compile(r"\b(?:no\s+self[- ]?cap|no\s+time\s+cap|no\s+budget|without\s+(?:a\s+)?time\s+cap|drop\s+time\s+cap|until\s+(?:it[''’]?s\s+)?(?:closed|done)|don[''’]?t\s+stop\s+for)\b", re.IGNORECASE)
     if negation.search(description):
         # negation present — only flag if absolute duration numeric appears AFTER negation context
         # For simplicity in v1.8.1: a negation phrase anywhere in description suppresses all caps.

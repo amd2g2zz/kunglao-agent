@@ -164,3 +164,70 @@ def test_cost_estimate_is_emitted_when_no_result_event(driver):
                                         "assistant_usage_sum": {}}, smoke)
     assert settled["run_cost_usd"] == 1.5
     assert settled["total_usd"] == 1.75
+
+
+def test_cli_line_isolates_host_settings_and_allows_shell(driver,
+                                                          tmp_path: Path):
+    """Instrument fidelity: the host's user-level hooks must not fire in
+    the bench session (project settings only), the shell is the agent's
+    natural tool (per-command allowlists produced artificial denials), and
+    the dangerous bypass flags stay absent."""
+    argv = driver.build_argv(tmp_path, 1.0, "prompt")
+    assert "--setting-sources" in argv
+    assert argv[argv.index("--setting-sources") + 1] == "project"
+    assert "Bash" in driver.ALLOWED_TOOLS
+    assert "--bare" not in argv
+    assert not any("dangerously-skip-permissions" in str(a) for a in argv)
+
+
+def test_run_pass_requires_the_skill_body_loaded(driver, tmp_path: Path):
+    """A run whose transcript never showed the skill body measured an
+    agent improvising from workspace files: it must be INVALID, never a
+    pass — even when the oracle solved and a verdict was written."""
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    with_marker = tmp_path / "with.jsonl"
+    with_marker.write_text(
+        '{"type":"user","message":"Settler drain first"}\n',
+        encoding="utf-8")
+    without = tmp_path / "without.jsonl"
+    without.write_text('{"type":"user","message":"hello"}\n',
+                       encoding="utf-8")
+
+    def _report(stream_path: Path) -> dict:
+        stream = driver.parse_stream(stream_path)
+        return driver.build_report(
+            work_dir=tmp_path, ws=ws, init={}, run={}, stream=stream,
+            telemetry={"verdict": {"written": True},
+                       "terminal_delivery": {}},
+            learning={}, oracle={"solved": True}, smoke={}, hooks={},
+            checker={}, prompt_mode="slash")
+
+    loaded = _report(with_marker)
+    assert loaded["outcome"]["skill_loaded"] is True
+    assert loaded["outcome"]["run_valid"] is True
+    assert loaded["outcome"]["run_pass"] is True
+
+    invalid = _report(without)
+    assert invalid["outcome"]["skill_loaded"] is False
+    assert invalid["outcome"]["run_valid"] is False
+    assert invalid["outcome"]["invalid_reason"] == "skill-not-loaded"
+    assert invalid["outcome"]["run_pass"] is False
+
+
+def test_skill_load_markers_are_skill_only(driver):
+    """A marker must not also live in a surface the session can read
+    without the skill body (references/ and agents/ are deployed into the
+    workspace by init) — otherwise a tool result would false-positive the
+    load check."""
+    hits = []
+    for base in (ROOT / "references", ROOT / "agents"):
+        for path in sorted(base.rglob("*")) if base.is_dir() else []:
+            if not path.is_file() or path.suffix not in (
+                    ".md", ".py", ".yaml", ".yml", ".txt"):
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for marker in driver.SKILL_LOAD_MARKERS:
+                if marker in text:
+                    hits.append((str(path.relative_to(ROOT)), marker))
+    assert not hits, hits
