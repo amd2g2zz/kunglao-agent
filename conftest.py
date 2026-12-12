@@ -32,7 +32,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # resolve the repo dir from this file's own location instead.
 REPO_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO_DIR / "tests"))
-from _tiers import DOCS_MODULES, FAST_MODULES, SLOW_MODULES  # noqa: E402
+from _tiers import (BENCH_MODULES, DOCS_MODULES, FAST_MODULES,
+                    SLOW_MODULES)  # noqa: E402
 
 
 # ---------- #369: load-sensitive serialization (cross-process file lock) ----------
@@ -102,6 +103,22 @@ def load_sensitive_lock(path=None, timeout: float = LOAD_SENSITIVE_ACQUIRE_TIMEO
         os.close(fd)
 
 
+def _mark_bench(item, name):
+    """Mark/optionally skip one closure-bench item.
+
+    The experiment runs only in the dedicated release-check job; the
+    default fast/integration/docs legs keep their current gate surface
+    (the module is skipped there, never silently dropped from
+    collection)."""
+    if name not in BENCH_MODULES:
+        return
+    item.add_marker(pytest.mark.bench)
+    if not os.environ.get("KUNGLAO_CLOSURE_BENCH"):
+        item.add_marker(pytest.mark.skip(
+            reason="closure-bench runs only in the dedicated release-check "
+                   "job (KUNGLAO_CLOSURE_BENCH=1)"))
+
+
 def pytest_collection_modifyitems(config, items):
     """Apply the load_sensitive marker via the module registry (single source
     of truth here — no per-file edits needed in the sensitive test modules).
@@ -134,6 +151,7 @@ def pytest_collection_modifyitems(config, items):
             tier = "integration"
         if name in DOCS_MODULES:
             item.add_marker(pytest.mark.docs)
+        _mark_bench(item, name)
         if name in LOAD_SENSITIVE_MODULES:
             item.add_marker(pytest.mark.load_sensitive)
         if (name in LOAD_SENSITIVE_MODULES

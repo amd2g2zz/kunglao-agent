@@ -164,7 +164,7 @@ The decide face is the turn contract (`event_loop.py <WORKSPACE> decide --sessio
 | 12 | sampled policy arm `env_repair` | repair the environment layer |
 | 13 | sampled policy arm `wait` | keep monitoring; do not dispatch |
 | 14 | bare `run_chain` sample with no plan behind it | re-decide (nothing to execute) |
-| 20 | the loop is terminal | stop; converge/deliver |
+| 20 | the loop is terminal | stop; the decide face has delivered `evidence/verdict.json` + `runs/terminal-delivery.json`, and a Stop with queued claims is refused loudly |
 | 2 | refusal (not an initialized workspace) | fix entry (init/upgrade), never dispatch |
 
 - **THINK seat**: during a waiting period, `think_seat.py <WORKSPACE>` writes `runs/.think-<ts>.md` — filling its three sections IS that turn's action (EMPTY forbidden); its `suggested_searches` MUST execute as the NEXT action when present (not searching is a deterministic loss).

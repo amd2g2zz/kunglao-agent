@@ -96,7 +96,14 @@ def test_dispatch_override_row_is_self_consistent(tmp_path):
         "sampled_propensity": 0.402,
         "prior_source": "history", "round_lead": "obfuscation-peeling"})
     assert row["method_family"] == DISPATCHED
-    assert row["arm_key"] == ARM
+    # the key records the EFFECTIVE arm: the executed recipe arm and the
+    # dispatch receipt's tier, not the envelope defaults.
+    parts = row["arm_key"].split("|")
+    assert parts[0] == DISPATCHED
+    assert parts[1] == row["recipe_id"]
+    assert row["recipe_source"] == "sampled"
+    assert parts[2] == "red_team"
+    assert parts[3] == str(row["tier"])
     assert row["sampled_family"] == DRAW
     assert row["propensity"] is None, (
         "the bare propensity must never pair a draw with a foreign arm")

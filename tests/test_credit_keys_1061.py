@@ -31,9 +31,16 @@ from rlvr import triples as tp  # noqa: E402
 
 TS = "2026-01-01T00:00:00Z"
 FAM = "red-team-verification"
-ARM_CTX = {"context_recipe": "facts_snapshot",
-           "verification_mode": "none", "tier": 0}
-KEY = f"{FAM}|facts_snapshot|none|0"
+#: a synthetic store-row key for the faces that never build a dispatch row.
+STORE_KEY = f"{FAM}|facts_snapshot|none|1"
+
+
+def _arm_ctx(row: dict) -> dict:
+    """The learner read's arm context: the dispatch row's own effective
+    dims (recipe/verif/tier), never an envelope default."""
+    parts = str(row["arm_key"]).split("|")
+    return {"context_recipe": parts[1], "verification_mode": parts[2],
+            "tier": int(parts[3])}
 
 
 # --------------------------------------------------------------- fixtures
@@ -44,14 +51,16 @@ def _ws(tmp_path: Path) -> Path:
     return ws
 
 
-def _dispatch_row(ws: Path, dispatch_id: str, claim: str = "C-1") -> None:
+def _dispatch_row(ws: Path, dispatch_id: str, claim: str = "C-1") -> dict:
     """The ALLOW-tail row: a pending dispatch observation keyed at the
     task-open signature with the envelope dims and the gate's own
-    sampler receipt (the real ALLOW-tail shape)."""
+    sampler receipt (the real ALLOW-tail shape). Returns the row."""
     out = q_cells.record_dispatch_observation(
         ws, "prompt", envelope_meta={"version": 2, "method_family": FAM,
                                      "claim": claim,
-                                     **ARM_CTX},
+                                     "context_recipe": "facts_snapshot",
+                                     "verification_mode": "none",
+                                     "tier": 0},
         claim=claim, dispatch_id=dispatch_id,
         sampler_view={"sampled_family": FAM, "propensity": 1.0,
                       "prior_source": "history",
@@ -59,6 +68,7 @@ def _dispatch_row(ws: Path, dispatch_id: str, claim: str = "C-1") -> None:
                       "candidate_sources": {FAM: ["history"]},
                       "probability_source": "selection_law_exact"})
     assert out.get("appended") is True, out
+    return q_cells.JSONLQStore(ws).observations()[-1]
 
 
 def _bank_one(ws: Path, dispatch_id: str, credit: float) -> None:
@@ -120,7 +130,7 @@ def test_dispatch_row_key_joins_the_dispatch_face(tmp_path):
     """The factory join resolves the pending dispatch row's cell key by
     dispatch id and by claim id alike."""
     ws = _ws(tmp_path)
-    _dispatch_row(ws, "d0d0d0d0d0d0")
+    row = _dispatch_row(ws, "d0d0d0d0d0d0")
 
     # Act
     by_did = ck.dispatch_row_key(ws, "d0d0d0d0d0d0")
@@ -128,7 +138,7 @@ def test_dispatch_row_key_joins_the_dispatch_face(tmp_path):
 
     # Assert
     assert by_did is not None and by_claim is not None
-    assert by_did.arm_key == KEY
+    assert by_did.arm_key == row["arm_key"]
     assert by_did.method_family == FAM
     assert by_did.signature_hash == by_claim.signature_hash
     assert by_did.signature_hash == q_cells.task_open_signature(ws)
@@ -140,13 +150,13 @@ def test_dispatch_row_key_falls_back_to_the_banked_row(tmp_path):
     ws = _ws(tmp_path)
     q_cells.append_observation(
         ws, "f00d00000000", FAM, 1.0, source="settlement",
-        claim="C-1", dispatch_id="d0d0d0d0d0d0", arm_key_col=KEY)
+        claim="C-1", dispatch_id="d0d0d0d0d0d0", arm_key_col=STORE_KEY)
 
     # Act
     key = ck.dispatch_row_key(ws, "C-1")
 
     # Assert
-    assert key is not None and key.arm_key == KEY
+    assert key is not None and key.arm_key == STORE_KEY
     assert key.method_family == FAM
 
 
@@ -170,7 +180,7 @@ def test_settlement_row_signals_carry_dispatch_arm_key(tmp_path):
     the ledger row: an arm_key signal + a method_choices signal, and the
     settlement doc names the witness explicitly."""
     ws = _ws(tmp_path)
-    _dispatch_row(ws, "d0d0d0d0d0d0")
+    dispatch = _dispatch_row(ws, "d0d0d0d0d0d0")
     _seed_round(ws, "d0d0d0d0d0d0")
     row = _round_row(ws)
 
@@ -178,9 +188,9 @@ def test_settlement_row_signals_carry_dispatch_arm_key(tmp_path):
     sig_arm = [s for s in row.get("signals") or []
                if str(s.get("type")) == "arm_key"]
     assert sig_arm, "no arm_key signal on the settlement row"
-    assert str(sig_arm[-1].get("value")) == KEY
+    assert str(sig_arm[-1].get("value")) == dispatch["arm_key"]
     witness = (row.get("settlement") or {}).get("arm_key")
-    assert witness == KEY
+    assert witness == dispatch["arm_key"]
     assert (row.get("settlement") or {}).get("arm_key_none_reason") \
         in (None, "no-dispatch-row")
 
@@ -205,7 +215,7 @@ def test_triples_a_columns_non_empty_on_real_shape(tmp_path):
     a_arm (the dispatch row's key) and a_choices (the sampler's choice
     set) — never the empty columns."""
     ws = _ws(tmp_path)
-    _dispatch_row(ws, "d0d0d0d0d0d0")
+    dispatch = _dispatch_row(ws, "d0d0d0d0d0d0")
     _seed_round(ws, "d0d0d0d0d0d0")
 
     # Act
@@ -214,7 +224,7 @@ def test_triples_a_columns_non_empty_on_real_shape(tmp_path):
     # Assert
     round_rows = [r for r in rows if r["grain"] == "round"]
     assert round_rows, "no round triples extracted"
-    assert all(r["a_arm"] == KEY for r in round_rows)
+    assert all(r["a_arm"] == dispatch["arm_key"] for r in round_rows)
     assert all(r["a_choices"] for r in round_rows)
 
 
@@ -228,7 +238,7 @@ def test_learner_read_addresses_the_banked_cell(tmp_path):
     ws = _ws(tmp_path)
     anchor = key_freeze.task_signature(ws)
     assert anchor is not None
-    _dispatch_row(ws, "d0d0d0d0d0d0")
+    dispatch = _dispatch_row(ws, "d0d0d0d0d0d0")
     _bank_one(ws, "d0d0d0d0d0d0", 1.0)
     _bank_one(ws, "d0d0d0d0d0d0", 0.0)
     # drift the live state past the anchor
@@ -237,14 +247,14 @@ def test_learner_read_addresses_the_banked_cell(tmp_path):
     # Act: the production learner draw at the frozen task anchor
     prior = {FAM: 1.0}
     rng, _ = q_cells.q_cells_seed_state(ws)
-    receipt = ck.learner_draw(ws, prior, arm_context=ARM_CTX)
+    receipt = ck.learner_draw(ws, prior, arm_context=_arm_ctx(dispatch))
 
     # Assert: receipt cell == extracted cell at the frozen anchor
     fold_view = q_cells.fold(q_cells.JSONLQStore(ws))
     alpha, beta = q_cells.cell_posterior(
-        fold_view, anchor, FAM, arm_key=KEY)
+        fold_view, anchor, FAM, arm_key=dispatch["arm_key"])
     cand = receipt["candidates"][FAM]
-    assert cand["arm_key"] == KEY
+    assert cand["arm_key"] == dispatch["arm_key"]
     assert cand["alpha"] == alpha and cand["beta"] == beta
 
 
@@ -254,14 +264,15 @@ def test_reconcile_declaration_draws_at_the_frozen_anchor(tmp_path):
     drift."""
     ws = _ws(tmp_path)
     anchor = key_freeze.task_signature(ws)
-    _dispatch_row(ws, "d0d0d0d0d0d0")
+    dispatch = _dispatch_row(ws, "d0d0d0d0d0d0")
     _bank_one(ws, "d0d0d0d0d0d0", 1.0)
     _bank_one(ws, "d0d0d0d0d0d0", 0.0)
     (ws / "runs" / "drift.bin").write_bytes(b"drift")
 
     # Act
     from rlvr.strategy_store import reconcile_declaration
-    view = reconcile_declaration(ws, None, arm_context=ARM_CTX)
+    view = reconcile_declaration(ws, None,
+                                 arm_context=_arm_ctx(dispatch))
 
     # Assert
     receipt_cands = view["candidates"]
@@ -269,7 +280,7 @@ def test_reconcile_declaration_draws_at_the_frozen_anchor(tmp_path):
     cand = receipt_cands[FAM]
     fold_view = q_cells.fold(q_cells.JSONLQStore(ws))
     alpha, beta = q_cells.cell_posterior(fold_view, anchor, FAM,
-                                         arm_key=KEY)
+                                         arm_key=dispatch["arm_key"])
     assert cand["alpha"] == alpha and cand["beta"] == beta
 
 
@@ -279,13 +290,14 @@ def test_propensity_lands_on_the_read_key(tmp_path):
     whose receipt candidate carries the read's arm_key, never a foreign
     arm."""
     ws = _ws(tmp_path)
-    _dispatch_row(ws, "d0d0d0d0d0d0")
+    dispatch = _dispatch_row(ws, "d0d0d0d0d0d0")
     from rlvr.strategy_store import reconcile_declaration
-    view = reconcile_declaration(ws, FAM, arm_context=ARM_CTX)
+    view = reconcile_declaration(ws, FAM,
+                                 arm_context=_arm_ctx(dispatch))
 
     # Assert
     cand = view["candidates"][FAM]
-    assert cand["arm_key"] == KEY
+    assert cand["arm_key"] == dispatch["arm_key"]
     assert view["sampled_family"] == FAM
     # the declared face keeps the honest-unknown propensity (the
     # attribution-consistency rule); the dispatched family's ACTUAL
@@ -339,7 +351,7 @@ def test_warm_source_fault_counts_admissible_rows(tmp_path, monkeypatch):
 
     # unadmissible-only store -> refuse (the defect shape)
     unsealed = {"schema": "posterior-store/1", "ts": TS,
-                "workspace_id": "other", "arm_key": KEY,
+                "workspace_id": "other", "arm_key": STORE_KEY,
                 "method_family": FAM, "feature_key": "none",
                 "status": "ROUND_CREDIT", "credit": 0.9,
                 "censored": False, "facts_citing": 1,
@@ -371,7 +383,7 @@ def test_lint_catches_settlement_row_missing_its_dispatch_key():
         {"type": "round_credit_signal", "source": "scalar_settlement",
          "value": {}, "ts": TS},
         {"type": "arm_key", "source": "scalar_settlement",
-         "value": KEY, "ts": TS},
+         "value": STORE_KEY, "ts": TS},
     ]
     base = {"schema": "rollout-ledger/1", "rollout_id": "round_credit/C-1",
             "kind": "round_credit", "anchor": "C-1", "ts": TS,
@@ -382,22 +394,22 @@ def test_lint_catches_settlement_row_missing_its_dispatch_key():
         **base, "signals": good_signals,
         "settlement": {"reward": 1.0, "band": "ROUND_CREDIT",
                        "rule_id": "r", "evidence_refs": [],
-                       "arm_key": KEY}})
+                       "arm_key": STORE_KEY}})
     missing_signal = rl.row_schema_lint({
         **base, "signals": good_signals[:1],
         "settlement": {"reward": 1.0, "band": "ROUND_CREDIT",
                        "rule_id": "r", "evidence_refs": [],
-                       "arm_key": KEY}})
+                       "arm_key": STORE_KEY}})
     mismatch = rl.row_schema_lint({
         **base, "signals": [
             {"type": "arm_key", "source": "s", "value": "other|a|b|0",
              "ts": TS}],
         "settlement": {"reward": 1.0, "band": "ROUND_CREDIT",
                        "rule_id": "r", "evidence_refs": [],
-                       "arm_key": KEY}})
+                       "arm_key": STORE_KEY}})
     signal_at_record_time = rl.row_schema_lint({
         **base, "signals": [
-            {"type": "arm_key", "source": "s", "value": KEY, "ts": TS}],
+            {"type": "arm_key", "source": "s", "value": STORE_KEY, "ts": TS}],
         "settlement": {"reward": 1.0, "band": "ROUND_CREDIT",
                        "rule_id": "r", "evidence_refs": []}})
     legacy = rl.row_schema_lint({

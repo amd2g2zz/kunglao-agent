@@ -1606,6 +1606,14 @@ def _decision_step(ws: Path | str, state: LoopState, policy: ThompsonPolicy,
     if pq_claims.seed_from_task_spec(Path(ws)): state.dispatchable = refs(ws)["claims"]
     if terminal("wait", state):
         reason = "terminal" if not state.refs_empty() else "refs-empty"
+        # The terminal judgment is the stop; the stop must DELIVER (the
+        # deterministic verdict/judge/task-row/terminal-record phase).
+        try:
+            from rlvr import terminal_delivery
+            terminal_delivery.deliver(ws, f"loop:{reason}")
+        except Exception as exc:  # noqa: BLE001 — the exit stays loud
+            print(f"[event_loop] terminal delivery FAILED "
+                  f"({type(exc).__name__}: {exc})", file=sys.stderr)
         kunglao_log.emit(ws, actor="event_loop", action="converge",
                          detail=f"loop exit: {reason}")
         return reason

@@ -84,6 +84,7 @@ from . import rollout_chain
 from . import rollout_relay
 from . import route_ledger
 from . import scalar
+from . import settlement_feed
 from . import settlement_scorer
 from . import settlement_wire
 from . import signal_arrival
@@ -99,6 +100,7 @@ from . import step_settle
 from . import stopping
 from . import strategic_action
 from . import strategy_store
+from . import terminal_delivery
 from . import termination
 from . import timeout_triage
 from . import transition_ledger
@@ -196,6 +198,7 @@ __all__ = [
     "stopping",
     "strategic_action",
     "strategy_store",
+    "terminal_delivery",
     "termination",
     "timeout_triage",
     "transition_ledger",

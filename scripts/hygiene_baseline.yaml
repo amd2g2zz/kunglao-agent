@@ -18,8 +18,6 @@ files:
     r1: 5
   scripts/apkid_scanner.py:
     r1: 4
-  scripts/arm_oracle_cases.py:
-    r1: 1
   scripts/arms_policy.py:
     r1: 1
   scripts/ask_for_direction_gate.py:
@@ -435,7 +433,7 @@ files:
   scripts/rlvr/priors.py:
     r1: 4
   scripts/rlvr/q_cells.py:
-    r1: 90
+    r1: 87
   scripts/rlvr/recipe_arms.py:
     r1: 8
   scripts/rlvr/refutation_fold.py:

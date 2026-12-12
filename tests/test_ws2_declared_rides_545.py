@@ -99,8 +99,13 @@ def test_declared_family_records_propensity_1_and_rides_candidates(
     assert trans == []
     rows = strategy_store.load_rows(ws)
     assert rows and rows[-1]["propensity"] is None
-    assert rows[-1]["arm_key"] == f"{FAMILY}|facts_snapshot|none|1", \
-        "the store row is keyed by the dispatch's 4-dim arm_key"
+    # the store row is keyed by the dispatch's EFFECTIVE arm, not the
+    # envelope default: the executed recipe arm keys the recipe dim.
+    dispatch = [r for r in q_cells.JSONLQStore(ws).observations()
+                if r.get("source") == "dispatch"][-1]
+    assert dispatch["recipe_source"] == "sampled"
+    assert rows[-1]["arm_key"] == dispatch["arm_key"]
+    assert rows[-1]["arm_key"].split("|")[1] == dispatch["recipe_id"]
     assert rows[-1]["provenance"]["dispatch_id"] == "C-004"
 
 
