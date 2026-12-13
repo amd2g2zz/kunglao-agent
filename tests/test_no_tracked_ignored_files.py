@@ -43,6 +43,9 @@ TRACKED_IGNORED_ALLOWLIST: dict[str, str] = {
         "rl-v2 battery simulator: loop_sim tracked-home precedent (#887)",
     "experiments/learning-loop/sim/battery_v3_experiments.py":
         "rl-v2 battery experiments: loop_sim tracked-home precedent (#887)",
+    "experiments/learning-loop/sim/loop_mcts.py":
+        "control-plane MCTS scenario tester: loop_sim tracked-home "
+        "precedent (#1210)",
     # the event-driven wake path's EXP-C1 quiet-day replay harness (the
     # scheduler-events slice's committed experiment): drives the REAL
     # watcher face over synthetic quiet/material/noise days and emits
