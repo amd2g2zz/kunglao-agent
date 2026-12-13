@@ -223,6 +223,78 @@ def process_event(payload: dict) -> int:
     return 0
 
 
+def _decision_receipt_claims(ws: Path) -> set[str]:
+    """Claims a persisted convergence decision already carries — the
+    canonical ``decision_snapshot`` event's conditional
+    ``pending_settlements`` key. Unreadable bytes are "nothing carried":
+    the decision face may re-run, never a fabricated receipt."""
+    carried: set[str] = set()
+    try:
+        logs = Path(ws) / "runs" / "logs"
+        paths = sorted(logs.glob("kunglao-*.jsonl"))
+        for path in paths:
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for line in text.splitlines():
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict) \
+                        or row.get("action") != "decision_snapshot":
+                    continue
+                try:
+                    detail = json.loads(str(row.get("detail") or ""))
+                except ValueError:
+                    continue
+                for item in (detail.get("pending_settlements")
+                             if isinstance(detail, dict) else None) or []:
+                    if isinstance(item, dict) and item.get("claim"):
+                        carried.add(str(item["claim"]))
+    except Exception as exc:  # noqa: BLE001 — receipt read, never the stop
+        warn("round_closure_decision_receipt",
+             f"{type(exc).__name__}: {exc}")
+    return carried
+
+
+def _settlement_decision_face(ws: Path) -> dict:
+    """The settlement-cadence face at the stop boundary: a parked blind
+    input that NO persisted decision carries yet yields ONE synchronous
+    convergence decision, persisted through the canonical decision face
+    (the ``decision_snapshot`` event then carries
+    ``pending_settlements``) with its decision turn recorded on the
+    wake-contract instrument, so the next read of the decision surface
+    hands the settler drain to the orchestrator. Idempotent: the receipt
+    records the claims it carried, so a second stop over the same parked
+    set decides nothing. No parked input -> no decision. Fail-open loud:
+    one canonical warn, never the worker's own stop."""
+    try:
+        with scripts_on_path():
+            from rlvr import settlement_wire as wire
+            import convergence_check as cc
+            import wake_contract as cadence
+            pending = wire.pending_settlements(ws)
+            claims = [str(p.get("claim") or "") for p in pending
+                      if str(p.get("claim") or "")]
+            if not claims or set(claims) <= _decision_receipt_claims(ws):
+                return {}
+            decision = cc.decide(ws)
+            # the decide face's own writer: the stop-time decision is a
+            # measured turn (the cadence instrument's row/klog receipt)
+            cadence.record_turn(ws, source="worker.completed",
+                                dispatchable=int(
+                                    decision.get("open_count") or 0))
+        return {
+            "decision": str(decision.get("decision") or ""),
+            "pending_settlements": [
+                {"claim": str(p.get("claim") or ""),
+                 "path": str(p.get("path") or "")} for p in pending],
+        }
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 — cage, never the stop
+        warn("round_closure_settlement_decision",
+             f"{type(exc).__name__}: {exc}")
+        return {}
+
+
 def _blind_settlement_face(ws: Path, wire, pending,
                            act_outcome: str = "") -> dict:
     """The blind face at the stop boundary: PARK the pending step's
@@ -252,8 +324,7 @@ def _blind_settlement_face(ws: Path, wire, pending,
                 # an empty window leaves the settler nothing to rule
                 # over: skip loudly instead of parking a zero-byte doc
                 warn("round_closure_blind_park",
-                     f"{claim}: the step window holds no raw artifact — "
-                     "nothing to blind-settle")
+                     f"{claim}: the step window holds no raw artifact — nothing to blind-settle")
             else:
                 try:
                     res = wire.park_blind_input(ws, claim, artifacts,
@@ -264,18 +335,19 @@ def _blind_settlement_face(ws: Path, wire, pending,
                         warn("round_closure_blind_park",
                              f"{claim}: {res.get('reason')}")
                 except ValueError as exc:
-                    warn("round_closure_blind_park",
-                         f"{claim}: {exc}")
+                    warn("round_closure_blind_park", f"{claim}: {exc}")
         settled = wire.settle_face(ws)
-        # the row-shape contract: a stop with nothing parked and nothing
-        # settled reports NOTHING (a non-worker stop stays plain)
-        if not parked and not settled:
+        decision = _settlement_decision_face(ws)
+        # the row-shape contract: a stop with nothing parked/settled/decided
+        # reports NOTHING (a non-worker stop stays plain)
+        if not parked and not settled and not decision:
             return {}
         out["parked_claims"] = parked
         if settled:
             out["settled"] = [
                 {"claim": r.get("claim"), "settled": r.get("settled"),
                  "reason": r.get("reason")} for r in settled]
+        out.update(decision)
         return out
     except Exception as exc:  # noqa: BLE001 — the blind face never blocks
         warn("round_closure_blind_face", f"{type(exc).__name__}: {exc}")
