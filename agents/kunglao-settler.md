@@ -148,6 +148,26 @@ exits non-zero.
 - A missing input doc or a denied face you cannot work around => blocked,
   not a guess. The orchestrator re-dispatches with corrected paths.
 
+## Rubric calibration (the only revision path)
+
+A settlement anomaly observed across THREE CONSECUTIVE settlements may
+be proposed as a versioned rubric revision — never as prose. Author one
+`rubric-revision-request/1` JSON doc (schema; your `identity`
+`kunglao-settler`; `pattern` one of `mass_up_reward_flat` /
+`goal_downgrade` / `stagnation`; a `delta` over the calibratable
+weights/cost norms; `evidence_refs` naming the gate's corroborated
+settlement evidence; a `reason`) and submit it through
+`scripts/rlvr/settlement_scorer.py <ws> --rubric-revision <doc.json>`.
+
+The rail is mechanical: it refuses unless the same pattern appears in
+the three most recent A1 settlements, each corroborated by an
+independent redteam record AND settlement evidence resolving through
+the trust spine, the per-K settlement cooldown has elapsed, and every
+delta value sits inside its documented interval. Maker/worker
+identities are refused by construction; every accepted revision is an
+append-only `rubric-revision/1` audit row and bumps the rubric version
+every settlement stamps.
+
 ## Plan-to-execute
 
 The plan-first discipline is the contract: inventory the input doc

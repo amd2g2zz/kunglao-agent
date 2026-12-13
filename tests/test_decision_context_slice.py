@@ -117,11 +117,13 @@ def _ws(tmp_path: Path) -> Path:
 
 def _observation(ws: Path, signature: str, family: str, credit: float,
                   ts: str, claim: str, dispatch_id: str) -> None:
-    """One sealed settlement observation at (signature, family) through
-    the public append face."""
+    """One signed micro-credit observation at (signature, family)
+    through the public append face (the posterior field's feed)."""
+    signed = -1.0 if credit == 0.0 else credit
     q_cells.append_observation(
-        ws, signature, family, credit, source="settlement",
+        ws, signature, family, signed, source="settlement",
         claim=claim, agent="w", dispatch_id=dispatch_id, ts=ts,
+        credit_kind=q_cells.CREDIT_KIND_SIGNED_STEP,
         arm_key_col=f"{family}|facts_snapshot|none|0")
 
 

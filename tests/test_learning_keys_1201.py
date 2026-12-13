@@ -233,7 +233,12 @@ def test_selection_and_bank_share_the_recipe_key_space(tmp_path):
     report = recipe_arms.replay_report(ws)
     mean = report["families"][FAM]["mean_credit"][recipe_id]
     assert mean == pytest.approx(1.0)
-    # the claim selection reads the family projection of the banked key
+    # the claim selection reads the family projection of the A1 reward
+    # row (the macro selection feed; the ladder row is audit-only there)
+    assert q_cells.observe_reward(
+        ws, DID_A,
+        {"completion": 1.0, "milestone_progress": 0.0, "cost_term": 0.0,
+         "r": 1.0}, rubric_version=1)["appended"]
     assert q_cells.family_of_action(row["arm_key"]) == FAM
     mass = dispatch_selection.claim_cell_mass(
         q_cells.JSONLQStore(ws).observations(),

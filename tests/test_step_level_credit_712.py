@@ -44,6 +44,7 @@ for p in (SCRIPTS, SCRIPTS.parent / "tests", ROOT / "hooks"):
 from rlvr import launch_stash as ir  # noqa: E402
 from rlvr import transition_ledger as tl  # noqa: E402
 from rlvr import q_cells as qc  # noqa: E402
+from rlvr import step_credit as step_credit_module  # noqa: E402
 from rlvr import step_settle as sg  # noqa: E402
 
 T0 = datetime(2026, 10, 15, 8, 0, 0, tzinfo=timezone.utc)
@@ -113,28 +114,29 @@ def _fact(ws: Path, name: str, *, status: str, verify_status: str,
 
 def _step_rows(ws: Path) -> list[dict]:
     return [r for r in qc.JSONLQStore(ws).observations()
-            if r.get("credit_kind") == "step"]
+            if r.get("credit_kind") == qc.CREDIT_KIND_SIGNED_STEP]
 
 
 def _calibration_rows(ws: Path) -> list[dict]:
     return [r for r in qc.JSONLQStore(ws).observations()
-            if r.get("credit_kind") == "step_calibration"]
+            if r.get("credit_kind") == qc.CREDIT_KIND_MICRO_CALIBRATION]
 
 
 def _cell(ws: Path, gamma=1.0):
-    """The dispatch-opened cell's counts under the given γ face."""
+    """The dispatch-opened cell's counts on the MICRO feed (signed step
+    credit + its terminal calibration rows)."""
     disp = next(r for r in qc.JSONLQStore(ws).observations()
                 if r.get("source") == "dispatch")
-    view = qc.fold(qc.JSONLQStore(ws), gamma=gamma)
+    view = qc.micro_fold(qc.JSONLQStore(ws), gamma=gamma)
     return view.cells[(disp["signature_hash"], disp["arm_key"])]
 
 
 # ---------------------------------------------- 1. banked at the stop --
 
 def test_step_credit_banked_at_subagent_stop(tmp_path):
-    """#1105 FROZEN: the step-boundary credit leg refuses service —
-    no credit is scored or banked at the stop (the scoring faces stay
-    alive; the banking leg is the frozen surface)."""
+    """The signed micro credit banks at the step boundary: one
+    ``signed_step`` observation in (-1, 1), attributed to the dispatch's
+    arm, before any claim-terminal settlement."""
     from rlvr import ledger as rl
     ws = _ws(tmp_path, [{"id": "C-71", "status": "IN_PROGRESS"}])
     _dispatch(ws, "C-71")
@@ -143,9 +145,12 @@ def test_step_credit_banked_at_subagent_stop(tmp_path):
           claim_id="C-71", mtime=T0 + timedelta(seconds=9))
     out = sg.settle_step(ws, "sess-a", now=T0 + timedelta(seconds=60))
 
-    assert _step_rows(ws) == [], "the frozen credit leg banks nothing"
-    assert (out or {}).get("step_credit") is None
-    assert (out or {}).get("credit_banked") is False
+    rows = _step_rows(ws)
+    assert len(rows) == 1, "the signed step credit banks at the stop"
+    credit = float(rows[0]["credit"])
+    assert -1.0 < credit < 1.0 and credit > 0.0
+    assert (out or {}).get("step_credit") == pytest.approx(credit)
+    assert (out or {}).get("credit_banked") is True
     # NOT claim-terminal: no round-credit ledger settlement exists yet
     assert rl.fold(ws, "round_credit/C-71") is None
 
@@ -153,9 +158,9 @@ def test_step_credit_banked_at_subagent_stop(tmp_path):
 # ----------------------------------- 2. O(step) — ten steps, ten signals --
 
 def test_ten_step_rollout_produces_ten_signals(tmp_path):
-    """Ten subagent completions produce ten credit observations AND ten
-    transitions: the learning signal count is O(steps), never O(claims).
-    Each banked step visibly moves the cell's success mass (γ=1 read)."""
+    """Ten subagent completions produce ten signed signals: the learning
+    signal count is O(steps), never O(claims). Each banked step visibly
+    moves the cell's success mass (gamma=1 read)."""
     from rlvr import ledger as rl
     ws = _ws(tmp_path, [{"id": "C-72", "status": "IN_PROGRESS"}])
     _dispatch(ws, "C-72")
@@ -168,75 +173,44 @@ def test_ten_step_rollout_produces_ten_signals(tmp_path):
         sg.settle_step(ws, "sess-b", now=step_now)
         successes.append(_cell(ws).success)
 
-    # #1105 FROZEN: no credit observations, no transitions — the
-    # signal count at the stop is zero; the Beta never moves
-    assert len(_step_rows(ws)) == 0, (
-        "the frozen credit leg banks nothing")
+    assert len(_step_rows(ws)) == 10, (
+        "every stop banks exactly one signed step observation")
+    assert all(b > a for a, b in zip(successes, successes[1:])), successes
     assert len(tl.read_transitions(ws)) == 0, (
-        "the frozen transition leg banks nothing")
-    assert all(s == 0.0 for s in successes), (
-        f"no step moves the Beta under the freeze, got {successes}")
+        "the frozen transition ledger stays empty")
     # still before claim-terminal — the dense signals are not one signal
     assert rl.fold(ws, "round_credit/C-72") is None
 
 
 # ------------------------------- 3. claim-terminal residual correction --
 
-def test_claim_terminal_calibration_corrects_cumulative_beta(tmp_path):
-    """FROZEN (trajectory freeze): the step legs bank nothing, so every claim-terminal
-    settlement takes the step-less (legacy) face — the whole ladder
-    lands verbatim, NO calibration row forms (the residual face is
-    unreachable while the credit leg is frozen), and the endpoint
-    equals the step-less settlement in every scenario."""
+def test_claim_terminal_calibration_corrects_cumulative_micro_beta(tmp_path):
+    """The claim-terminal micro calibration lands the cumulative signed
+    step mass on the terminal signed evidence endpoint (over-credit is
+    clawed back) — dense credit changes the PATH, not the destination."""
     from rlvr import scalar
-    cited = {"id": "F80-cited", "creator": "C-73", "status": "PROVEN",
-             "verify_status": "passes", "cited_by_deliverable": True, "verified_deliverable_use": True,
-             "answers_question": False, "oracle_backed_refutation": False}
-
-    def _rollout(claim, fact_status, fact_verify, steps):
-        ws = _ws(tmp_path / claim, [{"id": claim, "status": "IN_PROGRESS"}])
-        _dispatch(ws, claim)
-        for k in range(1, steps + 1):
-            step_now = T0 + timedelta(seconds=10 * k)
-            _launch(ws, claim, ts=step_now - timedelta(seconds=5))
-            _fact(ws, f"F8{k}-s", status=fact_status,
-                  verify_status=fact_verify, claim_id=claim,
-                  mtime=step_now - timedelta(seconds=1))
-            sg.settle_step(ws, "sess-c", now=step_now)
-        return ws
-
-    # steps score nothing under the freeze — three cross-validated
-    # steps bank Σ=0.0, so the ladder settles whole (1.0) and no
-    # calibration row forms (the residual face is frozen out).
-    ws = _rollout("C-73", "PROVEN", "passes", 3)
-    assert _cell(ws).success == pytest.approx(0.0)  # interim: nothing banked
+    from rlvr import step_credit as _sc
+    ws = _ws(tmp_path, [{"id": "C-73", "status": "IN_PROGRESS"}])
+    _dispatch(ws, "C-73")
+    for k in range(1, 4):
+        step_now = T0 + timedelta(seconds=10 * k)
+        _launch(ws, "C-73", ts=step_now - timedelta(seconds=5))
+        _fact(ws, f"F8{k}-s", status="PROVEN", verify_status="passes",
+              claim_id="C-73", mtime=step_now - timedelta(seconds=1))
+        sg.settle_step(ws, "sess-c", now=step_now)
+    banked = _cell(ws).success
+    assert banked > 0.5
+    cited = {"id": "F81-s", "creator": "C-73", "status": "PROVEN",
+             "verify_status": "passes", "reproduce": "python checker.py"}
+    endpoint = _sc.signed_claim_credit(ws, "C-73", [cited])
     res = scalar.settle_round_credit(
-        ws, [{"dispatch_id": "C-73", "round": 1}], [dict(cited,
-                                                         creator="C-73")], [])
+        ws, [{"dispatch_id": "C-73", "round": 1}], [cited], [])
     assert res["banked"] == ["C-73"]
-    assert _calibration_rows(ws) == [], (
-        "no banked steps -> no calibration row under the freeze")
+    calibration = _calibration_rows(ws)
+    assert calibration, "the over-credit must be clawed back"
     cell = _cell(ws)
-    assert cell.success == pytest.approx(1.0)   # the ladder verbatim
-    assert cell.failure == pytest.approx(0.0)   # endpoint (1-L)
-
-    # UNDER-credit shape: same freeze semantics — the one provisional
-    # step banks nothing, the ladder still settles whole.
-    ws2 = _rollout("C-74", "OPEN", "pending", 1)
-    assert _cell(ws2).success == pytest.approx(0.0)
-    scalar.settle_round_credit(
-        ws2, [{"dispatch_id": "C-74", "round": 1}], [dict(cited,
-                                                          creator="C-74")], [])
-    assert _cell(ws2).success == pytest.approx(1.0)
-    assert _cell(ws2).failure == pytest.approx(0.0)  # 0.7 failure washed
-
-    # REFUTED terminal: cross-validated steps banked 2.0 but the claim
-    # settles 0 (no cited artifact) — full clawback to the (0, 1) endpoint.
-    ws3 = _rollout("C-75", "PROVEN", "passes", 2)
-    scalar.settle_round_credit(
-        ws3, [{"dispatch_id": "C-75", "round": 1}], [], [])
-    assert _cell(ws3).success == pytest.approx(0.0)
-    assert _cell(ws3).failure == pytest.approx(1.0)
+    assert cell.success == pytest.approx(max(endpoint, 0.0), abs=1e-6)
+    assert cell.failure == pytest.approx(max(-endpoint, 0.0), abs=1e-6)
 
 
 def test_backward_compatible_settlement_without_step_credit(tmp_path):
@@ -260,8 +234,8 @@ def test_backward_compatible_settlement_without_step_credit(tmp_path):
     assert "credit_kind" not in rows[0], "legacy settlement row shape"
     assert rows[0]["credit"] == pytest.approx(1.0)
     cell = _cell(ws)
-    assert cell.success == pytest.approx(1.0)
-    assert cell.failure == pytest.approx(0.0)
+    assert cell is None or (cell.success == 0.0 and cell.failure == 0.0), (
+        "no signed step row -> no micro mass and no calibration")
 
 
 def test_terminal_endpoint_is_independent_of_step_count(tmp_path):
@@ -286,14 +260,20 @@ def test_terminal_endpoint_is_independent_of_step_count(tmp_path):
         ws, [{"dispatch_id": "C-77", "round": 1}],
         [dict(cited, creator="C-77")], [])
 
-    # step-less twin: same ladder, zero steps
+    # one-step twin: the SAME evidence endpoint, a different path
     ws2 = _ws(tmp_path / "plain", [{"id": "C-78", "status": "IN_PROGRESS"}])
     _dispatch(ws2, "C-78")
+    step_now = T0 + timedelta(seconds=10)
+    _launch(ws2, "C-78", ts=step_now - timedelta(seconds=5))
+    _fact(ws2, "F78-s", status="OPEN", verify_status="pending",
+          claim_id="C-78", mtime=step_now - timedelta(seconds=1))
+    sg.settle_step(ws2, "sess-d2", now=step_now)
     scalar.settle_round_credit(
         ws2, [{"dispatch_id": "C-78", "round": 1}],
         [dict(cited, creator="C-78")], [])
 
     a, b = _cell(ws), _cell(ws2)
+    assert a is not None and b is not None
     assert a.success == pytest.approx(b.success)
     assert a.failure == pytest.approx(b.failure)
 
@@ -318,18 +298,22 @@ def test_calibration_never_claws_back_band_valued_steps(tmp_path):
     _fact(ws, "F812-ref", status="REFUTED", verify_status="passes",
           claim_id="C-81", mtime=T0 + timedelta(seconds=9))
     out = sg.settle_step(ws, "sess-f", now=T0 + timedelta(seconds=60))
-    # #1105 FROZEN: the band-valued credit never scores, never banks
-    assert (out or {}).get("step_credit") is None
-    assert _step_rows(ws) == []
-    assert _cell(ws).success == pytest.approx(0.0)
+    # the mixed window scores the NEGATIVE side (two reproduced
+    # refutations outweigh one unverified item) — signed, in (-1, 1)
+    assert (out or {}).get("step_credit") is not None
+    assert _step_rows(ws), "the signed credit still banks"
     cited = {"id": "F813-cited", "creator": "C-81", "status": "PROVEN",
              "verify_status": "passes", "cited_by_deliverable": True, "verified_deliverable_use": True,
              "answers_question": False, "oracle_backed_refutation": False}
     scalar.settle_round_credit(
         ws, [{"dispatch_id": "C-81", "round": 1}], [cited], [])
     cell = _cell(ws)
-    assert cell.success == pytest.approx(1.0)
-    assert cell.failure == pytest.approx(0.0)
+    # the calibration moves the cumulative onto the terminal endpoint
+    # (a reproduced PROVEN fact: tanh(2)) — never claws back phantom mass
+    assert cell.success == pytest.approx(
+        step_credit_module.signed_claim_credit(ws, "C-81", [cited]),
+        abs=1e-6)
+    assert cell.failure == pytest.approx(0.0, abs=1e-6)
 
 
 # ------------------------------- 4. evidence-quality weighted (non-uniform) --
@@ -384,6 +368,8 @@ def test_step_credit_weighted_by_evidence_quality(tmp_path):
     _fact(ws2, "F800-refuted", status="REFUTED", verify_status="passes",
           claim_id="C-80", mtime=T0 + timedelta(seconds=9))
     out = sg.settle_step(ws2, "sess-e", now=T0 + timedelta(seconds=60))
-    # #1105 FROZEN: the graded settle path refuses the credit too
-    assert (out or {}).get("step_credit") is None
-    assert _step_rows(ws2) == []
+    # the graded settle path banks the SIGNED credit: a reproduced
+    # refutation is negative evidence, never zero
+    assert (out or {}).get("step_credit") is not None
+    assert (out or {}).get("step_credit") < 0.0
+    assert len(_step_rows(ws2)) == 1

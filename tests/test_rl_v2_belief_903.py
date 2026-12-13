@@ -40,7 +40,6 @@ for _p in (ROOT / "scripts", ROOT / "experiments" / "learning-loop"):
         sys.path.insert(0, str(_p))
 
 from hypothesis_store import Hypothesis, HypothesisStore  # noqa: E402
-from rlvr import phi_tree  # noqa: E402
 from rlvr import q_cells  # noqa: E402
 from state import belief, evaluation, progress  # noqa: E402
 
@@ -280,14 +279,6 @@ def test_build_snapshot_reads_existing_faces_end_to_end(tmp_path):
                             competitor_group="cipher", candidates=["aes"]))
     store.create(Hypothesis(id="H-2", claim_id="C-1",
                             competitor_group="cipher", candidates=["rc4"]))
-    assert phi_tree.settle_resolution(
-        ws, "H-1", evidence_kind="machine-witness",
-        evidence_ref="evidence/F001.md", step_ref="s-1",
-        claim_ref="C-1") is not None
-    assert phi_tree.elimination_credit(
-        ws, "H-2", candidate="rc4", evidence_kind="referee-confirm",
-        evidence_ref="evidence/F001.md", step_ref="s-2",
-        claim_ref="C-1") is not None
     q_cells.append_action(ws, kind="select_task", rollout_id="ro-1",
                           target="C-1")
     q_cells.append_action(ws, kind="assign_step", rollout_id="ro-1",
@@ -298,6 +289,17 @@ def test_build_snapshot_reads_existing_faces_end_to_end(tmp_path):
         "  - id: Q-1\n"
         "    question: which cipher?\n",
         encoding="utf-8")
+    # the historical closure-ledger rows the belief face reads (the
+    # Φ-tree writer is retired; the sealed rows stay readable)
+    from rlvr import consolidated_ledger as _cl
+    assert _cl.append(ws, "experience", {
+        "schema": "hypothesis-resolution/1", "hypothesis": "H-1",
+        "evidence_kind": "machine-witness",
+        "evidence_ref": "evidence/F001.md"})
+    assert _cl.append(ws, "experience", {
+        "schema": "hypothesis-elimination/1", "hypothesis": "H-2",
+        "candidate": "rc4", "evidence_kind": "referee-confirm",
+        "evidence_ref": "evidence/F001.md"})
 
     doc = belief.build_snapshot(ws)
     assert doc["schema"] == belief.SCHEMA

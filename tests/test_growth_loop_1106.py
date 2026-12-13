@@ -666,7 +666,27 @@ class TestCurationMinimalRule:
         assert out["held_back"], "the held-back candidate must be named"
         assert not compose.load_cards(ws)
 
-    def test_card_with_two_observations_promotes(self, tmp_path):
+    def test_card_with_three_consecutive_observations_promotes(self, tmp_path):
+        from rlvr import compose
+        from rlvr import ledger as rl
+        ws = _ws(tmp_path)
+        rows = [_settled_row("r1", "SETTLED_RED"),
+                _settled_row("r2", "SETTLED_RED"),
+                _settled_row("r3", "SETTLED_RED")]
+        monkey = pytest.MonkeyPatch()
+        monkey.setattr(rl, "settled", lambda _ws, kind=None: rows)
+
+        out = compose.refresh_cards(ws, tick=1)
+        monkey.undo()
+
+        assert out["minted"] == 1, out
+        cards = compose.load_cards(ws)
+        assert len(cards) == 1
+        assert sorted(cards[0]["backing_refs"]) == ["r1", "r2", "r3"]
+
+    def test_two_observations_hold_back_even_at_the_floor(self, tmp_path):
+        """The curation floor is 3 CONSECUTIVE same-direction
+        settlements: two observations are a candidate, never a card."""
         from rlvr import compose
         from rlvr import ledger as rl
         ws = _ws(tmp_path)
@@ -678,10 +698,27 @@ class TestCurationMinimalRule:
         out = compose.refresh_cards(ws, tick=1)
         monkey.undo()
 
-        assert out["minted"] == 1
-        cards = compose.load_cards(ws)
-        assert len(cards) == 1
-        assert sorted(cards[0]["backing_refs"]) == ["r1", "r2"]
+        assert out["minted"] == 0
+        assert out["held_back"]
+
+    def test_non_consecutive_same_direction_rows_hold_back(self, tmp_path):
+        """Three same-direction rows scattered through an opposite
+        direction are not a consecutive run — no card."""
+        from rlvr import compose
+        from rlvr import ledger as rl
+        ws = _ws(tmp_path)
+        rows = [_settled_row("r1", "SETTLED_RED"),
+                _settled_row("r2", "SETTLED_GREEN", family="other"),
+                _settled_row("r3", "SETTLED_RED"),
+                _settled_row("r4", "SETTLED_RED")]
+        monkey = pytest.MonkeyPatch()
+        monkey.setattr(rl, "settled", lambda _ws, kind=None: rows)
+
+        out = compose.refresh_cards(ws, tick=1)
+        monkey.undo()
+
+        assert out["minted"] == 0
+        assert any("CONSECUTIVE" in h for h in out["held_back"]), out
 
     def _analysis(self, cid: str) -> dict:
         return {

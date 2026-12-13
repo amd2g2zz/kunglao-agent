@@ -13,14 +13,16 @@ WHAT axis, and it obeys the same law the L1 planner states:
         ratio  = value / cost
     chosen = argmax ratio        (ties: claim id ascending)
 
-The cell is the CLAIM's own cell: the γ-discounted masses the canonical
-q_cells fold banks for this claim's sealed observation rows at the
-(task-open anchor, family) address. A claim with no rows there reads the
-wide Beta(1,1) — optimism under uncertainty, which is exactly the
-exploration the flat register-order pick destroyed. Because the address
-is the claim's own, a claim carrying settled failure mass at the anchor
-is drawn below an untried claim in the SAME decision; a family-grain
-read cannot express that distinction.
+The cell is the CLAIM's own cell: the γ-discounted masses the A1
+selection fold (``q_cells.selection_fold``) banks for this claim's
+settled reward rows at the (task-open anchor, family) address. The feed
+is the macro reward (completion + verified milestones - cost) only —
+scalar ladder and judge rows are audit-only here. A claim with no rows
+there reads the wide Beta(1,1) — optimism under uncertainty, which is
+exactly the exploration the flat register-order pick destroyed. Because
+the address is the claim's own, a claim carrying settled failure mass at
+the anchor is drawn below an untried claim in the SAME decision; a
+family-grain read cannot express that distinction.
 
 The valuation factors come from the decision-context slice (the
 pricing-face inputs the decision already carries): verified evidence,
@@ -164,12 +166,16 @@ def _cost_value(row: dict) -> float | None:
 
 
 def claim_cell_mass(rows, anchor, family) -> dict:
-    """The claim's γ-discounted masses at ``(anchor, family)``: the
-    canonical q_cells fold over the claim's own rows, summed over the
-    cells whose family part is ``family`` and whose signature is the
-    task-open anchor. Untried -> all zero (the wide Beta(1,1))."""
+    """The claim's selection masses at ``(anchor, family)``: the A1
+    selection fold over the claim's own rows, summed over the cells whose
+    family part is ``family`` and whose signature is the task-open
+    anchor. The feed is A1 reward rows only (``source: a1``) — the scalar
+    ladder and judge rows are audit-only and never score a claim. The
+    signed reward banks as positive/negative mass (a zero reward banks
+    nothing). Untried -> all zero (the wide Beta(1,1))."""
     fam = _family_token(family)
-    fold_view = q_cells.fold(q_cells.InMemoryStore(list(rows or ())))
+    fold_view = q_cells.selection_fold(
+        q_cells.InMemoryStore(list(rows or ())))
     success = failure = 0.0
     pending = 0
     for (sig, action), cell in fold_view.cells.items():
@@ -281,17 +287,51 @@ def _factor_product(factors: dict) -> float:
     return product
 
 
-def _candidate(ws, claim, anchor, family, base, cost_doc, rows) -> dict:
-    """One candidate's draw and receipt block."""
+def _latest_reward(rows, claim: str):
+    """The claim's latest A1 reward (the macro signal), or None when the
+    claim never settled."""
+    value = None
+    for row in (rows or ()):
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("source") or "") != q_cells.A1_SOURCE:
+            continue
+        if str(row.get("claim") or "") != claim:
+            continue
+        credit = row.get("credit")
+        if isinstance(credit, (int, float)) and not isinstance(credit, bool):
+            value = float(credit)
+    return value
+
+
+def _candidate(ws, claim, anchor, family, base, cost_doc, rows,
+               context_mean) -> dict:
+    """One candidate's draw and receipt block.
+
+    The draw runs under the ECPO calibration: the raw claim-cell Beta is
+    shrunk toward the macro context mean (at most
+    ``ecpo.CONTEXT_SHRINK_CAP`` pseudo-observations), so one lucky A1
+    observation cannot dominate the selection. ``cell`` reports the RAW
+    banked masses; ``calibration`` reports the parameters actually
+    drawn."""
+    from rlvr import ecpo  # noqa: PLC0415 — the calibration leaf
     claim_rows = [r for r in rows
                   if isinstance(r, dict)
                   and str(r.get("claim") or "") == claim]
     mass = claim_cell_mass(claim_rows, anchor, family)
     alpha = q_cells.BASE_ALPHA + mass["success"]
     beta = q_cells.BASE_BETA + mass["failure"]
+    cal_alpha, cal_beta = ecpo.shrink_beta(alpha, beta, context_mean)
     theta = random.Random(
-        f"dispatch-select/{base}/{claim}").betavariate(alpha, beta)
+        f"dispatch-select/{base}/{claim}").betavariate(cal_alpha, cal_beta)
     factors = _slice_factors(ws, claim, family)
+    latest = _latest_reward(rows, claim)
+    if latest is not None and latest <= 0.0:
+        # THE anti-farming gate: fact mass cannot raise the selection
+        # face when the claim's macro reward is non-positive — the
+        # evidence bonus is neutralized, never a farming channel.
+        factors["evidence_factor"] = 1.0
+        factors["macro_gate"] = "reward_non_positive"
     value = theta * _factor_product(factors)
     cost = float(cost_doc["cost"])
     ratio = value / cost if cost > 0.0 else value
@@ -305,6 +345,9 @@ def _candidate(ws, claim, anchor, family, base, cost_doc, rows) -> dict:
                  "alpha": round(alpha, 6),
                  "beta": round(beta, 6),
                  "n_pending": int(mass["n_pending"])},
+        "calibration": {"context_mean": round(float(context_mean), 6),
+                        "alpha": round(cal_alpha, 6),
+                        "beta": round(cal_beta, 6)},
         "prior": factors,
         "cost_source": str(cost_doc["source"]),
     }, ratio
@@ -339,11 +382,14 @@ def select_claims(ws, anchor, family, *, seed=None, rng=None,
     base = rng.getrandbits(64)
     source_rows = _trusted_rows(ws) if rows is None else rows
     cost_doc = family_cost_prior(ws, anchor, fam, rows=source_rows)
+    from rlvr import ecpo  # noqa: PLC0415 — the calibration leaf
+    context_mean = ecpo.macro_mean(source_rows)
     candidates: dict[str, dict] = {}
     ratios: dict[str, float] = {}
     for claim in claims:
         candidates[claim], ratios[claim] = _candidate(
-            ws, claim, anchor, fam, base, cost_doc, source_rows)
+            ws, claim, anchor, fam, base, cost_doc, source_rows,
+            context_mean)
     chosen = min(candidates, key=lambda c: (-ratios[c], c))
     return {**receipt, "chosen": chosen, "candidates": candidates,
-            "cost": cost_doc}
+            "cost": cost_doc, "context_mean": round(context_mean, 6)}

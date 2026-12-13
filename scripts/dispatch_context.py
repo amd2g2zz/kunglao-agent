@@ -242,6 +242,98 @@ def _providers_block(ws: Path, capability: str | None) -> dict | None:
         return None
 
 
+def _worker_cards_block(ws: Path, family: str | None) -> dict | None:
+    """The applicable strategy cards for THIS dispatch's family — the
+    worker-brief hop of the learning signal (the cards used to stop at
+    the decision view; the executor never saw them). Fail-open: any
+    failure omits the block."""
+    try:
+        from rlvr import compose as _compose  # noqa: PLC0415 — lazy
+        from rlvr import ledger as _rl  # noqa: PLC0415 — lazy
+        cards = _compose.schedule_cards(
+            _compose.load_cards(ws), _compose.load_store(ws),
+            settled_total=len(_rl.settled(ws)))
+        fam = str(family or "").strip()
+        rows = []
+        for card in cards:
+            card_family = str(card.get("method_family") or "")
+            if fam and card_family not in (fam, "any"):
+                continue
+            rows.append({"id": str(card.get("id") or ""),
+                         "kind": str(card.get("kind") or ""),
+                         "method_family": card_family,
+                         "text": _compose.render_card_block(card)})
+        return {"cards": rows} if rows else None
+    except Exception as exc:  # noqa: BLE001 — fail-open, never block
+        warn("_worker_cards_block", f"{type(exc).__name__}: {exc}")
+        return None
+
+
+def _probe_blocks(ws: Path, claim_id: str, capability: str | None) -> dict:
+    """The fail-open probe blocks: providers, tool tiers, the instrument
+    menu, the meta-policy envelope and the runtime-switch inventory."""
+    blocks: dict = {}
+    try:
+        providers = _providers_block(
+            ws, capability or _validated_capability(
+                ws, claim_id).get("capability"))
+    except Exception:  # noqa: BLE001 — context build never raises
+        providers = None
+    if providers is not None:
+        blocks["providers"] = providers
+    try:
+        import tool_tiers as _tt
+        tool_tiers_block = _tt.inject_for_workspace(ws)
+    except Exception:  # noqa: BLE001 — context build never raises
+        tool_tiers_block = None
+    if tool_tiers_block is not None:
+        blocks["tool_tiers"] = tool_tiers_block
+    try:
+        import instrument_menu as _im
+        instrument_menu = _im.context_block(ws, claim_id)
+    except Exception:  # noqa: BLE001 — context build never raises
+        instrument_menu = None
+    if instrument_menu is not None:
+        blocks["instrument_menu"] = instrument_menu
+    try:
+        from rlvr import meta_policy as _meta_policy
+        meta_block = _meta_policy.envelope_block(
+            ws, claim_id,
+            phase=_meta_policy.episode_phase(ws, claim_id))
+    except Exception:  # noqa: BLE001 — context build never raises
+        meta_block = None
+    if meta_block is not None:
+        blocks["meta_policy"] = meta_block
+    try:
+        import runtime_switches as _switches
+        switch_block = _switches.declared_values()
+    except Exception:  # noqa: BLE001 — context build never raises
+        switch_block = None
+    if switch_block is not None:
+        blocks["runtime_switches"] = switch_block
+    return blocks
+
+
+def _learning_blocks(ws: Path, claim_id: str, family: str | None,
+                     selection, sampler) -> dict:
+    """The signal -> prompt binding and the applicable strategy cards
+    (fail-open; absent when the decision names no family)."""
+    fam = str(family or "").strip()
+    if not fam:
+        return {}
+    blocks: dict = {}
+    try:
+        from rlvr import signal_binding as _signal_binding
+        blocks["signal_binding"] = _signal_binding.binding(
+            ws, claim_id, fam, selection=selection, sampler=sampler)
+    except Exception as exc:  # noqa: BLE001 — context build never raises
+        warn("_signal_binding", f"{type(exc).__name__}: {exc}")
+    worker_cards = _worker_cards_block(ws, fam)
+    if worker_cards is not None:
+        blocks["worker_cards"] = worker_cards
+    return blocks
+
+
 def build_dispatch_context(
     *,
     ws: Path,
@@ -250,6 +342,9 @@ def build_dispatch_context(
     tools: list[str],
     agent_name: str,
     capability: str | None = None,
+    family: str | None = None,
+    selection: dict | None = None,
+    sampler: dict | None = None,
 ) -> dict:
     """Build the FULL dispatch context block (orchestrator-side view).
 
@@ -257,58 +352,15 @@ def build_dispatch_context(
     workspace_ref, priority_context, fact_snapshot, validated_capability,
     plan_ref, sibling_claims, version.
 
+    ``family`` (the decision's drawn method family) activates the
+    signal-binding block (the macro/micro signal -> prompt fields the
+    worker reads) and the applicable strategy-card injection — the
+    last hop that makes the learning signal change the NEXT dispatch's
+    input. Both are optional: without a family the context stays the
+    byte-identical pre-change block.
+
     Returns a plain dict (caller decides serialization / injection)."""
     ws = Path(ws)
-    # #692 WP4: providers ride the context (fail-open, optional key) so the
-    # worker holds in-flight degradation authority; explicit capability
-    # wins, else the claim's validated capability. NOT in
-    # VERIFIER_SAFE_KEYS — the verifier stays BLIND to the dispatch
-    # contract (same class as tier/tools).
-    try:
-        providers = _providers_block(
-            ws,
-            capability or _validated_capability(
-                ws, claim_id).get("capability"))
-    except Exception:  # noqa: BLE001 — context build never raises
-        providers = None
-    # #812: tool-tier selection table rides the contract (same optional-key
-    # pattern as providers — fail-open, key absent on loader failure; NOT in
-    # VERIFIER_SAFE_KEYS, same orchestrator-side class as tier/tools).
-    try:
-        import tool_tiers as _tt
-        tool_tiers_block = _tt.inject_for_workspace(ws)
-    except Exception:  # noqa: BLE001 — context build never raises
-        tool_tiers_block = None
-    # #243: the instrument menu rides the context (read-only price board,
-    # NOT a command) — toolbox / which-scanned system CLIs / declared deps,
-    # domain-ranked via the #241 domain_family tag. Fail-open optional key;
-    # NOT in VERIFIER_SAFE_KEYS (orchestrator-side, same class as providers).
-    try:
-        import instrument_menu as _im
-        instrument_menu = _im.context_block(ws, claim_id)
-    except Exception:  # noqa: BLE001 — context build never raises
-        instrument_menu = None
-    # The meta-policy block rides the contract (same optional-key
-    # pattern as providers/tool_tiers/instrument_menu — fail-open, key
-    # absent on loader failure; NOT in VERIFIER_SAFE_KEYS, same
-    # orchestrator-side class: the episode-start pool retrieval + the
-    # chosen commit, fed not bypassed).
-    try:
-        from rlvr import meta_policy as _meta_policy
-        meta_block = _meta_policy.envelope_block(
-            ws, claim_id,
-            phase=_meta_policy.episode_phase(ws, claim_id))
-    except Exception:  # noqa: BLE001 — context build never raises
-        meta_block = None
-    # The declared runtime-switch face rides the contract: every switch's
-    # effective value, declared default and source (env vs default), so an
-    # unset switch is never invisible to the executor. Optional key, same
-    # fail-open pattern; NOT in VERIFIER_SAFE_KEYS (orchestrator-side).
-    try:
-        import runtime_switches as _switches
-        switch_block = _switches.declared_values()
-    except Exception:  # noqa: BLE001 — context build never raises
-        switch_block = None
     ctx = {
         "version": CONTEXT_BLOCK_VERSION,
         "claim_id": claim_id,
@@ -323,16 +375,8 @@ def build_dispatch_context(
         "plan_ref": _plan_ref(ws, claim_id),
         "sibling_claims": _sibling_claims(ws, claim_id),
     }
-    if providers is not None:
-        ctx["providers"] = providers
-    if tool_tiers_block is not None:
-        ctx["tool_tiers"] = tool_tiers_block
-    if instrument_menu is not None:
-        ctx["instrument_menu"] = instrument_menu
-    if meta_block is not None:
-        ctx["meta_policy"] = meta_block
-    if switch_block is not None:
-        ctx["runtime_switches"] = switch_block
+    ctx.update(_probe_blocks(ws, claim_id, capability))
+    ctx.update(_learning_blocks(ws, claim_id, family, selection, sampler))
     _emit_context_manifest(ws, ctx)  # issue 293 field upgrade A
     return ctx
 
@@ -380,6 +424,15 @@ def _context_manifest(ctx: dict) -> dict:
     if ctx.get("tool_tiers"):
         items.append({"kind": "tool_tier", "ref": "scene-injected",
                       "source": "tool_tiers"})
+    for card in (ctx.get("worker_cards") or {}).get("cards") or []:
+        if isinstance(card, dict) and card.get("id"):
+            items.append({"kind": "strategy_card", "ref": str(card["id"]),
+                          "source": "worker_cards"})
+    if ctx.get("signal_binding"):
+        fields = (ctx["signal_binding"].get("prompt_fields") or {})
+        items.append({"kind": "signal_binding",
+                      "ref": str(fields.get("family") or ""),
+                      "source": "signal_binding"})
     # #243: the instrument menu's entries join the manifest inventory
     # (additive rows — one {kind: instrument} per CLI/toolbox entry/dep).
     from instrument_menu import manifest_items as _menu_items
@@ -767,7 +820,49 @@ def build_redo_context(ws: Path, diff_path: Path | None = None) -> dict:
 
 # ---------- CLI (smoke test) ----------
 
-def main() -> int:
+#: the decision's pending-record home (the one execution hand-off face)
+PENDING_DECISION_REL = Path("runs") / ".chain-decisions"
+
+
+def _pending_decision(ws: Path, claim) -> dict:
+    """The claim's persisted pending decision record. Absent/unreadable
+    -> {} (a brief built without a decision carries no learning block)."""
+    claim = str(claim or "").strip()
+    if not claim:
+        return {}
+    path = Path(ws) / PENDING_DECISION_REL / f"pending-{claim}.json"
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _decision_binding_inputs(doc: dict) -> tuple:
+    """(family, selection, sampler) for the brief's learning blocks,
+    read from one pending decision record. The sampler view is
+    reconstructed from the record's own prompt-binding family weights —
+    the weights the decision actually drew under — so a CLI-built brief
+    carries the same provenance as the decision itself."""
+    family = str(doc.get("family") or "").strip() or None
+    ctx = doc.get("decision_context")
+    selection = ctx.get("selection") if isinstance(ctx, dict) else None
+    weights: dict = {}
+    binding = doc.get("prompt_binding")
+    if isinstance(binding, dict):
+        sel = binding.get("selection")
+        if isinstance(sel, dict) and isinstance(
+                sel.get("family_weights"), dict):
+            weights = {str(fam): {"weight": w} for fam, w
+                       in sel["family_weights"].items()
+                       if isinstance(w, (int, float))
+                       and not isinstance(w, bool)}
+    sampler = ({"family": family, "candidates": weights}
+               if weights else None)
+    return family, selection, sampler
+
+
+def main(argv=None) -> int:
     import argparse
     parser = argparse.ArgumentParser(
         description="Build / validate / write a dispatch context block")
@@ -787,7 +882,7 @@ def main() -> int:
     parser.add_argument("--redo-diff", default=None,
                         help="#772: print the GAP-only redo slice built from "
                              "this red-team DIFF file (runs/verify-redteam-*.md)")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     ws = Path(args.workspace)
     if args.verifier_blind:
         blind = verifier_dispatch_view(ws, args.claim)
@@ -798,8 +893,14 @@ def main() -> int:
         print(json.dumps(redo, ensure_ascii=False, indent=2))
         return 0
     tools = [t.strip() for t in args.tools.split(",") if t.strip()]
+    # the decision's own record feeds the learning blocks: the drawn
+    # family, the claim-selection receipt and the draw's family weights.
+    family, selection, sampler = _decision_binding_inputs(
+        _pending_decision(ws, args.claim))
     ctx = build_dispatch_context(ws=ws, claim_id=args.claim, tier=args.tier,
-                                 tools=tools, agent_name=args.agent)
+                                 tools=tools, agent_name=args.agent,
+                                 family=family, selection=selection,
+                                 sampler=sampler)
     validate_context_shape(ctx)
     if args.write:
         path = apply_dispatch_context(ws, ctx)

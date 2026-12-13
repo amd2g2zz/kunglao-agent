@@ -78,7 +78,11 @@ def test_armed_production_stop_banks_dispatch_credit_once(tmp_path, monkeypatch)
     (ws / "runs" / "production-learning-decisions.json").write_text(
         __import__("json").dumps({"before": decisions_before, "after": decisions_after}))
     observations = cl.read(ws, "experience", schema_prefix="q-cell-obs")
-    credit = [r for r in observations if r.get("source") == "settlement"]
+    # the LADDER (claim-level) banks are the settlement rows without a
+    # credit kind; the signed micro rows are the step feed.
+    credit = [r for r in observations
+              if r.get("source") == "settlement"
+              and not r.get("credit_kind")]
     assert credit and all(r["dispatch_id"] == dispatched["journal_id"]
                           for r in credit), \
         "the claim-level bank is the only settlement source"

@@ -89,7 +89,7 @@ DEFAULT_N_MIN = 2
 # independent settled observations behind it — the SAME fixed constant
 # the multi-signal doctrine and DEFAULT_N_MIN already use (no tunable
 # parameter enters; the graded funnel is a later wave).
-CARD_MIN_BACKING_ROWS = 2
+CARD_MIN_BACKING_ROWS = 3
 # injection budget: at most this many cards ride one strategy object
 DEFAULT_TOP_K = 4
 # settlements a card stays fresh without re-derivation
@@ -441,6 +441,12 @@ def refresh_cards(ws, *, tick: int) -> dict:
     rows = rl.settled(ws, kind="task")
     total = len(rl.settled(ws))
     fp = state_signature.signature_hash(state_signature.snapshot(ws))
+    # the settlement-stream position of every task row (append order) —
+    # a promoted card's backing rows must be CONSECUTIVE settlements in
+    # one direction, never three same-direction rows scattered through
+    # opposite ones.
+    row_pos = {str(row.get("rollout_id")): i
+               for i, row in enumerate(rows)}
     groups: dict[tuple[str, str], dict] = {}
     for row in rows:
         band = str(row.get("band") or "")
@@ -469,6 +475,17 @@ def refresh_cards(ws, *, tick: int) -> dict:
                 f"{kind}/{family}: {len(entry['refs'])} observation(s) "
                 f"below the curation floor "
                 f"({CARD_MIN_BACKING_ROWS}) — candidate held back")
+            continue
+        positions = sorted(row_pos[r] for r in entry["refs"]
+                           if r in row_pos)
+        consecutive = (len(positions) == len(entry["refs"])
+                       and positions
+                       and positions[-1] - positions[0] + 1
+                       == len(positions))
+        if not consecutive:
+            out["held_back"].append(
+                f"{kind}/{family}: the backing rows are not CONSECUTIVE "
+                f"settlements in one direction — candidate held back")
             continue
         _mint_group_card(ws, out, by_group, tick, total, fp,
                          kind, family, entry)

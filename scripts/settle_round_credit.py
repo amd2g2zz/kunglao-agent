@@ -722,6 +722,41 @@ def _bridge_pool_admission(ws: Path, banked: list[str]) -> dict:
     return out
 
 
+def _a1_reward_leg(ws: Path, dispatches: list[dict],
+                   banked: list[str]) -> dict:
+    """The MACRO reward leg: for every FIRST-settlement claim, compute
+    the A1 episode reward (completion + verified milestones - cost) and
+    bank it as the ``a1`` selection-feed row. The claim's settled status
+    and the measured spend are the production inputs; a pool episode,
+    when one exists, supplies the milestone list (the episode schema is
+    the one doc source — nothing is invented). Fail-open: a leg failure
+    is a counted error field, never a pass break."""
+    out: dict = {"a1_rewards": 0, "a1_reward_error": None}
+    if not banked:
+        return out
+    try:
+        from rlvr import reward_signal as _rs  # noqa: PLC0415
+        by_id = {str(d.get("dispatch_id") or ""): d
+                 for d in (dispatches or [])}
+        for cid in banked:
+            row = by_id.get(str(cid)) or {}
+            receipt = _rs.settle_claim_reward(
+                ws, str(cid), dispatch_id=str(cid),
+                status=str(row.get("status") or ""))
+            bank = receipt.get("bank") or {}
+            if receipt.get("duplicate") or bank.get("appended"):
+                out["a1_rewards"] += 1
+            elif bank.get("matched") is False:
+                warn("settle_round_credit.a1_reward",
+                     f"{cid}: A1 reward not banked "
+                     f"({bank.get('reason')})")
+    except Exception as exc:  # noqa: BLE001 - telemetry, never a pass break
+        warn("settle_round_credit.a1_reward",
+             f"{type(exc).__name__}: {exc}")
+        out["a1_reward_error"] = f"{type(exc).__name__}: {exc}"
+    return out
+
+
 def _round_credit_pass(ws: Path, dispatches: list[dict], *,
                        dry_run: bool) -> dict:
     """The round-credit leg: grade (dry run) or settle + bank one round
@@ -748,16 +783,24 @@ def _round_credit_pass(ws: Path, dispatches: list[dict], *,
     except Exception as exc:  # noqa: BLE001 - telemetry face, never a gate
         return {"settled": 0, "rounds": len(dispatches),
                 "error": f"{type(exc).__name__}: {exc}"}
-    return {"settled": int(res.get("settled") or 0),
-            "rounds": len(dispatches), "artifacts": len(artifacts),
-            "untraced": len(res.get("untraced") or []),
-            "unattributed_waste": res.get("unattributed_waste", 0),
-            # the first-settled dispatch ids (the case-posterior leg's
-            # key set; run() consumes it and reports the count)
-            "banked": [str(d) for d in (res.get("banked") or [])],
-            # the corrected/repaired dispatch ids (run() consumes
-            # it and reports the count)
-            "amended": [str(d) for d in (res.get("amended") or [])]}
+    # the MACRO reward leg rides the same first-settlement set: the A1
+    # episode reward becomes the claim-cell selection feed.
+    a1 = _a1_reward_leg(ws, dispatches,
+                        [str(d) for d in (res.get("banked") or [])])
+    out = {"settled": int(res.get("settled") or 0),
+           "rounds": len(dispatches), "artifacts": len(artifacts),
+           "untraced": len(res.get("untraced") or []),
+           "unattributed_waste": res.get("unattributed_waste", 0),
+           # the first-settled dispatch ids (the case-posterior leg's
+           # key set; run() consumes it and reports the count)
+           "banked": [str(d) for d in (res.get("banked") or [])],
+           # the corrected/repaired dispatch ids (run() consumes
+           # it and reports the count)
+           "amended": [str(d) for d in (res.get("amended") or [])],
+           "a1_rewards": a1["a1_rewards"]}
+    if a1.get("a1_reward_error"):
+        out["a1_reward_error"] = a1["a1_reward_error"]
+    return out
 
 
 def _pending_tier_rows(ws: Path) -> int:

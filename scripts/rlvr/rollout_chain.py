@@ -164,11 +164,14 @@ def read_pending(ws, claim) -> dict | None:
 
 
 def _pending_record(*, decision_id, claim, family, prior_chains,
-                    signature, created_ts, decision_context) -> dict:
+                    signature, created_ts, decision_context,
+                    prompt_binding=None) -> dict:
     """The pending record row. The decision-context slice rides the
     record whole — never a summary; absent/empty/non-dict keeps the
     legacy record byte-identical (the additive-column discipline: the
-    record's legacy readers stay untouched)."""
+    record's legacy readers stay untouched). ``prompt_binding`` (the
+    signal -> prompt fields the NEXT dispatch reads) rides additively
+    when the decision authored one."""
     record = {"schema": PENDING_SCHEMA, "decision_id": decision_id,
               "claim": claim, "family": family,
               "prior_chains": (list(prior_chains)
@@ -179,12 +182,14 @@ def _pending_record(*, decision_id, claim, family, prior_chains,
               "consumed_by": None}
     if isinstance(decision_context, dict) and decision_context:
         record["decision_context"] = decision_context
+    if isinstance(prompt_binding, dict) and prompt_binding:
+        record["prompt_binding"] = prompt_binding
     return record
 
 
 def write_pending(ws, *, decision_id, claim, family, prior_chains=None,
                   signature=None, created_ts=None,
-                  decision_context=None) -> dict:
+                  decision_context=None, prompt_binding=None) -> dict:
     """Persist the decision's pending record (newest wins) BEFORE the
     dispatch step. Returns ``{"written", "reason", "superseded",
     "decision_id", "path"}``; the replaced record's id rides
@@ -192,7 +197,8 @@ def write_pending(ws, *, decision_id, claim, family, prior_chains=None,
     decision-context slice (decision-context-slice/1, D3: the decision
     and the worker read ONE state): the bounded slice rides the record
     so the dispatch the record binds carries what the decision read
-    (absent/empty = the byte-identical legacy record)."""
+    (absent/empty = the byte-identical legacy record). ``prompt_binding``
+    rides the same additive posture."""
     try:
         c_dec = _clean(decision_id, "decision_id")
         c_claim = _clean(claim, "claim")
@@ -210,7 +216,8 @@ def write_pending(ws, *, decision_id, claim, family, prior_chains=None,
         record = _pending_record(
             decision_id=c_dec, claim=c_claim, family=c_family,
             prior_chains=prior_chains, signature=signature,
-            created_ts=created_ts, decision_context=decision_context)
+            created_ts=created_ts, decision_context=decision_context,
+            prompt_binding=prompt_binding)
         if superseded:
             record["supersedes"] = superseded
         path = _pending_path(ws, c_claim)

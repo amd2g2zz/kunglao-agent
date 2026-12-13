@@ -449,5 +449,71 @@ def settle_blind(ws, rollout_id, verdict_doc, *, input_doc,
     return res
 
 
+#: the rubric-revision request doc the settler authors (the blind
+#: grader's only calibration surface)
+RUBRIC_REQUEST_SCHEMA = "rubric-revision-request/1"
+
+
+def author_rubric_revision(ws, doc) -> dict:
+    """The settler's rubric authoring path: validate the request doc
+    (schema, non-empty grader identity, pattern/delta/evidence refs) and
+    hand it to the mechanically gated rail (``rlvr.rubric``) — the
+    three-consecutive settlements + redteam/evidence corroboration +
+    cooldown gate refuses anything the records do not support, and a
+    maker/worker identity is refused outright. Returns the rail's
+    receipt (never raises)."""
+    import json as _json  # noqa: PLC0415 — boundary serialization check
+
+    if not isinstance(doc, dict):
+        return {"ok": False, "reason": "rubric request must be a JSON "
+                                       "mapping"}
+    if str(doc.get("schema") or "") != RUBRIC_REQUEST_SCHEMA:
+        return {"ok": False,
+                "reason": f"rubric request schema must be "
+                          f"{RUBRIC_REQUEST_SCHEMA!r}"}
+    identity = str(doc.get("identity") or "").strip()
+    if not identity:
+        return {"ok": False,
+                "reason": "identity: the settler's grader identity is "
+                          "required (no anonymous calibration)"}
+    from rlvr import rubric  # noqa: PLC0415 — the version rail
+    try:
+        _json.dumps(doc.get("delta"))
+    except (TypeError, ValueError) as exc:
+        return {"ok": False,
+                "reason": f"delta must be JSON-serializable "
+                          f"({type(exc).__name__})"}
+    return rubric.author_revision(
+        ws, identity=identity, pattern=str(doc.get("pattern") or ""),
+        delta=doc.get("delta"), evidence_refs=doc.get("evidence_refs"),
+        reason=str(doc.get("reason") or ""))
+
+
+def main(argv=None) -> int:  # pragma: no cover — operator CLI
+    import argparse  # noqa: PLC0415
+    import json  # noqa: PLC0415
+
+    ap = argparse.ArgumentParser(
+        prog="rlvr.settlement_scorer",
+        description="blind settlement rails + the settler rubric path")
+    ap.add_argument("workspace")
+    ap.add_argument("--rubric-revision", metavar="JSON",
+                    help="the rubric-revision-request/1 doc to author")
+    args = ap.parse_args(argv)
+    if not args.rubric_revision:
+        print(__doc__)
+        return 0
+    from pathlib import Path as _Path  # noqa: PLC0415
+    try:
+        doc = json.loads(
+            _Path(args.rubric_revision).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"settlement_scorer: unreadable rubric request: {exc}")
+        return 2
+    res = author_rubric_revision(_Path(args.workspace), doc)
+    print(json.dumps(res, ensure_ascii=False, sort_keys=True))
+    return 0 if res.get("ok") else 1
+
+
 if __name__ == "__main__":  # pragma: no cover — library module
-    print(__doc__)
+    raise SystemExit(main())

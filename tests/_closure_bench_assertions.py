@@ -255,14 +255,14 @@ class AssertionMixin:
     def _a9(self) -> None:
         """Credit on a STILL-DISPATCHABLE claim must change the choice.
 
-        Option (a) of the review: the credited row lands on an
-        IN_PROGRESS claim through the production match-and-bank face
-        (``observe_settlement`` matched to its pending dispatch row), so
-        the per-claim cell read has real mass to consume. The control is
-        a second, untried dispatchable claim. The same seed is replayed
-        with the workspace rows and with ``rows=[]``; the assertion
-        passes only when a seed exists where the two choices differ and
-        the stripped control is stable across a re-run.
+        The credited row lands on an IN_PROGRESS claim through the
+        production MACRO reward face (``observe_reward`` matched to its
+        pending dispatch row) — the claim-cell selection feed is the A1
+        reward, never the scalar ladder. The control is a second,
+        untried dispatchable claim. The same seed is replayed with the
+        workspace rows and with ``rows=[]``; the assertion passes only
+        when a seed exists where the two choices differ and the
+        stripped control is stable across a re-run.
         """
         from rlvr import dispatch_selection, q_cells  # noqa: PLC0415
         import claims_store  # noqa: PLC0415
@@ -314,9 +314,11 @@ class AssertionMixin:
                     f"{observation.get('reason')}")
                 return
             dispatch_id = str(commit.journal_id or "")
-            bank = q_cells.observe_settlement(
-                clone.ws, dispatch_id, 1.0, reward=1.0,
-                reason="closure-bench-a9")
+            bank = q_cells.observe_reward(
+                clone.ws, dispatch_id,
+                {"completion": 1.0, "milestone_progress": 0.0,
+                 "cost_term": 0.0, "r": 1.0},
+                rubric_version=1, claim=credited)
             if not bank.get("appended"):
                 self._result(
                     "A9", False,
