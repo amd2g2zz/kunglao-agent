@@ -67,6 +67,7 @@ field passes through.
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -624,6 +625,32 @@ def _bank_settled_verdict(ws: Path, claim: str, res: dict, *,
         return None
 
 
+def _a1_reward_leg(ws: Path, claim: str, target: str | None) -> dict | None:
+    """The MACRO reward leg of the blind settlement: a settled verdict
+    computes and banks the claim's A1 episode reward (the claim-cell
+    selection feed), stamped with the rubric version in force. A routed
+    (censored/pending) settlement banks neither ladder nor macro mass —
+    the caller never reaches here for those. Fail-open: a leg failure is
+    ONE warn, never a settlement break."""
+    try:
+        from rlvr import reward_signal as _rs  # noqa: PLC0415 — lazy
+        status = _claim_status(ws, claim)
+        receipt = _rs.settle_claim_reward(
+            ws, claim, dispatch_id=target or claim, status=status)
+        bank = receipt.get("bank") or {}
+        if receipt.get("duplicate") or bank.get("appended"):
+            return {"claim": claim, "reward": receipt.get("reward"),
+                    "duplicate": bool(receipt.get("duplicate"))}
+        if bank.get("matched") is False:
+            warn("rlvr.settlement_wire.reward",
+                 f"{claim}: A1 reward not banked ({bank.get('reason')})")
+        return receipt
+    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+        warn("rlvr.settlement_wire.reward",
+             f"{claim}: {type(exc).__name__}: {exc}")
+        return None
+
+
 def _deferred_credit_path(ws: Path, target: str) -> Path:
     from rlvr.q_cells import DISPATCH_DECISION_REL
 
@@ -779,6 +806,14 @@ def _wire_row(ws, *, claim: str, identity: str, input_path: str,
                                 "reason": str(mint.get("reason") or "")}}
     if _wire_row_seen(ws, str(claim), row):
         return
+    # the reward-regime stamp: every settlement row records the rubric
+    # version in force (the version is metadata, not part of the event
+    # digest — a later revision never re-opens a recorded settlement).
+    try:
+        from rlvr import rubric as _rubric  # noqa: PLC0415 — lazy
+        row["rubric_version"] = _rubric.current_version(ws)
+    except Exception:  # noqa: BLE001 — the row still lands
+        row["rubric_version"] = None
     if not cl.append(ws, "settlement", row):
         warn("rlvr.settlement_wire", "wire row not appended (loud)")
 
@@ -934,6 +969,75 @@ def _prepared_rollout(ws, claim, input_doc, verdict_doc, oracle_verdict,
     return rollout_id
 
 
+def _blinded_signed_credit(res: dict) -> float:
+    """The settlement's OWN blinded credit in [0, 1] mapped onto the
+    (-1, 1) micro band: the micro signal is the settler's ruling over
+    the blinded artifacts, never a producer fact read."""
+    settlement = res.get("settlement") or {}
+    credit = settlement.get("reward")
+    actions = settlement.get("trajectory_actions")
+    if settlement.get("review_id") and isinstance(actions, list) \
+            and len(actions) == 1 and isinstance(actions[0], dict):
+        value = actions[0].get("credit")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            credit = value
+    if isinstance(credit, bool) or not isinstance(credit, (int, float)) \
+            or not math.isfinite(float(credit)):
+        credit = 0.0
+    credit = max(0.0, min(1.0, float(credit)))
+    return round(2.0 * credit - 1.0, 6)
+
+
+def _micro_credit(ws, identity, claim, signed) -> None:
+    """The blind settle leg's micro feed: bank the settlement's own
+    BLINDED signed credit (envelope-gated) and calibrate the cumulative
+    chain mass onto that blinded credit — never onto a producer fact
+    read (the blind settlement wall). Fail-open telemetry."""
+    try:
+        from rlvr import q_cells as _qc  # noqa: PLC0415 — lazy sibling
+        from rlvr import scalar as _sc  # noqa: PLC0415 — lazy sibling
+        from rlvr import step_credit as _scredit  # noqa: PLC0415
+        credit, _why = _scredit.gated_signed_credit(ws, str(claim), signed)
+        _qc.observe_signed_step_credit(ws, str(identity or claim), credit,
+                                       reason="blind-settlement")
+        _sc.bank_micro_calibration(ws, identity, claim, endpoint=credit)
+    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+        warn("rlvr.settlement_wire.micro_credit",
+             f"{claim}: {type(exc).__name__}: {exc}")
+
+
+def _finalize_settlement(ws, claim, res, *, target: str | None,
+                         awaiting_execution: bool) -> dict:
+    """The learner/reward tail of one settled claim: the ladder bank
+    (serialized with the host execution callback), the blinded micro
+    credit + its calibration, and the MACRO A1 reward leg — skipped
+    when the ladder route censored the act (a censored/pending outcome
+    is not an observation on either feed). The receipts ride ``res``;
+    fail-open inside each leg."""
+    if target is None:
+        # the verified group belongs to its rollout; no member bank or
+        # deferral — the MACRO reward and the blinded micro credit still
+        # book on the claim
+        if res.get("settled"):
+            _micro_credit(ws, str(claim), str(claim),
+                          _blinded_signed_credit(res))
+            a1 = _a1_reward_leg(ws, str(claim), None)
+            if a1 is not None:
+                res["a1_reward"] = a1
+        return res
+    bank = _bank_or_defer(ws, str(claim), res, target=target,
+                          act_outcome=load_act_outcome(ws, claim),
+                          awaiting_execution=awaiting_execution)
+    if bank is not None:
+        res["q_cell_bank"] = bank
+    if res.get("settled") and not (bank and bank.get("route")):
+        _micro_credit(ws, target, str(claim), _blinded_signed_credit(res))
+        a1 = _a1_reward_leg(ws, str(claim), target)
+        if a1 is not None:
+            res["a1_reward"] = a1
+    return res
+
+
 def settle_parked(ws, claim, *, oracle_verdict: str | None = None,
                   has_reproducible_evidence: bool = False,
                   verification: str | None = None,
@@ -1031,14 +1135,9 @@ def settle_parked(ws, claim, *, oracle_verdict: str | None = None,
     # the learner feed: the settled verdict banks on the producing
     # dispatch's arm, censored by the act outcome the stop face parked
     # (fail-open telemetry — never the settle receipt)
-    if target is None:
-        return res  # The verified group belongs to its rollout; no member bank or deferral.
-    bank = _bank_or_defer(ws, str(claim), res, target=target,
-                         act_outcome=load_act_outcome(ws, claim),
-                         awaiting_execution=awaiting_execution)
-    if bank is not None:
-        res["q_cell_bank"] = bank
-    return res
+    return _finalize_settlement(
+        ws, claim, res, target=target,
+        awaiting_execution=awaiting_execution)
 
 
 def settle_face(ws, *, oracle_verdict: str | None = None,

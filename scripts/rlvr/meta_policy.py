@@ -106,7 +106,7 @@ def cold_start_prior(ws, features: list[str], *,
         from rlvr import q_cells as _bandit  # the confined consult
         success = failure = 0.0
         try:
-            fold = _bandit.fold(_bandit.default_store(ws))
+            fold = _bandit.selection_fold(_bandit.default_store(ws))
             success, failure = fold.family_mass(str(family))
         except Exception:  # noqa: BLE001 — a broken bandit is a zero prior
             success, failure = 0.0, 0.0

@@ -12,14 +12,13 @@ Every element is SOURCED from an existing face; nothing is invented:
     CROSS_VALIDATED_STATUSES behind a green verifier gate) banks as
     confirmed; the refuted class and the floor stay data. A reproduced
     rule-out (NEGATIVE + green) banks at full ladder strength.
-  - hypotheses + evidence: the Φ ledger's resolution rows
-    (``rlvr.phi_tree.read_resolutions``), banked only through
-    ``rlvr.phi_tree.decisive`` — the same machine-witness /
-    referee-confirm gate that flips the store node to confirmed.
-  - excluded hypotheses: the elimination rows
-    (``rlvr.phi_tree.read_eliminations``), same decisive gate,
-    deduplicated on (hypothesis, candidate) — the belief state, not
-    the event log.
+  - hypotheses + evidence: the closure ledger's historical
+    ``hypothesis-resolution/1`` rows (the Φ-tree economy's writer was
+    retired; the sealed rows stay readable), banked only through THIS
+    face's decisive-evidence gate (machine witness / referee confirm).
+  - excluded hypotheses: the historical ``hypothesis-elimination/1``
+    rows, same decisive gate, deduplicated on (hypothesis, candidate) —
+    the belief state, not the event log.
   - analyzed areas / current goal: the ledger's own v2 action rows —
     targets of select_task/assign_step moves; the LATEST select_task
     target IS the current exploration goal.
@@ -63,7 +62,6 @@ _SCRIPTS = Path(__file__).resolve().parents[3] / "scripts"
 if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
-from rlvr import phi_tree  # noqa: E402 — the path bootstrap lands first
 from rlvr import q_cells  # noqa: E402
 from rlvr.step_credit import CROSS_VALIDATED, classify_verification  # noqa: E402
 
@@ -92,6 +90,32 @@ _FACT_GLOB = "F*.md"
 SOURCE = _progress.SOURCE
 METHOD_FAMILY_BELIEF = "state-belief"
 REASON_BELIEF = "belief-snapshot-read"
+
+#: the decisive-evidence vocabulary (the belief face's own
+#: single-authority gate): a machine witness or an independent referee
+#: confirmation with a non-empty ref. A worker assertion NEVER banks.
+DECISIVE_KINDS = ("machine-witness", "referee-confirm")
+
+#: the historical closure-ledger row schemas (the Φ-tree writer was
+#: retired; existing sealed rows stay readable)
+RESOLUTION_PREFIX = "hypothesis-resolution"
+ELIMINATION_PREFIX = "hypothesis-elimination"
+
+
+def _decisive(evidence_kind, evidence_ref) -> bool:
+    """The decisive-evidence gate: a known decisive kind with a
+    non-empty reference. Worker-authored assertions never settle."""
+    return (str(evidence_kind) in DECISIVE_KINDS
+            and bool(str(evidence_ref or "").strip()))
+
+
+def _closure_rows(ws, prefix: str) -> list[dict]:
+    """The sealed historical closure-ledger rows (append order)."""
+    from rlvr import consolidated_ledger as _cl  # noqa: PLC0415
+    from rlvr import learning_seal as _seal  # noqa: PLC0415
+    return _seal.trusted_rows(
+        _cl.read(Path(ws), "experience", schema_prefix=prefix),
+        op=f"state.belief.{prefix}")
 
 
 def _fail(field: str, why: str) -> ValueError:
@@ -156,7 +180,7 @@ def _hypotheses(rows: Any) -> list[dict]:
         kind = _nonempty(row.get("evidence_kind"),
                          "resolutions.evidence_kind")
         ref = _nonempty(row.get("evidence_ref"), "resolutions.evidence_ref")
-        if not phi_tree.decisive(kind, ref):
+        if not _decisive(kind, ref):
             # the single-authority wall: a worker assertion is recorded
             # history — the ledger keeps it, the belief never banks it
             continue
@@ -174,7 +198,7 @@ def _excluded(rows: Any) -> list[dict]:
         kind = _nonempty(row.get("evidence_kind"),
                          "eliminations.evidence_kind")
         ref = _nonempty(row.get("evidence_ref"), "eliminations.evidence_ref")
-        if not phi_tree.decisive(kind, ref):
+        if not _decisive(kind, ref):
             continue
         first.setdefault((hid, cand),
                          {"hypothesis": hid, "candidate": cand,
@@ -299,8 +323,9 @@ def build_snapshot(ws) -> dict:
     ws = Path(ws)
     actions = [row for row in q_cells.trajectory_rows(ws)
                if row.get("schema") == q_cells.SCHEMA_ACTION_V2]
-    return snapshot(_read_facts(ws), phi_tree.read_resolutions(ws),
-                    phi_tree.read_eliminations(ws), actions,
+    return snapshot(_read_facts(ws),
+                    _closure_rows(ws, RESOLUTION_PREFIX),
+                    _closure_rows(ws, ELIMINATION_PREFIX), actions,
                     _read_questions(ws))
 
 

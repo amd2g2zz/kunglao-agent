@@ -328,7 +328,7 @@ def _posterior_face(ws: Path, anchor: str) -> dict:
     families: dict[str, dict] = {}
     try:
         from rlvr import q_cells  # noqa: PLC0415 — lazy (import-clean face)
-        fold = q_cells.fold(q_cells.default_store(Path(ws)))
+        fold = q_cells.selection_fold(q_cells.default_store(Path(ws)))
         for (_sig, action), cell in fold.cells.items():
             if str(_sig) != str(anchor):
                 continue

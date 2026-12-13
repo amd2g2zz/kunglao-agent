@@ -1299,9 +1299,9 @@ def _observation_of(kind: str, detail: dict) -> tuple[str, float] | None:
         arm = family.split(".")[0].split("|")[0] if family else "run_chain"
     if arm not in ACTION_SPACE:
         arm = "run_chain"
-    if credit > 0:
-        return (arm, 1.0)
-    return (arm, 0.0)
+    # the SIGNED credit rides the observation (ECPO update): the macro /
+    # micro signals price positive and negative evidence separately.
+    return (arm, max(-1.0, min(1.0, credit)))
 
 
 def _assert_sync_caller(face: str) -> None:
@@ -1354,16 +1354,46 @@ class ThompsonPolicy:
         return best
 
     def observe(self, arm: str, credit: float) -> None:
-        """A mechanically-settled credit observation moves the posterior
+        """A mechanically-settled SIGNED credit observation moves the
+        posterior with the ECPO update — ``alpha += max(c, 0)``,
+        ``beta += max(-c, 0)`` — so a negative credit is evidence
+        against the arm and a zero credit is neutral, never a failure
         (A15: synchronous-only — the caller must not be an async task)."""
         _assert_sync_caller(f"policy.observe[{arm}]")
+        if isinstance(credit, bool) or not isinstance(credit, (int, float)):
+            raise ValueError(
+                f"policy.observe[{arm}]: credit must be numeric (got "
+                f"{credit!r})")
         if arm not in ACTION_SPACE:
             arm = "run_chain"  # unknown attribution lands on the primary arm
-        if credit > 0:
-            self.alpha[arm] += 1.0
-        else:
-            self.beta[arm] += 1.0
+        value = max(-1.0, min(1.0, float(credit)))
+        self.alpha[arm] += max(value, 0.0)
+        self.beta[arm] += max(-value, 0.0)
         self.observations += 1
+
+    def _context_mean(self, legal, arm: str) -> float:
+        """The arm's context mean: the mean posterior over the legal
+        arms (the arm participates in its own context — with no external
+        macro face this is the stable cross-arm statistic, and a
+        discredited peer can never drag the alternative down to its own
+        level)."""
+        from rlvr import ecpo  # noqa: PLC0415 — the calibration leaf
+        names = [a for a in legal]
+        if arm not in names:
+            names.append(arm)
+        return ecpo.context_mean(self.posterior_mean(a) for a in names)
+
+    def calibrated_mean(self, arm: str,
+                        legal: list[str] | None = None) -> float:
+        """The ECPO-calibrated posterior mean the draw actually reads:
+        a low-n arm is shrunk toward its context mean."""
+        from rlvr import ecpo  # noqa: PLC0415 — the calibration leaf
+        names = list(legal) if legal else list(ACTION_SPACE)
+        if arm not in names:
+            names.append(arm)
+        ctx = self._context_mean(names, arm)
+        a, b = ecpo.shrink_beta(self.alpha[arm], self.beta[arm], ctx)
+        return a / (a + b)
 
     def legal(self, state: dict) -> list[str]:
         """The state-gated legality mask (mechanical conditions only).
@@ -1391,8 +1421,15 @@ class ThompsonPolicy:
             best = self._floor_sample(legal)
             self.floor_draws -= 1
             return best
+        from rlvr import ecpo  # noqa: PLC0415 — the calibration leaf
         for arm in legal:
-            theta = self.rng.betavariate(self.alpha[arm], self.beta[arm])
+            # ECPO calibration: a low-n arm's posterior is shrunk toward
+            # the context mean before the draw, so one lucky observation
+            # cannot dominate the step.
+            alpha, beta = ecpo.shrink_beta(
+                self.alpha[arm], self.beta[arm],
+                self._context_mean(legal, arm))
+            theta = self.rng.betavariate(alpha, beta)
             if theta > best_theta:
                 best, best_theta = arm, theta
         return best or "wait"
@@ -1487,6 +1524,30 @@ def _cold_start_receipt(ws: Path | str,
         q_cells.InMemoryStore(), rng=rng)
 
 
+def _chain_plan(ws, state_fp: str, claim: str, family: str,
+                receipt: dict, selection: dict) -> dict:
+    """The decision's plan record plus the signal -> prompt binding.
+    A binding fault is ONE warn; the decision still stands."""
+    from rlvr import decision_context  # noqa: PLC0415 — lazy (cycle-clean)
+    plan = decision_context.attach_to_plan(ws, claim, {
+        "schema": CHAIN_DECISION_SCHEMA,
+        "decision_id": "cd-" + uuid.uuid4().hex[:12],
+        "claim": claim, "family": family,
+        "prior_chains": _prior_chain_evidence(ws),
+        "signature": state_fp, "receipt": receipt,
+        "selection": selection}, anchor=state_fp)
+    plan["decision_context"]["selection"] = selection
+    try:
+        from rlvr import signal_binding  # noqa: PLC0415 — lazy
+        plan["prompt_binding"] = signal_binding.binding(
+            ws, claim, family, selection=selection, sampler=receipt)
+    except Exception as exc:  # noqa: BLE001 — the decision still stands
+        import kunglao_log
+        kunglao_log.warn("event_loop.prompt_binding",
+                         f"{claim}: {type(exc).__name__}: {exc}")
+    return plan
+
+
 def chain_decision(ws: Path | str, state: LoopState,
                    seed: int | None = None) -> dict | None:
     """The loop's chain-level decision: bind the next rollout chain.
@@ -1527,16 +1588,7 @@ def chain_decision(ws: Path | str, state: LoopState,
     claim = str(selection.get("chosen") or "")
     if not claim:
         return None
-    from rlvr import decision_context  # noqa: PLC0415 — lazy (cycle-clean)
-    plan = decision_context.attach_to_plan(ws, claim, {
-        "schema": CHAIN_DECISION_SCHEMA,
-        "decision_id": "cd-" + uuid.uuid4().hex[:12],
-        "claim": claim, "family": family,
-        "prior_chains": _prior_chain_evidence(ws),
-        "signature": state_fp, "receipt": receipt,
-        "selection": selection}, anchor=state_fp)
-    plan["decision_context"]["selection"] = selection
-    return plan
+    return _chain_plan(ws, state_fp, claim, family, receipt, selection)
 
 
 def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
@@ -1552,7 +1604,8 @@ def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
         family=str(plan.get("family") or ""),
         prior_chains=plan.get("prior_chains"),
         signature=str(plan.get("signature") or ""),
-        decision_context=plan.get("decision_context"))
+        decision_context=plan.get("decision_context"),
+        prompt_binding=plan.get("prompt_binding"))
     if not result.get("written"):
         raise RuntimeError(
             f"chain decision {plan.get('decision_id')!r} could not be "
@@ -1564,6 +1617,25 @@ def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
             "event_loop.chain_decision",
             f"{plan.get('claim')}: decision {plan.get('decision_id')} "
             f"supersedes {result['superseded']}")
+
+
+def _emit_decision_rows(ws, plan: dict) -> None:
+    """The decision's two audit rows: the chain-decision record and the
+    causal provenance row (signal input -> selection -> prompt fields,
+    auditable even when the plan line is truncated)."""
+    import kunglao_log
+    kunglao_log.emit(Path(ws), actor="event_loop",
+                     action="chain_decision",
+                     detail=json.dumps(plan, ensure_ascii=False,
+                                       default=str)[:1200])
+    binding = plan.get("prompt_binding") or {}
+    if binding:
+        kunglao_log.emit(Path(ws), actor="event_loop",
+                         action="signal_binding",
+                         claim=str(plan.get("claim") or "") or None,
+                         detail=json.dumps(
+                             binding.get("provenance") or {},
+                             ensure_ascii=False, default=str)[:2400])
 
 
 def decide_chain(ws: Path | str, state: LoopState,
@@ -1593,11 +1665,7 @@ def decide_chain(ws: Path | str, state: LoopState,
     plan = chain_decision(ws, state, seed=seed)
     if plan is None:
         return False
-    import kunglao_log
-    kunglao_log.emit(Path(ws), actor="event_loop",
-                     action="chain_decision",
-                     detail=json.dumps(plan, ensure_ascii=False,
-                                       default=str)[:1200])
+    _emit_decision_rows(ws, plan)
     _persist_chain_decision(ws, plan)
     # a new chain decision: the plan rides the loop state into the
     # run_chain executor — dispatch is the chain's internal first step

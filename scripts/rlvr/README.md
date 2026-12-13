@@ -422,12 +422,15 @@ the one-line pointer (name — the docstring's opening line):
   register status via the ws_yaml single-writer seam, park/unpark round trip.
 - `marl` — marl.py — the MARL knowledge-transfer protocol (#705).
 - `meta_arms` — meta_arms.py — the #524 P0 learning structure: 12 families -> 3 meta-arms,
-- `phi_tree` — rlvr/phi_tree.py — the Φ-tree economy (#796): decisive mass on the
-  closure hypothesis tree (tree_phi/settle_resolution/clawback/elimination_credit/
-  reconcile_claim; signed negative face; #760-complementary, #799-sealed).
+- `ecpo` — ecpo.py — the ECPO-style sampler calibration: low-n Beta arms shrink to their
+  context mean; a noisy anchor falls back to the macro (A1) reward mean.
 - `policy_compare` — rlvr/policy_compare.py — the offline policy comparison (issue #539 PR-2).
 - `prediction_ledger` — rlvr/prediction_ledger.py — the prediction ledger.
 - `reward_signal` — rlvr/reward_signal.py — the A1 learning signal `R = completion + milestone progress − cost` + the settlement hook (issue #824).
+- `rubric` — rubric.py — the VERSIONED reward rubric + the settler-gated calibration rail
+  (3-consecutive settlements + redteam/settlement corroboration, cooldown, append-only).
+- `signal_binding` — signal_binding.py — the signal -> prompt binding (macro A1 / signed
+  micro credit -> family playbook, read targets, prohibitions, plan change).
 - `rollout_timer` — rlvr/rollout_timer.py — the per-rollout learned deadline
   timer: `arm` computes `budget = clamp(base x coeff, 15m, 480m)` from the
   comparable-family median and ONE global coefficient, persists a

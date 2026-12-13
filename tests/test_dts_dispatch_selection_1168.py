@@ -74,8 +74,10 @@ def _anchor(ws: Path) -> str:
     return qc.task_open_signature(ws)
 
 
-def _settle(ws: Path, claim: str, credit: float,
+def _settle(ws: Path, claim: str, reward: float,
             family: str = FAM) -> None:
+    """Bank one settlement's MACRO reward (the selection feed is the A1
+    reward row — the scalar ladder is audit-only)."""
     out = qc.record_dispatch_observation(
         ws, "dispatch envelope",
         envelope_meta={"method_family": family, "action_type": "dispatch",
@@ -83,7 +85,10 @@ def _settle(ws: Path, claim: str, credit: float,
                        "verification_mode": "none", "tier": 0},
         claim=claim)
     assert out["appended"], out
-    assert qc.observe_settlement(ws, claim, credit)["appended"]
+    block = {"completion": max(reward, 0.0), "milestone_progress": 0.0,
+             "cost_term": 0.0, "r": reward}
+    assert qc.observe_reward(ws, claim, block,
+                             rubric_version=1)["appended"]
 
 
 def _cost_row(ws: Path, anchor: str, family: str, cost: float, *,
@@ -124,7 +129,7 @@ def test_flat_tie_explores_the_candidate_set(tmp_path):
 def test_failure_mass_is_drawn_below_an_untried_claim(tmp_path):
     ws = _ws(tmp_path, claims=("C-002", "C-003"))
     anchor = _anchor(ws)
-    _settle(ws, "C-002", 0.0)
+    _settle(ws, "C-002", -1.0)
     rec = ds.select_claims(ws, anchor, FAM, seed=1)
     failed = rec["candidates"]["C-002"]["cell"]
     untried = rec["candidates"]["C-003"]["cell"]
@@ -209,8 +214,9 @@ def test_cost_history_is_anchor_scoped(tmp_path):
 def test_claim_mass_is_anchor_scoped(tmp_path):
     ws = _ws(tmp_path, claims=("C-002", "C-003"))
     anchor = _anchor(ws)
-    qc.append_observation(ws, FOREIGN_SIG, FAM, 0.0,
-                          source="settlement", claim="C-002",
+    qc.append_observation(ws, FOREIGN_SIG, FAM, -1.0,
+                          source=qc.A1_SOURCE, claim="C-002",
+                          credit_kind=qc.CREDIT_KIND_A1_REWARD,
                           arm_key_col=qc.arm_key(
                               FAM, "facts_snapshot", "none", 0))
     rec = ds.select_claims(ws, anchor, FAM, seed=0)

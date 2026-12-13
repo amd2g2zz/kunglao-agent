@@ -187,7 +187,8 @@ def sampler_calibration() -> list[dict]:
     history = [{
         'schema': q_cells.OBS_SCHEMA, 'source': 'settlement', 'signature_hash': SIGNATURE,
         'method_family': B, 'arm_key': q_cells.arm_key(B, 'facts_snapshot', 'none', 1),
-        'dispatch_id': f'history-{i}', 'credit': 1.0, 'credit_kind': 'step',
+        'dispatch_id': f'history-{i}', 'credit': 1.0,
+        'credit_kind': q_cells.CREDIT_KIND_SIGNED_STEP,
     } for i in range(4)]
     # The law of each configuration, stated by hand - never read off a
     # receipt. A family without settled credit draws from Beta(1,1); four

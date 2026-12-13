@@ -12,9 +12,10 @@ budget.
 
 The judgment legs (evidence window, crystallize, belief) stay on the
 unblinded direct-call face behind ``blind=False``; the production stop
-passes ``blind=True``. The credit scoring/banking and the transition
-close were retired with the frozen trajectory-credit layer: this face
-banks nothing and emits no refusal trace.
+passes ``blind=True`` and therefore scores/banks NO producer-surface
+credit (the blind settlement's own blinded ruling is the micro feed's
+production source, wired in ``rlvr.settlement_wire``). The transition
+close stays retired with the frozen trajectory-credit layer.
 
 Posture: fail-open telemetry everywhere — no face here may change a
 dispatch or stop verdict on error (ONE warn, never a raise into the hook
@@ -296,16 +297,50 @@ def _belief(ws, pending: dict, step_row: dict,
         return None
 
 
+def _signed_step_bank(ws, pending, since_ts, now_dt,
+                      outcome: str) -> dict:
+    """The signed micro-credit leg at the step boundary (the revived
+    step feed): score the step's own evidence window as a signed sigmoid
+    in (-1, 1), gate positive credit on the chain's reward envelope, and
+    bank the result on the dispatch's arm. Fail-open: any fault is ONE
+    warn and the step settle still stands."""
+    out = {"step_credit": None, "credit_banked": False,
+           "step_credit_envelope": ""}
+    try:
+        from rlvr import q_cells as _qc  # noqa: PLC0415
+        from rlvr import step_credit as _sc  # noqa: PLC0415
+        claim = str(pending.get("claim") or "")
+        evidence = _evidence_window(ws, pending, since_ts, now_dt)
+        wall_s = _wall_s(pending.get("ts"), now_dt)
+        cost_t = wall_s / 3600.0
+        raw = _sc.signed_step_credit(evidence, outcome=outcome,
+                                     cost_t=cost_t)
+        credit, reason = _sc.gated_signed_credit(ws, claim, raw)
+        fam = _qc.usage_family_map(ws).get(claim, "")
+        bank = _qc.observe_signed_step_credit(
+            ws, claim, credit, method_family=fam or None,
+            reason="step-boundary")
+        out["step_credit"] = credit
+        out["step_credit_raw"] = raw
+        out["step_credit_envelope"] = reason
+        out["credit_banked"] = bool(bank.get("appended"))
+    except Exception as exc:  # noqa: BLE001 — never breaks the stop
+        warn("rlvr.step_settle.signed_credit",
+             f"{type(exc).__name__}: {exc}")
+    return out
+
+
 def settle_step(ws, session_id: str, outcome: str = "completed",
                 now: datetime | None = None,
                 agent_id: str | None = None,
                 blind: bool = False) -> dict | None:
     """The step settlement (the SubagentStop face): resolve the pending
     stash's claim, aggregate the session's rows into ONE step-record/2
-    row, consume the stash, price a wall_s overrun, and — direct-call
-    face only (``blind=False``) — run the evidence-window, crystallize
-    and belief legs. Returns the step row with additive receipt keys, or
-    None (no pending step / a refusal; fail-open, ONE warn)."""
+    row, consume the stash, price a wall_s overrun, bank the signed
+    micro credit, and — direct-call face only (``blind=False``) — run
+    the crystallize and belief legs. Returns the step row with additive
+    receipt keys, or None (no pending step / a refusal; fail-open, ONE
+    warn)."""
     try:
         pending = pending_step(ws)
         if pending is None:
@@ -319,19 +354,20 @@ def settle_step(ws, session_id: str, outcome: str = "completed",
         actual_s = _wall_s(pending["ts"], now_dt)
         _consume_stash(pending)
         waste = _waste_for_overrun(ws, pending, step_row, actual_s)
-        steps_credit = None
-        credit_banked = False
+        # blind skips producer-surface credit (the blinded ruling is the
+        # production micro source); the direct face banks the signed credit.
+        signed = ({"step_credit": None, "credit_banked": False}
+                  if blind else
+                  _signed_step_bank(ws, pending, since_ts, now_dt, outcome))
         evidence_items: list = []
         crystallized = None
         belief_receipt = None
         if not blind:
             evidence_items = _evidence_window(ws, pending, since_ts, now_dt)
             crystallized = _crystallize(
-                ws, pending, step_row, outcome, steps_credit)
+                ws, pending, step_row, outcome, signed["step_credit"])
             belief_receipt = _belief(ws, pending, step_row, evidence_items)
-        return dict(step_row, transition=None, waste=waste,
-                    step_credit=steps_credit,
-                    credit_banked=credit_banked,
+        return dict(step_row, transition=None, waste=waste, **signed,
                     crystallized=crystallized,
                     belief=belief_receipt,
                     blind=bool(blind),

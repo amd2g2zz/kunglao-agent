@@ -829,6 +829,8 @@ def settle_round_credit(ws, dispatches: list[dict], artifacts: list[dict],
     banked: list[str] = []
     amended: list[str] = []
     ts = now or _now()
+    from rlvr import rubric as _rubric  # noqa: PLC0415 — the version rail
+    rubric_version = _rubric.current_version(ws)
     for row in doc["rows"]:
         rid = f"{KIND_ROUND_CREDIT}/{row['dispatch_id']}"
         route = routes.get(str(row["dispatch_id"]))
@@ -874,6 +876,8 @@ def settle_round_credit(ws, dispatches: list[dict], artifacts: list[dict],
                          if isinstance(e, dict)}
         settlement = {"reward": row["r"], "band": BAND_ROUND_CREDIT,
                       "rule_id": RULE_ROUND_CREDIT,
+                      # the reward-regime version in force at settlement
+                      "rubric_version": rubric_version,
                       # the unit marker — this value is a
                       # provenance sum (credit units), NOT a [0,1]
                       # reward; a bounded-rail consumer filters on the
@@ -922,7 +926,7 @@ def settle_round_credit(ws, dispatches: list[dict], artifacts: list[dict],
             # NOTHING — the marker is the record.
             if route is None and not (
                     existing and existing.get("settlement") is not None):
-                bank = _bank_q_cell_credit(ws, row, producer_of)
+                bank = _bank_q_cell_credit(ws, row, producer_of, artifacts)
                 # the companion legs follow the bank: a dispatch whose
                 # bank was skipped (a foreign face owns the mass) keeps
                 # its rollout-return leg with the face that banked it
@@ -1157,8 +1161,48 @@ def _reconcile_q_cell_bank(ws, row: dict,
         return False
 
 
+def bank_micro_calibration(ws, identity, claim, artifacts=None, *,
+                           endpoint=None) -> dict | None:
+    """The claim-terminal MICRO calibration (the signed residual): the
+    cumulative signed step mass must land on the claim's terminal signed
+    evidence endpoint — over-credit is clawed back, under-credit topped
+    up. ``identity`` addresses the pending dispatch row the residual
+    banks on; ``claim`` is the id the signed step rows are keyed by (the
+    two identities differ across the settle legs — the step rows always
+    carry the claim). ``endpoint`` lets the blind settle leg pass the
+    settlement's OWN blinded signed credit (never a producer fact read);
+    absent, the endpoint is the claim's terminal signed evidence score.
+    ``artifacts`` defaults to the workspace's fact artifacts. No signed
+    step row -> the ladder-only shape (nothing to correct). Fail-open
+    telemetry: this is the ONE calibration face both settle legs call."""
+    try:
+        from rlvr import q_cells as _qc  # noqa: PLC0415
+        from rlvr import step_credit as _sc  # noqa: PLC0415
+        claim = str(claim or identity or "")
+        mass = _qc.signed_step_mass(ws, claim)
+        if mass is None or mass[2] == 0:
+            return None
+        s_eff, f_eff, _n = mass
+        if endpoint is None:
+            if artifacts is None:
+                artifacts = fact_artifacts(ws)
+            endpoint = _sc.signed_claim_credit(ws, claim, artifacts or ())
+        endpoint = float(endpoint)
+        d_s = round(max(endpoint, 0.0) - s_eff, 6)
+        d_f = round(max(-endpoint, 0.0) - f_eff, 6)
+        if d_s == 0.0 and d_f == 0.0:
+            return None
+        return _qc.observe_micro_calibration(
+            ws, str(identity or claim), d_s, failure_delta=d_f,
+            reason="micro-calibration")
+    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+        warn("q_cell_micro_calibration", f"{type(exc).__name__}: {exc}")
+        return None
+
+
 def _bank_q_cell_credit(ws, row: dict,
-                        producer_of: dict | None = None) -> dict | None:
+                        producer_of: dict | None = None,
+                        artifacts=None) -> dict | None:
     """Bank one settled round credit into the matching Q cell
     (rlvr.q_cells.observe_settlement — the match-and-bank face).
     Production credit keys on the dispatch that CREATED the credited
@@ -1222,6 +1266,9 @@ def _bank_q_cell_credit(ws, row: dict,
                     reason=BANK_OWNER_ROUND_CREDIT)
             if bank is None:
                 bank = one
+            # the micro calibration rides the same first bank
+            bank_micro_calibration(ws, target,
+                                   str(row.get("dispatch_id") or ""), artifacts)
             # the store row carries the SAME real dispatch id the Q
             # bank matched (the rollout key) and ONLY its own share —
             # a multi-producer round never double-counts the claim's

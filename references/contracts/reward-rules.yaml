@@ -39,7 +39,9 @@ description: >
   The settled AMOUNT for a decisive row is the machine-recorded ΔΦ
   (the closure-tree state diff — never a model opinion); the table's
   numeric reward is the SIGN indicator only. Assertion-only flips
-  settle NEUTRAL. The machine evaluation face is rlvr/phi_tree.py.
+  settle NEUTRAL. The machine evaluation face is rlvr/reward_signal.py
+  (the Φ contraction step face; the Φ-tree economy module itself was
+  retired — the A1 macro reward is the single learning signal).
 
   issue 1007 (the reward-unit contract, declarative): the `reward`
   field is NOT one unit across rollout kinds — see the reward_units
@@ -162,10 +164,12 @@ rules:
     evidence: [distill engine consumption rows, convergence ledger]
 
   # --- v4: the hypothesis rule classes (issue 796, Φ-tree economy) -----
-  # Machine evaluation face: rlvr/phi_tree.py. Signals come from the
-  # machine-recorded tree state diff + the evidence store — no model
-  # source anywhere; the decisive rule's three signals are each
-  # independent (the multi-signal anti-pollution floor holds).
+  # Machine evaluation face: rlvr/reward_signal.py (phi_contraction_gain /
+  # step_reward — the retired Φ-tree economy's signal survives as the
+  # step reward face). Signals come from the machine-recorded contraction
+  # result + the evidence store — no model source anywhere; the decisive
+  # rule's signals are each independent (the multi-signal anti-pollution
+  # floor holds).
 
   - rule_id: hypothesis/decisive-resolution
     kind: hypothesis

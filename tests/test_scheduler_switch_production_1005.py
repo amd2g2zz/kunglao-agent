@@ -7,11 +7,10 @@ must take effect at the production sampling entries
 
 Two hard pins — the acceptance bar of the slice:
 
-  * default behavior is byte-identical to the pre-change tree: the
-    receipts below were captured from dev 2556d74b BEFORE the switch
-    was wired (see the capture script and output under
-    ~/.claude/kunglao-chains/M1/s1/, outside the repo) and any drift
-    in the default path fails here;
+  * the default path is pinned byte-for-byte: the receipts below were
+    re-captured for the two-level signal migration (the learned fixture
+    now banks ONE signed micro step; derivation in the golden comment)
+    and every non-exact switch value must reproduce them identically;
   * the uniform arm draws without the learned Q (day-one Beta(1,1)
     cells), with equal-weight candidates, and never touches recording.
 """
@@ -25,9 +24,16 @@ import pytest
 from rlvr import priors, q_cells, strategy_store
 
 
-#: pre-change capture (dev 2556d74b, 2026-11-25): method_sample on the
-#: learned fixture below — real cell mass (alpha 1.6 / beta 1.4), the
-#: history_weight provenance tag, the learned prior share.
+#: default-path golden: re-captured for the two-level signal migration.
+#: The learned fixture banks ONE signed micro step (credit 0.8) instead of
+#: the retired legacy settlement row. Derivation: the micro fold's family
+#: mass is (0.8, 0.0); the family-grain cell read has no local mass, so the
+#: anchor mean is 1.8/2.8 = 0.642857 at weight 0.8; the ECPO noisy-anchor
+#: fallback (n=0.8 < 2, macro mean 0.5) gives m = 0.4*0.642857 + 0.6*0.5 =
+#: 0.557143; alpha = 1 + 0.8*m = 1.4457142857142857, beta = 1 + 0.8*(1-m) =
+#: 1.3542857142857143. The schedule observed the 0.8 credit, so the
+#: post-replay gamma is 0.906. The switch-invariance pins below compare
+#: every path against THIS same golden.
 METHOD_SAMPLE_GOLDEN = json.loads('''
 {
   "candidate_sources": {
@@ -50,11 +56,11 @@ METHOD_SAMPLE_GOLDEN = json.loads('''
       "weight": 0.20866777751260437
     },
     "static-decompile": {
-      "alpha": 1.6,
-      "beta": 1.4,
+      "alpha": 1.4457142857142857,
+      "beta": 1.3542857142857143,
       "p_llm": 0.6666666666666666,
-      "theta": 0.12602,
-      "weight": 0.0840134329725829
+      "theta": 0.107527,
+      "weight": 0.07168456748385135
     }
   },
   "family": "static-decompile",
@@ -89,21 +95,21 @@ RECONCILE_GOLDEN = json.loads('''
       "weight": 0.20866777751260437
     },
     "static-decompile": {
-      "alpha": 1.6,
-      "beta": 1.4,
+      "alpha": 1.4457142857142857,
+      "beta": 1.3542857142857143,
       "p_llm": 0.6666666666666666,
-      "theta": 0.12602,
-      "weight": 0.0840134329725829
+      "theta": 0.107527,
+      "weight": 0.07168456748385135
     }
   },
-  "conditional_sampler_weight": 0.2870475792870717,
+  "conditional_sampler_weight": 0.25569455281266723,
   "deviates": false,
   "method_source": "sampled-adoption",
   "prior_source": "llm_prior",
   "probability_source": "selection_law_exact",
-  "propensity": 0.2870475792870717,
+  "propensity": 0.25569455281266723,
   "round_lead": null,
-  "sampled_conditional_weight": 0.2870475792870717,
+  "sampled_conditional_weight": 0.25569455281266723,
   "sampled_family": "static-decompile",
   "sampled_propensity": null,
   "supported": true
@@ -138,6 +144,7 @@ def _build_case(root: Path, *, learned: bool) -> Path:
             source="dispatch", claim="C-first", dispatch_id="dispatch-1",
             arm_key_col=q_cells.arm_key(
                 "static-decompile", "facts_snapshot", "none", 1),
+            credit_kind=q_cells.CREDIT_KIND_SIGNED_STEP,
         )["appended"]
     return ws
 

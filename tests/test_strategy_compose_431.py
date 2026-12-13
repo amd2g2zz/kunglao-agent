@@ -242,12 +242,17 @@ def test_gamma_decay_fade_ordering(tmp_path):
     ws = _ws(tmp_path)
     _ok_row(ws, "task/fresh-1", "method-fresh")
     _ok_row(ws, "task/fresh-2", "method-fresh")
-    # the curation floor: a dead-path card needs two observations
+    _ok_row(ws, "task/fresh-3", "method-fresh")
+    # the curation floor: a dead-path card needs three consecutive
+    # observations
     _dead_row(ws, "task/old-1", "method-stale")
     _dead_row(ws, "task/old-2", "method-stale")
+    _dead_row(ws, "task/old-3", "method-stale")
     store = _Store(weights={"task/fresh-1": 1.0, "task/fresh-2": 1.0,
-                            "task/old-1": 0.25, "task/old-2": 0.25},
-                   cell_count=4)
+                            "task/fresh-3": 1.0,
+                            "task/old-1": 0.25, "task/old-2": 0.25,
+                            "task/old-3": 0.25},
+                   cell_count=6)
     compose.refresh_cards(ws, tick=3)
     cards = compose.load_cards(ws)
     fresh = _scheduled_by_kind(cards, "success_recipe")
@@ -256,20 +261,22 @@ def test_gamma_decay_fade_ordering(tmp_path):
 
     rank_fresh = compose.card_rank(fresh[0], store)
     rank_stale = compose.card_rank(stale[0], store)
-    assert rank_fresh == 2.0 and rank_stale == 0.5  # two observations behind the dead-path card
+    assert rank_fresh == 3.0 and rank_stale == 0.75  # three observations each
 
     scheduled = compose.schedule_cards(cards, store, settled_total=3, top_k=1)
     assert [c["id"] for c in scheduled] == [fresh[0]["id"]]
 
     # fully decayed backing fades below the still-fresh card
     store.weights = {"task/fresh-1": 0.0, "task/fresh-2": 0.0,
-                     "task/old-1": 1.0}
+                     "task/fresh-3": 0.0,
+                     "task/old-1": 1.0, "task/old-2": 1.0,
+                     "task/old-3": 1.0}
     faded = compose.schedule_cards(cards, store, settled_total=3, top_k=1)
     assert [c["id"] for c in faded] == [stale[0]["id"]]
 
     # identity fallback weights every row 1.0 (gamma of one)
     identity = compose.IdentityStore()
-    assert compose.card_rank(fresh[0], identity) == 2.0
+    assert compose.card_rank(fresh[0], identity) == 3.0
 
 
 # ------------------------------------------------------------ staleness
@@ -388,9 +395,10 @@ def test_contradicting_settlement_changes_next_injection(tmp_path):
     assert first["changed"] is True
 
     # the contradiction: the favored family just failed on new units
-    # (the curation floor needs two independent observations)
+    # (the curation floor needs three consecutive observations)
     _dead_row(ws, "task/dead-1", "method-a")
     _dead_row(ws, "task/dead-2", "method-a")
+    _dead_row(ws, "task/dead-3", "method-a")
     store.lead = "method-b"
 
     obj2 = compose.compose(ws, tick=2, store=store)
@@ -452,8 +460,11 @@ def test_round_strategy_yaml_seam(tmp_path):
     ws = _ws(tmp_path)
     _ok_row(ws, "task/ok-1", "method-a")
     _ok_row(ws, "task/ok-2", "method-a")
+    _ok_row(ws, "task/ok-3", "method-a")
     _dead_row(ws, "task/dead-1", "method-a")
-    store = _Store(lead="method-a", cell_count=3)
+    _dead_row(ws, "task/dead-2", "method-a")
+    _dead_row(ws, "task/dead-3", "method-a")
+    store = _Store(lead="method-a", cell_count=6)
 
     obj = compose.compose(ws, tick=1, store=store)
     out = compose.write_strategy(ws, obj)
@@ -732,6 +743,7 @@ def test_injection_changes_with_evidence_across_two_runs(tmp_path):
     # just FAILED on a new unit (a settled red row citing the new unit)
     _dead_row(ws, "task/r2-dead", "static-decompile")
     _dead_row(ws, "task/r2-dead-2", "static-decompile")
+    _dead_row(ws, "task/r2-dead-3", "static-decompile")
     obj2 = compose.compose(ws, tick=2)
     compose.write_strategy(ws, obj2)
     seam2 = (ws / "runs" / "round-strategy.json").read_text(encoding="utf-8")

@@ -24,9 +24,9 @@ Two walls, both pinned here:
   when ``apply_proposals`` moves a subgoal on a ladder-supported,
   evidence-carrying proposal. LLM proposes, the ladder disposes.
 
-``rejected_hypotheses`` is the feed the Φ-tree ledger consumes (the
-hypothesis-accounting half — elimination rows — lives in
-``scripts/rlvr/phi_tree.py``; this face only certifies the list's shape).
+``rejected_hypotheses`` is the feed the (retired) Φ-tree ledger consumed
+(the hypothesis-accounting half — elimination rows — no longer has a
+writer; this face only certifies the list's shape).
 """
 from __future__ import annotations
 

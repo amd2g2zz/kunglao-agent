@@ -48,9 +48,14 @@ def _row(sig: str, fam: str, credit, ts="2026-09-29T00:00:00Z",
     # #804 de-compat: fixtures are REGENERATED at the keyed shape — the
     # fold banks arm_key-carrying rows only (an unkeyed row is the loud
     # Fold.unkeyed gap); the deterministic key derives from the family.
+    # Signed micro credit: a zero outcome is strong NEGATIVE evidence
+    # (-1.0); the default fold clamps it to the same failure mass the
+    # pre-signed fixture produced (the arithmetic pins stay exact).
+    signed = -1.0 if credit == 0.0 else credit
     return {"schema": q_cells.OBS_SCHEMA, "ts": ts, "source": source,
             "signature_hash": sig, "method_family": fam,
-            "claim": claim, "agent": None, "credit": credit,
+            "claim": claim, "agent": None, "credit": signed,
+            "credit_kind": q_cells.CREDIT_KIND_SIGNED_STEP,
             "arm_key": f"{fam}|facts_snapshot|none|0"}
 
 
@@ -243,7 +248,7 @@ def _dist_store():
 
 
 def _target_probs(prior, store, sig="5e5e5e5e5e5e", gamma=None):
-    fold = q_cells.fold(store, gamma=gamma)
+    fold = q_cells.micro_fold(store, gamma=gamma)
     raw = {}
     for fam, p in prior.items():
         # family-grain read (arm_key=None) — the sampler's own face when

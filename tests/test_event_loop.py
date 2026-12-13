@@ -361,7 +361,7 @@ def test_worker_terminal_then_policy_step_self_starts_dispatch(tmp_path):
 def test_zero_credit_sequence_shifts_sampling_to_unstick(tmp_path):
     policy = event_loop.ThompsonPolicy(seed=5)
     for _ in range(8):
-        policy.observe("run_chain", 0.0)  # mechanically-settled failures
+        policy.observe("run_chain", -1.0)  # mechanically-settled failures
     state = {"dispatchable": 0, "workers_active": 1, "stall": 8}
     picks = [policy.sample(state) for _ in range(400)]
     unstick = sum(1 for a in picks if a in event_loop.UNSTICK_ARMS)

@@ -166,7 +166,8 @@ def _alive_masses(ws, families) -> dict[str, float]:
         from rlvr import posteriors, q_cells  # noqa: PLC0415 — lazy
 
         schedule = posteriors.default_schedule()
-        fold_view = q_cells.fold(q_cells.default_store(ws), gamma=schedule)
+        fold_view = q_cells.selection_fold(q_cells.default_store(ws),
+                                           gamma=schedule)
         return {f: float(fold_view.family_mass(f)[0]) for f in sorted(set(families))}
     except Exception as exc:  # noqa: BLE001 — fail-open read
         warn("termination.alive", f"{type(exc).__name__}: {exc}")
@@ -180,7 +181,7 @@ def _post_gamma(ws) -> float:
         from rlvr import posteriors, q_cells  # noqa: PLC0415 — lazy
 
         schedule = posteriors.default_schedule()
-        q_cells.fold(q_cells.default_store(ws), gamma=schedule)
+        q_cells.selection_fold(q_cells.default_store(ws), gamma=schedule)
         return float(schedule.gamma())
     except Exception:  # noqa: BLE001 — fail-open read
         return 1.0

@@ -98,7 +98,7 @@ files:
   scripts/digest_build.py:
     r1: 16
   scripts/dispatch_context.py:
-    r1: 16
+    r1: 12
   scripts/dual_gate.py:
     r1: 3
   scripts/e2e/audit.py:
@@ -418,8 +418,6 @@ files:
     r1: 1
   scripts/rlvr/parking.py:
     r1: 11
-  scripts/rlvr/phi_tree.py:
-    r1: 4
   scripts/rlvr/playbook.py:
     r1: 1
   scripts/rlvr/playbook_distill.py:
@@ -1317,7 +1315,7 @@ files:
   tests/test_mechanisms_retirement.py:
     r1: 4
   tests/test_meta_policy_825.py:
-    r1: 2
+    r1: 1
   tests/test_method_families_432.py:
     r1: 8
   tests/test_migrate_facts_809.py:
@@ -1388,8 +1386,6 @@ files:
     r1: 2
   tests/test_pdl_collapse_582.py:
     r1: 1
-  tests/test_phi_tree_796.py:
-    r1: 2
   tests/test_pkg_detect.py:
     r1: 2
   tests/test_plaintext_610.py:
@@ -1605,7 +1601,7 @@ files:
   tests/test_rlvr_p0_524.py:
     r1: 3
   tests/test_rlvr_termination_461.py:
-    r1: 2
+    r1: 1
   tests/test_roi_settlement_49.py:
     r1: 2
     r2: 1
@@ -1745,7 +1741,7 @@ files:
     r1: 1
     r2: 1
   tests/test_step_level_credit_712.py:
-    r1: 7
+    r1: 3
   tests/test_stop_sanction_736.py:
     r1: 1
   tests/test_strategy_compose_431.py:

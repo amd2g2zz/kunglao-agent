@@ -72,9 +72,10 @@ def _dispatch_row(ws: Path, dispatch_id: str, claim: str = "C-1") -> dict:
 
 
 def _bank_one(ws: Path, dispatch_id: str, credit: float) -> None:
-    """Bank one settled credit into the dispatch's own cell."""
-    out = q_cells.observe_settlement(ws, dispatch_id, credit,
-                                     reason="unit")
+    """Bank one signed micro credit into the dispatch's own cell (the
+    learner draw's feed — the scalar ladder is audit-only there)."""
+    out = q_cells.observe_signed_step_credit(ws, dispatch_id, credit,
+                                             reason="unit")
     assert out.get("matched") and out.get("appended"), out
 
 
@@ -240,7 +241,7 @@ def test_learner_read_addresses_the_banked_cell(tmp_path):
     assert anchor is not None
     dispatch = _dispatch_row(ws, "d0d0d0d0d0d0")
     _bank_one(ws, "d0d0d0d0d0d0", 1.0)
-    _bank_one(ws, "d0d0d0d0d0d0", 0.0)
+    _bank_one(ws, "d0d0d0d0d0d0", -1.0)
     # drift the live state past the anchor
     (ws / "runs" / "drift.bin").write_bytes(b"drift")
 
@@ -250,7 +251,7 @@ def test_learner_read_addresses_the_banked_cell(tmp_path):
     receipt = ck.learner_draw(ws, prior, arm_context=_arm_ctx(dispatch))
 
     # Assert: receipt cell == extracted cell at the frozen anchor
-    fold_view = q_cells.fold(q_cells.JSONLQStore(ws))
+    fold_view = q_cells.micro_fold(q_cells.JSONLQStore(ws))
     alpha, beta = q_cells.cell_posterior(
         fold_view, anchor, FAM, arm_key=dispatch["arm_key"])
     cand = receipt["candidates"][FAM]
@@ -266,7 +267,7 @@ def test_reconcile_declaration_draws_at_the_frozen_anchor(tmp_path):
     anchor = key_freeze.task_signature(ws)
     dispatch = _dispatch_row(ws, "d0d0d0d0d0d0")
     _bank_one(ws, "d0d0d0d0d0d0", 1.0)
-    _bank_one(ws, "d0d0d0d0d0d0", 0.0)
+    _bank_one(ws, "d0d0d0d0d0d0", -1.0)
     (ws / "runs" / "drift.bin").write_bytes(b"drift")
 
     # Act
@@ -278,7 +279,7 @@ def test_reconcile_declaration_draws_at_the_frozen_anchor(tmp_path):
     receipt_cands = view["candidates"]
     assert receipt_cands, "no candidates on the reconcile view"
     cand = receipt_cands[FAM]
-    fold_view = q_cells.fold(q_cells.JSONLQStore(ws))
+    fold_view = q_cells.micro_fold(q_cells.JSONLQStore(ws))
     alpha, beta = q_cells.cell_posterior(fold_view, anchor, FAM,
                                          arm_key=dispatch["arm_key"])
     assert cand["alpha"] == alpha and cand["beta"] == beta

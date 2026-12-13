@@ -91,6 +91,17 @@ def test_production_tree_greps_clean_of_subskill():
 # --------------------------------------------------------------------------
 # 2. session_block exists only as family_playbook's own face
 # --------------------------------------------------------------------------
+#: the sanctioned consumers of the ONE playbook injection face. Both call
+#: the SAME ``family_playbook.session_block`` face — the STORE stays
+#: singular (D6: no second strategy representation); this explicit list
+#: refuses any third caller. The eval loop injects the block at init; the
+#: production dispatch brief injects it per dispatch.
+SANCTIONED_SESSION_BLOCK_CALLERS = (
+    "scripts/eval_loop_runner.py",
+    "scripts/rlvr/signal_binding.py",
+)
+
+
 def test_session_block_is_exactly_family_playbooks_face():
     fpb_rel = "scripts/rlvr/family_playbook.py"
     hits = [(str(p.relative_to(REPO)), line.strip())
@@ -103,12 +114,13 @@ def test_session_block_is_exactly_family_playbooks_face():
     # layer this change keeps)
     assert any(line.startswith("def session_block(")
                for _, line in own), own
-    # exactly ONE consumer outside its own module: the eval loop's
-    # single injection call, through the family_playbook face
-    assert len(other) == 1, other
-    assert other[0][0] == "scripts/eval_loop_runner.py", other
-    assert "family_playbook.session_block(" in other[0][1], other
-    assert "subskill" not in other[0][1], other
+    # exactly the sanctioned consumers, each through the family_playbook
+    # face — a second STORE exposing an injection face is what the D6
+    # contract refuses
+    assert [h[0] for h in other] == list(SANCTIONED_SESSION_BLOCK_CALLERS), other
+    for _, line in other:
+        assert "family_playbook.session_block(" in line, other
+        assert "subskill" not in line, other
 
 
 # --------------------------------------------------------------------------
