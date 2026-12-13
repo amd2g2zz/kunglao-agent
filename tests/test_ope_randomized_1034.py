@@ -269,7 +269,8 @@ def test_history_discount_is_a_modifier_that_enters_the_weights():
     history = [{'schema': q_cells.OBS_SCHEMA, 'source': 'settlement',
                 'signature_hash': 'aaaaaaaaaaaa', 'method_family': B,
                 'arm_key': q_cells.arm_key(B, 'facts_snapshot', 'none', 1),
-                'dispatch_id': f'history-{i}', 'credit': 1.0, 'credit_kind': 'step'}
+                'dispatch_id': f'history-{i}', 'credit': 1.0,
+                'credit_kind': q_cells.CREDIT_KIND_SIGNED_STEP}
                for i in range(4)]
     # stated by hand: gamma=0.25 leaves 1 + .25 + .25^2 + .25^3 of credited
     # success, so B's shrunk anchor has that weight and the mean (1 + m)/(2 + m)
@@ -298,7 +299,8 @@ def test_credited_history_moves_the_posterior_on_a_host_with_an_armed_learning_s
     history = [{'schema': q_cells.OBS_SCHEMA, 'source': 'settlement',
                 'signature_hash': 'aaaaaaaaaaaa', 'method_family': B,
                 'arm_key': q_cells.arm_key(B, 'facts_snapshot', 'none', 1),
-                'dispatch_id': f'history-{i}', 'credit': 1.0, 'credit_kind': 'step'}
+                'dispatch_id': f'history-{i}', 'credit': 1.0,
+                'credit_kind': q_cells.CREDIT_KIND_SIGNED_STEP}
                for i in range(4)]
     law = {A: ((1.0, 1.0), 0.9), B: ((13.0 / 3, 5.0 / 3), 0.1)}
 

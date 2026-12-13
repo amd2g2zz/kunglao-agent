@@ -173,13 +173,32 @@ def test_settled_blind_verdict_banks_and_moves_the_posterior(
     st = rl.fold(ws, f"task/{CLAIM}")["settlement"]
     assert st["reward"] == 1.0, st          # the oracle pass lock
 
-    # the learner: one q-cell credit row on the producing dispatch's arm
+    # the learner: one ladder bank row on the producing dispatch's arm,
+    # one blinded signed-step micro row, and one A1 macro reward row —
+    # each face banks the SAME settlement exactly once.
     bank = res["q_cell_bank"]
     assert bank["matched"] is True and bank["appended"] is True, bank
     assert bank["dispatch_id"] == did, bank
     rows = [r for r in _settle_rows(ws) if r.get("dispatch_id") == did]
-    assert len(rows) == 1, rows
-    assert rows[0]["credit"] == 1.0, rows
+    ladder = [r for r in rows if not r.get("credit_kind")]
+    assert len(ladder) == 1, rows
+    assert ladder[0]["credit"] == 1.0, ladder
+    micro = [r for r in rows
+             if r.get("credit_kind") == q_cells.CREDIT_KIND_SIGNED_STEP]
+    assert len(micro) == 1, rows
+    # the blinded ruling's [0,1] credit mapped onto (-1,1); the oracle
+    # pass lock settles the ruling at 1.0
+    assert micro[0]["credit"] == pytest.approx(1.0), micro
+    a1 = [r for r in q_cells.JSONLQStore(ws).observations()
+          if r.get("source") == q_cells.A1_SOURCE
+          and r.get("dispatch_id") == did]
+    assert len(a1) == 1, a1
+    # this fixture's register stays OPEN (the mint's legal-transition
+    # guard refuses OPEN x settle_proven), so the macro completion is 0 —
+    # the A1 row records that honestly instead of importing the ladder
+    # value
+    assert a1[0]["credit"] == 0.0, a1
+    assert a1[0]["reward_block"]["settlement_kind"] == "OPEN", a1
 
     # the posterior mass actually moved
     assert q_cells.banked_mass(ws, did) == (1.0, 0.0, 1)
@@ -206,8 +225,17 @@ def test_replayed_settlement_banks_once(tmp_path, monkeypatch):
     assert "q_cell_bank" not in res2, res2         # the bank gate held
     assert _experience_bytes(ws) == before, "the learner state churned"
     assert q_cells.banked_mass(ws, did) == (1.0, 0.0, 1)
-    assert len([r for r in _settle_rows(ws)
-                if r.get("dispatch_id") == did]) == 1
+    # every face still carries exactly ONE row for the one settlement:
+    # the replay banked nothing on the ladder, micro or macro face
+    rows = [r for r in _settle_rows(ws) if r.get("dispatch_id") == did]
+    ladder = [r for r in rows if not r.get("credit_kind")]
+    micro = [r for r in rows
+             if r.get("credit_kind") == q_cells.CREDIT_KIND_SIGNED_STEP]
+    a1 = [r for r in q_cells.JSONLQStore(ws).observations()
+          if r.get("source") == q_cells.A1_SOURCE
+          and r.get("dispatch_id") == did]
+    assert (len(ladder), len(micro), len(a1)) == (1, 1, 1), (
+        ladder, micro, a1)
 
 
 # ---------------------------------------------------------- 3. amendment
