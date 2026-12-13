@@ -1161,17 +1161,20 @@ def _reconcile_q_cell_bank(ws, row: dict,
         return False
 
 
-def bank_micro_calibration(ws, identity, claim, artifacts=None) -> dict | None:
+def bank_micro_calibration(ws, identity, claim, artifacts=None, *,
+                           endpoint=None) -> dict | None:
     """The claim-terminal MICRO calibration (the signed residual): the
     cumulative signed step mass must land on the claim's terminal signed
     evidence endpoint — over-credit is clawed back, under-credit topped
     up. ``identity`` addresses the pending dispatch row the residual
-    banks on; ``claim`` is the id the signed step rows and the terminal
-    evidence are keyed by (the two identities differ across the settle
-    legs — the step rows always carry the claim). ``artifacts`` defaults
-    to the workspace's fact artifacts. No signed step row -> the
-    ladder-only shape (nothing to correct). Fail-open telemetry: this is
-    the ONE calibration face both settle legs call."""
+    banks on; ``claim`` is the id the signed step rows are keyed by (the
+    two identities differ across the settle legs — the step rows always
+    carry the claim). ``endpoint`` lets the blind settle leg pass the
+    settlement's OWN blinded signed credit (never a producer fact read);
+    absent, the endpoint is the claim's terminal signed evidence score.
+    ``artifacts`` defaults to the workspace's fact artifacts. No signed
+    step row -> the ladder-only shape (nothing to correct). Fail-open
+    telemetry: this is the ONE calibration face both settle legs call."""
     try:
         from rlvr import q_cells as _qc  # noqa: PLC0415
         from rlvr import step_credit as _sc  # noqa: PLC0415
@@ -1180,9 +1183,11 @@ def bank_micro_calibration(ws, identity, claim, artifacts=None) -> dict | None:
         if mass is None or mass[2] == 0:
             return None
         s_eff, f_eff, _n = mass
-        if artifacts is None:
-            artifacts = fact_artifacts(ws)
-        endpoint = _sc.signed_claim_credit(ws, claim, artifacts or ())
+        if endpoint is None:
+            if artifacts is None:
+                artifacts = fact_artifacts(ws)
+            endpoint = _sc.signed_claim_credit(ws, claim, artifacts or ())
+        endpoint = float(endpoint)
         d_s = round(max(endpoint, 0.0) - s_eff, 6)
         d_f = round(max(-endpoint, 0.0) - f_eff, 6)
         if d_s == 0.0 and d_f == 0.0:

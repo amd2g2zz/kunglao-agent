@@ -117,13 +117,19 @@ def _ws(tmp_path: Path) -> Path:
 
 def _observation(ws: Path, signature: str, family: str, credit: float,
                   ts: str, claim: str, dispatch_id: str) -> None:
-    """One signed micro-credit observation at (signature, family)
-    through the public append face (the posterior field's feed)."""
+    """One A1 macro reward observation at (signature, family) — the
+    slice posterior's CURRENT feed (the legacy settlement row shape is
+    not a reader here anymore). A 0.0 fixture credit means pure failure
+    mass on the current face."""
     signed = -1.0 if credit == 0.0 else credit
     q_cells.append_observation(
-        ws, signature, family, signed, source="settlement",
+        ws, signature, family, signed, source=q_cells.A1_SOURCE,
         claim=claim, agent="w", dispatch_id=dispatch_id, ts=ts,
-        credit_kind=q_cells.CREDIT_KIND_SIGNED_STEP,
+        credit_kind=q_cells.CREDIT_KIND_A1_REWARD,
+        reward_block={"completion": max(signed, 0.0),
+                      "milestone_progress": 0.0, "cost_term": 0.0,
+                      "r": signed},
+        rubric_version=1,
         arm_key_col=f"{family}|facts_snapshot|none|0")
 
 

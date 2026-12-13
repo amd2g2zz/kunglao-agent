@@ -108,10 +108,14 @@ def _seed(ws: Path, doc: dict) -> None:
 
 def _bandit_row(family: str, credit: float, sig: str = "sig") -> dict:
     # keyed shape — the fold banks arm_key-carrying rows only. The
-    # bandit's family stats read the SIGNED MICRO feed.
+    # bandit's family stats read the CURRENT macro (A1) feed.
     return {"schema": "q-cell-obs/1", "signature_hash": sig,
             "method_family": family, "credit": credit,
-            "credit_kind": "signed_step", "source": "settlement",
+            "credit_kind": "a1_reward", "source": "a1",
+            "reward_block": {"completion": credit,
+                             "milestone_progress": 0.0,
+                             "cost_term": 0.0, "r": credit},
+            "rubric_version": 1,
             "arm_key": f"{family}|facts_snapshot|none|0"}
 
 

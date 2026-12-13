@@ -1601,7 +1601,7 @@ files:
   tests/test_rlvr_p0_524.py:
     r1: 3
   tests/test_rlvr_termination_461.py:
-    r1: 2
+    r1: 1
   tests/test_roi_settlement_49.py:
     r1: 2
     r2: 1

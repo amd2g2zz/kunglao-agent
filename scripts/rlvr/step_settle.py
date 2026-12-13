@@ -12,10 +12,10 @@ budget.
 
 The judgment legs (evidence window, crystallize, belief) stay on the
 unblinded direct-call face behind ``blind=False``; the production stop
-passes ``blind=True``. The signed micro credit (the signed sigmoid
-evidence score, gated on the chain's reward envelope) banks on BOTH
-faces; the transition close stays retired with the frozen
-trajectory-credit layer.
+passes ``blind=True`` and therefore scores/banks NO producer-surface
+credit (the blind settlement's own blinded ruling is the micro feed's
+production source, wired in ``rlvr.settlement_wire``). The transition
+close stays retired with the frozen trajectory-credit layer.
 
 Posture: fail-open telemetry everywhere — no face here may change a
 dispatch or stop verdict on error (ONE warn, never a raise into the hook
@@ -354,7 +354,11 @@ def settle_step(ws, session_id: str, outcome: str = "completed",
         actual_s = _wall_s(pending["ts"], now_dt)
         _consume_stash(pending)
         waste = _waste_for_overrun(ws, pending, step_row, actual_s)
-        signed = _signed_step_bank(ws, pending, since_ts, now_dt, outcome)
+        # blind skips producer-surface credit (the blinded ruling is the
+        # production micro source); the direct face banks the signed credit.
+        signed = ({"step_credit": None, "credit_banked": False}
+                  if blind else
+                  _signed_step_bank(ws, pending, since_ts, now_dt, outcome))
         evidence_items: list = []
         crystallized = None
         belief_receipt = None

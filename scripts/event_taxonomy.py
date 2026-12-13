@@ -346,6 +346,7 @@ EMIT_ACTIONS = [
     "script_harvested",   # #477 per-script classification (landed/archived)
     "settlement_ruled",   # the blind settlement scorer: one row per ruling (verdict tier + the deterministic rails in detail; refusal_rail names the stopping rail)
     "siblings_minted",    # issue 293 target_ladder strategy-sibling fan-out mint face
+    "signal_binding",     # the signal -> prompt binding provenance row (macro reward / signed micro credit -> the prompt fields emitted)
     "signal_degenerate",  # #773 Gate C: the degeneracy breaker blocker
     "signal_gate_escalate",  # #868 dual-gate: Goodhart/replan-limit escalation
     "signal_gate_pass",      # #868 dual-gate unanimous pass w/ search boundary

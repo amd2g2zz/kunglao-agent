@@ -67,6 +67,7 @@ field passes through.
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -968,31 +969,58 @@ def _prepared_rollout(ws, claim, input_doc, verdict_doc, oracle_verdict,
     return rollout_id
 
 
-def _micro_calibration(ws, identity, claim) -> None:
-    """The signed micro terminal calibration on the blind settle path —
-    the SAME face the round-credit leg calls, so over-credit is clawed
-    back on both settle legs. Fail-open telemetry."""
+def _blinded_signed_credit(res: dict) -> float:
+    """The settlement's OWN blinded credit in [0, 1] mapped onto the
+    (-1, 1) micro band: the micro signal is the settler's ruling over
+    the blinded artifacts, never a producer fact read."""
+    settlement = res.get("settlement") or {}
+    credit = settlement.get("reward")
+    actions = settlement.get("trajectory_actions")
+    if settlement.get("review_id") and isinstance(actions, list) \
+            and len(actions) == 1 and isinstance(actions[0], dict):
+        value = actions[0].get("credit")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            credit = value
+    if isinstance(credit, bool) or not isinstance(credit, (int, float)) \
+            or not math.isfinite(float(credit)):
+        credit = 0.0
+    credit = max(0.0, min(1.0, float(credit)))
+    return round(2.0 * credit - 1.0, 6)
+
+
+def _micro_credit(ws, identity, claim, signed) -> None:
+    """The blind settle leg's micro feed: bank the settlement's own
+    BLINDED signed credit (envelope-gated) and calibrate the cumulative
+    chain mass onto that blinded credit — never onto a producer fact
+    read (the blind settlement wall). Fail-open telemetry."""
     try:
+        from rlvr import q_cells as _qc  # noqa: PLC0415 — lazy sibling
         from rlvr import scalar as _sc  # noqa: PLC0415 — lazy sibling
-        _sc.bank_micro_calibration(ws, identity, claim)
+        from rlvr import step_credit as _scredit  # noqa: PLC0415
+        credit, _why = _scredit.gated_signed_credit(ws, str(claim), signed)
+        _qc.observe_signed_step_credit(ws, str(identity or claim), credit,
+                                       reason="blind-settlement")
+        _sc.bank_micro_calibration(ws, identity, claim, endpoint=credit)
     except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
-        warn("rlvr.settlement_wire.micro_calibration",
+        warn("rlvr.settlement_wire.micro_credit",
              f"{claim}: {type(exc).__name__}: {exc}")
 
 
 def _finalize_settlement(ws, claim, res, *, target: str | None,
                          awaiting_execution: bool) -> dict:
     """The learner/reward tail of one settled claim: the ladder bank
-    (serialized with the host execution callback) plus the MACRO A1
-    reward leg — skipped when the ladder route censored the act (a
-    censored/pending outcome is not an observation on either feed). The
-    receipts ride ``res``; fail-open inside each leg."""
+    (serialized with the host execution callback), the blinded micro
+    credit + its calibration, and the MACRO A1 reward leg — skipped
+    when the ladder route censored the act (a censored/pending outcome
+    is not an observation on either feed). The receipts ride ``res``;
+    fail-open inside each leg."""
     if target is None:
         # the verified group belongs to its rollout; no member bank or
-        # deferral — the MACRO reward and the micro calibration still
+        # deferral — the MACRO reward and the blinded micro credit still
         # book on the claim
         if res.get("settled"):
-            _micro_calibration(ws, str(claim), str(claim))
+            _micro_credit(ws, str(claim), str(claim),
+                          _blinded_signed_credit(res))
             a1 = _a1_reward_leg(ws, str(claim), None)
             if a1 is not None:
                 res["a1_reward"] = a1
@@ -1003,7 +1031,7 @@ def _finalize_settlement(ws, claim, res, *, target: str | None,
     if bank is not None:
         res["q_cell_bank"] = bank
     if res.get("settled") and not (bank and bank.get("route")):
-        _micro_calibration(ws, target, str(claim))
+        _micro_credit(ws, target, str(claim), _blinded_signed_credit(res))
         a1 = _a1_reward_leg(ws, str(claim), target)
         if a1 is not None:
             res["a1_reward"] = a1
