@@ -37,6 +37,8 @@ import round_closure as rc  # noqa: E402
 
 CLAIM = "C-9"
 OPEN_EXPIRED = "2026-01-01T00:00:00Z"
+TOKEN_A = "tok-a"
+TOKEN_B = "tok-b"
 
 
 # ------------------------------------------------------------ fixtures
@@ -118,10 +120,12 @@ def test_stop_with_parked_input_persists_a_decision_carrying_it(
     pending = [{"claim": CLAIM,
                 "path": f"runs/settlement-input-{CLAIM}.json"}]
 
-    # ... and the canonical decision face now carries it
+    # ... and the canonical decision face now carries it, tagged with
+    # THIS stop invocation's one-shot token
     receipts = _decision_receipts(ws)
     assert receipts, "the stop must persist one convergence decision"
     assert receipts[-1]["pending_settlements"] == pending
+    assert receipts[-1]["stop_token"], "the receipt carries the stop token"
     turns = [r for r in _klog_rows(ws) if r.get("action") == "decision_turn"]
     assert turns and "worker.completed" in str(turns[-1].get("detail"))
 
@@ -129,17 +133,82 @@ def test_stop_with_parked_input_persists_a_decision_carrying_it(
 def test_stop_without_parked_input_runs_no_decision(tmp_path) -> None:
     ws = _ws(tmp_path)
     rc._kernel_faces(ws, session_id="sess-w", agent_id="w9")
+    rc._kernel_faces(ws, session_id="sess-w", agent_id="w9")
 
     assert not list((ws / "runs").glob("settlement-input-*.json"))
     assert _decision_receipts(ws) == []
 
 
-def test_second_stop_with_the_same_parked_set_does_not_duplicate(
+def test_a_new_stop_token_is_not_suppressed_by_an_older_receipt(
         tmp_path) -> None:
+    """The dedupe is scoped to ONE stop invocation: a receipt written by
+    an earlier stop must not silence a later one while the settlement is
+    still pending."""
+    ws = _ws(tmp_path)
+    _seed_pending_step(ws)
+    rc._kernel_faces(ws, session_id="sess-w", agent_id="w9",
+                     stop_token=TOKEN_A)
+    rc._kernel_faces(ws, session_id="sess-w", agent_id="w9",
+                     stop_token=TOKEN_B)
+
+    receipts = _decision_receipts(ws)
+    assert len(receipts) == 2, (
+        "a new stop token must re-surface the still-pending claim")
+    assert [r["stop_token"] for r in receipts] == [TOKEN_A, TOKEN_B]
+    assert receipts[-1]["pending_settlements"] == [
+        {"claim": CLAIM, "path": f"runs/settlement-input-{CLAIM}.json"}]
+    turns = [r for r in _klog_rows(ws) if r.get("action") == "decision_turn"]
+    assert len(turns) == 2
+
+
+def test_same_stop_token_twice_does_not_duplicate(tmp_path) -> None:
+    """A re-entrant call for the SAME stop (same token) must not
+    double-emit."""
+    ws = _ws(tmp_path)
+    _seed_pending_step(ws)
+    rc._kernel_faces(ws, session_id="sess-w", agent_id="w9",
+                     stop_token=TOKEN_A)
+    rc._kernel_faces(ws, session_id="sess-w", agent_id="w9",
+                     stop_token=TOKEN_A)
+
+    receipts = _decision_receipts(ws)
+    assert len(receipts) == 1
+    assert receipts[-1]["stop_token"] == TOKEN_A
+
+
+def test_second_stop_with_a_fresh_token_resurfaces_the_pending_claim(
+        tmp_path) -> None:
+    """The run9 shape: two stops inside the SAME parent session (the
+    payload's session_id/agent_id are unchanged) are distinct stop
+    invocations, so the second one must hand the settler drain out again
+    while the settlement is still pending."""
     ws = _ws(tmp_path)
     _seed_pending_step(ws)
     rc._kernel_faces(ws, session_id="sess-w", agent_id="w9")
     rc._kernel_faces(ws, session_id="sess-w", agent_id="w9")
+
+    receipts = _decision_receipts(ws)
+    assert len(receipts) == 2, (
+        "a fresh stop invocation must re-surface a still-pending "
+        "settlement")
+    tokens = [r["stop_token"] for r in receipts]
+    assert all(tokens) and tokens[0] != tokens[1]
+    assert receipts[-1]["pending_settlements"] == [
+        {"claim": CLAIM, "path": f"runs/settlement-input-{CLAIM}.json"}]
+    turns = [r for r in _klog_rows(ws) if r.get("action") == "decision_turn"]
+    assert len(turns) == 2
+
+
+def test_stop_after_the_settlement_drained_emits_no_decision(
+        tmp_path) -> None:
+    ws = _ws(tmp_path)
+    _seed_pending_step(ws)
+    rc._kernel_faces(ws, session_id="sess-w", agent_id="w9",
+                     stop_token=TOKEN_A)
+    # the settler ruled and the drain consumed the parked input
+    (ws / "runs" / f"settlement-input-{CLAIM}.json").unlink()
+    rc._kernel_faces(ws, session_id="sess-w", agent_id="w9",
+                     stop_token=TOKEN_B)
 
     assert len(_decision_receipts(ws)) == 1
 
