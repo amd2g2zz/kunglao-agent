@@ -231,3 +231,44 @@ def test_skill_load_markers_are_skill_only(driver):
                 if marker in text:
                     hits.append((str(path.relative_to(ROOT)), marker))
     assert not hits, hits
+
+
+def test_skill_load_accepts_invocation_and_router_banner(driver,
+                                                         tmp_path: Path):
+    """The deployed skill is a router + sub-skills; the authoritative load
+    signal is the Skill-tool invocation or the router banner — the master
+    body markers are only a secondary signal (run8: the router loaded but
+    the 40 KB master body was never read, and the marker-only check
+    mislabelled the run INVALID)."""
+    invoked = tmp_path / "invoked.jsonl"
+    invoked.write_text(
+        '{"type":"assistant","message":{"content":[{"type":"tool_use",'
+        '"name":"Skill","input":{"skill":"kunglao-agent"}}]}}\n',
+        encoding="utf-8")
+    got = driver.parse_stream(invoked)["skill_load"]
+    assert got["invoked"] is True
+    assert got["loaded"] is True
+
+    router = tmp_path / "router.jsonl"
+    router.write_text(
+        '{"type":"user","message":{"content":[{"type":"text","text":'
+        '"Base directory for this skill: /tmp/ws/.claude/skills/'
+        'kunglao-agent"}]}}\n', encoding="utf-8")
+    got = driver.parse_stream(router)["skill_load"]
+    assert got["router_loaded"] is True
+    assert got["loaded"] is True
+    assert got["markers_found"] == []  # the run8 shape: router only
+
+    plain = tmp_path / "plain.jsonl"
+    plain.write_text('{"type":"user","message":"hello"}\n', encoding="utf-8")
+    got = driver.parse_stream(plain)["skill_load"]
+    assert got["loaded"] is False
+
+    wrong = tmp_path / "wrong.jsonl"
+    wrong.write_text(
+        '{"type":"assistant","message":{"content":[{"type":"tool_use",'
+        '"name":"Skill","input":{"skill":"other-skill"}}]}}\n',
+        encoding="utf-8")
+    got = driver.parse_stream(wrong)["skill_load"]
+    assert got["invoked"] is False
+    assert got["loaded"] is False

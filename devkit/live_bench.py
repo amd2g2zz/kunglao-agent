@@ -79,10 +79,10 @@ Work only inside the workspace, use no network, keep the session bounded,
 and finish through the skill's verdict/completion path
 (evidence/verdict.json)."""
 
-#: Distinctive SKILL.md phrases used to prove the skill BODY entered the
-#: session (availability in the init skill list is not usage). A run with
-#: zero markers measured an agent improvising from workspace files, not
-#: the skill's loop — it is reported as invalid, never as a pass.
+#: Distinctive master-body phrases (a SECONDARY signal): the deployed
+#: skill is a router + sub-skills, so the authoritative load signal is the
+#: Skill-tool invocation or the router banner; markers only prove the
+#: full body was additionally read.
 #: Only phrases that occur in NO other deployable surface (references/,
 #: agents/) qualify — a marker copied into a reference file the session
 #: may read would false-positive the check.
@@ -297,6 +297,15 @@ def _kill(proc: subprocess.Popen) -> None:
 # ------------------------------------------------------------- transcript
 
 
+def _skill_invoked(block) -> bool:
+    """A Skill-tool invocation naming the kunglao skill (the load signal)."""
+    if not isinstance(block, dict) or block.get("type") != "tool_use" \
+            or block.get("name") != "Skill":
+        return False
+    data = block.get("input") if isinstance(block.get("input"), dict) else {}
+    return "kunglao" in str(data.get("skill") or "").lower()
+
+
 def _tool_entry(block) -> dict | None:
     """One tool_use content block -> the report's compact tool entry."""
     if not isinstance(block, dict) or block.get("type") != "tool_use":
@@ -321,6 +330,7 @@ def parse_stream(path: Path) -> dict:
     tools: list[dict] = []
     hook_events: dict[str, int] = {}
     assistant_events = 0
+    skill_invoked = False
     token_sum = {"input_tokens": 0, "output_tokens": 0}
     for row in _read_jsonl(path):
         kind = str(row.get("type") or "")
@@ -352,6 +362,8 @@ def parse_stream(path: Path) -> dict:
             content = message.get("content") if isinstance(
                 message, dict) else None
             for block in content or []:
+                if _skill_invoked(block):
+                    skill_invoked = True
                 entry = _tool_entry(block)
                 if entry is not None:
                     tools.append(entry)
@@ -361,12 +373,17 @@ def parse_stream(path: Path) -> dict:
     except OSError:
         body = ""
     markers_found = [m for m in SKILL_LOAD_MARKERS if m in body]
+    router_loaded = ("Base directory for this skill" in body
+                     and "kunglao-agent" in body)
+    loaded = bool(skill_invoked or router_loaded or markers_found)
     return {
         "assistant_events": assistant_events,
         "init": init,
         "hook_events": hook_events,
-        "skill_load": {"markers_found": markers_found,
-                       "loaded": bool(markers_found)},
+        "skill_load": {"invoked": skill_invoked,
+                       "router_loaded": router_loaded,
+                       "markers_found": markers_found,
+                       "loaded": loaded},
         "num_turns": result.get("num_turns"),
         "subtype": result.get("subtype"),
         "is_error": result.get("is_error"),
