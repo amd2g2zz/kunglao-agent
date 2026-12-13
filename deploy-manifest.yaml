@@ -19,7 +19,7 @@ files:
   - src: hooks/completion_gate.py
     dest: .claude/hooks/completion_gate.py
     kind: hook
-    sha256: cbc515d88ebd7026b98f580c314c1c53ac9447010d907b42725a2107eed486a0
+    sha256: cdfede01119dc1b775729abaf528571f95d82f66d70dd02bb4191fd5037eeddf
   - src: hooks/cost_input_capture.py
     dest: .claude/hooks/cost_input_capture.py
     kind: hook
@@ -59,7 +59,7 @@ files:
   - src: hooks/round_closure.py
     dest: .claude/hooks/round_closure.py
     kind: hook
-    sha256: 379586b9ade1569d8758409cb466aa20ccdd0e9a2a0ccde179615e24641404d7
+    sha256: 7d0097d1fd65c1a2adfea32607d54046e05d4f52311b2ce6dd81dc2d07978143
   - src: hooks/rt_read_barrier.py
     dest: .claude/hooks/rt_read_barrier.py
     kind: hook
@@ -335,7 +335,7 @@ files:
   - src: scripts/convergence_check.py
     dest: .claude/scripts/convergence_check.py
     kind: scaffold
-    sha256: a6335ec2e93a59b0a50090c7c55061fa884b0e0f9a25ca039b8527c3d3269eaf
+    sha256: 652609dc0bba4b279dec1d5acad3e47b3731a560ee579cd585fa9a322055d0e1
   - src: scripts/convergence_health.py
     dest: .claude/scripts/convergence_health.py
     kind: scaffold
@@ -1343,7 +1343,7 @@ files:
   - src: scripts/write_gate.py
     dest: .claude/scripts/write_gate.py
     kind: scaffold
-    sha256: edbf7c826076557b397522a0fec8f99e88e21dc8ce262389c52d23574d061a2d
+    sha256: bb94be53a24e75dd63de1e6acf995189c74b4c06a79f89ea3e47710696496e8b
   - src: scripts/write_guard_unlock.py
     dest: .claude/scripts/write_guard_unlock.py
     kind: scaffold
@@ -1719,7 +1719,7 @@ files:
   - src: scripts/rlvr/terminal_delivery.py
     dest: .claude/scripts/rlvr/terminal_delivery.py
     kind: scaffold
-    sha256: 476c83451b5c22f604c5e554efac5317098ca463e1452d16e600963d435a8f74
+    sha256: 81a1d2555d5ac98d1c79f80ac63335cefbe403e3941b5463f5adce56531f34bd
   - src: scripts/rlvr/termination.py
     dest: .claude/scripts/rlvr/termination.py
     kind: scaffold

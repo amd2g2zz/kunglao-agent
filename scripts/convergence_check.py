@@ -2692,12 +2692,12 @@ def _emit_decision_snapshot(ws, d: dict) -> None:
         except Exception:  # fail-open: telemetry side channel (top-5 preview inside the snapshot)
             top = []
         from kunglao_log import emit
+        snap = {"decision": d.get("decision"), "status_counts": counts,
+                "top_priorities": top}
+        if d.get("pending_settlements"):
+            snap["pending_settlements"] = d["pending_settlements"]
         emit(ws, actor="convergence_check", action="decision_snapshot",
-             detail=json.dumps({
-                 "decision": d.get("decision"),
-                 "status_counts": counts,
-                 "top_priorities": top,
-             }, ensure_ascii=False))
+             detail=json.dumps(snap, ensure_ascii=False))
     except Exception as exc:  # fail-open: snapshot emit, issue-287 contract
         warn("decision_snapshot", f"{type(exc).__name__}: {exc}")
 
