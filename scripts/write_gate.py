@@ -302,6 +302,14 @@ def _verified_by_run_evidence(vbr: str, fid: str, ws: Path) -> tuple[bool, str]:
 # R1: maker-checker — stamping requires an independent verifier (notes + facts)
 # ===========================================================================
 
+#: The R1 repair affordance: every fact-level R1 refusal names the exact
+#: action that produces an accepted verification record (the red-team
+#: dispatch), so a blocked writer is told what to do, not only what failed.
+R1_ACTION = ("dispatch kunglao-redteam (Agent) with the raw evidence path; "
+             "it writes runs/verify-redteam-<target>.md "
+             "(CONFIRMED + verifier-identity)")
+
+
 def _check_note(ws: Path, p: Path) -> list[dict]:
     """A note with verify_status=passes must have an independent verification record (guardrails §1b)."""
     text = p.read_text(encoding="utf-8", errors="replace")
@@ -315,7 +323,7 @@ def _check_note(ws: Path, p: Path) -> list[dict]:
     return [{"rule": "R1", "file": f"notes/{p.name}",
              "detail": (f"verify_status=passes but {why} — passes must come "
                         f"from an independent verifier record (guardrails "
-                        f"§1b; create-runs.py self-stamp shape)")}]
+                        f"§1b; create-runs.py self-stamp shape) — {R1_ACTION}")}]
 
 
 def _signoff_self_stamp_violations(ws: Path, signoff: dict,
@@ -402,7 +410,7 @@ def _check_fact(ws: Path, p: Path) -> list[dict]:
                 evidence = why
         else:
             violations.append({"rule": "R1", "file": rel,
-                               "detail": f"verified_by_run={vbr} but {why}"})
+                               "detail": f"verified_by_run={vbr} but {why} — {R1_ACTION}"})
     if evidence is None:
         ok, why = _fact_runs_records(fid, ws)
         if ok:
@@ -411,7 +419,7 @@ def _check_fact(ws: Path, p: Path) -> list[dict]:
             violations.append({"rule": "R1", "file": rel, "detail": (
                 f"status={status} but {why} (require verifier_sign_off from "
                 f"a non-producer / verified_by_run with a real record / "
-                f"runs verify record)")})
+                f"runs verify record) — {R1_ACTION}")})
     return violations
 
 

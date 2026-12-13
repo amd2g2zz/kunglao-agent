@@ -419,22 +419,19 @@ def _undelivered_interlock(ws: Path) -> int | None:
     pause outranks expiry; a delivered mission passes as before.
     """
     module = _delivery_module()
+    face, expired, paused = {"owed": False, "claims": []}, False, False
     if module is not None:
         try:
             face = module.undelivered(ws)
             expired, paused = module.activation_flags(ws)
         except Exception as exc:  # noqa: BLE001 — defer to the judge faces
             warn("undelivered_face", f"{type(exc).__name__}: {exc}")
-            face, expired, paused = {"owed": False, "claims": []}, False, False
-    else:
-        face, expired, paused = {"owed": False, "claims": []}, False, False
     active = _kunglao_active(ws)
     if paused or not (face.get("owed") and (active or expired)):
         return 0 if paused else (None if active else 0)  # paused/inactive
     # TTL-independent interlock: an expired activation may never silence
     # an undelivered mission. The partial delivery is written HERE, then
-    # the stop is refused loudly (expiry stays the wake-up call; this
-    # gate never auto-renews).
+    # the stop is refused loudly (expiry is the wake-up call; no auto-renew).
     delivered = {"status": "unavailable"}
     if module is not None:
         try:
@@ -449,7 +446,8 @@ def _undelivered_interlock(ws: Path) -> int | None:
         f"(status={delivered.get('status')}) and "
         f"runs/terminal-delivery.json. Finish or settle the claims, then "
         f"stop again. Expiry is the wake-up call: re-arm with "
-        f"hook_activation.py <workspace> --renew (no auto-renew).")
+        f"hook_activation.py <workspace> --renew (no auto-renew). "
+        f"{face.get('next_action') or ''}")
     warn("stop_undelivered", reason)
     print(json.dumps({"decision": "block", "reason": reason},
                      ensure_ascii=False))
