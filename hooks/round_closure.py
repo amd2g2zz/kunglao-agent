@@ -223,12 +223,18 @@ def process_event(payload: dict) -> int:
     return 0
 
 
-def _decision_receipt_claims(ws: Path) -> set[str]:
-    """Claims a persisted convergence decision already carries — the
-    canonical ``decision_snapshot`` event's conditional
-    ``pending_settlements`` key. Unreadable bytes are "nothing carried":
-    the decision face may re-run, never a fabricated receipt."""
+def _decision_receipt_claims(ws: Path, stop_token: str = "") -> set[str]:
+    """Claims the persisted convergence decision receipts FOR THIS STOP
+    already carry — the canonical ``decision_snapshot`` event's
+    conditional ``pending_settlements`` key, scoped by the receipt's
+    ``stop_token`` tag. A receipt suppresses only its OWN stop: an older
+    receipt (token-bearing or tokenless) never silences a new
+    token-bearing stop while the claim is still pending. A tokenless call
+    keeps the historical scope (every receipt counts). Unreadable bytes
+    are "nothing carried": the decision face may re-run, never a
+    fabricated receipt."""
     carried: set[str] = set()
+    stop_token = str(stop_token or "")
     try:
         logs = Path(ws) / "runs" / "logs"
         paths = sorted(logs.glob("kunglao-*.jsonl"))
@@ -246,8 +252,12 @@ def _decision_receipt_claims(ws: Path) -> set[str]:
                     detail = json.loads(str(row.get("detail") or ""))
                 except ValueError:
                     continue
-                for item in (detail.get("pending_settlements")
-                             if isinstance(detail, dict) else None) or []:
+                if not isinstance(detail, dict):
+                    continue
+                if stop_token and str(
+                        detail.get("stop_token") or "") != stop_token:
+                    continue
+                for item in detail.get("pending_settlements") or []:
                     if isinstance(item, dict) and item.get("claim"):
                         carried.add(str(item["claim"]))
     except Exception as exc:  # noqa: BLE001 — receipt read, never the stop
@@ -256,17 +266,18 @@ def _decision_receipt_claims(ws: Path) -> set[str]:
     return carried
 
 
-def _settlement_decision_face(ws: Path) -> dict:
+def _settlement_decision_face(ws: Path, stop_token: str = "") -> dict:
     """The settlement-cadence face at the stop boundary: a parked blind
-    input that NO persisted decision carries yet yields ONE synchronous
-    convergence decision, persisted through the canonical decision face
-    (the ``decision_snapshot`` event then carries
-    ``pending_settlements``) with its decision turn recorded on the
-    wake-contract instrument, so the next read of the decision surface
-    hands the settler drain to the orchestrator. Idempotent: the receipt
-    records the claims it carried, so a second stop over the same parked
-    set decides nothing. No parked input -> no decision. Fail-open loud:
-    one canonical warn, never the worker's own stop."""
+    input that no decision FOR THIS STOP carries yet yields ONE
+    synchronous convergence decision, persisted through the canonical
+    decision face (the ``decision_snapshot`` event then carries
+    ``pending_settlements`` tagged with the invocation's stop token) with
+    its decision turn recorded on the wake-contract instrument, so the
+    next read of the decision surface hands the settler drain to the
+    orchestrator. Per-stop idempotent: the same token cannot double-emit,
+    while a later stop re-surfaces a claim that is still pending. No
+    parked input -> no decision. Fail-open loud: one canonical warn,
+    never the worker's own stop."""
     try:
         with scripts_on_path():
             from rlvr import settlement_wire as wire
@@ -275,9 +286,10 @@ def _settlement_decision_face(ws: Path) -> dict:
             pending = wire.pending_settlements(ws)
             claims = [str(p.get("claim") or "") for p in pending
                       if str(p.get("claim") or "")]
-            if not claims or set(claims) <= _decision_receipt_claims(ws):
+            if not claims or set(claims) <= _decision_receipt_claims(
+                    ws, stop_token):
                 return {}
-            decision = cc.decide(ws)
+            decision = cc.decide(ws, stop_token=stop_token)
             # the decide face's own writer: the stop-time decision is a
             # measured turn (the cadence instrument's row/klog receipt)
             cadence.record_turn(ws, source="worker.completed",
@@ -296,7 +308,7 @@ def _settlement_decision_face(ws: Path) -> dict:
 
 
 def _blind_settlement_face(ws: Path, wire, pending,
-                           act_outcome: str = "") -> dict:
+                           act_outcome: str = "", stop_token: str = "") -> dict:
     """The blind face at the stop boundary: PARK the pending step's
     blind input doc (the production writer — the kunglao-settler
     dispatch read face consumes it), then SETTLE every parked claim that
@@ -315,6 +327,8 @@ def _blind_settlement_face(ws: Path, wire, pending,
     try:
         from datetime import datetime, timezone
         now = datetime.now(timezone.utc)
+        # one opaque token per stop invocation (no payload per-stop id)
+        stop_token = str(stop_token or now.isoformat())
         parked: list[str] = []
         if pending:
             claim = str(pending.get("claim") or "")
@@ -327,17 +341,15 @@ def _blind_settlement_face(ws: Path, wire, pending,
                      f"{claim}: the step window holds no raw artifact — nothing to blind-settle")
             else:
                 try:
-                    res = wire.park_blind_input(ws, claim, artifacts,
-                                                act_outcome=act_outcome)
+                    res = wire.park_blind_input(ws, claim, artifacts, act_outcome=act_outcome)
                     if res.get("parked") or not res.get("reason"):
                         parked = [claim]
                     else:
-                        warn("round_closure_blind_park",
-                             f"{claim}: {res.get('reason')}")
+                        warn("round_closure_blind_park", f"{claim}: {res.get('reason')}")
                 except ValueError as exc:
                     warn("round_closure_blind_park", f"{claim}: {exc}")
         settled = wire.settle_face(ws)
-        decision = _settlement_decision_face(ws)
+        decision = _settlement_decision_face(ws, stop_token)
         # the row-shape contract: a stop with nothing parked/settled/decided
         # reports NOTHING (a non-worker stop stays plain)
         if not parked and not settled and not decision:
@@ -462,7 +474,7 @@ def emit_loop_events(ws: Path, receipt, session_id: str) -> None:
 
 
 def _kernel_faces(ws: Path, session_id: str = "",
-                  agent_id: str = "") -> dict | None:
+                  agent_id: str = "", stop_token: str = "") -> dict | None:
     """The production round-closure kernel faces (step settlement +
     policy-state projection + closure kernel + RL digest).
 
@@ -563,8 +575,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
             from rlvr import launch_stash as _ir_chain
             chain_dispatch = _ir_chain.current_dispatch_id(
                 ws, str((pending or {}).get("claim") or ""),
-                action_type=str((pending or {}).get("action_type")
-                                or "dispatch"))
+                action_type=str((pending or {}).get("action_type") or "dispatch"))
             receipt = step_settle.settle_step(
                 ws, session_id, outcome=act_outcome,
                 agent_id=agent_id or None, blind=True)
@@ -572,8 +583,8 @@ def _kernel_faces(ws: Path, session_id: str = "",
             # settle (own fail-open cage; no chain = silent skip)
             _chain_step_face(ws, chain_dispatch, receipt)
             blind_receipt = _blind_settlement_face(
-                ws, settlement_wire, pending,
-                act_outcome=act_outcome) or {}
+                ws, settlement_wire, pending, act_outcome=act_outcome,
+                stop_token=stop_token) or {}
     except Exception as exc:  # noqa: BLE001 — settle face, never blocks
         warn("round_closure_settle", f"{type(exc).__name__}: {exc}")
     if blind_receipt:

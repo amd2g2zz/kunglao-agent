@@ -59,7 +59,7 @@ files:
   - src: hooks/round_closure.py
     dest: .claude/hooks/round_closure.py
     kind: hook
-    sha256: 7d0097d1fd65c1a2adfea32607d54046e05d4f52311b2ce6dd81dc2d07978143
+    sha256: 63dac437d8520d69698b1d22c1e624288f346e7b1d116f162daf418535a9fd87
   - src: hooks/rt_read_barrier.py
     dest: .claude/hooks/rt_read_barrier.py
     kind: hook
@@ -335,7 +335,7 @@ files:
   - src: scripts/convergence_check.py
     dest: .claude/scripts/convergence_check.py
     kind: scaffold
-    sha256: 652609dc0bba4b279dec1d5acad3e47b3731a560ee579cd585fa9a322055d0e1
+    sha256: 9b9f1287696b27aab96e43c8115b16a05038b339be84d85f9cb6ddfd3fe606a5
   - src: scripts/convergence_health.py
     dest: .claude/scripts/convergence_health.py
     kind: scaffold

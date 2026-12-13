@@ -2358,11 +2358,10 @@ def _degenerate_reason(workspace: Path) -> str | None:
             "rotted after intake")
 
 
-def decide(workspace: Path, *, emit_snapshot: bool = True) -> dict:
+def decide(workspace: Path, *, emit_snapshot: bool = True, stop_token: str = "") -> dict:
     reason = _degenerate_reason(workspace)  # #306 emptiness-grade identity
     if reason is not None:
-        print(f"ERROR: degenerate kunglao workspace: {workspace} ({reason})",
-              file=sys.stderr)
+        print(f"ERROR: degenerate kunglao workspace: {workspace} ({reason})", file=sys.stderr)
         raise SystemExit(EXIT_EMPTY_WORKSPACE)
     snap = _decide_inputs(workspace)
     state, action = _run_machine(snap)
@@ -2603,9 +2602,10 @@ def decide(workspace: Path, *, emit_snapshot: bool = True) -> dict:
     # the #51 always-on recording too: signals are computed and attached
     # identically, but the value/rho persistence stays off (#51 regression:
     # resume appended rho rows + wrote runs/infeasible-state.json).
-    result = rho_checkpoint.attach_signals(workspace, decision,
-                                           emit=emit_snapshot)
+    result = rho_checkpoint.attach_signals(workspace, decision, emit=emit_snapshot)
     if emit_snapshot:
+        if stop_token:
+            result["stop_token"] = str(stop_token)
         _emit_decision_snapshot(workspace, result)
         _emit_oracle_case_error_events(workspace,
                                        result.get("oracle_case_errors"))
@@ -2694,8 +2694,8 @@ def _emit_decision_snapshot(ws, d: dict) -> None:
         from kunglao_log import emit
         snap = {"decision": d.get("decision"), "status_counts": counts,
                 "top_priorities": top}
-        if d.get("pending_settlements"):
-            snap["pending_settlements"] = d["pending_settlements"]
+        snap.update({k: d[k] for k in ("pending_settlements", "stop_token")
+                     if d.get(k)})
         emit(ws, actor="convergence_check", action="decision_snapshot",
              detail=json.dumps(snap, ensure_ascii=False))
     except Exception as exc:  # fail-open: snapshot emit, issue-287 contract
