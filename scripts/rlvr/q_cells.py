@@ -548,6 +548,11 @@ def _decay_weights(rows: list[dict], schedule) -> list[float]:
     return weights
 
 
+# rc6 K15 AUDIT-FACE BOUNDARY: this legacy fold is read-only telemetry
+# (cell_table / reindex / rl_digest display). DECISION faces never read
+# it — claim selection / decision seeds read ``selection_fold`` (A1 rows
+# only) and the arm-grain sampler reads ``micro_fold`` (signed step
+# credit only).
 def fold(store: QCellStore, gamma: float | GammaSchedule | None = None
          ) -> Fold:
     """DTS-discounted fold over the credit stream. The SHIPPED default
@@ -1025,36 +1030,35 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
 
 def q_cells_seed_state(ws) -> tuple[random.Random, int]:
     """THE shared per-round seed source for call site 2 — the #251
-    contract f(store state, round): sha256 over the canonical fold
-    payload PLUS the round axis mixed INSIDE the hashed doc
-    (priority_ratio.round_index, the convergence ledger's RAW
+    contract f(store state, round): sha256 over the canonical A1
+    selection-fold payload PLUS the round axis mixed INSIDE the hashed
+    doc (priority_ratio.round_index, the convergence ledger's RAW
     snapshot-row count — single source, lazily imported to keep this
     module's import cost off every recorder call). The sample moves
-    when evidence moves OR the round advances — including the
+    when A1 evidence moves OR the round advances — including the
     evidence-free cold workspace (distinct rounds produce distinct
     seeds; the #251 per-round-cold-start property, 462 design-review
     MEDIUM-1: the round used to be computed and returned but never
     hashed, freezing the cold draw); no wall clock anywhere.
 
-    The M3 (unit, round) anchor face: KUNGLAO_EVAL_ROUND_SEED
-    — the eval matrix launcher's frozen per-(unit, round) pairing
-    anchor, read through the registered int switch — mixes into the
-    hashed payload as ONE more axis when present (a positive int).
-    ABSENT (unset, empty, or malformed-to-default) = the payload is
-    byte-identical to the pre-anchor face: production runs never set
-    it, so their streams are provably unchanged. PRESENT = the draw
-    stream moves with the (unit, round) anchor — the matrix's N rounds
-    of one unit decorrelate (variance honesty for pass@k), units of
-    the same round never collide on an empty fold, and the same
-    anchor + same fold + same round pairs the arms' streams. The fold
-    axis STAYS in the hash either way (the anti-degeneracy half of the
-    per-round seed contract: a stalled round must not repeat one draw
-    forever)."""
+    rc6 K15: the fold axis is ``selection_fold`` (A1 rows ONLY) — the
+    legacy ladder / signed-step / judge rows are audit-only and CANNOT
+    move a decision seed.
+
+    The M3 (unit, round) anchor face: KUNGLAO_EVAL_ROUND_SEED — the eval
+    matrix launcher's frozen per-(unit, round) pairing anchor, read
+    through the registered int switch — mixes into the hashed payload as
+    ONE more axis when present (a positive int). ABSENT (unset, empty, or
+    malformed-to-default) = the byte-identical pre-anchor payload;
+    PRESENT = the stream moves with the (unit, round) anchor (the matrix's
+    N rounds decorrelate; equal anchor + fold + round pairs the arms'
+    streams). The fold axis STAYS in the hash either way (a stalled round
+    must not repeat one draw forever)."""
     from priority_ratio import round_index  # noqa: PLC0415
     rnd = round_index(ws)
     store = default_store(ws)
     schedule = _resolve_schedule(None)   # the shipped DTS default
-    fold_view = fold(store, gamma=schedule)
+    fold_view = selection_fold(store, gamma=schedule)
     payload = {
         "cells": sorted(
             [sig, fam, round(c.success, 9), round(c.failure, 9),

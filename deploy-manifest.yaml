@@ -103,7 +103,7 @@ files:
   - src: hooks/worker_budget_sinks.py
     dest: .claude/hooks/worker_budget_sinks.py
     kind: hook
-    sha256: eae1c645d1e229c2f1ce6b92a9a3839f982b0759ad9237cbdc4d58f4cb31dbab
+    sha256: f6cee199f59ec0490026d9f9bdf0842a5ba903af4a13316246f51b96936b8a5b
   - src: hooks/worker_pulse.py
     dest: .claude/hooks/worker_pulse.py
     kind: hook
@@ -407,7 +407,7 @@ files:
   - src: scripts/dispatch_context.py
     dest: .claude/scripts/dispatch_context.py
     kind: scaffold
-    sha256: 13463912b671759aa8c9ffc602e7cdf028902a889bc4ba91d3a1111e28c66f99
+    sha256: 46c99ea60ad32c8ffc020fd589d3eb06e5d4e42fe0bd69b2385d17a238c04cdd
   - src: scripts/distill_schema.py
     dest: .claude/scripts/distill_schema.py
     kind: scaffold
@@ -1091,7 +1091,7 @@ files:
   - src: scripts/rl_digest.py
     dest: .claude/scripts/rl_digest.py
     kind: scaffold
-    sha256: d650877b8a57caea6ed8e60bfb211767ead466a09a5358204ff0055ac30371a1
+    sha256: f4a557157227444b93a45864e62257bd6dcc82a78d45205c37fd1f303ba0d0eb
   - src: scripts/roi_settlement.py
     dest: .claude/scripts/roi_settlement.py
     kind: scaffold
@@ -1391,7 +1391,7 @@ files:
   - src: scripts/rlvr/compose.py
     dest: .claude/scripts/rlvr/compose.py
     kind: scaffold
-    sha256: cdad7f1612b6a0c04714e09c8722a48b64a091811622a81a28554bd736fc592a
+    sha256: f7ac36b1d52304edae6e856d6b07dff10e5fa76a826a0efbeffe33ff8938a655
   - src: scripts/rlvr/consolidated_ledger.py
     dest: .claude/scripts/rlvr/consolidated_ledger.py
     kind: scaffold
@@ -1607,7 +1607,7 @@ files:
   - src: scripts/rlvr/q_cells.py
     dest: .claude/scripts/rlvr/q_cells.py
     kind: scaffold
-    sha256: c77a661f58c71d8d5c7fdc176bb9b10e19553f61b5220e507ed3097613723370
+    sha256: 7d7e62a6df82ea5c5d3cf419874861a272ed2ce70fc253c499801927c7b1bad0
   - src: scripts/rlvr/recipe_arms.py
     dest: .claude/scripts/rlvr/recipe_arms.py
     kind: scaffold
@@ -1667,7 +1667,7 @@ files:
   - src: scripts/rlvr/settlement_wire.py
     dest: .claude/scripts/rlvr/settlement_wire.py
     kind: scaffold
-    sha256: cf558b129e50a4b292a563c459469b344e3aa2191527ee79c633bc52539789e6
+    sha256: 588353e960cad4c63399058d99771ff5f113ffd5ced3a07a3381fe77d7c1413a
   - src: scripts/rlvr/signal_arrival.py
     dest: .claude/scripts/rlvr/signal_arrival.py
     kind: scaffold

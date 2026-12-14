@@ -825,17 +825,41 @@ PENDING_DECISION_REL = Path("runs") / ".chain-decisions"
 
 
 def _pending_decision(ws: Path, claim) -> dict:
-    """The claim's persisted pending decision record. Absent/unreadable
-    -> {} (a brief built without a decision carries no learning block)."""
+    """The claim's persisted pending decision record. Absent -> {} (a
+    brief built without a decision carries no learning block). Unreadable,
+    corrupt or foreign-schema records warn once and degrade to {}."""
     claim = str(claim or "").strip()
     if not claim:
+        return {}
+    try:
+        from rlvr import rollout_chain as _rc
+        expected = _rc.PENDING_SCHEMA
+    except Exception as exc:  # noqa: BLE001 — read face, warn and degrade
+        warn("dispatch_context.pending_decision",
+             f"{claim}: schema owner unavailable: {type(exc).__name__}: {exc}")
         return {}
     path = Path(ws) / PENDING_DECISION_REL / f"pending-{claim}.json"
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return {}
-    return doc if isinstance(doc, dict) else {}
+    except (OSError, ValueError) as exc:
+        warn("dispatch_context.pending_decision",
+             f"{claim}: {type(exc).__name__}: {exc}")
+        return {}
+    if not isinstance(doc, dict):
+        warn("dispatch_context.pending_decision",
+             f"{claim}: pending record is not a mapping")
+        return {}
+    if doc.get("schema") != expected:
+        warn("dispatch_context.pending_decision",
+             f"{claim}: schema {doc.get('schema')!r} != {expected!r}")
+        return {}
+    if str(doc.get("claim") or "") != claim:
+        warn("dispatch_context.pending_decision",
+             f"{claim}: record claim {doc.get('claim')!r} mismatch")
+        return {}
+    return doc
 
 
 def _decision_binding_inputs(doc: dict) -> tuple:
@@ -860,6 +884,52 @@ def _decision_binding_inputs(doc: dict) -> tuple:
     sampler = ({"family": family, "candidates": weights}
                if weights else None)
     return family, selection, sampler
+
+
+def worker_brief_inject(ws: Path, claim_id: str,
+                        family: str | None = None, *,
+                        dispatch_id: str | None = None,
+                        verifier_role: bool = False) -> str | None:
+    """The worker-brief learning block for ONE dispatch, rendered through
+    the dispatch_context text renderer (rc6 K11).
+
+    Loads the pending decision record's stored ``prompt_binding`` and the
+    compose cards applicable to the family; ``family`` is the dispatch
+    envelope's resolved family (used for cards when no pending decision
+    names one). Only a live record bound to this dispatch is read: a stale
+    record, or one consumed by another dispatch, is ignored (no binding
+    leaks into a later dispatch). Verifier-role dispatches (redteam /
+    verdict-scorer / settler) receive NO worker brief. Returns the
+    ``dispatch_inject`` block string when either block exists, None
+    otherwise."""
+    if verifier_role:
+        return None
+    ws = Path(ws)
+    claim_id = str(claim_id or "").strip()
+    if not claim_id:
+        return None
+    doc = _pending_decision(ws, claim_id)
+    if doc.get("stale"):
+        doc = {}
+    elif doc.get("consumed_by") \
+            and str(doc.get("consumed_by")) != str(dispatch_id or ""):
+        doc = {}
+    dec_family, _selection, _sampler = _decision_binding_inputs(doc)
+    binding = doc.get("prompt_binding") if isinstance(doc, dict) else None
+    binding = binding if isinstance(binding, dict) and binding else None
+    fam = str(dec_family or (binding or {}).get("family")
+              or family or "").strip()
+    blocks: dict = {}
+    if binding is not None:
+        blocks["signal_binding"] = binding
+    cards = _worker_cards_block(ws, fam) if fam else None
+    if cards is not None:
+        blocks["worker_cards"] = cards
+    if not blocks:
+        return None
+    ctx = {"version": CONTEXT_BLOCK_VERSION, "claim_id": claim_id,
+           **blocks}
+    return dispatch_inject(ctx)
 
 
 def main(argv=None) -> int:
