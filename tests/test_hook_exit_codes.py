@@ -51,6 +51,7 @@ def test_exit_codes_four_to_seven_are_pinned_members():
     assert int(ExitCode.NOTES_DUE) == 5
     assert int(ExitCode.NOTES_FAKE) == 6
     assert int(ExitCode.SUMMARY_FAKE) == 7
+    assert int(ExitCode.SETTLEMENTS_PENDING) == 9
 
 
 def test_completion_gate_row_documents_full_vocabulary():
@@ -59,7 +60,7 @@ def test_completion_gate_row_documents_full_vocabulary():
     block — NOT a crash (#472 exit-1 dual-meaning resolution)."""
     sem = HOOK_EXIT_SEMANTICS["completion_gate"]
     documented = {int(code) for code in sem}
-    assert documented == {0, 1, 2, 3, 4, 5, 6, 7, 8}
+    assert documented == {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}
     assert "deliberate" in sem[ExitCode.GENERAL_ERROR].lower()
     assert "not a crash" in sem[ExitCode.GENERAL_ERROR].lower()
 

@@ -215,29 +215,34 @@ def claim_question(ws, claim) -> str:
 # ------------------------------------------------------------ the writer
 
 def _scan_window(ws: Path, since_ts: str, until: datetime) -> list[str]:
-    """Raw candidate artifact paths for a step window: files under
-    evidence/ whose mtime falls in (since_ts, until]. Mechanical and
-    producer-blind by construction (names + bytes, never content).
-    Read errors degrade to an empty window — the park is caged."""
+    """Raw candidate artifact paths for a step window: files under the
+    EXPLICIT artifact surface (evidence/, runs/, scripts/) whose mtime
+    falls in (since_ts, until]. Mechanical and producer-blind by
+    construction (names + bytes, never content). The scorer's exclusion
+    wall filters the result (the single filter point — housekeeping faces
+    like logs/settlement machinery/plans are excluded there). Read errors
+    degrade to an empty window — the park is caged."""
     try:
         since = _epoch(since_ts)
         if since is None or not isinstance(until, datetime):
             return []
         until_epoch = until.timestamp()
-        root = Path(ws) / "evidence"
-        if not root.is_dir():
-            return []
+        base = Path(ws)
         out: list[str] = []
-        for p in sorted(root.rglob("*")):
-            if not p.is_file():
+        for rel_root in ("evidence", "runs", "scripts"):
+            root = base / rel_root
+            if not root.is_dir():
                 continue
-            try:
-                mtime = p.stat().st_mtime
-            except OSError:
-                continue
-            if since < mtime <= until_epoch:
-                out.append(p.relative_to(Path(ws)).as_posix())
-        return out
+            for p in sorted(root.rglob("*")):
+                if not p.is_file():
+                    continue
+                try:
+                    mtime = p.stat().st_mtime
+                except OSError:
+                    continue
+                if since < mtime <= until_epoch:
+                    out.append(p.relative_to(base).as_posix())
+        return sorted(out)
     except Exception as exc:  # noqa: BLE001 — the window is telemetry
         warn("rlvr.settlement_wire._scan_window",
              f"{type(exc).__name__}: {exc}")

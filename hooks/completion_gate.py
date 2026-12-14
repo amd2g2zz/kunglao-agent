@@ -449,8 +449,7 @@ def _undelivered_interlock(ws: Path) -> int | None:
         f"hook_activation.py <workspace> --renew (no auto-renew). "
         f"{face.get('next_action') or ''}")
     warn("stop_undelivered", reason)
-    print(json.dumps({"decision": "block", "reason": reason},
-                     ensure_ascii=False))
+    print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
     return EXIT_UNDELIVERED
 
 
@@ -508,8 +507,7 @@ def process_event(payload: dict) -> int:
                         return 0
                     reason = why or seal_why
                     warn("second_stop_sanction_refused", reason)
-                    print(json.dumps({"decision": "block", "reason": reason},
-                                     ensure_ascii=False))
+                    print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
                     return 1
         # No sanctioned PASS on record → block. (The plan sketch said "fall
         # through to the normal judge path, which blocks while items remain
@@ -554,8 +552,7 @@ def process_event(payload: dict) -> int:
         reason = (f"task-oracle.yaml is unparseable YAML ({type(exc).__name__}: "
                   f"{str(exc).splitlines()[0] if str(exc) else exc}) — repair "
                   f"the oracle before completion can be judged (#717)")
-        print(json.dumps({"decision": "block", "reason": reason},
-                         ensure_ascii=False))
+        print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
         return 3
     except OSError:
         return 0  # transient IO failure — FAIL_OPEN (never deadlock)
@@ -570,8 +567,7 @@ def process_event(payload: dict) -> int:
         reason = (f"completion judge crashed ({type(exc).__name__}: {exc}) "
                   f"— gate error is fail-closed; repair the judge before "
                   "completion can be judged (owner ruling 2026-09-28)")
-        print(json.dumps({"decision": "block", "reason": reason},
-                         ensure_ascii=False))
+        print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
         return 3
     if code == 0:
         # Seal the gate's OWN PASS verdict — here and ONLY here: a stop the
@@ -602,9 +598,16 @@ def process_event(payload: dict) -> int:
                       "write notes/<claim-id>.md per worker contract "
                       "(frontmatter id/claim_id/verify_status: pending; "
                       "supersedes when correcting) for: " + ", ".join(owed))
-            print(json.dumps({"decision": "block", "reason": reason},
-                             ensure_ascii=False))
+            print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
             return EXIT_NOTES_DUE
+        try:
+            rc = cg.settlements_pending_stop_block(ws)
+        except Exception:  # noqa: BLE001 — FAIL_OPEN: never deadlock
+            rc = -1
+        if rc < 0:
+            settlement_checks_passed = False
+        elif rc > 0:
+            return rc
         # #834: a note that survives NOTES_DUE must be a reference-style
         # narrative, NOT a copied fact body. Double-caged FAIL_OPEN like the
         # queue above — a discriminator error must never deadlock a session
@@ -621,8 +624,7 @@ def process_event(payload: dict) -> int:
             reason = ("NOTES_FAKE: notes fail structural discrimination "
                       "(#834) - copied fact bodies or missing/dangling "
                       f"fact-id references: {detail}")
-            print(json.dumps({"decision": "block", "reason": reason},
-                             ensure_ascii=False))
+            print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
             return EXIT_NOTES_FAKE
         # #826: the user-facing summary must not evaporate uncertainty —
         # completion vocabulary without a provisional section, unconveyed
@@ -640,8 +642,7 @@ def process_event(payload: dict) -> int:
             reason = ("SUMMARY_FAKE: summary fails structural contract "
                       "(#826) - uncertainty evaporating in transcription: "
                       f"{detail}")
-            print(json.dumps({"decision": "block", "reason": reason},
-                             ensure_ascii=False))
+            print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
             return EXIT_SUMMARY_FAKE
         # #250: settle-time epistemic coverage annotation. R4-class
         # anti-Goodhart: the signal SORTS (event log for the orchestrator to

@@ -944,6 +944,18 @@ def _is_verifier_remediation_dispatch(ws, claim_id: str, payload: dict,
         return False
 
 
+def _is_verifier_role_dispatch(payload: dict, prompt_text: str) -> bool:
+    """F2/K5: single-source role-only predicate
+    (lib_kunglao.is_verifier_role_dispatch) for the cost-breaker
+    exemption — verifier-class dispatches (red-team / verdict-scorer /
+    settler) must not be blocked by the breaker that caps runaway
+    producer spend. Lib outage -> False (the breaker stays active)."""
+    try:
+        return load_hooks_lib().is_verifier_role_dispatch(payload, prompt_text)
+    except Exception:  # noqa: BLE001 — degraded copy: breaker applies
+        return False
+
+
 def _strategic_declared_face(ws) -> dict | None:
     """issue-1005 S5: the LAST strategic-action declaration row's
     declared face — the PREFERRED declared-face source for the
@@ -1339,6 +1351,7 @@ def pre_check(payload: dict, paths: dict) -> int:
     # dispatch).
     verifier_remediation = _is_verifier_remediation_dispatch(
         paths.get('workspace'), cid, payload, prompt)
+    verifier_role = _is_verifier_role_dispatch(payload, prompt)
     # #690: the v2 action tuple — branch_budget ({wall_s, retries}, the
     # branch ACT budget) normalized through the ONE consumer face
     # (envelope_v2_defaults). #804 de-compat: the v1-envelope back-fill
@@ -1364,7 +1377,12 @@ def pre_check(payload: dict, paths: dict) -> int:
     except Exception:  # noqa: BLE001 - budget parse is advisory, fail-open
         _budget = {}
     checks = [
-        ('costbreaker', check_cost_breaker(paths)),
+        # F2/K5: role-aware breaker — verifier-class dispatches
+        # (redteam/settler/verdict-scorer) are exempt (same skip shape as
+        # the verifier-remediation tiercons/drift exemptions below);
+        # producer/worker dispatches stay fully covered.
+        ('costbreaker', (True, '') if verifier_role
+         else check_cost_breaker(paths)),
         # #690: the settle->update->decide sync barrier (the grain bound).
         ('stepsettled', check_step_settled(paths)),
         ('workers', check_workers_lt_3(paths)),
@@ -1959,6 +1977,52 @@ def _record_dispatch_failure(paths: dict, worker_id: str,
               f'{type(exc).__name__}: {exc}', file=sys.stderr)
 
 
+def _bind_dispatch_agent(paths: dict, payload: dict) -> None:
+    """Bind the Agent tool's host-assigned ``agentId`` (PostToolUse
+    response) onto the pending launch stash so the SubagentStop face can
+    match a stop to its launch. Fail-open: a missing response, an
+    unreadable prompt, or a stash write problem leaves the stash as-is
+    (the round-closure identity gate fails open when no identity is
+    carried)."""
+    ws = paths.get('workspace') if isinstance(paths, dict) else None
+    if not ws:
+        return
+    response = payload.get('tool_response')
+    agent_id = ''
+    if isinstance(response, dict):
+        agent_id = str(response.get('agentId')
+                       or response.get('agent_id') or '').strip()
+    if not agent_id:
+        m = re.search(r"agentId[\"']?\s*[:=]\s*[\"']?([A-Za-z0-9_-]+)",
+                      str(response or ""))
+        if m:
+            agent_id = m.group(1)
+    prompt = payload.get('tool_input', {}).get('prompt', '')
+    if not agent_id or _is_verifier_role_dispatch(payload, prompt):
+        return
+    try:
+        _tier, _tools, claim_id = parse_dispatch(prompt)
+    except Exception:  # noqa: BLE001 — unparseable prompt: no bind
+        claim_id = None
+    if not claim_id:
+        worker_id = payload.get('tool_input', {}).get('name') or ''
+        try:
+            entry = next((w for w in read_active_workers(paths['state'])
+                          if w.get('worker_id') == worker_id), None)
+        except Exception:  # noqa: BLE001 — liveness IO is best-effort
+            entry = None
+        claim_id = (entry or {}).get('claim_id') or ''
+    if not claim_id:
+        return
+    try:
+        from _path_hygiene import ensure_scripts_path as _esp_bind
+        _esp_bind()
+        from rlvr import launch_stash as _ir
+        _ir.record_agent_id(ws, claim_id, agent_id)
+    except Exception as exc:  # noqa: BLE001 — telemetry, never post_check
+        warn('dispatch_agent_bind', f'{type(exc).__name__}: {exc}')
+
+
 def post_check(payload: dict, paths: dict) -> int:
     if paths.get("workspace") and payload.get("tool_name") == "Agent":
         try:
@@ -1967,6 +2031,7 @@ def post_check(payload: dict, paths: dict) -> int:
             deliverable_checker.capture(paths["workspace"], payload)
         except (OSError, ValueError, RuntimeError) as exc:
             warn("deliverable_checker", f"{type(exc).__name__}: {exc}")
+        _bind_dispatch_agent(paths, payload)
     _record_executed_method(payload, paths)
     worker_id = payload.get('tool_input', {}).get('name') or ''
     tool_result = str(payload.get('tool_result', ''))
