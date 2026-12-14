@@ -70,6 +70,16 @@ JOURNAL_SCHEMA = "claims-intent/1"
 DISPATCH_LEDGER_REL = Path("runs") / "dispatch-ledger.jsonl"
 DISPATCH_LEDGER_SCHEMA = "dispatch-ledger/1"
 
+#: dispatch transaction roles: a verifier-role dispatch (red-team /
+#: settler / verdict-scorer) records ledger liveness only — it never runs
+#: the producer OPEN->IN_PROGRESS register step, never writes the producer
+#: launch stash, and never counts as a producer committed dispatch.
+ROLE_PRODUCER = "producer"
+ROLE_VERIFIER = "verifier"
+DISPATCH_ROLES = (ROLE_PRODUCER, ROLE_VERIFIER)
+#: the dispatch-ledger state a committed verifier-role dispatch lands
+VERIFIER_LEDGER_STATE = "verifier"
+
 #: Standard 11 (bounded repetition + ownership transfer): a
 #: missing-rollout gap emits at most MISSING_ROLLOUT_REPEAT_LIMIT
 #: events — the occurrence AT the limit escalates (ownership
@@ -180,6 +190,29 @@ LEGAL_TRANSITIONS: dict[str, dict[str, str]] = {
 TRANSITION_EVENTS = frozenset(LEGAL_TRANSITIONS)
 
 
+def _resolve_dispatch_role(agent: str, role: str | None, prompt: str = "") -> str:
+    """Resolve the transaction role: explicit role wins; otherwise the
+    single-source verifier-role agent matcher decides (red-team / settler /
+    verdict-scorer agent names never ride the producer transaction)."""
+    if role:
+        val = str(role).strip().lower()
+        if val not in DISPATCH_ROLES:
+            raise ValueError(f"unknown dispatch role {val!r} "
+                             f"(allowed: {', '.join(DISPATCH_ROLES)})")
+        return val
+    if str(agent or "").strip() or str(prompt or "").strip():
+        try:
+            from _hooks_path import load_hooks_lib  # noqa: PLC0415
+            lib = load_hooks_lib()
+            if lib.is_verifier_role_dispatch({"tool_input": {"name": agent}}, prompt):
+                return ROLE_VERIFIER
+        except Exception as exc:  # noqa: BLE001 — absent hooks: producer posture
+            print(f"[kunglao-agent] claims_store WARN (fail-open): "
+                  f"_resolve_dispatch_role: {type(exc).__name__}: {exc}",
+                  file=sys.stderr)
+    return ROLE_PRODUCER
+
+
 @dataclass(frozen=True)
 class TransitionResult:
     """One transition face's outcome (never raises into the caller)."""
@@ -221,6 +254,12 @@ def _append_provenance(ws, row: dict) -> None:
         print(f"[kunglao-agent] claims_store WARN (fail-open): "
               f"provenance append failed ({type(exc).__name__}: {exc})",
               file=sys.stderr)
+
+
+def append_provenance(ws, row: dict) -> None:
+    """Public provenance writer for transition faces outside the store
+    (claim_migrator): the same claims-provenance/1 row shape as apply()."""
+    _append_provenance(ws, row)
 
 
 # ------------------------------------------------------------- the mutator
@@ -448,7 +487,7 @@ def mint_dispatch_id() -> str:
 
 
 def _ledger_append(ws, dispatch_id: str, claim: str, state: str,
-                   *, actor: str = "") -> None:
+                   *, actor: str = "", reason: str = "") -> None:
     """Append one dispatch-ledger row (append-only, the identity's
     durable home). Fail-open telemetry with a stderr WARN — never
     raises into the gate/tick caller."""
@@ -459,6 +498,8 @@ def _ledger_append(ws, dispatch_id: str, claim: str, state: str,
                "dispatch_id": str(dispatch_id or ""),
                "claim": str(claim), "state": str(state),
                "actor": str(actor or "")}
+        if str(reason or ""):
+            row["reason"] = str(reason)
         with p.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
     except OSError as exc:
@@ -633,21 +674,39 @@ def dispatch_attempts(ws) -> dict:
 
 def dispatch_failure_reason(ws, claim: str) -> str:
     """The claim's recorded dispatch outcome word: the ``reason`` of its
-    LATEST provenance row when that row is a dispatch/abort failure
-    (a failed commit records ``step-<name>-failed``; an abort records
-    its reason) — the infrastructure-outcome carrier the settlement's
-    censoring classifier reads. "" when the latest row is not a failure
-    (a claim that recovered and settled keeps its terminal outcome) or
-    no provenance exists."""
+    latest dispatch-failure record — a failed commit lands on the dispatch
+    ledger (``step-<name>-failed``) and an abort/legacy failure on the
+    provenance log (an abort records its reason) — the infrastructure-
+    outcome carrier the settlement's censoring classifier reads. "" when
+    the latest row is not a failure (a claim that recovered and settled
+    keeps its terminal outcome) or no failure exists."""
+    token = _claim_token(claim)
     latest = None
     for row in _jsonl_dicts(Path(ws) / PROVENANCE_REL):
-        if _claim_token(row.get("claim")) == _claim_token(claim):
+        if _claim_token(row.get("claim")) == token:
             latest = row
-    if latest is not None and str(latest.get("event")) in (
-            "dispatch", "abort_dispatch") and str(latest.get("outcome")) \
-            in ("failed", "aborted"):
-        return str(latest.get("reason") or "")
-    return ""
+    candidates: list[tuple[str, int, str]] = []
+    prov_is_failure = latest is not None and str(latest.get("event")) in (
+        "dispatch", "abort_dispatch") and str(latest.get("outcome")) \
+        in ("failed", "aborted")
+    if prov_is_failure:
+        candidates.append((str(latest.get("ts") or ""), 0,
+                           str(latest.get("reason") or "")))
+    prov_latest_ts = None if (latest is None or prov_is_failure) \
+        else str(latest.get("ts") or "")
+    led_latest = None
+    for row in _iter_ledger_rows(ws):
+        if _claim_token(row.get("claim")) == token:
+            led_latest = row
+    if led_latest is not None and str(led_latest.get("state")) in (
+            "failed", "aborted") and str(led_latest.get("reason") or ""):
+        led_ts = str(led_latest.get("ts") or "")
+        if prov_latest_ts is None or led_ts > prov_latest_ts:
+            candidates.append((led_ts, 1, str(led_latest.get("reason") or "")))
+    if not candidates:
+        return ""
+    # latest ts wins; the ledger is the failure channel on a second tie
+    return max(candidates, key=lambda c: (c[0], c[1]))[2]
 
 
 def _marked_settlement(ws, claim: str) -> bool:
@@ -752,7 +811,7 @@ def audit_missing_rollouts(ws) -> list:
 
 
 def begin_dispatch(ws, claim: str, actor: str, *, tier: int = 0,
-                   prompt: str = "", agent: str = "",
+                   prompt: str = "", agent: str = "", role: str | None = None,
                    method_family: str | None = None,
                    branch_budget: dict | None = None,
                    dispatch_id: str | None = None) -> TransitionResult:
@@ -782,7 +841,7 @@ def begin_dispatch(ws, claim: str, actor: str, *, tier: int = 0,
     journal = {
         "schema": JOURNAL_SCHEMA,
         "id": str(dispatch_id or "").strip() or uuid.uuid4().hex[:12],
-        "kind": "dispatch",
+        "kind": "dispatch", "role": _resolve_dispatch_role(agent, role, prompt),
         "claim": str(claim),
         "actor": actor,
         "pid": os.getpid(),
@@ -901,19 +960,25 @@ def commit_dispatch(ws, claim: str) -> TransitionResult:
     if journal is None or journal.get("claim") != str(claim):
         return TransitionResult(False, claim, "dispatch", None, None,
                                 reason="no-intent")
+    if str(journal.get("role") or ROLE_PRODUCER) == ROLE_VERIFIER:
+        # verifier-role dispatch: ledger liveness only — no producer
+        # register flip, no launch stash, no producer committed count
+        journal["state"] = "committed"
+        _journal_save(ws, journal)
+        _ledger_append(ws, str(journal.get("id") or ""), claim,
+                       VERIFIER_LEDGER_STATE,
+                       actor=journal.get("actor", ""))
+        return TransitionResult(True, claim, "dispatch", None, None,
+                                reason="verifier",
+                                journal_id=journal["id"])
     for name, step in _TXN_STEPS:
         ok = _txn_run_step(ws, journal, name, step)
         if not ok:
             _txn_rollback(ws, journal)
             _journal_save(ws, None)
             _ledger_append(ws, str(journal.get("id") or ""), claim, "failed",
-                           actor=journal.get("actor", ""))
-            _append_provenance(ws, {"claim": claim, "event": "dispatch",
-                                    "from": "OPEN", "to": None,
-                                    "actor": journal.get("actor", ""),
-                                    "outcome": "failed",
-                                    "reason": f"step-{name}-failed",
-                                    "journal": journal["id"]})
+                           actor=journal.get("actor", ""),
+                           reason=f"step-{name}-failed")
             return TransitionResult(False, claim, "dispatch", "OPEN", None,
                                     reason=f"step-{name}-failed",
                                     journal_id=journal["id"])
@@ -1008,12 +1073,18 @@ def abort_dispatch(ws, claim: str, actor: str = "") -> TransitionResult:
     if journal is None or journal.get("claim") != str(claim):
         return TransitionResult(True, claim, "abort_dispatch", None, None,
                                 reason="no-intent")
+    if str(journal.get("role") or ROLE_PRODUCER) == ROLE_VERIFIER:
+        _journal_save(ws, None)
+        _ledger_append(ws, str(journal.get("id") or ""), claim, "aborted",
+                       actor=actor, reason="reject-undo")
+        return TransitionResult(True, claim, "abort_dispatch", None, None,
+                                reason="aborted", journal_id=journal["id"])
     from_status = "IN_PROGRESS" if "register" in (journal.get("applied") or []) \
         else None
     _txn_rollback(ws, journal)
     _journal_save(ws, None)
     _ledger_append(ws, str(journal.get("id") or ""), claim, "aborted",
-                   actor=actor)
+                   actor=actor, reason="reject-undo")
     _append_provenance(ws, {"claim": claim, "event": "abort_dispatch",
                             "from": from_status, "to": "OPEN",
                             "actor": actor or journal.get("actor", ""),
@@ -1030,6 +1101,20 @@ def confirm_dispatch(ws, claim: str) -> bool:
         return False
     _journal_save(ws, None)
     return True
+
+
+def _recover_verifier_journal(ws, journal: dict) -> list[TransitionResult]:
+    """Crash recovery for a verifier-role dispatch journal: no producer
+    steps were applied and no claim transition occurred — clear the intent
+    and close its ledger liveness row."""
+    _txn_rollback(ws, journal)
+    _journal_save(ws, None)
+    _ledger_append(ws, str(journal.get("id") or ""),
+                   journal.get("claim", ""), "aborted",
+                   actor="claims_store.recover", reason="journal-pending")
+    return [TransitionResult(True, journal.get("claim", ""), "recover",
+                             None, None, reason="recovered",
+                             journal_id=journal.get("id"))]
 
 
 def recover(ws) -> list[TransitionResult]:
@@ -1049,6 +1134,8 @@ def recover(ws) -> list[TransitionResult]:
         fresh = False
     if fresh and _pid_alive(journal.get("pid", 0)):
         return []  # a live chain owns this intent — hands off
+    if str(journal.get("role") or ROLE_PRODUCER) == ROLE_VERIFIER:
+        return _recover_verifier_journal(ws, journal)
     applied = list(journal.get("applied") or [])
     _txn_rollback(ws, journal)
     _journal_save(ws, None)

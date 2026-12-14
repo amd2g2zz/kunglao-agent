@@ -2048,10 +2048,11 @@ def apply_trajectory_settlement(ws, rollout_id, verdict_doc, *,
     if res.get("appended"):
         return {"settled": True, "validation": validation,
                 "settlement": amended}
-    warn("apply_trajectory_settlement",
-         f"{rollout_id}: {res.get('reason')}")
-    return {"settled": False, "reason": res.get("reason"),
-            "validation": validation}
+    if res.get("duplicate"):
+        return {"settled": False, "duplicate": True,
+                "reason": res.get("reason"), "validation": validation}
+    warn("apply_trajectory_settlement", f"{rollout_id}: {res.get('reason')}")
+    return {"settled": False, "reason": res.get("reason"), "validation": validation}
 
 
 if __name__ == "__main__":  # pragma: no cover — library module

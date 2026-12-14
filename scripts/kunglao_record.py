@@ -273,6 +273,56 @@ def _extract_worker_id(register_text: str, claim_id: str) -> str | None:
     return None
 
 
+def _register_claim_status(register_text: str, claim_id: str) -> str | None:
+    """The claim's status value from the raw claim-register.yaml text."""
+    import re
+    m = re.search(
+        rf"- id:\s*{re.escape(claim_id)}\b(.*?)(?=\n-\s*id:|\Z)",
+        register_text, re.DOTALL)
+    if not m:
+        return None
+    sm = re.search(r"^\s*status:\s*(\S+)", m.group(1), re.MULTILINE)
+    return sm.group(1).strip().strip("'\"") if sm else None
+
+
+# claims_store transition event names for the canonical provenance row
+_PROVENANCE_EVENTS = {
+    "PROVEN": "settle_proven",
+    "VERIFIED": "settle_verified",
+    "NEGATIVE": "settle_negative",
+    "REFUTED": "settle_refuted",
+    "DEFERRED": "settle_deferred",
+    "PARTIALLY-VERIFIED": "verify_partial",
+}
+
+
+def _migration_provenance_event(status: str) -> str:
+    s = str(status or "").upper()
+    return _PROVENANCE_EVENTS.get(s, f"migrate_{s.lower().replace('-', '_')}")
+
+
+def _commit_claim_status(ws: Path, reg_path: Path, claim_id: str,
+                         register: str, effective_status: str,
+                         actor: str) -> bool:
+    """Rewrite the claim status and append the applied transition's
+    canonical claims-provenance/1 row (the same shape claims_store.apply
+    writes)."""
+    old_status = _register_claim_status(register, claim_id)
+    if not _set_claim_status(reg_path, claim_id, effective_status):
+        return False
+    try:
+        import claims_store as _cstore
+        _cstore.append_provenance(ws, {
+            "claim": claim_id,
+            "event": _migration_provenance_event(effective_status),
+            "from": old_status, "to": effective_status,
+            "actor": actor, "evidence": "", "outcome": "applied",
+            "reason": ""})
+    except Exception as exc:  # noqa: BLE001 — provenance never unwrites
+        warn("claim_migrator_provenance", f"{type(exc).__name__}: {exc}")
+    return True
+
+
 def claim_migrator(ws: Path, claim_id: str, new_status: str, actor: str) -> tuple[bool, str]:
     """Claim state transition (legality check + persist, M4.2 L331).
 
@@ -531,7 +581,7 @@ def claim_migrator(ws: Path, claim_id: str, new_status: str, actor: str) -> tupl
                                    f"[{thresholds.get('tier')}]: {d_reason} — "
                                    f"register not modified (fail closed)")
 
-    if not _set_claim_status(reg_path, claim_id, effective_status):
+    if not _commit_claim_status(ws, reg_path, claim_id, register, effective_status, actor):
         return (False, f"could not rewrite status for {claim_id} in claim-register.yaml")
     event_type = None
     if effective_status in ("PROVEN", "VERIFIED"):

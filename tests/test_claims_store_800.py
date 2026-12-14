@@ -194,7 +194,14 @@ def test_failed_register_step_rolls_back_the_applied_prefix(tmp_path) -> None:
     assert not (ws / cs.JOURNAL_REL).exists(), (
         "a failed journal left in place answers intent-in-flight forever")
     assert _reg(ws)[0]["status"] == "OPEN", "the before-image is restored"
-    assert "failed" in [row["outcome"] for row in _prov(ws)]
+    # the failure lands on the dispatch ledger (provenance rows record
+    # applied transitions — never a to:null failed-dispatch row)
+    led = [json.loads(ln) for ln in
+           (ws / cs.DISPATCH_LEDGER_REL).read_text(encoding="utf-8").splitlines()
+           if ln.strip()]
+    failed = [row for row in led if row.get("state") == "failed"]
+    assert failed and failed[-1].get("reason") == "step-register-failed", led
+    assert not any(row.get("to") is None for row in _prov(ws)), _prov(ws)
 
     # the store is usable again immediately, in the same process
     assert cs.begin_dispatch(ws, "C-1", actor="o", tier=1,

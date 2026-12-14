@@ -314,6 +314,9 @@ Write `runs/verify-redteam-<target>.md`:
 
 ```
 # Red-team verification: <claim/target description>
+verifier-identity: <your session tag — CLAUDE_SESSION_ID, else host#pid#ts (session_tag() in scripts/verifier_identity.py)>
+verdict: <CONFIRMED | REFUTED | UNVERIFIED-WITH-GAP — exactly one token>
+claim: <claim id C-NN and the fact id F-NNN this record verifies, when it backs a fact promotion>
 ## Claim under attack
 <the claim, as given by the orchestrator>
 ## My independent derivation
@@ -326,6 +329,16 @@ Write `runs/verify-redteam-<target>.md`:
 ## GAPs (if any)
 <each gap: what is unproven, what evidence would close it>
 ```
+
+`verifier-identity:` and `verdict:` are machine-parseable contract lines:
+`scripts/verifier_identity.py` extracts the identity tag, and
+`scripts/verifier_integrity.py` reads `verdict: <WORD>` (never the prose
+heading) to classify the record. `scripts/write_gate.py` R1 accepts a
+red-team record for a fact promotion only with `verdict: CONFIRMED` +
+`verifier-identity` and the record citing the fact id — an unattributed
+or unparseable record is not independent verification. The `<...>` values
+above are template placeholders, not identities: replace every one before
+writing the record (an unfilled placeholder is rejected as no identity).
 
 The verdict is delivered via `runs/verify-redteam-<target>.md` (the report file
 above), received by the orchestrator through the dispatch return (final

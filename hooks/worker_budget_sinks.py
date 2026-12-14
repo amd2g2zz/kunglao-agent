@@ -1580,7 +1580,7 @@ def pre_check(payload: dict, paths: dict) -> int:
     # steps is recovered on the next store open — no partial state, no
     # fail-open saga. Fail-open here: the dispatch verdict is already
     # decided at this line.
-    _claims_dispatch_txn(paths, cid=cid, prompt=prompt, agent=agent_name,
+    _claims_dispatch_txn(paths, cid=cid, prompt=prompt, agent=row_agent or agent_name,
                          tier=tier, method_family=mf_value, budget=_budget,
                          actor=row_agent or worker_id, dispatch_id=_did800)
     register_dispatch_worker(paths, {
@@ -1620,8 +1620,8 @@ def _claims_dispatch_txn(paths: dict, *, cid: str | None, prompt: str,
         ensure_scripts_path()
         import claims_store as _cstore
         _cstore.begin_dispatch(ws, cid, actor=actor, tier=tier, prompt=prompt,
-                               agent=agent, method_family=method_family,
-                               branch_budget=budget or None,
+                               agent=agent or _resolve_dispatch_agent({}, prompt),
+                               method_family=method_family, branch_budget=budget or None,
                                dispatch_id=dispatch_id)
         _cstore.commit_dispatch(ws, cid)
     except Exception as exc:  # noqa: BLE001 — fail-open (verdict decided)

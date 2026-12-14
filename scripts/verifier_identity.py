@@ -39,7 +39,12 @@ def session_tag() -> str:
 
 def extract_from_md(text: str) -> str | None:
     m = IDENT_MD_RE.search(text or "")
-    return m.group(1).strip() if m else None
+    if not m:
+        return None
+    tag = m.group(1).strip()
+    if tag.startswith("<"):
+        return None  # angle-bracket template placeholder, not an identity
+    return tag
 
 
 def extract_from_json(data: dict) -> str | None:
