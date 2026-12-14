@@ -60,11 +60,15 @@ def test_armed_production_stop_banks_dispatch_credit_once(tmp_path, monkeypatch)
                                      sig, family, arm_key=ak)
     assert settled != before, "the claim-level legs bank before the Stop"
     receipts_at_settled = receipts()
+    episodes_settled = len(episode_pool.list_episodes(ws))
+    assert episodes_settled >= 1, (
+        "the claim-level settle leg writes the pool episode")
     stopped = invoke_stop(ws, profile=profile)
     assert stopped.returncode == 2, (stopped.stdout, stopped.stderr)
     assert "TERMINAL_SETTLEMENT_RETRY" in stopped.stdout
     assert "MissionSettleFrozen" in stopped.stdout
-    assert len(episode_pool.list_episodes(ws)) == 0
+    assert len(episode_pool.list_episodes(ws)) == episodes_settled, (
+        "the frozen mission stop writes no further episode")
     after = q_cells.cell_posterior(q_cells.fold(q_cells.default_store(ws), gamma=1),
                                    sig, family, arm_key=ak)
     assert after == settled, "the frozen mission stop banks nothing further"
@@ -92,4 +96,4 @@ def test_armed_production_stop_banks_dispatch_credit_once(tmp_path, monkeypatch)
     assert "TERMINAL_SETTLEMENT_RETRY" in again.stdout
     assert q_cells.cell_posterior(q_cells.fold(q_cells.default_store(ws), gamma=1),
                                  sig, family, arm_key=ak) == settled
-    assert len(episode_pool.list_episodes(ws)) == 0
+    assert len(episode_pool.list_episodes(ws)) == episodes_settled

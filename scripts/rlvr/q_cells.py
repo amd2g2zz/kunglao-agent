@@ -1883,7 +1883,7 @@ def observe_settlement(ws, dispatch_id: str, credit,
                                  reason=reason,
                                  cost_t=bank_cost,
                                  cost_source=cost_src)
-        _feed.emit_settle_event(
+        _feed.emit_bank_events(
             ws, out.get("row") if out.get("appended") else None)
         return {"appended": out["appended"], "matched": True,
                 "reason": None if out["appended"] else "write-failed",
@@ -1976,7 +1976,8 @@ def _bank_matched(ws, did: str, match: dict, credit, *,
             "signature_hash": match.get("signature_hash"),
             "method_family": match.get("method_family"),
             "arm_key": match.get("arm_key"),
-            "fingerprint": match.get("fingerprint")}
+            "fingerprint": match.get("fingerprint"),
+            "row": out["row"]}
 
 
 def _match_banked_row(ws, dispatch_id: str) -> dict | None:
@@ -2266,9 +2267,11 @@ def observe_micro_calibration(ws, dispatch_id: str, credit, *,
     consumes only this face and the ladder/judge path can never move
     the arm-grain posterior. Claims with no signed step row never reach
     this face. Fail-open."""
-    return _observe_calibration(ws, dispatch_id, credit,
-                                CREDIT_KIND_MICRO_CALIBRATION,
-                                failure_delta, reason)
+    res = _observe_calibration(ws, dispatch_id, credit,
+                               CREDIT_KIND_MICRO_CALIBRATION,
+                               failure_delta, reason)
+    _feed.emit_calibration_event(ws, res, credit, failure_delta, reason)
+    return res
 
 
 def observe_judge_bonus(ws, dispatch_id: str, credit, *,
@@ -2371,6 +2374,8 @@ def observe_reward(ws, identity, reward_block, *, rubric_version: int,
         out = _append_reward_row(ws, match, did, block, rubric_version,
                                  rubric_triggers, evidence_refs,
                                  redteam_ref, reason, claim)
+        emitted = (bool(_feed.emit_bank_events(ws, out.get("row")))
+                   if out["appended"] else False)
         return {"appended": out["appended"], "matched": True,
                 "reason": None if out["appended"] else "write-failed",
                 "dispatch_id": did,
@@ -2379,6 +2384,7 @@ def observe_reward(ws, identity, reward_block, *, rubric_version: int,
                 "method_family": match.get("method_family"),
                 "arm_key": match.get("arm_key"),
                 "row": out["row"],
+                "event_emitted": emitted,
                 "reward": block}
     except Exception as exc:  # noqa: BLE001 — telemetry, never the settle
         warn("q_cells.observe_reward", f"{type(exc).__name__}: {exc}")
@@ -2411,20 +2417,26 @@ def observe_signed_step_credit(ws, dispatch_id: str, credit, *,
                                          arm_key_col=key,
                                          credit_kind=kind,
                                          reason=reason or "pool-bridge")
+                emitted = (bool(_feed.emit_bank_events(ws, out.get("row")))
+                           if out["appended"] else False)
                 return {"appended": out["appended"], "matched": False,
                         "reason": ("bridged" if out["appended"]
                                    else "write-failed"),
                         "dispatch_id": did, "credit_kind": kind,
                         "bridged": True, "method_family": fam,
-                        "arm_key": key}
+                        "arm_key": key, "event_emitted": emitted}
             warn("q_cells.observe_signed_step",
                  f"no pending dispatch row for {did!r} — signed step "
                  f"credit not banked (the honest gap)")
             return {"appended": False, "matched": False,
                     "reason": "unmatched", "dispatch_id": did,
                     "credit_kind": kind}
-        return _bank_matched(ws, did, match, credit, kind=kind,
+        bank = _bank_matched(ws, did, match, credit, kind=kind,
                              reason=reason)
+        bank["event_emitted"] = (
+            bool(_feed.emit_bank_events(ws, bank.get("row")))
+            if bank.get("appended") else False)
+        return bank
     except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
         warn("q_cells.observe_signed_step", f"{type(exc).__name__}: {exc}")
         return {"appended": False, "matched": False,

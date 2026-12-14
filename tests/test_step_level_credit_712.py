@@ -202,7 +202,11 @@ def test_claim_terminal_calibration_corrects_cumulative_micro_beta(tmp_path):
     assert banked > 0.5
     cited = {"id": "F81-s", "creator": "C-73", "status": "PROVEN",
              "verify_status": "passes", "reproduce": "python checker.py"}
-    endpoint = _sc.signed_claim_credit(ws, "C-73", [cited])
+    (ws / "runs" / "verification-C-73.md").write_text(
+        "verifier-identity: checker-a\nverdict: verified\n",
+        encoding="utf-8")
+    endpoint = _sc.signed_claim_credit(
+        ws, "C-73", _sc.settled_evidence(ws, "C-73"))
     res = scalar.settle_round_credit(
         ws, [{"dispatch_id": "C-73", "round": 1}], [cited], [])
     assert res["banked"] == ["C-73"]
@@ -250,6 +254,9 @@ def test_terminal_endpoint_is_independent_of_step_count(tmp_path):
     # stepped: three provisional (0.3) steps then a full settlement
     ws = _ws(tmp_path / "stepped", [{"id": "C-77", "status": "IN_PROGRESS"}])
     _dispatch(ws, "C-77")
+    (ws / "runs" / "verification-C-77.md").write_text(
+        "verifier-identity: checker-a\nverdict: verified\n",
+        encoding="utf-8")
     for k in range(1, 4):
         step_now = T0 + timedelta(seconds=10 * k)
         _launch(ws, "C-77", ts=step_now - timedelta(seconds=5))
@@ -263,6 +270,9 @@ def test_terminal_endpoint_is_independent_of_step_count(tmp_path):
     # one-step twin: the SAME evidence endpoint, a different path
     ws2 = _ws(tmp_path / "plain", [{"id": "C-78", "status": "IN_PROGRESS"}])
     _dispatch(ws2, "C-78")
+    (ws2 / "runs" / "verification-C-78.md").write_text(
+        "verifier-identity: checker-a\nverdict: verified\n",
+        encoding="utf-8")
     step_now = T0 + timedelta(seconds=10)
     _launch(ws2, "C-78", ts=step_now - timedelta(seconds=5))
     _fact(ws2, "F78-s", status="OPEN", verify_status="pending",
@@ -305,13 +315,17 @@ def test_calibration_never_claws_back_band_valued_steps(tmp_path):
     cited = {"id": "F813-cited", "creator": "C-81", "status": "PROVEN",
              "verify_status": "passes", "cited_by_deliverable": True, "verified_deliverable_use": True,
              "answers_question": False, "oracle_backed_refutation": False}
+    (ws / "runs" / "verification-C-81.md").write_text(
+        "verifier-identity: checker-a\nverdict: verified\n",
+        encoding="utf-8")
     scalar.settle_round_credit(
         ws, [{"dispatch_id": "C-81", "round": 1}], [cited], [])
     cell = _cell(ws)
     # the calibration moves the cumulative onto the terminal endpoint
-    # (a reproduced PROVEN fact: tanh(2)) — never claws back phantom mass
+    # (the settled verification record) — never claws back phantom mass
     assert cell.success == pytest.approx(
-        step_credit_module.signed_claim_credit(ws, "C-81", [cited]),
+        step_credit_module.signed_claim_credit(
+            ws, "C-81", step_credit_module.settled_evidence(ws, "C-81")),
         abs=1e-6)
     assert cell.failure == pytest.approx(0.0, abs=1e-6)
 

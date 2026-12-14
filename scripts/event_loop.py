@@ -1272,9 +1272,25 @@ class LoopState:
                 "spent_usd": round(ledger_cost(self.ws), 4)}
 
 
+#: the signed-credit kinds the policy consumes: the A1 macro reward and
+#: the signed micro credit (+ its residual). Legacy [0,1] ladder rows
+#: carry no credit_kind (or "verification") and stay audit-only.
+_POLICY_CREDIT_KINDS = frozenset(
+    {"a1_reward", "signed_step", "micro_calibration"})
+
+
+def _credit_number(value) -> float | None:
+    """A finite numeric credit value, else None (bools are not credits)."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return None
+
+
 def _observation_of(kind: str, detail: dict) -> tuple[str, float] | None:
     """The settlement-credit observation extraction (mechanical): the
-    settle row dict's ``credit``, or a direct ``credit`` field. Arm
+    settle row dict's ``credit``, or a direct ``credit`` field. Only the
+    A1 / signed micro credit rows are observations — legacy ladder rows
+    (no ``credit_kind`` or ``source: a1``) never drive the policy. Arm
     attribution follows the row's acting arm (``arm`` in the detail, or
     the method_family/arm_key family on the row); unattributed rows
     land on the primary dispatch arm."""
@@ -1282,13 +1298,18 @@ def _observation_of(kind: str, detail: dict) -> tuple[str, float] | None:
                     "credit.banked", "credit.clawback"):
         return None
     row = detail.get("row")
-    credit = None
-    if isinstance(row, dict):
-        val = row.get("credit")
-        if isinstance(val, (int, float)):
-            credit = float(val)
-    if credit is None and isinstance(detail.get("credit"), (int, float)):
-        credit = float(detail["credit"])
+    if kind in ("settle.appended", "settle.amended"):
+        if not isinstance(row, dict):
+            return None
+        if str(row.get("credit_kind") or "") not in _POLICY_CREDIT_KINDS \
+                and str(row.get("source") or "") != "a1":
+            return None
+        credit = _credit_number(row.get("credit"))
+    else:
+        credit = _credit_number(row.get("credit")) if isinstance(
+            row, dict) else None
+        if credit is None:
+            credit = _credit_number(detail.get("credit"))
     if credit is None:
         return None
     arm = str(detail.get("arm") or "")
@@ -1382,18 +1403,6 @@ class ThompsonPolicy:
         if arm not in names:
             names.append(arm)
         return ecpo.context_mean(self.posterior_mean(a) for a in names)
-
-    def calibrated_mean(self, arm: str,
-                        legal: list[str] | None = None) -> float:
-        """The ECPO-calibrated posterior mean the draw actually reads:
-        a low-n arm is shrunk toward its context mean."""
-        from rlvr import ecpo  # noqa: PLC0415 — the calibration leaf
-        names = list(legal) if legal else list(ACTION_SPACE)
-        if arm not in names:
-            names.append(arm)
-        ctx = self._context_mean(names, arm)
-        a, b = ecpo.shrink_beta(self.alpha[arm], self.beta[arm], ctx)
-        return a / (a + b)
 
     def legal(self, state: dict) -> list[str]:
         """The state-gated legality mask (mechanical conditions only).

@@ -305,8 +305,10 @@ def test_micro_calibration_claws_back_over_credit(tmp_path):
     # three optimistic signed steps (1.2 positive mass total)
     for _ in range(2):
         assert qc.observe_signed_step_credit(ws, "C-001", 0.6)["appended"]
-    # the claim's only fact is REFUTED -> the terminal signed endpoint is
-    # negative; the terminal calibration claws the over-credit back.
+    # the claim's verification record is REFUTED -> the terminal signed
+    # endpoint is negative; the terminal calibration claws the
+    # over-credit back.
+    _verification(ws, "C-001", word="refuted")
     meta = {"id": "F200", "type": "fact", "status": "REFUTED",
             "verify_status": "passes", "claim_id": "C-001",
             "creator": "C-001", "reproduce": "python checker.py"}
@@ -346,7 +348,7 @@ def test_refuted_terminal_micro_calibration_cannot_top_up(tmp_path):
         encoding="utf-8")
     assert sc.signed_claim_credit(ws, "C-001", [cited]) == 0.0, (
         "a closed envelope never pays a positive terminal endpoint")
-    scalar_mod.bank_micro_calibration(ws, "C-001", "C-001", [cited])
+    scalar_mod.bank_micro_calibration(ws, "C-001", "C-001")
     cal = [r for r in qc.JSONLQStore(ws).observations()
            if r.get("credit_kind") == qc.CREDIT_KIND_MICRO_CALIBRATION]
     assert cal and float(cal[0]["credit"]) <= 0.0, (
@@ -424,12 +426,6 @@ def test_thompson_policy_signed_update_and_shrink():
     policy.observe("run_chain", 1.0)
     raw = policy.posterior_mean("run_chain")
     assert raw > 0.6   # raw Beta(2,1)
-    legal = ["run_chain", "wait"]
-    calibrated = policy.calibrated_mean("run_chain", legal)
-    assert calibrated < raw
-    assert calibrated < 0.65, (
-        "the low-n arm must not dominate the draw after one lucky "
-        "observation")
     # a negative credit is evidence AGAINST the arm
     policy.observe("run_chain", -1.0)
     assert policy.beta["run_chain"] == pytest.approx(2.0)

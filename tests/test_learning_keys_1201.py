@@ -191,7 +191,9 @@ def test_settled_credit_event_reaches_the_policy(tmp_path):
     _status(ws, tokens=1000, seconds=2)
     event_loop.register_listener(ws, session="learning-keys")
     _record(ws)
-    assert q_cells.observe_settlement(ws, DID_A, 1.0).get("appended")
+    # the signed micro credit (the policy observation feed) emits the
+    # settle.appended receipt; the legacy ladder row is audit-only
+    assert q_cells.observe_signed_step_credit(ws, DID_A, 0.6).get("appended")
     policy = event_loop.ThompsonPolicy(seed=7)
     state = event_loop.LoopState(ws)
     observed = 0

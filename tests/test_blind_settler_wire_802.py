@@ -403,9 +403,11 @@ def test_settle_step_blind_mode_skips_unblinded_judgment(tmp_path):
     # the mechanical bookkeeping (hash-only act closure) still ran;
     # #1105 FROZEN: the transition leg refuses too (None — no row)
     assert out["transition"] is None
-    # the UNBLINDED judgment legs did not: no producer-surface credit,
-    # no crystallization, no belief row off facts/
-    assert out.get("step_credit") is None
+    # the gated signed micro credit runs on the blind face too (empty
+    # evidence window -> non-positive cost term; no dispatch row -> not
+    # banked), while the producer-narrative judgment legs stay skipped.
+    assert out.get("step_credit") is not None
+    assert float(out["step_credit"]) <= 0.0
     assert out.get("credit_banked") is False
     assert out.get("crystallized") is None
     assert out.get("belief") is None
@@ -421,8 +423,10 @@ def test_round_closure_blind_mode_parks_and_skips_unblinded_credit(
         import round_closure as rc
         receipt = rc._kernel_faces(ws, session_id="sess-w",
                                    agent_id="w9") or {}
-        # production default: the unblinded judgment is OFF...
-        assert receipt.get("step_credit") is None
+        # production default: the producer-narrative legs are OFF (the
+        # gated signed micro credit is the only step credit)...
+        assert receipt.get("step_credit") is not None
+        assert float(receipt["step_credit"]) <= 0.0
         # ...and the blind writer parked the input doc for the settler
         assert (ws / "runs" / "settlement-input-C-9.json").is_file()
         assert receipt["blind_settlement"]["parked_claims"] == ["C-9"]
@@ -442,8 +446,9 @@ def test_round_closure_stays_blind_even_with_the_env_set(
         import round_closure as rc
         receipt = rc._kernel_faces(ws, session_id="sess-w",
                                    agent_id="w9") or {}
-        # the unblinded judgment legs did not run...
-        assert receipt.get("step_credit") is None
+        # the producer-narrative judgment legs did not run...
+        assert receipt.get("step_credit") is not None
+        assert float(receipt["step_credit"]) <= 0.0
         # ...and the blind writer parked the input doc for the settler
         assert (ws / "runs" / "settlement-input-C-9.json").is_file()
         assert receipt["blind_settlement"]["parked_claims"] == ["C-9"]

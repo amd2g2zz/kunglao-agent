@@ -258,17 +258,21 @@ def signed_step_credit(items, *, outcome: str = "completed",
     item value over the step's evidence window (no evidence -> 0.0: an
     empty step banks nothing); ``gate`` is the act outcome (completed =
     1, anything else = 0); ``reproduced`` requires at least one item
-    with a reproduction face. The cost term is the settlement's own
-    normalized ``cost_t``. Deterministic; inputs never mutated."""
+    with a reproduction face. An empty / unreproduced / non-completed
+    step scores exactly 0.0 — no evidence product, no cost bill (the
+    verification gate zeroes the step). The cost term is the settlement's
+    own normalized ``cost_t``. Deterministic; inputs never mutated."""
     rows = [i for i in (items or []) if isinstance(i, dict)]
     quality = (sum(_signed_item(m) for m in rows) / len(rows)
                if rows else 0.0)
     gate = 1.0 if str(outcome or "") == "completed" else 0.0
     reproduced = 1.0 if any(_reproduces(m) for m in rows) else 0.0
+    edge = quality * gate * reproduced
+    if edge == 0.0:
+        return 0.0
     cost = max(0.0, float(cost_t)) if isinstance(
         cost_t, (int, float)) and not isinstance(cost_t, bool) else 0.0
-    raw = (SIGNED_GAIN * quality * gate * reproduced
-           - SIGNED_COST_WEIGHT * cost)
+    raw = SIGNED_GAIN * edge - SIGNED_COST_WEIGHT * cost
     return round(math.tanh(raw), 6)
 
 
@@ -345,6 +349,52 @@ def signed_claim_credit(ws, claim, artifacts) -> float:
         if not opened:
             return 0.0
     return value
+
+
+#: verdict words that classify a verification record as FAILED evidence
+_FAIL_WORDS = frozenset({"refuted", "rejected", "reject", "fail",
+                         "failed", "falsified"})
+
+
+def settled_evidence(ws, claim) -> list[dict]:
+    """The claim's settlement-derived evidence: its canonical verification
+    records resolved through the trust spine (``verifier_integrity``) —
+    never worker-writable fact frontmatter. A passing record becomes a
+    cross-validated item; an explicit failing record becomes a refuted
+    item; absent/unresolvable records contribute nothing (no evidence ->
+    endpoint 0.0). Fail-open read: a resolver fault skips the record."""
+    claim = str(claim or "").strip()
+    if not claim:
+        return []
+    try:
+        from verifier_integrity import (canonical_records,
+                                        resolve_verification)
+    except Exception as exc:  # noqa: BLE001 — read face, never a raise
+        warn("rlvr.step_credit.settled_evidence",
+             f"{type(exc).__name__}: {exc}")
+        return []
+    out: list[dict] = []
+    for rel in canonical_records(claim):
+        try:
+            if not (Path(ws) / rel).is_file():
+                continue
+            passed, word, _detail = resolve_verification(
+                Path(ws), claim, rel)
+        except Exception as exc:  # noqa: BLE001 — skip the record
+            warn("rlvr.step_credit.settled_evidence",
+                 f"{rel}: {type(exc).__name__}: {exc}")
+            continue
+        if not word:
+            continue
+        if passed:
+            out.append({"id": rel, "claim_id": claim,
+                        "status": "VERIFIED", "verify_status": "passes",
+                        "reproduce": "verification-record"})
+        elif word in _FAIL_WORDS:
+            out.append({"id": rel, "claim_id": claim,
+                        "status": "REFUTED", "verify_status": "fails",
+                        "reproduce": "verification-record"})
+    return out
 
 
 # --------------------------------------------------------- the evidence window

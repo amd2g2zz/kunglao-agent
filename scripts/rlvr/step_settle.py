@@ -12,10 +12,12 @@ budget.
 
 The judgment legs (evidence window, crystallize, belief) stay on the
 unblinded direct-call face behind ``blind=False``; the production stop
-passes ``blind=True`` and therefore scores/banks NO producer-surface
-credit (the blind settlement's own blinded ruling is the micro feed's
-production source, wired in ``rlvr.settlement_wire``). The transition
-close stays retired with the frozen trajectory-credit layer.
+passes ``blind=True``. The signed micro credit (the signed sigmoid
+evidence score, gated on the chain's reward envelope and the evidence's
+verification gate/reproduction factors) banks on BOTH faces — the
+blind face still parks the blind input doc for the settler and skips
+the producer-narrative judgment legs; the transition close stays
+retired with the frozen trajectory-credit layer.
 
 Posture: fail-open telemetry everywhere — no face here may change a
 dispatch or stop verdict on error (ONE warn, never a raise into the hook
@@ -317,7 +319,7 @@ def _signed_step_bank(ws, pending, since_ts, now_dt,
     bank the result on the dispatch's arm. Fail-open: any fault is ONE
     warn and the step settle still stands."""
     out = {"step_credit": None, "credit_banked": False,
-           "step_credit_envelope": ""}
+           "credit_emitted": False, "step_credit_envelope": ""}
     try:
         from rlvr import q_cells as _qc  # noqa: PLC0415
         from rlvr import step_credit as _sc  # noqa: PLC0415
@@ -328,14 +330,19 @@ def _signed_step_bank(ws, pending, since_ts, now_dt,
         raw = _sc.signed_step_credit(evidence, outcome=outcome,
                                      cost_t=cost_t)
         credit, reason = _sc.gated_signed_credit(ws, claim, raw)
+        out["step_credit"] = credit
+        out["step_credit_raw"] = raw
+        out["step_credit_envelope"] = reason
+        if credit == 0.0:
+            # the verification gate zeroed the step (empty/unreproduced
+            # evidence or closed envelope): no observation banks
+            return out
         fam = _qc.usage_family_map(ws).get(claim, "")
         bank = _qc.observe_signed_step_credit(
             ws, claim, credit, method_family=fam or None,
             reason="step-boundary")
-        out["step_credit"] = credit
-        out["step_credit_raw"] = raw
-        out["step_credit_envelope"] = reason
         out["credit_banked"] = bool(bank.get("appended"))
+        out["credit_emitted"] = bool(bank.get("event_emitted"))
     except Exception as exc:  # noqa: BLE001 — never breaks the stop
         warn("rlvr.step_settle.signed_credit",
              f"{type(exc).__name__}: {exc}")
@@ -366,11 +373,10 @@ def settle_step(ws, session_id: str, outcome: str = "completed",
         actual_s = _wall_s(pending["ts"], now_dt)
         _consume_stash(pending)
         waste = _waste_for_overrun(ws, pending, step_row, actual_s)
-        # blind skips producer-surface credit (the blinded ruling is the
-        # production micro source); the direct face banks the signed credit.
-        signed = ({"step_credit": None, "credit_banked": False}
-                  if blind else
-                  _signed_step_bank(ws, pending, since_ts, now_dt, outcome))
+        # the signed micro credit is gated (verification gate x
+        # reproduction x reward envelope) and banks on both faces; the
+        # blind face skips only the producer-narrative judgment legs.
+        signed = _signed_step_bank(ws, pending, since_ts, now_dt, outcome)
         evidence_items: list = []
         crystallized = None
         belief_receipt = None

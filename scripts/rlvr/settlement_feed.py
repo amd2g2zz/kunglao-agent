@@ -212,20 +212,96 @@ def bank_cost(ws, dispatch_row, explicit_cost=None) -> tuple:
     return cost, source
 
 
-def emit_settle_event(ws, row) -> None:
+def _emit_event(ws, kind: str, detail: dict) -> bool:
+    """Feed one event to the event loop. Quiet without an event-loop
+    document (no loop, no consumer). Fail-open (one warn) — telemetry
+    never touches the settle receipt. True when a row was emitted."""
+    try:
+        ws_path = Path(ws)
+        if not (ws_path / _EVENT_REL).is_file():
+            return False
+        import event_loop  # noqa: PLC0415 — scripts/ on the q-cell path
+        event_loop.emit(ws_path, kind, detail)
+        return True
+    except Exception as exc:  # noqa: BLE001 — telemetry, never the settle
+        warn("rlvr.settlement_feed.event", f"{type(exc).__name__}: {exc}")
+        return False
+
+
+def _receipt(row) -> dict:
+    return {key: row.get(key) for key in RECEIPT_KEYS if key in row}
+
+
+def emit_settle_event(ws, row) -> bool:
     """Feed one banked settlement credit to the event loop.
 
     Quiet without an event-loop document (no loop, no consumer) and for
     a receipt with no credit. The emit is fail-open (one warn) and never
-    touches the settle receipt."""
-    try:
-        if not isinstance(row, dict) or row.get("credit") is None:
-            return
-        ws_path = Path(ws)
-        if not (ws_path / _EVENT_REL).is_file():
-            return
-        import event_loop  # noqa: PLC0415 — scripts/ on the q-cell path
-        receipt = {key: row.get(key) for key in RECEIPT_KEYS if key in row}
-        event_loop.emit(ws_path, "settle.appended", {"row": receipt})
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the settle
-        warn("rlvr.settlement_feed.event", f"{type(exc).__name__}: {exc}")
+    touches the settle receipt. True when the receipt was emitted."""
+    if not isinstance(row, dict) or row.get("credit") is None:
+        return False
+    return _emit_event(ws, "settle.appended", {"row": _receipt(row)})
+
+
+def emit_credit_banked(ws, arm) -> None:
+    """The credit.banked taxonomy row (the banking liveness signal). The
+    credit itself rides the settle.appended receipt — this row carries
+    only the arm, so one banked credit is one policy observation."""
+    _emit_event(ws, "credit.banked", {"arm": str(arm or "run_chain")})
+
+
+def emit_credit_clawback(ws, arm, credit, reason, row=None) -> None:
+    """The credit.clawback taxonomy row: a negative settlement residual
+    clawed back previously banked credit. The signed delta rides the
+    event so the policy observation face can read the correction."""
+    detail = {"arm": str(arm or "run_chain"),
+              "reason": str(reason or "clawback")}
+    if isinstance(credit, (int, float)) and not isinstance(credit, bool):
+        detail["credit"] = float(credit)
+    if isinstance(row, dict):
+        receipt = _receipt(row)
+        if receipt:
+            detail["row"] = receipt
+    _emit_event(ws, "credit.clawback", detail)
+
+
+def emit_bank_events(ws, row) -> bool:
+    """The two event faces of one banked credit row: the settle.appended
+    receipt (the policy observation carrier) plus the credit.banked
+    liveness row (arm only — the receipt already carries the credit, so
+    one banked credit is one observation). True when settle.appended
+    was emitted (the caller records it so a duplicate wake receipt does
+    not observe the same credit twice)."""
+    if not isinstance(row, dict) or row.get("credit") is None:
+        return False
+    emitted = emit_settle_event(ws, row)
+    emit_credit_banked(
+        ws, row.get("method_family") or row.get("arm_key") or "run_chain")
+    return emitted
+
+
+def emit_calibration_event(ws, res, credit, failure_delta, reason) -> None:
+    """Emit credit.clawback when a banked micro-calibration residual is
+    negative (a clawback); a positive top-up emits its settle receipt
+    (the policy observation) plus the credit.banked liveness row.
+    Classification follows the primary credit delta (the signed success
+    residual, else the failure delta when credit is zero) — a mixed
+    residual with positive credit is a top-up, never a clawback."""
+    if not (isinstance(res, dict) and res.get("appended")):
+        return
+    arm = res.get("method_family") or res.get("arm_key") or "run_chain"
+    credit_val = (float(credit) if isinstance(credit, (int, float))
+                  and not isinstance(credit, bool) else 0.0)
+    failure_val = (float(failure_delta)
+                   if isinstance(failure_delta, (int, float))
+                   and not isinstance(failure_delta, bool) else 0.0)
+    primary = credit_val if credit_val != 0.0 else failure_val
+    if primary < 0.0:
+        emit_credit_clawback(ws, arm, primary,
+                             reason or "micro-calibration",
+                             row=res.get("row") if credit_val < 0.0
+                             else None)
+        return
+    if primary > 0.0:
+        emit_settle_event(ws, res.get("row"))
+        emit_credit_banked(ws, arm)
