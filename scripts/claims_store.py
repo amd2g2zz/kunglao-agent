@@ -1111,7 +1111,7 @@ def _recover_verifier_journal(ws, journal: dict) -> list[TransitionResult]:
     _journal_save(ws, None)
     _ledger_append(ws, str(journal.get("id") or ""),
                    journal.get("claim", ""), "aborted",
-                   actor="claims_store.recover", reason="journal-pending")
+                   actor=journal.get("actor", ""), reason="journal-pending")
     return [TransitionResult(True, journal.get("claim", ""), "recover",
                              None, None, reason="recovered",
                              journal_id=journal.get("id"))]

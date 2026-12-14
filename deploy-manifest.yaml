@@ -295,7 +295,7 @@ files:
   - src: scripts/claims_store.py
     dest: .claude/scripts/claims_store.py
     kind: scaffold
-    sha256: de0c9e6b1528e8a9cb202e90e94e2b3cba26eaadc3a20a1bd304d9796536ad5e
+    sha256: a178dd360bcdb09dda69083fc777aad9f83a2b88894d40bfef3d6afefee4441c
   - src: scripts/claims_view.py
     dest: .claude/scripts/claims_view.py
     kind: scaffold
