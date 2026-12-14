@@ -105,6 +105,55 @@ def record_launch(ws, claim: str, action_key: str, phi: float | None = None,
         return None
 
 
+def record_agent_id(ws, claim: str, agent_id: str,
+                    action_type: str = "dispatch") -> dict | None:
+    """Bind the host-assigned subagent id (the Agent PostToolUse tool
+    response's ``agentId``) onto the pending launch stash. The
+    SubagentStop payload carries that same id, so the round-closure
+    face can prove a stop belongs to this launch (a phantom/foreign
+    stop must not consume the launch or park for it). Additive key +
+    re-seal; fail-open (None + ONE warn). When the seal channel is
+    armed (or the row carries a seal block) the existing row must
+    verify — a missing or invalid seal is refused loudly, NEVER
+    re-signed over tamper."""
+    try:
+        aid = str(agent_id or "").strip()
+        if not aid or not safe_stash_token(claim):
+            return None
+        p = launch_path(Path(ws), claim, action_type)
+        if not p.is_file():
+            return None
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(doc, dict):
+            return None
+        if _seal.armed() or isinstance(doc.get("seal"), dict):
+            ok, why = _seal.verify_row(doc)
+            if not ok:
+                from kunglao_log import warn  # noqa: PLC0415
+                warn("launch_stash.record_agent_id",
+                     f"launch stash seal invalid or missing ({why}) — "
+                     f"refusing to bind agent id")
+                return None
+        if str(doc.get("agent_id") or "") == aid:
+            return doc
+        body = {k: v for k, v in doc.items() if k != "seal"}
+        body["agent_id"] = aid
+        body = _seal.sign_row(body)
+        if _seal.armed() and not isinstance(body.get("seal"), dict):
+            from kunglao_log import warn  # noqa: PLC0415
+            warn("launch_stash.record_agent_id",
+                 "seal mint refused — the row stays untouched")
+            return None
+        tmp = p.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(body), encoding="utf-8")
+        tmp.replace(p)
+        return body
+    except (OSError, ValueError) as exc:
+        from kunglao_log import warn  # noqa: PLC0415
+        warn("launch_stash.record_agent_id", f"{type(exc).__name__}: {exc}")
+        return None
+
+
 def current_dispatch_id(ws, claim: str,
                         action_type: str = "dispatch") -> str | None:
     """The dispatch currently executing ``claim``, read from the stash.

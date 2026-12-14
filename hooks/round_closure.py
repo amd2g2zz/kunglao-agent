@@ -307,6 +307,57 @@ def _settlement_decision_face(ws: Path, stop_token: str = "") -> dict:
         return {}
 
 
+def _pending_matches_stop(pending, agent_id: str,
+                          session_id: str) -> bool:
+    """True when a SubagentStop belongs to the pending launch — or when
+    either side carries no identity (fail-open: an unbound stash keeps
+    the pre-gate behavior). The launch stash's bound ``agent_id``
+    (written at Agent PostToolUse from the host's agentId) and
+    ``session_id`` are the launch identity; a stop for an
+    unrelated/phantom subagent must not consume the launch (its own
+    stop does)."""
+    if not isinstance(pending, dict):
+        return True
+    stop_agent = str(agent_id or "").strip()
+    stop_session = str(session_id or "").strip()
+    want_agent = str(pending.get("agent_id") or "").strip()
+    if want_agent and stop_agent and want_agent != stop_agent:
+        return False
+    want_session = str(pending.get("session_id") or "").strip()
+    if want_session and stop_session and want_session != stop_session:
+        return False
+    return True
+
+
+def _select_pending_stop(pending_steps: list[dict], agent_id: str,
+                         session_id: str) -> dict | None:
+    """Pick the pending launch this stop owns across ALL live stashes
+    (parallel workers each hold one). A stash matches when every
+    identity field carried on BOTH sides agrees; a comparison field
+    absent on either side fails open (matches). With no stop identity
+    the oldest stash is selected; an unbound stash stays eligible.
+    None = no live stash, or every live stash carries a differing
+    identity (a phantom/foreign stop)."""
+    if not pending_steps:
+        return None
+    stop_agent = str(agent_id or "").strip()
+    stop_session = str(session_id or "").strip()
+    if not stop_agent and not stop_session:
+        return pending_steps[0]
+
+    def _bound(p: dict) -> bool:
+        return bool(str(p.get("agent_id") or "").strip()
+                    or str(p.get("session_id") or "").strip())
+
+    for p in pending_steps:
+        if _bound(p) and _pending_matches_stop(p, agent_id, session_id):
+            return p
+    for p in pending_steps:
+        if not _bound(p):
+            return p
+    return None
+
+
 def _blind_settlement_face(ws: Path, wire, pending,
                            act_outcome: str = "", stop_token: str = "") -> dict:
     """The blind face at the stop boundary: PARK the pending step's
@@ -473,6 +524,55 @@ def emit_loop_events(ws: Path, receipt, session_id: str) -> None:
         warn("round_closure_event_loop_emit", f"{type(exc).__name__}: {exc}")
 
 
+def _step_settle_faces(ws: Path, session_id: str, agent_id: str,
+                       stop_token: str) -> tuple[dict | None, dict]:
+    """The step-settlement face group: the stop→launch identity gate,
+    the dispatch face-span end row, the chain step line, the step settle
+    and the blind park/settle face. Own fail-open cage: a settle-face
+    failure is one canonical warn and never blocks the stop."""
+    receipt = None
+    blind_receipt: dict = {}
+    try:
+        from rlvr import step_settle
+        from rlvr import settlement_wire
+        pending_steps = step_settle.pending_steps(ws)
+        pending = _select_pending_stop(pending_steps, agent_id, session_id)
+        act_outcome = _worker_outcome(ws, pending)
+        if pending is None:
+            if pending_steps:
+                claims = ", ".join(
+                    str(p.get("claim") or "") for p in pending_steps)
+                warn("round_closure_stop_mismatch",
+                     f"the stop (agent_id={agent_id or '?'}) matches no "
+                     f"pending launch among [{claims}] — launches stay "
+                     f"pending for their own stops")
+        else:
+            # the face-span end row must read the launch stash BEFORE
+            # the settle - append_transition consumes it below
+            _dispatch_face_span(ws, pending, act_outcome, agent_id)
+            # the chain registry's dispatch id — resolved from the SAME
+            # launch stash the settle is about to consume (after the
+            # settle the mapping is gone); no pending step reads as no
+            # dispatch id
+            from rlvr import launch_stash as _ir_chain
+            chain_dispatch = _ir_chain.current_dispatch_id(
+                ws, str(pending.get("claim") or ""),
+                action_type=str(pending.get("action_type")
+                                or "dispatch"))
+            receipt = step_settle.settle_step(
+                ws, session_id, outcome=act_outcome,
+                agent_id=agent_id or None, blind=True, pending=pending)
+            # the chain registry's step line — one line-class beside the
+            # settle (own fail-open cage; no chain = silent skip)
+            _chain_step_face(ws, chain_dispatch, receipt)
+        blind_receipt = _blind_settlement_face(
+            ws, settlement_wire, pending, act_outcome=act_outcome,
+            stop_token=stop_token) or {}
+    except Exception as exc:  # noqa: BLE001 — settle face, never blocks
+        warn("round_closure_settle", f"{type(exc).__name__}: {exc}")
+    return receipt, blind_receipt
+
+
 def _kernel_faces(ws: Path, session_id: str = "",
                   agent_id: str = "", stop_token: str = "") -> dict | None:
     """The production round-closure kernel faces (step settlement +
@@ -561,30 +661,8 @@ def _kernel_faces(ws: Path, session_id: str = "",
     blind_receipt: dict = {}
     try:
         with scripts_on_path():
-            from rlvr import step_settle
-            from rlvr import settlement_wire
-            pending = step_settle.pending_step(ws)
-            act_outcome = _worker_outcome(ws, pending)
-            # the face-span end row must read the launch stash BEFORE
-            # the settle - append_transition consumes it below
-            _dispatch_face_span(ws, pending, act_outcome, agent_id)
-            # the chain registry's dispatch id — resolved from the SAME
-            # launch stash the settle is about to consume (after the
-            # settle the mapping is gone); no pending step reads as no
-            # dispatch id
-            from rlvr import launch_stash as _ir_chain
-            chain_dispatch = _ir_chain.current_dispatch_id(
-                ws, str((pending or {}).get("claim") or ""),
-                action_type=str((pending or {}).get("action_type") or "dispatch"))
-            receipt = step_settle.settle_step(
-                ws, session_id, outcome=act_outcome,
-                agent_id=agent_id or None, blind=True)
-            # the chain registry's step line — one line-class beside the
-            # settle (own fail-open cage; no chain = silent skip)
-            _chain_step_face(ws, chain_dispatch, receipt)
-            blind_receipt = _blind_settlement_face(
-                ws, settlement_wire, pending, act_outcome=act_outcome,
-                stop_token=stop_token) or {}
+            receipt, blind_receipt = _step_settle_faces(
+                ws, session_id, agent_id, stop_token)
     except Exception as exc:  # noqa: BLE001 — settle face, never blocks
         warn("round_closure_settle", f"{type(exc).__name__}: {exc}")
     if blind_receipt:

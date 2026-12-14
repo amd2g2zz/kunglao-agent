@@ -253,6 +253,37 @@ def notes_due(workspace: Path) -> list[str]:
     return owed
 
 
+def settlements_pending_stop_block(workspace) -> int:
+    """F2/K4 Stop interlock: when parked blind-settlement inputs await
+    the settler, emit the loud block decision naming the claim(s) and
+    the exact kunglao-settler dispatch action; returns the block exit
+    code (0 = clear, -1 = read failed -> caller fails open). Double
+    caged: no settlement machinery yields no pending and any exception
+    degrades to -1 — a settlement read never deadlocks a session."""
+    try:
+        from hook_exit_codes import ExitCode as _ExitCode
+        from rlvr import settlement_wire as _wire
+        pending = _wire.pending_settlements(Path(workspace))
+    except Exception:  # noqa: BLE001 — FAIL_OPEN: never deadlock
+        return -1
+    if not pending:
+        return 0
+    named = ", ".join(
+        f"{p.get('claim')} ({p.get('path')})" for p in pending)
+    first = pending[0]
+    reason = (
+        "SETTLEMENTS_PENDING: parked blind-settlement input(s) await "
+        f"the settler — {named}; dispatch kunglao-settler (Agent) for "
+        f"{first.get('claim')} reading {first.get('path')} "
+        "(blind-settlement-input/1) to write "
+        "runs/settlement-verdict-<claim>.json; settlement is mandatory "
+        "for completion — an unsettled step never counts as done")
+    warn("stop_settlements_pending", reason)
+    print(json.dumps({"decision": "block", "reason": reason},
+                     ensure_ascii=False))
+    return int(_ExitCode.SETTLEMENTS_PENDING)
+
+
 # ---------------------------------------------------------------------------
 # User-vs-agent discrimination (D3)
 # ---------------------------------------------------------------------------

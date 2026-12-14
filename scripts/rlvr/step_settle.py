@@ -81,16 +81,31 @@ def aggregate_session_steps(ws, session_id: str,
 
 # ------------------------------------------------- the dispatch-launch face
 
-def pending_step(ws) -> dict | None:
-    """The OLDEST unsettled dispatch-launch stash — the sync barrier's
-    subject and the settle face's claim mapping. Foreign envelopes
-    (status-bearing or foreign-schema) and unparseable docs are skipped;
-    unsafe path components are skipped at this read boundary too."""
+def _pending_entry(path: Path, doc: dict, claim: str,
+                   action_type: str) -> dict:
+    ts = str(doc.get("ts") or "")
+    budget = doc.get("branch_budget")
+    return {"claim": claim, "action_type": action_type, "ts": ts,
+            "attempt_id": str(doc.get("attempt_id") or ""),
+            "agent_id": str(doc.get("agent_id") or ""),
+            "session_id": str(doc.get("session_id") or ""),
+            "dispatch_id": str(doc.get("dispatch_id") or ""),
+            "branch_budget": budget if isinstance(budget, dict) else {},
+            "path": str(path)}
+
+
+def pending_steps(ws) -> list[dict]:
+    """ALL unsettled dispatch-launch stashes, oldest first. Foreign
+    envelopes (status-bearing or foreign-schema) and unparseable docs
+    are skipped; unsafe path components are skipped at this read
+    boundary too. Parallel workers each hold a live stash; the
+    round-closure stop face resolves its own launch across the whole
+    set rather than always the oldest."""
     try:
         runs = Path(ws) / "runs"
         if not runs.is_dir():
-            return None
-        best: dict | None = None
+            return []
+        out: list[dict] = []
         for path in sorted(runs.glob("dispatch-launch-*.json")):
             try:
                 doc = json.loads(path.read_text(encoding="utf-8"))
@@ -112,24 +127,21 @@ def pending_step(ws) -> dict | None:
             if not (_ls.safe_stash_token(claim)
                     and _ls.safe_stash_token(action_type)):
                 continue
-            best = _older(best, doc, path, claim, action_type)
-        return best
+            out.append(_pending_entry(path, doc, claim, action_type))
+        out.sort(key=lambda e: (e["ts"] == "", e["ts"], e["path"]))
+        return out
     except OSError as exc:
-        warn("rlvr.step_settle.pending_step", f"{type(exc).__name__}: {exc}")
-        return None
+        warn("rlvr.step_settle.pending_steps", f"{type(exc).__name__}: {exc}")
+        return []
 
 
-def _older(best: dict | None, doc: dict, path: Path, claim: str,
-           action_type: str) -> dict:
-    """The older-by-ts stash (empty ts never displaces a stamped one)."""
-    ts = str(doc.get("ts") or "")
-    if best is not None and not (ts and ts < best["ts"]):
-        return best
-    budget = doc.get("branch_budget")
-    return {"claim": claim, "action_type": action_type, "ts": ts,
-            "attempt_id": str(doc.get("attempt_id") or ""),
-            "branch_budget": budget if isinstance(budget, dict) else {},
-            "path": str(path)}
+def pending_step(ws) -> dict | None:
+    """The OLDEST unsettled dispatch-launch stash — the sync barrier's
+    subject and the settle face's claim mapping. Foreign envelopes
+    (status-bearing or foreign-schema) and unparseable docs are skipped;
+    unsafe path components are skipped at this read boundary too."""
+    steps = pending_steps(ws)
+    return steps[0] if steps else None
 
 
 def _age_minutes(ts: str, now_dt: datetime) -> float | None:
@@ -333,16 +345,16 @@ def _signed_step_bank(ws, pending, since_ts, now_dt,
 def settle_step(ws, session_id: str, outcome: str = "completed",
                 now: datetime | None = None,
                 agent_id: str | None = None,
-                blind: bool = False) -> dict | None:
+                blind: bool = False,
+                pending: dict | None = None) -> dict | None:
     """The step settlement (the SubagentStop face): resolve the pending
     stash's claim, aggregate the session's rows into ONE step-record/2
-    row, consume the stash, price a wall_s overrun, bank the signed
-    micro credit, and — direct-call face only (``blind=False``) — run
-    the crystallize and belief legs. Returns the step row with additive
-    receipt keys, or None (no pending step / a refusal; fail-open, ONE
-    warn)."""
+    row, consume the stash, price a wall_s overrun and bank signed
+    micro credit. ``pending`` = the launch selected across parallel
+    stashes (absent -> oldest). Direct-call only adds crystallize/belief.
+    Fail-open, ONE warn."""
     try:
-        pending = pending_step(ws)
+        pending = pending if pending is not None else pending_step(ws)
         if pending is None:
             return None
         now_dt = now or datetime.now(timezone.utc)

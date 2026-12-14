@@ -44,6 +44,9 @@ class ExitCode(IntEnum):
     UNDELIVERED = 8         # completion_gate shim: queued claims remain at Stop
                             # — a partial-delivery verdict is written,
                             # the stop is refused loudly; TTL-independent.
+    SETTLEMENTS_PENDING = 9  # completion_gate shim: parked blind-settlement
+                            # inputs await the settler (F2/K4) — dispatch
+                            # kunglao-settler for the named claim(s)
 
 
 HOOK_EXIT_SEMANTICS = {
@@ -82,6 +85,7 @@ HOOK_EXIT_SEMANTICS = {
         ExitCode.NOTES_FAKE: "notes fail structural discrimination (#834) — copied fact bodies or dangling fact-ids",
         ExitCode.SUMMARY_FAKE: "summary evaporates uncertainty (#826) — no provisional section / unconveyed facts",
         ExitCode.UNDELIVERED: "UNDELIVERED: queued claims remain at Stop — a partial-delivery verdict is written and the stop is refused loudly; expiry never silences delivery (no auto-renew)",
+        ExitCode.SETTLEMENTS_PENDING: "SETTLEMENTS_PENDING: parked blind-settlement input(s) await the settler — dispatch kunglao-settler for the named claim(s) reading runs/settlement-input-<claim>.json; a ruled settlement (pending empty) passes",
     },
     "workguard_gate": {
         ExitCode.OK: "turn exit allowed — actionable set empty (legal sleep) or pass-through face",

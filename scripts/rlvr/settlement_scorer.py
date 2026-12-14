@@ -85,8 +85,61 @@ RAIL_LEDGER_WRITE = "ledger_write"
 #: excluded faces — mirrored from hooks/rt_read_barrier.py's deny list
 #: (ACT-side there, doc-side here; cross-pin: test_blind_settlement_687)
 EXCLUDED_DIRS = ("facts/", "notes/")
-EXCLUDED_PREFIXES = ("runs/worker-status-", "runs/verification-")
-EXCLUDED_SUFFIXES = ("-verify-note.md",)
+EXCLUDED_PREFIXES = (
+    "runs/worker-status-", "runs/verification-", "runs/verify-redteam-",
+    # F2/K3 widened scan (evidence/ + runs/ + scripts/): engine/runtime
+    # bookkeeping that shares the widened roots is never a raw artifact
+    # the settler may rule over — runtime logs, the settlement machinery's
+    # own inputs/rulings/sidecars (a doc citing itself would be circular),
+    # the launch stash, the maker's plan/planning narrative (producer
+    # narrative, not raw evidence), and the remaining engine ledgers/stores.
+    "runs/logs/", "runs/settlement", "runs/dispatch-launch-",
+    "runs/plan-", "runs/rollouts/", "runs/user-signals/",
+    "runs/chain-plan/", "runs/round-strategy", "runs/round-verdict/",
+    "runs/orphan-archive/", "runs/posterior/",
+)
+EXCLUDED_SUFFIXES = ("-verify-note.md", ".lock", ".log")
+#: producer raw-artifact faces under runs/ — the ONLY runs/ paths the
+#: widened scan may surface. Everything else under runs/ is engine/runtime
+#: state or maker narrative (dispatch/rollout timers, distill trigger,
+#: strategy log, value weights, policy/event-loop state, launch stashes,
+#: dispatch decisions, ...): default-deny (see _runs_face) so new mutable
+#: engine files never leak into a blind settlement input.
+RAW_RUNS_PREFIXES = (
+    "runs/verify-", "runs/action-step-", "runs/probes/",
+    "runs/distill-candidates/", "runs/dump-", "runs/dumps/",
+)
+#: engine-owned runs/ files (by basename; case-folded) the widened scan
+#: can surface beside raw producer artifacts — ledgers, projections and
+#: state stores, never evidence.
+EXCLUDED_RUNS_BASES = {
+    "dispatch-ledger.jsonl": "the dispatch ledger",
+    "claims-provenance.jsonl": "the claims provenance ledger",
+    "face-spans.jsonl": "the face-span ledger",
+    "gate-telemetry.jsonl": "gate telemetry",
+    "telemetry.jsonl": "the telemetry ledger",
+    "progress-narrative.jsonl": "the progress narrative",
+    "rollout-chains.jsonl": "the rollout-chain ledger",
+    "signals.jsonl": "the signal ledger",
+    "t2-queue.json": "the T2 priority queue",
+    "policy-state.json": "the policy-state projection",
+    "posteriors.yaml": "the posterior store",
+    "oracle-status.json": "the oracle status face",
+    "mission_ledger.yaml": "the mission ledger",
+    "env-state.json": "the environment state",
+    "learning-key.json": "the learning channel state",
+    "llm-prior.json": "the LLM prior store",
+    "learnings-queue.json": "the learnings queue",
+    "infeasible-state.json": "the infeasible-state projection",
+    "tool-errors.json": "the tool-error hysteresis state",
+    "write-blocks.json": "the write-block state",
+    "planning-actions.jsonl": "the planning-action ledger",
+    "timeline.jsonl": "the timeline ledger",
+    "terminal-delivery.json": "the terminal delivery record",
+    "gate-rejections.jsonl": "the gate-rejection sidecar",
+    "notes-due.yaml": "the owed-notes queue",
+    "zero-output-fingerprint.json": "the zero-output circuit state",
+}
 EXCLUDED_FILES = {
     # issue-1004 R3: the q-cell arm values ride the consolidated
     # learning feed — the whole file joins the wall (its transition
@@ -131,6 +184,37 @@ def _gate_rel(path) -> str | None:
     return norm.strip("/")
 
 
+def _housekeeping_face(rel: str, low: str, base: str) -> str | None:
+    """Widened-scan housekeeping guard: hidden engine state, python
+    bytecode caches, and engine-owned runs/ ledgers/stores are never
+    raw artifacts. Kept out of excluded_face so the single filter's
+    branch budget stays within the lint limit."""
+    if any(part.startswith(".") for part in low.split("/")):
+        return f"{rel} (hidden engine bookkeeping)"
+    if "__pycache__" in low.split("/"):
+        return f"{rel} (python bytecode cache)"
+    if low.startswith("runs/") and "/" not in low[len("runs/"):] \
+            and base in EXCLUDED_RUNS_BASES:
+        return f"{rel} ({EXCLUDED_RUNS_BASES[base]})"
+    return None
+
+
+def _runs_face(rel: str, low: str) -> str | None:
+    """Default-deny for the widened runs/ root: after the explicit
+    exclusions ran, only declared producer raw-artifact faces survive
+    (verify outputs/scripts, action-step dumps, probes, distill
+    candidates, dump-* files, top-level runs/*.py). Any other runs/ path
+    — including new mutable engine state files — is excluded."""
+    if not low.startswith("runs/"):
+        return None
+    if low.startswith(RAW_RUNS_PREFIXES):
+        return None
+    tail = low[len("runs/"):]
+    if "/" not in tail and tail.endswith(".py"):
+        return None
+    return f"{rel} (engine/runtime state)"
+
+
 def excluded_face(rel) -> str | None:
     """The exclusion reason for a workspace-relative path, else None.
 
@@ -147,16 +231,22 @@ def excluded_face(rel) -> str | None:
         return f"{rel} (producer narrative)"
     for prefix in EXCLUDED_PREFIXES:
         if low.startswith(prefix):
-            return f"{rel} (worker/verifier narrative)"
+            return f"{rel} (worker/verifier narrative)" \
+                if prefix.startswith(("runs/worker-status-",
+                                      "runs/verification-",
+                                      "runs/verify-redteam-")) \
+                else f"{rel} (engine/planning housekeeping)"
     for suffix in EXCLUDED_SUFFIXES:
         if low.endswith(suffix):
-            return f"{rel} (worker verify note)"
+            return f"{rel} (worker verify note)" \
+                if suffix == "-verify-note.md" else f"{rel} (runtime log/lock)"
     if low in EXCLUDED_FILES:
         return f"{rel} ({EXCLUDED_FILES[low]})"
     base = low.rsplit("/", 1)[-1]
     if base in EXCLUDED_LEGACY_BASES:
         return f"{rel} ({EXCLUDED_LEGACY_BASES[base]})"
-    return None
+    face = _housekeeping_face(rel, low, base)
+    return face if face is not None else _runs_face(rel, low)
 
 
 def _ws_rel(target, ws: Path) -> str:
