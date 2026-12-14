@@ -330,13 +330,17 @@ def _signed_step_bank(ws, pending, since_ts, now_dt,
         raw = _sc.signed_step_credit(evidence, outcome=outcome,
                                      cost_t=cost_t)
         credit, reason = _sc.gated_signed_credit(ws, claim, raw)
+        out["step_credit"] = credit
+        out["step_credit_raw"] = raw
+        out["step_credit_envelope"] = reason
+        if credit == 0.0:
+            # the verification gate zeroed the step (empty/unreproduced
+            # evidence or closed envelope): no observation banks
+            return out
         fam = _qc.usage_family_map(ws).get(claim, "")
         bank = _qc.observe_signed_step_credit(
             ws, claim, credit, method_family=fam or None,
             reason="step-boundary")
-        out["step_credit"] = credit
-        out["step_credit_raw"] = raw
-        out["step_credit_envelope"] = reason
         out["credit_banked"] = bool(bank.get("appended"))
         out["credit_emitted"] = bool(bank.get("event_emitted"))
     except Exception as exc:  # noqa: BLE001 — never breaks the stop

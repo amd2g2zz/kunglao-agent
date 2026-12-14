@@ -258,17 +258,21 @@ def signed_step_credit(items, *, outcome: str = "completed",
     item value over the step's evidence window (no evidence -> 0.0: an
     empty step banks nothing); ``gate`` is the act outcome (completed =
     1, anything else = 0); ``reproduced`` requires at least one item
-    with a reproduction face. The cost term is the settlement's own
-    normalized ``cost_t``. Deterministic; inputs never mutated."""
+    with a reproduction face. An empty / unreproduced / non-completed
+    step scores exactly 0.0 — no evidence product, no cost bill (the
+    verification gate zeroes the step). The cost term is the settlement's
+    own normalized ``cost_t``. Deterministic; inputs never mutated."""
     rows = [i for i in (items or []) if isinstance(i, dict)]
     quality = (sum(_signed_item(m) for m in rows) / len(rows)
                if rows else 0.0)
     gate = 1.0 if str(outcome or "") == "completed" else 0.0
     reproduced = 1.0 if any(_reproduces(m) for m in rows) else 0.0
+    edge = quality * gate * reproduced
+    if edge == 0.0:
+        return 0.0
     cost = max(0.0, float(cost_t)) if isinstance(
         cost_t, (int, float)) and not isinstance(cost_t, bool) else 0.0
-    raw = (SIGNED_GAIN * quality * gate * reproduced
-           - SIGNED_COST_WEIGHT * cost)
+    raw = SIGNED_GAIN * edge - SIGNED_COST_WEIGHT * cost
     return round(math.tanh(raw), 6)
 
 

@@ -1699,7 +1699,7 @@ files:
   - src: scripts/rlvr/step_credit.py
     dest: .claude/scripts/rlvr/step_credit.py
     kind: scaffold
-    sha256: e3d15f9e1302937fc713ec770b52da869993b7f8703ac0dfb1b25e9ac9b214d9
+    sha256: 0896aee58ed6a764e089a59b87c7c8e1d4ae5b9cc88668f8e7a76631721b8701
   - src: scripts/rlvr/step_ledger.py
     dest: .claude/scripts/rlvr/step_ledger.py
     kind: scaffold
@@ -1711,7 +1711,7 @@ files:
   - src: scripts/rlvr/step_settle.py
     dest: .claude/scripts/rlvr/step_settle.py
     kind: scaffold
-    sha256: 594d8bb4aeda752f55761a1e49e806e631bc8677d9312c9d03e3e86f15d7d37b
+    sha256: 8346149b644b3498308274c5d59f52b1257b690368f8cb97a92ae2bcd1dc3aed
   - src: scripts/rlvr/stopping.py
     dest: .claude/scripts/rlvr/stopping.py
     kind: scaffold

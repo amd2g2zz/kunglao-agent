@@ -208,11 +208,34 @@ def test_k9_blind_stop_banks_the_signed_step_credit(tmp_path):
 def test_k9_envelope_closed_yields_no_positive_credit(tmp_path):
     ws = _stop_ws(tmp_path, claim_status="REFUTED")
     receipt = round_closure._kernel_faces(ws, session_id="sess-w") or {}
-    assert receipt.get("step_credit") is not None
-    assert float(receipt["step_credit"]) <= 0.0
+    assert receipt.get("step_credit") == 0.0
+    assert receipt.get("credit_banked") is False
     rows = [r for r in _observations(ws)
             if r.get("credit_kind") == qc.CREDIT_KIND_SIGNED_STEP]
     assert all(float(r["credit"]) <= 0.0 for r in rows), rows
+
+
+def test_k9_unreproduced_or_cost_only_step_banks_nothing(tmp_path):
+    from rlvr import step_credit as sc
+    assert sc.signed_step_credit([], outcome="completed",
+                                 cost_t=0.5) == 0.0
+    assert sc.signed_step_credit(
+        [{"status": "PROVEN", "verify_status": "verified",
+          "claim_id": "C-001"}],
+        outcome="completed", cost_t=0.5) == 0.0
+    assert sc.signed_step_credit(
+        [{"status": "PROVEN", "verify_status": "passes"}],
+        outcome="blocked", cost_t=0.5) == 0.0
+    ws = _stop_ws(tmp_path)
+    (ws / "facts" / "F900.md").write_text(
+        "---\nid: F900\ntype: fact\nstatus: PROVEN\n"
+        "verify_status: verified\nclaim_id: C-001\ncreator: C-001\n"
+        "---\n\nbody\n", encoding="utf-8")
+    receipt = round_closure._kernel_faces(ws, session_id="sess-w") or {}
+    assert receipt.get("step_credit") == 0.0
+    assert receipt.get("credit_banked") is False
+    assert not [r for r in _observations(ws)
+                if r.get("credit_kind") == qc.CREDIT_KIND_SIGNED_STEP]
 
 
 # --------------------------------------------------------------- K10 ------
