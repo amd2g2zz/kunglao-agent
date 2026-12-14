@@ -54,6 +54,7 @@ CLI (invoked through event_loop.py — the argparse wiring lives here):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -91,6 +92,12 @@ CHAIN_PLAN_DIR_REL = Path("runs") / "chain-plan"
 #: from the relay handoff, an independent verification pass, then the
 #: settlement/closure pass).
 CHAIN_PLAN_STEPS = ("dispatch", "continue", "verify", "settle")
+
+#: the persisted step-action policy posterior (the decide face is a
+#: one-shot CLI process; without the state file every turn rebuilt
+#: Beta(1,1) and discarded the learned posterior).
+POLICY_STATE_SCHEMA = "thompson-policy/1"
+POLICY_STATE_REL = Path("runs") / "thompson-policy.json"
 
 #: The decide face's dispatch step carries the v2 action tuple.
 #: The emitter-side lockout: every lawful emitter declares all four
@@ -346,6 +353,104 @@ def _terminal_deliver(ws, trigger: str, *, require_full: bool = False) -> None:
     event_loop.terminal_deliver(ws, trigger, require_full=require_full)
 
 
+def _load_policy(ws: Path,
+                 seed: int | None) -> tuple[event_loop.ThompsonPolicy, list[str]]:
+    """The persisted step-action posterior + seen-event keys (insertion
+    order), or a fresh policy. Fail-open: an absent/corrupt state file
+    reads as the fresh Beta(1,1) prior."""
+    policy = event_loop.ThompsonPolicy(seed=seed)
+    seen: list[str] = []
+    try:
+        doc = json.loads((ws / POLICY_STATE_REL).read_text(
+            encoding="utf-8"))
+    except (OSError, ValueError):
+        return policy, seen
+    if not isinstance(doc, dict) \
+            or doc.get("schema") != POLICY_STATE_SCHEMA:
+        return policy, seen
+    for field, target in (("alpha", policy.alpha), ("beta", policy.beta)):
+        values = doc.get(field)
+        if not isinstance(values, dict):
+            continue
+        for arm in event_loop.ACTION_SPACE:
+            value = values.get(arm)
+            if isinstance(value, (int, float)) and not isinstance(
+                    value, bool) and value > 0.0:
+                target[arm] = float(value)
+    observations = doc.get("observations")
+    if isinstance(observations, int) and not isinstance(
+            observations, bool) and observations >= 0:
+        policy.observations = observations
+    raw_seen = doc.get("seen_events")
+    if isinstance(raw_seen, list):
+        seen = list(dict.fromkeys(
+            str(k) for k in raw_seen if isinstance(k, str)))
+    return policy, seen
+
+
+def _save_policy(ws: Path, policy: event_loop.ThompsonPolicy,
+                 seen: list[str]) -> None:
+    """Persist the policy posterior after sampling. Fail-open loud: a
+    failed write prints one stderr line, never blocks the decision."""
+    doc = {
+        "schema": POLICY_STATE_SCHEMA,
+        "alpha": {arm: float(policy.alpha.get(arm, 1.0))
+                  for arm in event_loop.ACTION_SPACE},
+        "beta": {arm: float(policy.beta.get(arm, 1.0))
+                 for arm in event_loop.ACTION_SPACE},
+        "observations": int(policy.observations),
+        "seen_events": list(seen),
+    }
+    try:
+        from _common import atomic_write_text
+        path = ws / POLICY_STATE_REL
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(path, json.dumps(doc, ensure_ascii=False,
+                                           sort_keys=True))
+    except Exception as exc:  # noqa: BLE001 — loud, never silent
+        print(f"[event_loop] policy state save FAILED "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
+
+
+def _event_key(event: dict) -> str:
+    payload = json.dumps([event.get("ts"), event.get("kind"),
+                          event.get("detail")], sort_keys=True,
+                         ensure_ascii=False, default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
+
+
+def _observe_pending_policy(ws: Path, state, policy,
+                            seen: list[str]) -> list[str]:
+    """Apply the pending loop events' credit observations to the policy
+    through the same observation face the loop's MDP step consumes —
+    READ-ONLY on the event registry (control events stay pending for the
+    loop listener; an event already applied is skipped via ``seen``).
+    Returns the insertion-ordered seen keys scoped to events still in
+    the pending log (no pending key is ever dropped; consumed/absent
+    keys leave the set)."""
+    try:
+        events = event_loop.iter_pending(ws)
+    except Exception as exc:  # noqa: BLE001 — loud, never silent
+        print(f"[event_loop] pending-event read FAILED "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
+        return list(seen)
+    seen_list = list(seen)
+    seen_set = set(seen_list)
+    pending: list[str] = []
+    for event in events:
+        key = _event_key(event)
+        pending.append(key)
+        if key in seen_set:
+            continue
+        seen_set.add(key)
+        seen_list.append(key)
+        obs = state.update(event)
+        if obs is not None:
+            policy.observe(*obs)
+    pending_set = set(pending)
+    return [k for k in seen_list if k in pending_set]
+
+
 def decide_once(ws: Path | str, *, seed: int | None = None) -> int:
     """One MDP step over the current state — the ``decide`` subcommand's
     body. Mirrors ``_decision_step``'s order: the terminal judgment
@@ -371,7 +476,10 @@ def decide_once(ws: Path | str, *, seed: int | None = None) -> int:
     except Exception as exc:  # noqa: BLE001 — telemetry never gates the step
         print(f"[event_loop] wake instrument FAILED "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
+    policy, seen = _load_policy(ws, seed)
+    seen = _observe_pending_policy(ws, state, policy, seen)
     if event_loop.terminal("wait", state):
+        _save_policy(ws, policy, seen)
         reason = "terminal" if not state.refs_empty() else "refs-empty"
         _terminal_deliver(ws, f"decide:{reason}",
                           require_full=(reason == "refs-empty"))
@@ -381,8 +489,10 @@ def decide_once(ws: Path | str, *, seed: int | None = None) -> int:
     executors = event_loop._resolve_action_executors(event_loop.ACTIONS)
     executors["run_chain"] = _decide_run_chain_executor
     if event_loop.decide_chain(ws, state, executors, seed=seed):
+        _save_policy(ws, policy, seen)
         return DECIDE_RC_CHAIN_PLAN
-    action = event_loop.ThompsonPolicy(seed=seed).sample(state.snapshot())
+    action = policy.sample(state.snapshot())
+    _save_policy(ws, policy, seen)
     import kunglao_log
     kunglao_log.emit(ws, actor="event_loop", action="policy_action",
                      detail=f"policy arm: {action}")

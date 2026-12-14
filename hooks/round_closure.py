@@ -517,7 +517,20 @@ def emit_loop_events(ws: Path, receipt, session_id: str) -> None:
         import event_loop as _el
         if isinstance(receipt, dict) \
                 and str(receipt.get("claim") or "").strip():
-            _el._emit_quiet(ws, "settle.appended", {"row": receipt})
+            row = dict(receipt)
+            if row.get("credit") is None \
+                    and row.get("credit_banked") is not False \
+                    and not row.get("credit_emitted"):
+                step_credit = row.get("step_credit")
+                if isinstance(step_credit, (int, float)) \
+                        and not isinstance(step_credit, bool):
+                    row["credit"] = step_credit
+            credit = row.get("credit")
+            if isinstance(credit, (int, float)) \
+                    and not isinstance(credit, bool) \
+                    and not str(row.get("credit_kind") or ""):
+                row["credit_kind"] = "signed_step"
+            _el._emit_quiet(ws, "settle.appended", {"row": row})
         if str(session_id or "").strip():
             _el._emit_quiet(ws, "worker.completed", {"worker": session_id})
     except Exception as exc:  # noqa: BLE001 — the emit never blocks the stop

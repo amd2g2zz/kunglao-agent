@@ -1161,7 +1161,7 @@ def _reconcile_q_cell_bank(ws, row: dict,
         return False
 
 
-def bank_micro_calibration(ws, identity, claim, artifacts=None, *,
+def bank_micro_calibration(ws, identity, claim, *,
                            endpoint=None) -> dict | None:
     """The claim-terminal MICRO calibration (the signed residual): the
     cumulative signed step mass must land on the claim's terminal signed
@@ -1171,10 +1171,12 @@ def bank_micro_calibration(ws, identity, claim, artifacts=None, *,
     two identities differ across the settle legs — the step rows always
     carry the claim). ``endpoint`` lets the blind settle leg pass the
     settlement's OWN blinded signed credit (never a producer fact read);
-    absent, the endpoint is the claim's terminal signed evidence score.
-    ``artifacts`` defaults to the workspace's fact artifacts. No signed
-    step row -> the ladder-only shape (nothing to correct). Fail-open
-    telemetry: this is the ONE calibration face both settle legs call."""
+    absent, the endpoint is the claim's verification-derived evidence
+    score (``step_credit.settled_evidence`` — canonical verification
+    records through the trust spine, never worker-writable fact
+    frontmatter). No signed step row -> the ladder-only shape (nothing
+    to correct). Fail-open telemetry: this is the ONE calibration face
+    both settle legs call."""
     try:
         from rlvr import q_cells as _qc  # noqa: PLC0415
         from rlvr import step_credit as _sc  # noqa: PLC0415
@@ -1184,9 +1186,8 @@ def bank_micro_calibration(ws, identity, claim, artifacts=None, *,
             return None
         s_eff, f_eff, _n = mass
         if endpoint is None:
-            if artifacts is None:
-                artifacts = fact_artifacts(ws)
-            endpoint = _sc.signed_claim_credit(ws, claim, artifacts or ())
+            endpoint = _sc.signed_claim_credit(
+                ws, claim, _sc.settled_evidence(ws, claim))
         endpoint = float(endpoint)
         d_s = round(max(endpoint, 0.0) - s_eff, 6)
         d_f = round(max(-endpoint, 0.0) - f_eff, 6)
@@ -1268,7 +1269,7 @@ def _bank_q_cell_credit(ws, row: dict,
                 bank = one
             # the micro calibration rides the same first bank
             bank_micro_calibration(ws, target,
-                                   str(row.get("dispatch_id") or ""), artifacts)
+                                   str(row.get("dispatch_id") or ""))
             # the store row carries the SAME real dispatch id the Q
             # bank matched (the rollout key) and ONLY its own share —
             # a multi-producer round never double-counts the claim's
@@ -1977,6 +1978,16 @@ def resolvable_registry(ws) -> set:
     return ids
 
 
+def _rubric_stamp(ws) -> int | None:
+    """The rubric version in force (the settlement-regime stamp); a
+    version-read fault degrades to None, never a raise into the settle."""
+    try:
+        from rlvr import rubric as _rubric  # noqa: PLC0415 — lazy
+        return _rubric.current_version(ws)
+    except Exception:  # noqa: BLE001 — the row still lands
+        return None
+
+
 def apply_trajectory_settlement(ws, rollout_id, verdict_doc, *,
                                 oracle_verdict,
                                 has_reproducible_evidence: bool,
@@ -2030,8 +2041,8 @@ def apply_trajectory_settlement(ws, rollout_id, verdict_doc, *,
         "oracle_locked": validation["locked"],
         "anti_surrender_floor": validation["floor_applied"],
         "trajectory_actions": validation["actions"],
-        "evidence_refs": refs,
-        "settled_ts": ts,
+        "evidence_refs": refs, "settled_ts": ts,
+        "rubric_version": base_st.get("rubric_version") or _rubric_stamp(ws),
     })
     if verdict_doc.get("review_id"):
         amended["review_id"] = verdict_doc["review_id"]

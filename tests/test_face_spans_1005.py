@@ -70,6 +70,7 @@ def test_span_alone_cannot_close_the_link(tmp_path, monkeypatch):
     ws = H.build_workspace(tmp_path, seed=11, n_claims=1)
     H.run_rounds(ws, sc, plan[:1])
     H.terminalize_mission(ws)
+    episodes_settled = len(episode_pool.list_episodes(ws))
     (ws / "runs" / "face-spans.jsonl").write_text(
         json.dumps({"schema": "face-span/1", "event": "completed"}) + "\n")
     monkeypatch.setattr(terminal, "_require_mission_settlement",
@@ -78,7 +79,8 @@ def test_span_alone_cannot_close_the_link(tmp_path, monkeypatch):
         H.settle_mission(ws)
     checkpoint = ws / "runs" / "production-terminal.json"
     assert json.loads(checkpoint.read_text())["status"] == "retry"
-    assert episode_pool.list_episodes(ws) == []
+    assert len(episode_pool.list_episodes(ws)) == episodes_settled, (
+        "the frozen mission stop writes no further episode")
 
 
 def test_span_write_failure_preserves_real_settlement(tmp_path):

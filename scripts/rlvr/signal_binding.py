@@ -92,12 +92,16 @@ def _macro_block(ws, claim: str) -> dict:
 
 def _micro_family_mass(ws) -> dict:
     """Per-family signed masses at the task-open anchor (the micro
-    fold's own read — the arm-grain credit feed)."""
+    fold's own read — the arm-grain credit feed, restricted to the
+    anchor's signature cells)."""
     try:
         from rlvr import q_cells  # noqa: PLC0415 — the learning store
+        anchor = q_cells.task_open_signature(Path(ws))
         fold = q_cells.micro_fold(q_cells.default_store(Path(ws)))
         out: dict[str, dict] = {}
-        for (_sig, action), cell in fold.cells.items():
+        for (sig, action), cell in fold.cells.items():
+            if sig != anchor:
+                continue
             family = q_cells.family_of_action(str(action))
             entry = out.setdefault(family, {"success": 0.0, "failure": 0.0,
                                             "n_pending": 0})

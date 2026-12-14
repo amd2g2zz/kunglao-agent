@@ -8,12 +8,11 @@ AXIOM A1 (#806 axis, owner-approved): the learning signal is
       - cost_term
 
 Per-fact credit RETIRES from the learning signal — it survives only as
-the audit face (the existing step-credit / scalar-settlement faces,
-called read-only; `audit_fact_mass` reports an episode's fact-side mass
-labeled `audit_only`). The structural wall is the signature itself:
-`compute_reward` takes completion / milestones / cost — no fact-credit
-parameter exists, and the PE pathology (many verified facts, zero task
-completion) scores zero (pinned by tests/test_model_contract_824.py).
+the existing step-credit / scalar-settlement faces, called read-only.
+The structural wall is the signature itself: ``compute_reward`` takes
+completion / milestones / cost — no fact-credit parameter exists, and
+the PE pathology (many verified facts, zero task completion) scores
+zero (pinned by tests/test_model_contract_824.py).
 
 Milestones are the task decomposition's VERIFIED sub-goals: a
 milestone counts toward progress only when its own evidence reference
@@ -22,13 +21,11 @@ resolves to a PASSED record through the unmodified trust spine
 milestone verification exactly as it gates completion (A4: trust =
 the reward channel).
 
-THE SETTLEMENT HOOK — `on_settlement(ws, claim)`: reads the claim's
-settled receipt through the EXISTING consolidated settlement read face
-(`consolidated_ledger.read`, the settlement-wire rows — settlement
-semantics are only ever CALLED, never modified), computes the episode
-reward, stamps it into the pool episode, and runs the pool's UPDATE
-policy over the retrieval window (self-citation: the settled episode
-gains its own citation mass).
+THE PRODUCTION SETTLE LEG — `settle_claim_reward`: computes one
+settled claim's episode reward from the production sources, banks it
+as the ``a1`` reward row (``q_cells.observe_reward``), creates/stamps
+the pool episode when the trust gate admits it, and runs the pool's
+UPDATE policy over the retrieval window.
 
 Zero telemetry points (Standard 11): refusals raise to the caller.
 All coefficients are documented policy constants (the state.py
@@ -50,11 +47,6 @@ W_MILESTONE = 1.0
 COST_TOKENS_NORM = 10_000.0   # the settlement cost_t convention (tokens/1e4)
 COST_SECONDS_NORM = 3_600.0   # ... and seconds/3600
 PATHOLOGY_EPSILON = 1e-9
-
-
-class SettlementMissing(Exception):
-    """`on_settlement` ran with no settled receipt for the claim — the
-    hook fires on settlement, never on hope."""
 
 
 def cost_term(tokens: float, seconds: float) -> float:
@@ -144,136 +136,6 @@ def episode_reward(ws, doc: dict, *, rubric: dict | None = None) -> dict:
             "cost_term": term, "r": r}
 
 
-# --- THE Φ STEP reward face (the P2 settlement card) ------------------------
-
-#: Φ contraction weights — the kill outweighs the confirm (the repo's
-#: refutation doctrine: a mismatch narrows the search more than a
-#: survival). Calibrated on the distribution fixture
-#: (the retired mission-settlement tests, the Φ-gain distribution pin): with
-#: kill=1.0 / confirm=0.5 a symmetric pair scores refutation exactly 2x
-#: confirmation, and the sanity gate holds — active contraction > 0,
-#: no-contraction == 0, refutation >= confirmation over ~10 synthetic
-#: step pairs.
-PHI_KILL_WEIGHT = 1.0
-PHI_CONFIRM_WEIGHT = 0.5
-
-
-def phi_contraction_gain(prev_hypotheses, conclusion) -> float:
-    """Information gain of the conclusion over the prev hypothesis set,
-    as the covering space's contraction: each hypothesis is one
-    independently-decidable cell (the covering matrix's t=1 face over
-    {h_i: alive, dead} — 2^n assignments), so the gain is the DECIDED
-    mass share — a killed hypothesis at PHI_KILL_WEIGHT, an explicitly
-    confirmed one at PHI_CONFIRM_WEIGHT (refutation narrows more).
-    The decision scan is step_record's own clause-scoped contraction
-    matrix, CALLED single-source (kill face) + mirrored (confirm face)
-    so the verdict vocabulary never drifts. Deciding NOTHING gains
-    exactly 0 — activity theater dies. Pure; inputs never mutated."""
-    from rlvr import step_record  # noqa: PLC0415 — lazy (late facade line)
-    hyps = [h for h in (prev_hypotheses or []) if isinstance(h, dict)]
-    text = str(conclusion or "").strip()
-    if not hyps or not text:
-        return 0.0
-    killed = set(step_record._killed_identities({"conclusion": text}, hyps))
-    confirmed = _confirmed_identities(step_record, text, hyps) - killed
-    total = len(hyps)
-    gain = (PHI_KILL_WEIGHT * len(killed)
-            + PHI_CONFIRM_WEIGHT * len(confirmed)) / total
-    return max(0.0, min(1.0, gain))
-
-
-def _confirmed_identities(step_record, conclusion: str,
-                          hypotheses: list) -> set:
-    """The confirm-side mirror of step_record's clause-scoped kill scan:
-    same clause split, the confirm-marker vocabulary, the same reference
-    test (id or salient claim terms). Passed the module explicitly so
-    the single-source dependency stays visible at the call site."""
-    confirmed: set = set()
-    for clause in step_record._CLAUSE_SPLIT_RE.split(conclusion):
-        if not step_record._CONFIRM_RE.search(clause):
-            continue
-        cterms = step_record._salient_terms(clause)
-        for hyp in hypotheses:
-            if not isinstance(hyp, dict):
-                continue
-            ident = step_record._hyp_identity(hyp)
-            if not ident or ident in confirmed:
-                continue
-            if step_record._id_in_text(ident, clause) or \
-                    step_record._salient_terms(
-                        step_record._hyp_claim(hyp)) & cterms:
-                confirmed.add(ident)
-    return confirmed
-
-
-def step_reward(prev_hypotheses, conclusion, evidence_valid,
-                checkpoint_closed, cost_tokens, cost_seconds) -> float:
-    """THE step reward (the P2 settlement card), the step/1 reward
-    block's value:
-
-        r = phi_contraction_gain(prev_hypotheses, conclusion)
-            x evidence_valid x checkpoint_closed - cost_term(tokens, s)
-
-    The zero gate: a step that decides no hypothesis (gain 0), rides no
-    valid evidence, or closes no checkpoint scores EXACTLY 0.0 —
-    activity theater dies (no gain, no cost bill: there is nothing to
-    bill a gain against). Only a deciding step pays its cost, so a
-    costly lesson can ride negative (honest accounting)."""
-    gain = phi_contraction_gain(prev_hypotheses, conclusion)
-    gate = (1.0 if evidence_valid else 0.0) \
-        * (1.0 if checkpoint_closed else 0.0)
-    gain *= gate
-    if gain <= 0.0:
-        return 0.0
-    return gain - cost_term(cost_tokens, cost_seconds)
-
-
-def settled_receipt(ws, claim: str) -> dict | None:
-    """The claim's settled receipt through the EXISTING consolidated
-    settlement read face (settlement-wire rows, `settled: true`). None
-    when the claim has none — the hook reads, it never mints."""
-    for row in cl_read(ws):
-        if str(row.get("claim") or "") != str(claim):
-            continue
-        if row.get("schema") != "settlement-wire/1":
-            continue
-        if row.get("settled"):
-            return row
-    return None
-
-
-def cl_read(ws) -> list[dict]:
-    """The settlement family read, through the unmodified consolidated
-    ledger (lazy: keeps this module import-light)."""
-    from rlvr import consolidated_ledger  # noqa: PLC0415
-    return consolidated_ledger.read(ws, "settlement")
-
-
-def on_settlement(ws, claim: str) -> dict:
-    """THE settlement hook: the reward switch fires the update policy.
-    Refuses without a settled receipt (SettlementMissing). Stamps the
-    episode's reward and settles its retrieval window (self-citation:
-    the settled episode gains its own citation mass)."""
-    ws = Path(ws)
-    receipt = settled_receipt(ws, claim)
-    if receipt is None:
-        raise SettlementMissing(
-            f"{claim}: no settled settlement-wire receipt — the hook "
-            "fires on settlement only")
-    path = pool.episode_path(ws, claim)
-    if not path.is_file():
-        raise SettlementMissing(
-            f"{claim}: no pool episode at {pool.EPISODES_REL} — nothing "
-            "to stamp")
-    doc, body = es.read_episode_file(path)
-    reward = episode_reward(ws, doc)
-    doc["reward"] = reward
-    es.write_episode_file(path, doc, body=body)
-    cited = (str(claim),)
-    stats = pool.update_on_settlement(ws, str(claim), cited=cited)
-    return {"claim": str(claim), "reward": reward, "updated": stats}
-
-
 # --- THE production settlement reward leg ----------------------------------
 
 #: the production settlement reward leg
@@ -303,12 +165,11 @@ def _redteam_ref(ws, claim: str) -> str | None:
 
 
 def _latest_reward_row(ws, claim: str) -> dict | None:
-    from rlvr import q_cells  # noqa: PLC0415 — the learning store
+    """The claim's latest sealed A1 reward row (the same sealed read the
+    rubric gate consumes — an unsealed/tampered raw row never counts)."""
     latest = None
-    for row in q_cells.JSONLQStore(Path(ws)).observations():
-        if isinstance(row, dict) \
-                and str(row.get("source") or "") == q_cells.A1_SOURCE \
-                and str(row.get("claim") or "") == claim \
+    for row in _rubric.a1_rows(ws):
+        if str(row.get("claim") or "") == claim \
                 and row.get("credit") is not None:
             latest = row
     return latest
@@ -326,10 +187,21 @@ def _measured_cost(ws, identity: str) -> float | None:
         return None
 
 
+def _resolved_status(ws, claim: str, status: str) -> str:
+    """The settlement outcome word: a terminal register status is
+    authoritative; a non-terminal register falls back to the caller's
+    word (a default ``""`` resolves the register's PROVEN/VERIFIED)."""
+    register = _claim_status(ws, claim)
+    if register in ("PROVEN", "VERIFIED", "NEGATIVE", "REFUTED"):
+        return register
+    caller = str(status or "").strip().upper()
+    return caller or register
+
+
 def _settle_block(ws, claim: str, status: str, cost_t, version: int,
                   rubric: dict, settlement_kind: str) -> dict:
     """The A1 block for one settled claim: trust-gated completion and
-    milestones (from the pool episode when one exists, else the settled
+    milestones (from the pool episode when one exists, else the resolved
     claim status), the normalized measured cost, and the calibration
     trigger evidence. Returns the block (``r``, decomposition, rubric
     version, settlement kind, triggers/fact mass/goal digest)."""
@@ -342,7 +214,8 @@ def _settle_block(ws, claim: str, status: str, cost_t, version: int,
         outcome_doc = dict(episode_doc.get("outcome") or {})
         milestones = list(episode_doc.get("milestones") or [])
     else:
-        completed = str(status or "").upper() in ("PROVEN", "VERIFIED")
+        resolved = _resolved_status(ws, claim, status)
+        completed = resolved in ("PROVEN", "VERIFIED")
         outcome_doc = {"status": "completed" if completed else "failed",
                        "evidence_ref": ""}
         milestones = []
@@ -407,6 +280,70 @@ def _is_replay(prev, claim: str, settlement_kind: str,
             and int(prev.get("rubric_version") or 0) == version)
 
 
+def _episode_doc(ws, claim: str, status: str, kind: str,
+                 cost_t) -> dict:
+    """One production pool episode for a settled claim (schema
+    episode/1): the settled outcome, measured cost, assembled context
+    features, an empty milestone list (no production milestone-definition
+    source exists yet), and the settlement commit summary."""
+    from _common import utc_now_z  # noqa: PLC0415 — shared clock
+    try:
+        from rlvr import meta_context  # noqa: PLC0415 — feature assembler
+        features = meta_context.assemble(ws)
+    except Exception:  # noqa: BLE001 — features are optional context
+        features = []
+    ts = utc_now_z()
+    resolved = _resolved_status(ws, claim, status)
+    completed = resolved in ("PROVEN", "VERIFIED")
+    cost = (float(cost_t) if isinstance(cost_t, (int, float))
+            and not isinstance(cost_t, bool) else 0.0)
+    cost = max(0.0, cost)
+    return {
+        "schema": es.SCHEMA,
+        "id": f"E-{claim}",
+        "claim": claim,
+        "created": ts,
+        "updated": ts,
+        "context_features": list(features),
+        "commits": [{"seq": 1,
+                     "action": "deliver" if completed else "verify",
+                     "summary": f"claim {claim} settled "
+                                f"{kind or 'settled'}"}],
+        "outcome": {"status": "completed" if completed else "failed",
+                    "verified": True, "evidence_ref": ""},
+        "cost": {"tokens": round(cost * COST_TOKENS_NORM, 6),
+                 "seconds": 0.0},
+        "utility": {"retrievals": 0, "citations": 0, "utility": 0.0},
+        "reusable_fragments": [],
+        "milestones": [],
+        "attribution": "" if completed else (
+            f"claim terminal {kind or resolved} (verified failure)"),
+        "surprise": False,
+    }
+
+
+def _ensure_episode(ws, claim: str, status: str, kind: str, cost_t,
+                    built: dict) -> None:
+    """Create the pool episode when the claim has none — through the
+    pool's WRITE gate (trust x admission x schema). A refused write is
+    the trust gate's normal verdict for an unverified outcome; the A1
+    row still lands. Fail-open."""
+    if built["episode_doc"] is not None:
+        return
+    try:
+        path = pool.episode_path(ws, claim)
+        if path.is_file():
+            return
+        pool.write_episode(ws, _episode_doc(ws, claim, status, kind, cost_t))
+        doc, body = es.read_episode_file(path)
+        built["episode_doc"], built["body"], built["path"] = doc, body, path
+    except pool.WriteRefused:
+        return  # trust gate refused: no episode for an untrusted outcome
+    except Exception as exc:  # noqa: BLE001 — the A1 row still lands
+        warn("rlvr.reward_signal.episode",
+             f"{claim}: {type(exc).__name__}: {exc}")
+
+
 def _stamp_episode(ws, claim: str, built: dict, block: dict) -> None:
     """Stamp the pool episode's reward and settle its retrieval window
     (self-citation: the settled episode gains its own citation mass).
@@ -460,6 +397,7 @@ def settle_claim_reward(ws, claim, *, dispatch_id=None, status="",
     if _is_replay(prev, claim, kind, version):
         return {"claim": claim, "duplicate": True, "reward": block,
                 "row": prev, "rubric_version": version}
+    _ensure_episode(ws, claim, status, kind, cost_t, built)
     refs = _resolved_refs(ws, claim)
     out = _qc.observe_reward(
         ws, did, block, rubric_version=version, claim=claim,
@@ -468,19 +406,3 @@ def settle_claim_reward(ws, claim, *, dispatch_id=None, status="",
     _stamp_episode(ws, claim, built, block)
     return {"claim": claim, "duplicate": False, "reward": block,
             "row": out.get("row"), "bank": out, "rubric_version": version}
-
-
-def audit_fact_mass(doc: dict) -> dict:
-    """The AUDIT face of the retired per-fact credit: reports an
-    episode's fact-side mass (the verified-fact fragments and
-    milestones the old signal would have paid) labeled audit_only —
-    this mass can influence nothing (compute_reward has no fact
-    parameter; the deep per-fact ledger faces stay in their own
-    modules)."""
-    return {
-        "audit_only": True,
-        "fragment_count": len(doc.get("reusable_fragments") or []),
-        "milestone_count": len(doc.get("milestones") or []),
-        "note": "per-fact credit retired from the learning signal "
-                "(A1); reported here for audit only",
-    }

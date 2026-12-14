@@ -347,6 +347,52 @@ def signed_claim_credit(ws, claim, artifacts) -> float:
     return value
 
 
+#: verdict words that classify a verification record as FAILED evidence
+_FAIL_WORDS = frozenset({"refuted", "rejected", "reject", "fail",
+                         "failed", "falsified"})
+
+
+def settled_evidence(ws, claim) -> list[dict]:
+    """The claim's settlement-derived evidence: its canonical verification
+    records resolved through the trust spine (``verifier_integrity``) —
+    never worker-writable fact frontmatter. A passing record becomes a
+    cross-validated item; an explicit failing record becomes a refuted
+    item; absent/unresolvable records contribute nothing (no evidence ->
+    endpoint 0.0). Fail-open read: a resolver fault skips the record."""
+    claim = str(claim or "").strip()
+    if not claim:
+        return []
+    try:
+        from verifier_integrity import (canonical_records,
+                                        resolve_verification)
+    except Exception as exc:  # noqa: BLE001 — read face, never a raise
+        warn("rlvr.step_credit.settled_evidence",
+             f"{type(exc).__name__}: {exc}")
+        return []
+    out: list[dict] = []
+    for rel in canonical_records(claim):
+        try:
+            if not (Path(ws) / rel).is_file():
+                continue
+            passed, word, _detail = resolve_verification(
+                Path(ws), claim, rel)
+        except Exception as exc:  # noqa: BLE001 — skip the record
+            warn("rlvr.step_credit.settled_evidence",
+                 f"{rel}: {type(exc).__name__}: {exc}")
+            continue
+        if not word:
+            continue
+        if passed:
+            out.append({"id": rel, "claim_id": claim,
+                        "status": "VERIFIED", "verify_status": "passes",
+                        "reproduce": "verification-record"})
+        elif word in _FAIL_WORDS:
+            out.append({"id": rel, "claim_id": claim,
+                        "status": "REFUTED", "verify_status": "fails",
+                        "reproduce": "verification-record"})
+    return out
+
+
 # --------------------------------------------------------- the evidence window
 
 def _epoch(ts) -> float | None:

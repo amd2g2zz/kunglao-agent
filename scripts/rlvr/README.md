@@ -426,7 +426,7 @@ the one-line pointer (name — the docstring's opening line):
   context mean; a noisy anchor falls back to the macro (A1) reward mean.
 - `policy_compare` — rlvr/policy_compare.py — the offline policy comparison (issue #539 PR-2).
 - `prediction_ledger` — rlvr/prediction_ledger.py — the prediction ledger.
-- `reward_signal` — rlvr/reward_signal.py — the A1 learning signal `R = completion + milestone progress − cost` + the settlement hook (issue #824).
+- `reward_signal` — rlvr/reward_signal.py — the A1 learning signal `R = completion + milestone progress − cost` + the production settle leg (issue #824).
 - `rubric` — rubric.py — the VERSIONED reward rubric + the settler-gated calibration rail
   (3-consecutive settlements + redteam/settlement corroboration, cooldown, append-only).
 - `signal_binding` — signal_binding.py — the signal -> prompt binding (macro A1 / signed

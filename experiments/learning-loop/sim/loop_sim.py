@@ -11,7 +11,8 @@ workers:
 
     pick (pool argmax, hysteresis delta) -> goal-backward plan ->
     steps (real step/1 records, validated) -> rolling step settlement
-    (real step_reward) -> planted-failure deviation window (real
+    (the sim's local phi-contraction step reward) -> planted-failure
+    deviation window (real
     segment_view) -> timeout triage (real classify_timeout) ->
     terminal settle (the production orchestrator is frozen; the sim lands
     through the live settlement faces) -> family-memory stamp ->
@@ -19,7 +20,8 @@ workers:
 
 THIN BY CONTRACT: every learning decision rides a REAL face —
 step_record (validate_step / segment_view / backward_plan / tree_view),
-reward_signal.step_reward / episode_reward, timeout_triage
+reward_signal.episode_reward (the sim's own ``_step_reward`` models the
+retired phi-contraction step face), timeout_triage
 .classify_timeout, the live settlement faces (reward /
 disposition_producer / disposition_reward / episode_schema),
 pool_indexer.value_table, pool_scheduler (task_value / pick_next /
@@ -93,12 +95,63 @@ def _hyp(hid, claim):
             "kill_test": f"an experiment that flips {hid}"}
 
 
+#: the experiment's own Φ-contraction mock reward (the retired
+#: reward_signal.step_reward face was verified dead in production and
+#: deleted in F3a/K19; the sim keeps its step-reward model local).
+PHI_KILL_WEIGHT = 1.0
+PHI_CONFIRM_WEIGHT = 0.5
+
+
+def _confirmed_identities(step_record, conclusion, hypotheses):
+    confirmed: set = set()
+    for clause in step_record._CLAUSE_SPLIT_RE.split(conclusion):
+        if not step_record._CONFIRM_RE.search(clause):
+            continue
+        cterms = step_record._salient_terms(clause)
+        for hyp in hypotheses:
+            if not isinstance(hyp, dict):
+                continue
+            ident = step_record._hyp_identity(hyp)
+            if not ident or ident in confirmed:
+                continue
+            if step_record._id_in_text(ident, clause) or \
+                    step_record._salient_terms(
+                        step_record._hyp_claim(hyp)) & cterms:
+                confirmed.add(ident)
+    return confirmed
+
+
+def _phi_contraction_gain(prev_hypotheses, conclusion) -> float:
+    from rlvr import step_record
+    hyps = [h for h in (prev_hypotheses or []) if isinstance(h, dict)]
+    text = str(conclusion or "").strip()
+    if not hyps or not text:
+        return 0.0
+    killed = set(step_record._killed_identities({"conclusion": text}, hyps))
+    confirmed = _confirmed_identities(step_record, text, hyps) - killed
+    total = len(hyps)
+    gain = (PHI_KILL_WEIGHT * len(killed)
+            + PHI_CONFIRM_WEIGHT * len(confirmed)) / total
+    return max(0.0, min(1.0, gain))
+
+
+def _step_reward(prev_hypotheses, conclusion, evidence_valid,
+                 checkpoint_closed, cost_tokens, cost_seconds) -> float:
+    from rlvr import reward_signal
+    gain = _phi_contraction_gain(prev_hypotheses, conclusion)
+    gate = (1.0 if evidence_valid else 0.0) \
+        * (1.0 if checkpoint_closed else 0.0)
+    gain *= gate
+    if gain <= 0.0:
+        return 0.0
+    return gain - reward_signal.cost_term(cost_tokens, cost_seconds)
+
+
 def _step(task, hypotheses, action, conclusion, *, used_recalled, tokens,
           checkpoint_closed):
     """One mock-worker step: a real step/1 record, reward-settled by the
-    REAL rolling step settlement (reward_signal.step_reward) over the
-    step's own hypothesis set, then validated fail-closed."""
-    from rlvr import reward_signal
+    sim's own phi-contraction face over the step's own hypothesis set,
+    then validated fail-closed."""
     from rlvr import step_record
     doc = {
         "schema": step_record.SCHEMA,
@@ -114,7 +167,7 @@ def _step(task, hypotheses, action, conclusion, *, used_recalled, tokens,
         "used_recalled": used_recalled,
     }
     doc["reward"] = {
-        "value": reward_signal.step_reward(
+        "value": _step_reward(
             hypotheses, conclusion, True, checkpoint_closed, tokens, 0.0),
         "source": "phi_gain",
     }

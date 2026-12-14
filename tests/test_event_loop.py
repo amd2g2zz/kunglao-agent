@@ -349,10 +349,12 @@ def test_worker_terminal_then_policy_step_self_starts_dispatch(tmp_path):
     _credit_rows(ws, [0.0, 0.0])  # stall = 2 on the ledger
     st = event_loop.LoopState(ws)
     st.update({"kind": "settle.appended",
-               "detail": {"row": {"credit": 0.0}}})
+               "detail": {"row": {"credit": 0.0,
+                                  "credit_kind": "a1_reward"}}})
     policy = event_loop.ThompsonPolicy(seed=3)
     obs = st.update({"kind": "settle.appended",
-                     "detail": {"credit": 1.0}})
+                     "detail": {"row": {"credit": 1.0,
+                                        "credit_kind": "a1_reward"}}})
     policy.observe(*obs)
     snap = st.snapshot()
     assert "run_chain" in policy.legal(snap)

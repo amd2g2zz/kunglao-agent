@@ -5,7 +5,7 @@ of the learning-loop live-wire program).
 A closed-loop mock harness over synthetic fixture workspaces (no real
 sessions): the simulator in experiments/learning-loop/loop_sim drives
 the REAL faces — step/1 records (validate_step), rolling step
-settlement (step_reward), the deviation window (segment_view), the
+settlement (the sim's phi-contraction step reward), the deviation window (segment_view), the
 timeout triage (classify_timeout), terminal settlement (settle_mission),
 the derived value table (pool_indexer.value_table), and the two-level
 scheduler (task_value / pick_next / reprice_scope / retire_reasons /
