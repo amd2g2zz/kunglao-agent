@@ -91,14 +91,15 @@ from _path_hygiene import load_hooks_lib, scripts_on_path  # sys.path hygiene au
 
 #: the red-team agent family — substring-matched against agent_type /
 #: dispatch meta.agent (mirrors blind_gate.VERIFIER_AGENT_MARKERS'
-#: redteam member across plugin-namespaced and bare agent ids).
-REDTEAM_AGENT_MARKERS = ("kunglao-redteam", "redteam", "red-team", "red_team")
+#: redteam member across plugin-namespaced and bare agent ids). Single
+#: source: lib_kunglao (shared with the verifier-role dispatch check).
+REDTEAM_AGENT_MARKERS = tuple(load_hooks_lib().REDTEAM_AGENT_MARKERS)
 
 #: the settlement agent family (issue-687) — the blind settler rides the
 #: same barrier. Deliberately NOT a blind_gate.VERIFIER_AGENT_MARKERS
 #: member: those classify verifier-remediation dispatches (a different
 #: contract), while this marker only ever RESTRICTS reads here.
-SETTLER_AGENT_MARKERS = ("kunglao-settler", "settler")
+SETTLER_AGENT_MARKERS = tuple(load_hooks_lib().SETTLER_AGENT_MARKERS)
 
 #: armed-session store (machine channel: runs/).
 ARM_FILE_REL = ("runs", ".rt-blind-arm.json")

@@ -764,6 +764,10 @@ def _claim_transition(ws, claim: str, identity: str, *, settled: bool,
         return {"ok": False, "from": None, "to": None, "reason": ""
                 if settled else "settlement refused — no mint",
                 "event": event or ""}
+    target = {"settle_proven": "PROVEN", "settle_refuted": "REFUTED"}.get(event)
+    if target and str(_claim_status(ws, claim)).strip().upper() == target:
+        return {"ok": True, "from": target, "to": target, "event": event,
+                "reason": "already-applied"}
     if event == "settle_proven":
         verification = _verification_ref(ws, claim, verification)
         if not verification:
@@ -1125,8 +1129,8 @@ def settle_parked(ws, claim, *, oracle_verdict: str | None = None,
         cost_seconds=float(cost_seconds), attempt_id=str(attempt_id),
         now=now_dt.strftime(_TS_FMT))  # the ledger's identity-ts string
     mint = _claim_transition(ws, str(claim), identity, settled=bool(
-        res.get("settled")), oracle_verdict=verdict,
-        verification=verification, now=now_dt)
+        res.get("settled") or res.get("duplicate")),
+        oracle_verdict=verdict, verification=verification, now=now_dt)
     res["claim_transition"] = mint
     _wire_row(ws, claim=str(claim), identity=identity,
               input_path=input_path, verdict_path=verdict_path,

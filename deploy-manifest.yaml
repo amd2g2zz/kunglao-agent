@@ -47,7 +47,7 @@ files:
   - src: hooks/lib_kunglao.py
     dest: .claude/hooks/lib_kunglao.py
     kind: hook
-    sha256: 7dabcb351550425bb36ba10ab5ab868f2b55f52c68648a812c06dcc8345c58be
+    sha256: 507d57aef61ab82f2f0f1e76119dfd0f32a0fb22faf5cbf94d14bb3c39f26df9
   - src: hooks/orchestrator_tool_guard.py
     dest: .claude/hooks/orchestrator_tool_guard.py
     kind: hook
@@ -63,7 +63,7 @@ files:
   - src: hooks/rt_read_barrier.py
     dest: .claude/hooks/rt_read_barrier.py
     kind: hook
-    sha256: 852e2202cf89c46a0cf2b80966df28214847c3895a44a62c9ad65d697e013d76
+    sha256: 0e44eba357f222fe3b2bf7cc6dd6b4f0f89e83127748c2a5911c4a010a549010
   - src: hooks/session_start.py
     dest: .claude/hooks/session_start.py
     kind: hook
@@ -103,7 +103,7 @@ files:
   - src: hooks/worker_budget_sinks.py
     dest: .claude/hooks/worker_budget_sinks.py
     kind: hook
-    sha256: 5fa299fda759a77fa59a7d0ddee38c04dbc0a1fdfe6eb0c8f231822e6e1bae19
+    sha256: 4de9e567be5c677f0f936ff2c48e695afcb3874255f69ca05b6bfa531a78e5ae
   - src: hooks/worker_pulse.py
     dest: .claude/hooks/worker_pulse.py
     kind: hook
@@ -127,7 +127,7 @@ files:
   - src: agents/kunglao-redteam.md
     dest: .claude/agents/kunglao-redteam.md
     kind: agent
-    sha256: 0a8e2572eb3083f63a22f31c2211c2d5847688ba552012a0bb51cfafa8716472
+    sha256: b2d4a8ae457531bf656796c1048038321d44dfeb1dc220dd3a01c1c9e8c15a2e
   - src: agents/kunglao-settler.md
     dest: .claude/agents/kunglao-settler.md
     kind: agent
@@ -295,7 +295,7 @@ files:
   - src: scripts/claims_store.py
     dest: .claude/scripts/claims_store.py
     kind: scaffold
-    sha256: 5ec4d2377eaeafaee3c50d3510e4fa1fd377bfc647ab952c6b89c0d8bfd24948
+    sha256: a178dd360bcdb09dda69083fc777aad9f83a2b88894d40bfef3d6afefee4441c
   - src: scripts/claims_view.py
     dest: .claude/scripts/claims_view.py
     kind: scaffold
@@ -763,7 +763,7 @@ files:
   - src: scripts/kunglao_record.py
     dest: .claude/scripts/kunglao_record.py
     kind: scaffold
-    sha256: 6a9ac3852ad188b1b92ba1f430edaa44b9d21fb908ce9b51a71ea7c4b347f2b8
+    sha256: 3d7f1a337422905b3dff100d3db8062677c5473ee849cfa8045ac079280a324a
   - src: scripts/kunglao_resume.py
     dest: .claude/scripts/kunglao_resume.py
     kind: scaffold
@@ -1295,7 +1295,7 @@ files:
   - src: scripts/verifier_identity.py
     dest: .claude/scripts/verifier_identity.py
     kind: scaffold
-    sha256: bf7b1e6d19a297640ee253ee928f2843c16aa0b732e6edb8759a787e0acb8932
+    sha256: 97a7a53a385a279e724bf20bcf2e764b9d9c6736730378cbaa6fa69f78df199a
   - src: scripts/verifier_integrity.py
     dest: .claude/scripts/verifier_integrity.py
     kind: scaffold
@@ -1523,7 +1523,7 @@ files:
   - src: scripts/rlvr/ledger.py
     dest: .claude/scripts/rlvr/ledger.py
     kind: scaffold
-    sha256: 845cf2dfa71c490b2319bf0ca662e7c3852daff40be6d5b54227361a97976509
+    sha256: 83c7c3eea3aed5d4969e6710866af987acb0e1ca9e0fab98b86e41157c6daaa1
   - src: scripts/rlvr/marl.py
     dest: .claude/scripts/rlvr/marl.py
     kind: scaffold
@@ -1655,7 +1655,7 @@ files:
   - src: scripts/rlvr/scalar.py
     dest: .claude/scripts/rlvr/scalar.py
     kind: scaffold
-    sha256: 35878b3811276b91203015fcd0ef3125af9f8c6b4f00edb93705754a5193ed00
+    sha256: dc4cae248eedcb009fea64eb2d93cb7d97743760bf3e0e217e307dc24742457c
   - src: scripts/rlvr/settlement_feed.py
     dest: .claude/scripts/rlvr/settlement_feed.py
     kind: scaffold
@@ -1667,7 +1667,7 @@ files:
   - src: scripts/rlvr/settlement_wire.py
     dest: .claude/scripts/rlvr/settlement_wire.py
     kind: scaffold
-    sha256: 394ece74a6195bb1178d07e87c0404681dc6a9293a783e2f0e83299d549c9769
+    sha256: 006c15a671a788aeeee343aebfd51d84348dd43df393920df8daee62f18b4b05
   - src: scripts/rlvr/signal_arrival.py
     dest: .claude/scripts/rlvr/signal_arrival.py
     kind: scaffold

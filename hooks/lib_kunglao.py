@@ -430,6 +430,32 @@ def read_targets_status(meta: dict | None,
 # gate) must agree on that identity or the honest path deadlocks again.
 VERIFIER_REMEDIATION_AGENTS = ("kunglao-redteam", "verdict-scorer")
 
+# Agent-family markers for the verifier-role dispatch distinction (the
+# single source; rt_read_barrier consumes these for its blind-read
+# barrier). Verifier-role is role-only — unlike the remediation predicate
+# it does not require a PROVEN claim.
+REDTEAM_AGENT_MARKERS = ("kunglao-redteam", "redteam", "red-team", "red_team")
+SETTLER_AGENT_MARKERS = ("kunglao-settler", "settler")
+VERIFIER_ROLE_AGENTS = (VERIFIER_REMEDIATION_AGENTS
+                        + REDTEAM_AGENT_MARKERS + SETTLER_AGENT_MARKERS)
+
+
+def is_verifier_role_agent(agent: str) -> bool:
+    """True when an agent NAME belongs to the verifier role (red-team /
+    verdict-scorer / settler families). Role-only — no claim-status
+    intersection."""
+    low = str(agent or "").lower()
+    return any(m in low for m in VERIFIER_ROLE_AGENTS)
+
+
+def is_verifier_role_dispatch(payload: dict, prompt_text: str = "") -> bool:
+    """Role-only check: a dispatch to a red-team / verdict-scorer / settler
+    agent never rides the producer dispatch transaction (no
+    OPEN->IN_PROGRESS claim flip, no launch stash, no producer committed
+    dispatch count)."""
+    return is_verifier_role_agent(
+        resolve_dispatch_agent(payload or {}, prompt_text or "") or "")
+
 
 def resolve_dispatch_agent(payload: dict, prompt_text: str) -> str | None:
     """Dispatched agent identity from the Agent tool payload or v1 meta.

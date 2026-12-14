@@ -583,7 +583,7 @@ def settle(ws, rollout_id: str, settlement: dict,
         current_core = {k: v for k, v in current.items()
                         if k != "settled_ts"}
         if current_core == core:
-            return {"appended": False, "reason": "duplicate: already settled"}
+            return {"appended": False, "duplicate": True, "reason": "duplicate: already settled"}
     st.setdefault("settled_ts", ts or _utc_now())
     # the write boundary lints BEFORE the append — a bounded
     # row at 2.01 would be rejected by the read face anyway, and a
