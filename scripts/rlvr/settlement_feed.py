@@ -164,25 +164,24 @@ def settle_cost(ws, dispatch_row) -> tuple[float | None, str | None]:
     return None, None
 
 
-def effective_arm_dims(meta, recipe_view, tier) -> tuple:
-    """The EFFECTIVE arm-key dims as ``(recipe, verif, tier, defaulted)``.
+def effective_arm_dims(meta, tier) -> tuple:
+    """The EFFECTIVE arm-key dims as ``(context_recipe, verif, tier,
+    defaulted)``.
 
-    The recipe dim is the executed tool-chain arm (the recipe view's id —
-    the sampler's accepted draw or the dispatch's declared arm); the
-    envelope context recipe is the fallback only for the none gap. The
-    verification mode is the envelope's; the tier is the dispatch's real
-    tier (the receipt) with the envelope value as fallback. Every missing
-    v2 action field serves the schema default and lands in ``defaulted``
-    so the write face can mark the row loudly."""
+    The recipe dim is the envelope's dispatch CONTEXT recipe
+    (``facts_snapshot`` / ``facts_anti_hints`` / ... — the CONTEXT_RECIPES
+    vocabulary), never the tool-chain ``recipe_id``: the two namespaces
+    stay distinct (recipe_arms.py docstring) — the tool recipe rides its
+    own row column. The verification mode is the envelope's; the tier is
+    the dispatch's real tier (the receipt) with the envelope value as
+    fallback. Every missing v2 action field serves the schema default and
+    lands in ``defaulted`` so the write face can mark the row loudly."""
     meta = meta if isinstance(meta, dict) else {}
-    view = recipe_view if isinstance(recipe_view, dict) else {}
     defaulted = []
-    recipe = str(view.get("recipe_id") or "").strip()
-    if not recipe:
-        recipe = str(meta.get("context_recipe") or "").strip()
-        if not recipe:
-            recipe = "facts_snapshot"
-            defaulted.append("context_recipe")
+    ctx_recipe = str(meta.get("context_recipe") or "").strip()
+    if not ctx_recipe:
+        ctx_recipe = "facts_snapshot"
+        defaulted.append("context_recipe")
     verif = str(meta.get("verification_mode") or "").strip()
     if not verif:
         verif = "none"
@@ -194,7 +193,33 @@ def effective_arm_dims(meta, recipe_view, tier) -> tuple:
     for field in ("action_type", "control"):
         if not str(meta.get(field) or "").strip():
             defaulted.append(field)
-    return recipe, verif, real_tier, sorted(defaulted)
+    return ctx_recipe, verif, real_tier, sorted(defaulted)
+
+
+def apply_route_props(row: dict, route_props) -> None:
+    """Emit the K20 route-component propensity columns additively from
+    the dispatch's route view: finite [0,1] numbers round to 6 dp;
+    invalid input degrades to None with one warn per column (never a
+    raise); an absent prop keeps every pre-K20 row byte-identical."""
+    if not isinstance(route_props, dict):
+        return
+    for label, key in (("context_recipe_propensity",
+                        "context_recipe_propensity"),
+                       ("verification_propensity",
+                        "verification_propensity")):
+        value = route_props.get(key)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            warn("rlvr.settlement_feed.route_prop",
+                 f"non-numeric {label} dropped: {value!r}")
+            continue
+        v = float(value)
+        if v == v and 0.0 <= v <= 1.0:   # finite + in-range (NaN fails)
+            row[key] = round(v, 6)
+        else:
+            warn("rlvr.settlement_feed.route_prop",
+                 f"out-of-range {label} dropped: {value!r}")
 
 
 def bank_cost(ws, dispatch_row, explicit_cost=None) -> tuple:

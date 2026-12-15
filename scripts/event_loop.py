@@ -1534,10 +1534,15 @@ def _cold_start_receipt(ws: Path | str,
 
 
 def _chain_plan(ws, state_fp: str, claim: str, family: str,
-                receipt: dict, selection: dict) -> dict:
-    """The decision's plan record plus the signal -> prompt binding.
-    A binding fault is ONE warn; the decision still stands."""
+                receipt: dict, selection: dict,
+                seed: int | None = None,
+                agent: str | None = None) -> dict:
+    """The decision's plan record + sampled arms + signal -> prompt
+    binding. A binding fault is ONE warn; the decision still stands."""
     from rlvr import decision_context  # noqa: PLC0415 — lazy (cycle-clean)
+    from rlvr import route_arms  # noqa: PLC0415 — lazy (cycle-clean)
+    route, skill_arm = route_arms.sample_decision_arms(
+        ws, claim, family, seed=seed, agent=agent)
     plan = decision_context.attach_to_plan(ws, claim, {
         "schema": CHAIN_DECISION_SCHEMA,
         "decision_id": "cd-" + uuid.uuid4().hex[:12],
@@ -1546,10 +1551,15 @@ def _chain_plan(ws, state_fp: str, claim: str, family: str,
         "signature": state_fp, "receipt": receipt,
         "selection": selection}, anchor=state_fp)
     plan["decision_context"]["selection"] = selection
+    if route is not None:
+        plan["route_arms"] = route
+    if skill_arm is not None:
+        plan["skill_arm"] = skill_arm
     try:
         from rlvr import signal_binding  # noqa: PLC0415 — lazy
-        plan["prompt_binding"] = signal_binding.binding(
-            ws, claim, family, selection=selection, sampler=receipt)
+        plan["prompt_binding"] = signal_binding.binding(ws, claim, family,
+            selection=selection, sampler=receipt, route=route,
+            skill_arm=skill_arm)
     except Exception as exc:  # noqa: BLE001 — the decision still stands
         import kunglao_log
         kunglao_log.warn("event_loop.prompt_binding",
@@ -1558,7 +1568,8 @@ def _chain_plan(ws, state_fp: str, claim: str, family: str,
 
 
 def chain_decision(ws: Path | str, state: LoopState,
-                   seed: int | None = None) -> dict | None:
+                   seed: int | None = None,
+                   agent: str | None = None) -> dict | None:
     """The loop's chain-level decision: bind the next rollout chain.
 
     The method family is drawn by the experience store's sampler — the
@@ -1597,7 +1608,8 @@ def chain_decision(ws: Path | str, state: LoopState,
     claim = str(selection.get("chosen") or "")
     if not claim:
         return None
-    return _chain_plan(ws, state_fp, claim, family, receipt, selection)
+    return _chain_plan(ws, state_fp, claim, family, receipt, selection,
+                       seed=seed, agent=agent)
 
 
 def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
@@ -1614,7 +1626,8 @@ def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
         prior_chains=plan.get("prior_chains"),
         signature=str(plan.get("signature") or ""),
         decision_context=plan.get("decision_context"),
-        prompt_binding=plan.get("prompt_binding"))
+        prompt_binding=plan.get("prompt_binding"),
+        route_arms=plan.get("route_arms"), skill_arm=plan.get("skill_arm"))
     if not result.get("written"):
         raise RuntimeError(
             f"chain decision {plan.get('decision_id')!r} could not be "
@@ -1648,7 +1661,8 @@ def _emit_decision_rows(ws, plan: dict) -> None:
 
 
 def decide_chain(ws: Path | str, state: LoopState,
-                 executors: dict, seed: int | None = None) -> bool:
+                 executors: dict, seed: int | None = None,
+                 agent: str | None = None) -> bool:
     """Record and execute one chain decision. Returns True when a chain
     plan was produced (the run_chain step was executed); False keeps the
     step-action path. ``seed`` pins the claim-selection draw (the decide
@@ -1671,7 +1685,7 @@ def decide_chain(ws: Path | str, state: LoopState,
         # no relay step (the settled/legacy edge): the open chain still
         # blocks a second decision — settle or close it first
         return False
-    plan = chain_decision(ws, state, seed=seed)
+    plan = chain_decision(ws, state, seed=seed, agent=agent)
     if plan is None:
         return False
     _emit_decision_rows(ws, plan)

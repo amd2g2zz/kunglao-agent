@@ -99,19 +99,22 @@ class AssertionMixin:
             rows_checked += 1
             arm = str(obs.get("arm_key") or "")
             parts = arm.split("|")
-            got_recipe = parts[1] if len(parts) > 1 else ""
+            got_context = parts[1] if len(parts) > 1 else ""
             got_verif = parts[2] if len(parts) > 2 else ""
             got_tier = parts[3] if len(parts) > 3 else ""
-            sampled = str(obs.get("recipe_source") or "") == "sampled"
-            effective_recipe = (str(obs.get("recipe_id") or "")
-                                if sampled else got_recipe)
+            want_context = "facts_snapshot"
             want_verif = "static"
             want_tier = str(obs.get("tier"))
-            if sampled and effective_recipe and \
-                    got_recipe != effective_recipe:
+            # K20: the arm_key context dim is the envelope context_recipe,
+            # never the tool-chain recipe id (its own row column)
+            if got_context != want_context:
                 problems.append(
-                    f"{r['claim']}: arm_key recipe={got_recipe!r} != "
-                    f"sampled recipe={effective_recipe!r}")
+                    f"{r['claim']}: arm_key context={got_context!r} != "
+                    f"envelope context_recipe={want_context!r}")
+            if str(obs.get("recipe_source") or "") == "sampled" \
+                    and not str(obs.get("recipe_id") or ""):
+                problems.append(
+                    f"{r['claim']}: sampled recipe id missing from the row")
             if got_tier != want_tier:
                 problems.append(
                     f"{r['claim']}: arm_key tier={got_tier!r} != dispatch "

@@ -81,9 +81,11 @@ def test_dispatch_observation_dual_writes(tmp_path):
     row = qc.JSONLQStore(str(ws)).observations()[-1]
     parts = row["arm_key"].split("|")
     assert parts[0] == "structural-anchoring"
-    # the executed recipe arm keys the cell, not the envelope context
-    assert parts[1] == row["recipe_id"]
+    # the envelope context recipe keys the cell; the tool-chain recipe
+    # id stays on its own column (distinct namespaces, K20)
+    assert parts[1] == "facts_anti_hints"
     assert row["recipe_source"] == "sampled"
+    assert row["recipe_id"] != parts[1]
     assert parts[2] == "none"
     assert parts[3] == "1"
     assert row["action_type"] == "dispatch"

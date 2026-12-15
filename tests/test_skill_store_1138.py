@@ -73,7 +73,9 @@ def _same_workspace_evidence(store_ws: Path,
                              claims=("C-1", "C-2")) -> None:
     for claim in claims:
         _settle(store_ws, claim)
-        rec = store.record_outcome(store_ws, FAMILY, claim=claim)
+        rec = store.record_outcome(
+            store_ws, FAMILY, claim=claim,
+            verdict=store.OUTCOME_VERIFIED)
         assert rec["recorded"], rec
 
 
@@ -137,7 +139,8 @@ def test_promotion_with_one_outcome_fails(tmp_path):
     ws = _ws(tmp_path, "store")
     _candidate(ws)
     _settle(ws, "C-1")
-    store.record_outcome(ws, FAMILY, claim="C-1")
+    store.record_outcome(ws, FAMILY, claim="C-1",
+                             verdict=store.OUTCOME_VERIFIED)
     res = store.promote(ws, FAMILY)
     assert res["promoted"] is False, res
     assert res["reason"] == "insufficient-evidence", res
@@ -151,7 +154,8 @@ def test_two_rows_for_one_claim_count_once(tmp_path):
     _candidate(ws)
     _settle(ws, "C-1")
     for _ in range(2):
-        rec = store.record_outcome(ws, FAMILY, claim="C-1")
+        rec = store.record_outcome(ws, FAMILY, claim="C-1",
+                             verdict=store.OUTCOME_VERIFIED)
         assert rec["recorded"], rec
     res = store.promote(ws, FAMILY)
     assert res["promoted"] is False, res
@@ -167,7 +171,8 @@ def test_cross_workspace_evidence_is_not_admission(tmp_path):
     _settle(other, "C-2")
     for claim in ("C-1", "C-2"):
         rec = store.record_outcome(ws, FAMILY, claim=claim,
-                                   outcome_ws=other)
+                                   outcome_ws=other,
+                                   verdict=store.OUTCOME_VERIFIED)
         assert rec["recorded"], rec
     res = store.promote(ws, FAMILY)
     assert res["promoted"] is False, res
@@ -182,7 +187,8 @@ def test_unsettled_outcome_is_not_evidence(tmp_path):
     for claim in ("C-1", "C-2"):
         # C-2 is recorded but not settled: the outcome log is the claim,
         # the settled ledger is the evidence
-        rec = store.record_outcome(ws, FAMILY, claim=claim)
+        rec = store.record_outcome(ws, FAMILY, claim=claim,
+                                   verdict=store.OUTCOME_VERIFIED)
         assert rec["recorded"], rec
     res = store.promote(ws, FAMILY)
     assert res["promoted"] is False, res
@@ -266,8 +272,9 @@ def test_no_rank_top_k_or_capacity_path(tmp_path):
     for skill in ("skill-a", "skill-b", "skill-c"):
         assert store.create_candidate(ws, skill, _skill_md())["created"]
         for i in range(2):
-            assert store.record_outcome(ws, skill,
-                                        claim=f"C-{i + 1}")["recorded"]
+            assert store.record_outcome(
+                ws, skill, claim=f"C-{i + 1}",
+                verdict=store.OUTCOME_VERIFIED)["recorded"]
         res = store.promote(ws, skill)
         assert res["promoted"] is True, (skill, res)
     assert store.list_active(ws) == ["skill-a", "skill-b", "skill-c"]
