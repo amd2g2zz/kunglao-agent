@@ -504,6 +504,14 @@ def _terminal_bus_faces(ws: Path) -> None:
     except Exception as exc:  # noqa: BLE001 — settlement bookkeeping
         # never disturbs the subagent's own stop path
         warn("round_closure_credit_settle", f"{type(exc).__name__}: {exc}")
+    # late-fact index flush: idempotent stop-face backstop for facts
+    # written without the upsert CLI (own fail-open cage).
+    try:
+        with scripts_on_path():
+            import update_index as _ui
+            _ui.flush_missing(ws)
+    except Exception as exc:  # noqa: BLE001 — face, never blocks the stop
+        warn("round_closure_fact_index_flush", f"{type(exc).__name__}: {exc}")
 
 
 def emit_loop_events(ws: Path, receipt, session_id: str) -> None:

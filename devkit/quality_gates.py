@@ -171,7 +171,9 @@ def _gate3_engineering_quality(verbose: bool = True) -> bool:
     The absent-things checks ride the same gate: compat residue
     (devkit/compat_residue.py, shrink-only baseline) and wiring
     reachability (devkit/wiring_gate.py, new public scripts/hooks symbols
-    must reach a production entrypoint or ride the audit allowlist).
+    must reach a production entrypoint or ride the audit allowlist) and
+    the symbol census orphan ratchet (devkit/symbol_census.py, count <=
+    devkit/.symbol-census-baseline.txt; growth fails).
     """
     cmd = [sys.executable, "-m", "pytest", "--collect-only", "-q"]
     if verbose:
@@ -184,6 +186,7 @@ def _gate3_engineering_quality(verbose: bool = True) -> bool:
         sys.path.insert(0, str(REPO_ROOT / "devkit"))
         from compat_residue import check as _compat_check
         from structure_audit import check as _structure_check
+        from symbol_census import check as _census_check
         from wiring_gate import check as _wiring_check
     except Exception as exc:
         print(f"  [fail] gate 3 devkit import error: {exc!r}",
@@ -191,7 +194,8 @@ def _gate3_engineering_quality(verbose: bool = True) -> bool:
         return False
     checks = (("compat residue", _compat_check),
               ("wiring", _wiring_check),
-              ("structure", _structure_check))
+              ("structure", _structure_check),
+              ("symbol census", _census_check))
     ok = True
     for name, fn in checks:
         try:

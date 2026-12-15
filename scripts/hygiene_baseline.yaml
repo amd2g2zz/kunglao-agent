@@ -521,7 +521,7 @@ files:
   scripts/tuition_curve.py:
     r1: 7
   scripts/update_index.py:
-    r1: 4
+    r1: 2
   scripts/user_signal.py:
     r1: 1
     r2: 1

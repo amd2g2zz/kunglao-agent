@@ -213,9 +213,11 @@ def stub_candidate_src() -> Path:
 
 # ---------------------------------------------------------------- (a) shape
 class TestLaunchShape:
-    def test_production_argv_uses_documented_claude_flags(self):
+    def test_production_argv_uses_documented_claude_flags(self, tmp_path):
+        mcp = tmp_path / "empty-mcp.json"
         argv = lr.build_claude_argv(
-            "PROMPT", plugin_dir=Path("/repo"), budget_usd=2.5)
+            "PROMPT", plugin_dir=Path("/repo"), budget_usd=2.5,
+            mcp_config=mcp)
         assert argv[0] == "claude"
         assert "-p" in argv
         assert argv[argv.index("-p") + 1] == "PROMPT", \
@@ -223,8 +225,19 @@ class TestLaunchShape:
         assert "--plugin-dir" in argv
         assert argv[argv.index("--plugin-dir") + 1] == "/repo"
         assert "--permission-mode" in argv
-        assert argv[argv.index("--permission-mode") + 1] == \
-            "bypassPermissions"
+        assert argv[argv.index("--permission-mode") + 1] == "default"
+        assert "bypassPermissions" not in argv
+        assert not any("dangerously-skip-permissions" in a for a in argv)
+        assert "--strict-mcp-config" in argv
+        assert argv[argv.index("--mcp-config") + 1] == str(mcp)
+        i = argv.index("--disallowedTools") + 1
+        disallowed = []
+        while i < len(argv) and not argv[i].startswith("--"):
+            disallowed.append(argv[i])
+            i += 1
+        assert {"WebSearch", "WebFetch"} <= set(disallowed)
+        allowed = argv[argv.index("--allowedTools") + 1:]
+        assert {"Read", "Write", "Edit", "Bash"} <= set(allowed)
         assert "--output-format" in argv
         assert argv[argv.index("--output-format") + 1] == "json"
         assert "--max-budget-usd" in argv
@@ -604,22 +617,30 @@ class TestNativeRunnability:
 
 # --------------------------------------- (j) CC-DEFAULT arm (harness var)
 class TestCcDefaultArm:
-    def test_cc_default_argv_has_no_plugin(self):
+    def test_cc_default_argv_has_no_plugin(self, tmp_path):
         """The harness-variable face: same caps, NO --plugin-dir, NO
         kunglao flags — plain default-harness claude."""
-        argv = lr.build_cc_default_argv("PROMPT", 7.5)
+        mcp = tmp_path / "empty-mcp.json"
+        argv = lr.build_cc_default_argv("PROMPT", 7.5, mcp_config=mcp)
         assert argv[:3] == ["claude", "-p", "PROMPT"]
         assert "--plugin-dir" not in argv
         assert "--permission-mode" in argv
+        assert argv[argv.index("--permission-mode") + 1] == "default"
+        assert "bypassPermissions" not in argv
+        assert "--strict-mcp-config" in argv
+        assert argv[argv.index("--mcp-config") + 1] == str(mcp)
+        assert "--disallowedTools" in argv
+        assert "--allowedTools" in argv
         assert argv[argv.index("--max-budget-usd") + 1] == "7.5"
 
     def test_launch_session_plugin_false_uses_cc_default_face(self,
                                                               tmp_path):
         recorded = {}
 
-        def _fake_builder(prompt, budget):
+        def _fake_builder(prompt, budget, **kwargs):
             recorded["prompt"] = prompt
             recorded["budget"] = budget
+            recorded["mcp_config"] = kwargs.get("mcp_config")
             return ["echo-cmd", prompt]
 
         orig = lr.build_cc_default_argv
@@ -631,6 +652,7 @@ class TestCcDefaultArm:
             lr.build_cc_default_argv = orig
         assert recorded["prompt"] == "PROMPT"
         assert recorded["budget"] == 1.0
+        assert recorded["mcp_config"] is not None
 
     def test_cc_default_workspace_is_neutral_and_complete(self, tmp_path):
         """Neutral cwd: unit material + TASK.md only — no kunglao-init

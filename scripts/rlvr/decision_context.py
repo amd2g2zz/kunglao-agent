@@ -517,6 +517,79 @@ def attach_to_plan(ws, claim, plan: dict, *, anchor) -> dict:
     return {**plan, "decision_context": slice_doc}
 
 
+def current_state_fp(ws) -> str:
+    """The LIVE workspace state signature (rlvr.state signature_hash).
+    "" when the snapshot cannot be computed: the reuse gate requires
+    proven state identity, so "" never matches an existing decision."""
+    try:
+        from rlvr import state as _state  # noqa: PLC0415 — lazy leaf
+        return _state.signature_hash(_state.snapshot(ws))
+    except Exception as exc:  # noqa: BLE001 — fail-open to no reuse
+        warn("rlvr.decision_context.state_fp",
+             f"{type(exc).__name__}: {exc}")
+        return ""
+
+
+def _reused_plan(pending: dict, receipt: dict, schema: str) -> dict:
+    """The plan view of an existing live pending decision record."""
+    ctx = pending.get("decision_context")
+    ctx = ctx if isinstance(ctx, dict) else {}
+    plan = {
+        "schema": schema,
+        "decision_id": str(pending.get("decision_id") or ""),
+        "claim": str(pending.get("claim") or ""),
+        "family": str(pending.get("family") or ""),
+        "prior_chains": list(pending.get("prior_chains") or []),
+        "signature": str(pending.get("signature") or ""),
+        "state_fp": pending.get("state_fp"),
+        "receipt": receipt,
+        "selection": ctx.get("selection"),
+        "decision_context": ctx,
+    }
+    for key in ("prompt_binding", "route_arms", "skill_arm"):
+        val = pending.get(key)
+        if isinstance(val, dict) and val:
+            plan[key] = val
+    return plan
+
+
+def pending_reuse(ws, claim: str, family: str, anchor: str,
+                  current_fp: str, selection: dict, receipt: dict,
+                  *, schema: str) -> dict | None:
+    """Reuse the live pending decision for ``claim`` when the decision
+    state is unchanged (task-open anchor, live state signature, family
+    and the full decision-context slice including the selection receipt).
+    None = no live pending or the state moved: mint a new decision."""
+    if not current_fp:
+        return None
+    try:
+        from rlvr import rollout_chain  # noqa: PLC0415 — lazy sibling
+        live = rollout_chain.pending_decision(ws, claim)
+    except Exception as exc:  # noqa: BLE001 — no reuse on a read fault
+        warn("rlvr.decision_context.pending",
+             f"{type(exc).__name__}: {exc}")
+        return None
+    if live is None:
+        return None
+    if str(live.get("claim") or "") != claim \
+            or str(live.get("family") or "") != family \
+            or str(live.get("signature") or "") != str(anchor) \
+            or str(live.get("state_fp") or "") != current_fp:
+        return None
+    try:
+        fresh = build_slice(ws, claim)
+    except Exception as exc:  # noqa: BLE001 — no reuse on a slice fault
+        warn("rlvr.decision_context.match",
+             f"{type(exc).__name__}: {exc}")
+        return None
+    if fresh.get("anchor") != str(anchor):
+        return None
+    fresh["selection"] = selection
+    if live.get("decision_context") != fresh:
+        return None
+    return _reused_plan(live, receipt, schema)
+
+
 def render_plan_line(ws, plan: dict) -> str:
     """The chain instruction body for one planned new-chain decision: the
     claim / family / decision id / pending record path, plus the slice

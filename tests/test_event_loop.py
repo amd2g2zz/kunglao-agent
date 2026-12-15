@@ -862,12 +862,11 @@ def test_decide_authors_the_chain_plan_file_the_decision_row_references(
     assert f"runs/chain-plan/{dec}.yaml" in r.stdout
 
 
-def test_decide_chain_plan_replay_pins_every_field_but_the_decision_id(
+def test_decide_chain_plan_replay_reuses_the_decision_on_unchanged_state(
         tmp_path):
-    """Same seed + same state replays the same action line: the claim,
-    family, anchor and slice fields are byte-identical across two runs;
-    the decision id (a fresh identity per decision — a newer decision
-    supersedes the older one) is the only varying token."""
+    """Same seed + same state replays the same action line including the
+    decision id: the unchanged-state decide is idempotent and reuses the
+    live pending decision (no supersede)."""
     # Arrange
     ws = _decision_ws(tmp_path)
     norm = re.compile(r"cd-[0-9a-f]{12}")
@@ -878,8 +877,14 @@ def test_decide_chain_plan_replay_pins_every_field_but_the_decision_id(
 
     # Assert
     assert r1.returncode == r2.returncode == 0, (r1.stderr, r2.stderr)
-    assert norm.sub("cd-X", r1.stdout) == norm.sub("cd-X", r2.stdout)
-    assert norm.findall(r1.stdout) != norm.findall(r2.stdout)
+    assert r1.stdout == r2.stdout
+    ids = norm.findall(r1.stdout)
+    assert ids == norm.findall(r2.stdout) and ids
+    pending = json.loads(
+        (ws / "runs" / ".chain-decisions" / "pending-C-002.json")
+        .read_text(encoding="utf-8"))
+    assert pending["decision_id"] == ids[0]
+    assert "supersedes" not in pending
 
 
 def test_decide_policy_action_line_is_byte_identical_across_same_seed_runs(

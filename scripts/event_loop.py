@@ -1536,7 +1536,8 @@ def _cold_start_receipt(ws: Path | str,
 def _chain_plan(ws, state_fp: str, claim: str, family: str,
                 receipt: dict, selection: dict,
                 seed: int | None = None,
-                agent: str | None = None) -> dict:
+                agent: str | None = None,
+                current_fp: str = "") -> dict:
     """The decision's plan record + sampled arms + signal -> prompt
     binding. A binding fault is ONE warn; the decision still stands."""
     from rlvr import decision_context  # noqa: PLC0415 — lazy (cycle-clean)
@@ -1548,7 +1549,8 @@ def _chain_plan(ws, state_fp: str, claim: str, family: str,
         "decision_id": "cd-" + uuid.uuid4().hex[:12],
         "claim": claim, "family": family,
         "prior_chains": _prior_chain_evidence(ws),
-        "signature": state_fp, "receipt": receipt,
+        "signature": state_fp, "state_fp": current_fp,
+        "receipt": receipt,
         "selection": selection}, anchor=state_fp)
     plan["decision_context"]["selection"] = selection
     if route is not None:
@@ -1608,8 +1610,13 @@ def chain_decision(ws: Path | str, state: LoopState,
     claim = str(selection.get("chosen") or "")
     if not claim:
         return None
-    return _chain_plan(ws, state_fp, claim, family, receipt, selection,
-                       seed=seed, agent=agent)
+    from rlvr import decision_context
+    current_fp = decision_context.current_state_fp(ws)
+    return decision_context.pending_reuse(
+        ws, claim, family, state_fp, current_fp, selection, receipt,
+        schema=CHAIN_DECISION_SCHEMA) or _chain_plan(
+            ws, state_fp, claim, family, receipt, selection,
+            seed=seed, agent=agent, current_fp=current_fp)
 
 
 def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
@@ -1627,7 +1634,8 @@ def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
         signature=str(plan.get("signature") or ""),
         decision_context=plan.get("decision_context"),
         prompt_binding=plan.get("prompt_binding"),
-        route_arms=plan.get("route_arms"), skill_arm=plan.get("skill_arm"))
+        route_arms=plan.get("route_arms"), skill_arm=plan.get("skill_arm"),
+        state_fp=plan.get("state_fp"))
     if not result.get("written"):
         raise RuntimeError(
             f"chain decision {plan.get('decision_id')!r} could not be "
@@ -1688,8 +1696,11 @@ def decide_chain(ws: Path | str, state: LoopState,
     plan = chain_decision(ws, state, seed=seed, agent=agent)
     if plan is None:
         return False
-    _emit_decision_rows(ws, plan)
-    _persist_chain_decision(ws, plan)
+    from rlvr import rollout_chain
+    live = rollout_chain.pending_decision(ws, str(plan.get("claim") or ""))
+    if not (live and live.get("decision_id") == plan.get("decision_id")):
+        _emit_decision_rows(ws, plan)
+        _persist_chain_decision(ws, plan)
     # a new chain decision: the plan rides the loop state into the
     # run_chain executor — dispatch is the chain's internal first step
     state.chain_plan = plan

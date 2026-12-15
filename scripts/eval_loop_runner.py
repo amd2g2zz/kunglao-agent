@@ -14,11 +14,12 @@ no mocked telemetry. The runner's ONLY jobs:
                          the target as the analysis subject (bins/ + the
                          scaffold's relative layout);
     2. REAL SESSION      headless `claude -p` with the workspace as cwd,
-                         the plugin loaded (--plugin-dir), permissions
-                         bypassed (autonomous), the USD budget cap wired
-                         (--max-budget-usd) and a wall-clock cap the
-                         runner enforces by killing the session's whole
-                         process group;
+                         the plugin loaded (--plugin-dir), the explicit
+                         restricted permission boundary (default mode +
+                         allowlist + empty MCP + no WebSearch/WebFetch),
+                         the USD budget cap wired (--max-budget-usd) and
+                         a wall-clock cap the runner enforces by killing
+                         the session's whole process group;
     3. WAIT + HARVEST    after session exit, read the ledgers the loop
                          actually WROTE and compute the loop metrics FROM
                          THOSE FILES: converged (convergence_check
@@ -128,6 +129,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -249,38 +251,78 @@ def _warn_fail_open(op: str, exc: Exception) -> None:
 
 
 # ----------------------------------------------------------------- launch
+# The explicit restricted permission boundary the bench driver uses
+# (devkit/live_bench.py::ALLOWED_TOOLS — kept in sync): the session runs
+# under --permission-mode default, an empty MCP config, no WebSearch /
+# WebFetch, and this allowlist instead of bypassPermissions.
+EVAL_ALLOWED_TOOLS = (
+    "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "LS", "Task",
+    "Agent", "Skill", "TodoWrite", "Bash",
+    "Bash(uv run *)", "Bash(python *)", "Bash(python3 *)",
+    "Bash(ls *)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)",
+    "Bash(grep *)", "Bash(rg *)", "Bash(find *)", "Bash(sed *)",
+    "Bash(awk *)", "Bash(sort *)", "Bash(uniq *)", "Bash(wc *)",
+    "Bash(cut *)", "Bash(tr *)", "Bash(mkdir *)", "Bash(cp *)",
+    "Bash(mv *)", "Bash(chmod *)", "Bash(sha256sum *)", "Bash(shasum *)",
+    "Bash(echo *)", "Bash(printf *)", "Bash(pwd *)", "Bash(test *)",
+    "Bash(true *)", "Bash(timeout *)", "Bash(git status *)",
+    "Bash(git diff *)", "Bash(git log *)", "Bash(git show *)",
+    "Bash(git add *)", "Bash(git commit *)",
+)
+
+
+def _empty_mcp_config() -> Path:
+    """A per-session empty MCP config file (the restricted boundary's
+    --strict-mcp-config target); never written inside the graded dir."""
+    fd, name = tempfile.mkstemp(prefix="kunglao-eval-mcp-",
+                                suffix=".json")
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write('{"mcpServers": {}}')
+    return Path(name)
+
+
 def default_plugin_dir() -> Path:
     """The repo root (holds .claude-plugin/plugin.json)."""
     return SCRIPT_DIR.parent
 
 
 def build_claude_argv(prompt: str, plugin_dir: Path,
-                      budget_usd: float) -> list[str]:
+                      budget_usd: float, *,
+                      mcp_config: Path) -> list[str]:
     """The PRODUCTION session face: the real `claude` CLI's documented
     flags (claude 2.1.270): -p print mode; --plugin-dir loads the
-    kunglao plugin for this session; --permission-mode bypassPermissions
-    runs the loop autonomously (no human consent round mid-eval);
-    --output-format json yields the machine-parseable result + cost
-    report; --max-budget-usd is the CLI-side spend cap (print mode)."""
+    kunglao plugin for this session; --permission-mode default with the
+    restricted --allowedTools list and no WebSearch/WebFetch; empty MCP
+    config (--strict-mcp-config); --output-format json yields the
+    machine-parseable result + cost report; --max-budget-usd is the
+    CLI-side spend cap (print mode)."""
     return [
         "claude", "-p", prompt,
         "--plugin-dir", str(plugin_dir),
-        "--permission-mode", "bypassPermissions",
+        "--permission-mode", "default",
+        "--setting-sources", "project",
+        "--strict-mcp-config", "--mcp-config", str(mcp_config),
         "--output-format", "json",
         "--max-budget-usd", str(budget_usd),
+        "--disallowedTools", "WebSearch", "WebFetch",
+        "--allowedTools", *EVAL_ALLOWED_TOOLS,
     ]
 
 
-def build_cc_default_argv(prompt: str, budget_usd: float) -> list[str]:
+def build_cc_default_argv(prompt: str, budget_usd: float, *,
+                          mcp_config: Path) -> list[str]:
     """The CC-DEFAULT arm face: the same CLI invocation with the kunglao
-    plugin flags REMOVED — default Claude Code harness, default tools,
-    no plugin hooks. The only harness variable left vs the bare arm is
-    tools + working directory access + multiple turns until the wall."""
+    plugin flags REMOVED — default Claude Code harness, no plugin hooks,
+    same restricted permission boundary as the production face."""
     return [
         "claude", "-p", prompt,
-        "--permission-mode", "bypassPermissions",
+        "--permission-mode", "default",
+        "--setting-sources", "project",
+        "--strict-mcp-config", "--mcp-config", str(mcp_config),
         "--output-format", "json",
         "--max-budget-usd", str(budget_usd),
+        "--disallowedTools", "WebSearch", "WebFetch",
+        "--allowedTools", *EVAL_ALLOWED_TOOLS,
     ]
 
 
@@ -299,8 +341,7 @@ def launch_session(workspace: Path, prompt: str, *, budget_usd: float,
     plugin — the harness-capability-variable arm."""
     workspace = Path(workspace)
     # the session driver's caps travel as child env — the runner OWNS
-    # wall/budget/solo; a hand-set env outside the runner would silently
-    # diverge from the caps the prompt advertises
+    # wall/budget/solo; a hand-set env would silently diverge from them
     child_env = dict(os.environ)
     # #952 review round 1: the sandbox-wrapped session must not be told
     # WHERE the grading oracle lives — the profile denies the path, the
@@ -315,11 +356,12 @@ def launch_session(workspace: Path, prompt: str, *, budget_usd: float,
         session_cmd = runtime_switches.get_str(ENV_SESSION_CMD) or None
     if session_cmd:
         argv = shlex.split(session_cmd) + [prompt]
-    elif plugin:
-        argv = build_claude_argv(prompt, plugin_dir or default_plugin_dir(),
-                                 budget_usd)
     else:
-        argv = build_cc_default_argv(prompt, budget_usd)
+        mcp = _empty_mcp_config()
+        argv = (build_claude_argv(
+            prompt, plugin_dir or default_plugin_dir(), budget_usd,
+            mcp_config=mcp) if plugin else build_cc_default_argv(
+                prompt, budget_usd, mcp_config=mcp))
     # #952 Face C: the opt-in seatbelt wrap (KUNGLAO_SANDBOX_PROFILE).
     # Unset = off, the argv is untouched. Set = the session binary is
     # wrapped (sandbox-exec -f <profile> <original argv...>); a missing
@@ -660,14 +702,14 @@ def _merge_session_cost(stdout_cost: dict | None, workspace: Path | str,
 # ------------------------------------------------------ harness escape gate
 # The 2026-09-24 sweep caught a spawned session ESCAPING its workspace: an
 # Edit targeting the worktree-level agents/kunglao-redteam.md (a checker
-# permission-widening). Workspace isolation is advisory — a
-# bypassPermissions session can write anywhere. The gate hashes the
-# integrity surface before spawn + after exit, restores drift from HEAD
-# and marks the session row (diagnostic; the verdict is unaffected —
-# grading already ran).
+# permission-widening). Workspace isolation is advisory — a permissive
+# session (historically bypassPermissions) can write anywhere. The gate
+# hashes the integrity surface before spawn + after exit, restores drift
+# from HEAD and marks the session row (diagnostic; the verdict is
+# unaffected — grading already ran).
 #
 # P1 /simplify audit: the original boundary hashed only agents/
-# hooks/ skills/ scripts/ — but the highest-value bypassPermissions
+# hooks/ skills/ scripts/ — but the highest-value permissive-session
 # target is the GRADING surface: flipping eval/v1/tasks/**/ground_truth.json
 # or a per-unit checker turns FAIL into PASS with the gate watching the
 # wrong asset. The tasks tree is hashed in FULL (not answer-files-only):
