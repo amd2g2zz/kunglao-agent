@@ -37,7 +37,7 @@ for _p in (ROOT / "tests", ROOT / "scripts", ROOT / "hooks"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from _closure_bench_core import OWNERS, TITLES  # noqa: E402
+from _closure_bench_core import ASSERTION_IDS, OWNERS, TITLES  # noqa: E402
 from _closure_bench_harness import ClosureBench  # noqa: E402
 
 pytestmark = [pytest.mark.bench]
@@ -49,7 +49,7 @@ def bench(tmp_path_factory):
     return ClosureBench(root).run()
 
 
-@pytest.mark.parametrize("aid", [f"A{i}" for i in range(1, 15)])
+@pytest.mark.parametrize("aid", ASSERTION_IDS)
 def test_closure_bench_assertion(bench, aid):
     result = bench.results.get(aid) or {}
     assert result.get("status") == "PASS", (
@@ -62,9 +62,9 @@ def test_closure_bench_report_schema(bench):
     assert report["schema"] == "closure-bench/1"
     assert bench.report_path.is_file(), "the machine report was not written"
     ids = [a["id"] for a in report["assertions"]]
-    assert ids == [f"A{i}" for i in range(1, 15)]
+    assert ids == list(ASSERTION_IDS)
     for row in report["assertions"]:
         assert row["status"] in ("PASS", "FAIL")
         assert row["owner"]
         assert row["reason"]
-    assert report["summary"]["total"] == 14
+    assert report["summary"]["total"] == len(ASSERTION_IDS)
