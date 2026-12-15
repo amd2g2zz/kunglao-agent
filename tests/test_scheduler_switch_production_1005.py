@@ -24,16 +24,22 @@ import pytest
 from rlvr import priors, q_cells, strategy_store
 
 
-#: default-path golden: re-captured for the two-level signal migration.
-#: The learned fixture banks ONE signed micro step (credit 0.8) instead of
-#: the retired legacy settlement row. Derivation: the micro fold's family
-#: mass is (0.8, 0.0); the family-grain cell read has no local mass, so the
-#: anchor mean is 1.8/2.8 = 0.642857 at weight 0.8; the ECPO noisy-anchor
-#: fallback (n=0.8 < 2, macro mean 0.5) gives m = 0.4*0.642857 + 0.6*0.5 =
-#: 0.557143; alpha = 1 + 0.8*m = 1.4457142857142857, beta = 1 + 0.8*(1-m) =
-#: 1.3542857142857143. The schedule observed the 0.8 credit, so the
-#: post-replay gamma is 0.906. The switch-invariance pins below compare
-#: every path against THIS same golden.
+#: default-path golden: re-captured for the two-level signal migration and
+#: again for rc6 K15 (decision seeds now hash q_cells.selection_fold, A1
+#: rows only). The learned fixture banks ONE signed micro step (credit
+#: 0.8) instead of the retired legacy settlement row. Derivation: the
+#: micro fold's family mass is (0.8, 0.0); the family-grain cell read has
+#: no local mass, so the anchor mean is 1.8/2.8 = 0.642857 at weight 0.8;
+#: the ECPO noisy-anchor fallback (n=0.8 < 2, macro mean 0.5) gives
+#: m = 0.4*0.642857 + 0.6*0.5 = 0.557143; alpha = 1 + 0.8*m =
+#: 1.4457142857142857, beta = 1 + 0.8*(1-m) = 1.3542857142857143. The
+#: schedule observed the 0.8 credit, so the post-replay gamma is 0.906.
+#: rc6 K15: the signed_step row is audit-only on the selection fold, so
+#: the decision seed hashes an EMPTY selection fold (old legacy-fold seed
+#: 83d35d6150d084ee vs new selection seed b04461d40bdc42bc); the cell
+#: means and gamma are unchanged, only the RNG stream (theta / family /
+#: weights) moves deterministically. The switch-invariance pins below
+#: compare every path against THIS same golden.
 METHOD_SAMPLE_GOLDEN = json.loads('''
 {
   "candidate_sources": {
@@ -52,18 +58,18 @@ METHOD_SAMPLE_GOLDEN = json.loads('''
       "alpha": 1.0,
       "beta": 1.0,
       "p_llm": 0.3333333333333333,
-      "theta": 0.626003,
-      "weight": 0.20866777751260437
+      "theta": 0.919488,
+      "weight": 0.3064960204937628
     },
     "static-decompile": {
       "alpha": 1.4457142857142857,
       "beta": 1.3542857142857143,
       "p_llm": 0.6666666666666666,
-      "theta": 0.107527,
-      "weight": 0.07168456748385135
+      "theta": 0.839981,
+      "weight": 0.559987556918953
     }
   },
-  "family": "static-decompile",
+  "family": "dynamic-trace",
   "gamma": 0.906,
   "prior_source": "llm_prior",
   "probability_source": "unknown",
@@ -74,7 +80,7 @@ METHOD_SAMPLE_GOLDEN = json.loads('''
 
 RECONCILE_GOLDEN = json.loads('''
 {
-  "actual_method_family": "static-decompile",
+  "actual_method_family": "dynamic-trace",
   "candidate_sources": {
     "dynamic-trace": [
       "llm_prior",
@@ -91,26 +97,26 @@ RECONCILE_GOLDEN = json.loads('''
       "alpha": 1.0,
       "beta": 1.0,
       "p_llm": 0.3333333333333333,
-      "theta": 0.626003,
-      "weight": 0.20866777751260437
+      "theta": 0.919488,
+      "weight": 0.3064960204937628
     },
     "static-decompile": {
       "alpha": 1.4457142857142857,
       "beta": 1.3542857142857143,
       "p_llm": 0.6666666666666666,
-      "theta": 0.107527,
-      "weight": 0.07168456748385135
+      "theta": 0.839981,
+      "weight": 0.559987556918953
     }
   },
-  "conditional_sampler_weight": 0.25569455281266723,
+  "conditional_sampler_weight": 0.35372398102333025,
   "deviates": false,
   "method_source": "sampled-adoption",
   "prior_source": "llm_prior",
   "probability_source": "selection_law_exact",
-  "propensity": 0.25569455281266723,
+  "propensity": 0.35372398102333025,
   "round_lead": null,
-  "sampled_conditional_weight": 0.25569455281266723,
-  "sampled_family": "static-decompile",
+  "sampled_conditional_weight": 0.35372398102333025,
+  "sampled_family": "dynamic-trace",
   "sampled_propensity": null,
   "supported": true
 }
