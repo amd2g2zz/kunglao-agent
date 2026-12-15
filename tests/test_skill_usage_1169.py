@@ -94,7 +94,7 @@ def test_admitted_use_records_one_row(tmp_path):
     assert row["claim"] == "C-1", row
     assert row["workspace"] == str(ws.resolve()), row
     assert row["session_id"] == "sess-1", row
-    assert row["verdict"] == store.OUTCOME_VERIFIED, row
+    assert row["verdict"] == store.OUTCOME_PENDING, row
 
 
 def test_each_admitted_invocation_records_its_own_row(tmp_path):

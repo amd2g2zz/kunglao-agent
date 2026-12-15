@@ -78,8 +78,10 @@ def test_sampled_recipe_and_real_tier_build_the_arm_key(tmp_path):
     assert row["recipe_source"] == "sampled"
     parts = row["arm_key"].split("|")
     assert parts[0] == FAM
-    assert parts[1] == row["recipe_id"], (
-        "the sampled recipe arm must key the cell")
+    assert parts[1] == "facts_snapshot", (
+        "the envelope context_recipe keys the cell (K20)")
+    assert row["recipe_id"] in recipe_arms.arm_ids_for(FAM)
+    assert row["recipe_id"] != parts[1]
     assert parts[2] == "static"
     assert parts[3] == "1"
     assert row["tier"] == 1
@@ -92,7 +94,7 @@ def test_declared_recipe_deviation_keys_the_executed_arm(tmp_path):
     row = _last(ws)
     assert row["recipe_source"] == "declared"
     assert row["recipe_id"] == "custom:manual"
-    assert row["arm_key"].split("|")[1] == "custom:manual"
+    assert row["arm_key"].split("|")[1] == "facts_snapshot"
 
 
 # ------------------------------------------------- A5: no silent defaults
@@ -228,7 +230,9 @@ def test_selection_and_bank_share_the_recipe_key_space(tmp_path):
     assert q_cells.observe_settlement(ws, DID_A, 1.0).get("appended")
     row = _settlement_row(ws)
     recipe_id = row["recipe_id"]
-    assert row["arm_key"].split("|")[1] == recipe_id
+    # the context_recipe dim and the tool-chain recipe_id stay distinct
+    assert row["arm_key"].split("|")[1] == "facts_snapshot"
+    assert row["arm_key"].split("|")[1] != recipe_id
     # the recipe-arm policy reads the credited arm under the same id
     fold = recipe_arms.arm_fold(ws)
     assert fold[recipe_id]["success"] >= 1.0

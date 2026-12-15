@@ -228,12 +228,48 @@ def _selection_block(selection, sampler) -> dict:
             "family_weights": weights}
 
 
+def _decision_arm_fields(route, skill_arm, verification_mode,
+                         reward) -> tuple:
+    """The K20 route / K21 skill-arm prompt fields + provenance block.
+    A sampled route carries its own verification mode (the sampler's
+    prior already encodes the macro escalation); the old deterministic
+    escalation stays only for an unsampled caller."""
+    route = route if isinstance(route, dict) and route else None
+    if route is not None:
+        context_recipe = str(route.get("context_recipe")
+                             or "facts_snapshot")
+        verif_mode = str(route.get("verification_mode") or "none")
+        verif_reason = ""
+    else:
+        context_recipe = "facts_snapshot"
+        verif_mode, verif_reason = _verification_mode(verification_mode,
+                                                      reward)
+    extra: dict = {}
+    if route is not None:
+        for key in ("context_recipe_propensity", "verification_propensity",
+                    "recipe_id", "recipe_propensity"):
+            if route.get(key) is not None:
+                extra[key] = route[key]
+    if isinstance(skill_arm, dict) and skill_arm:
+        arm = str(skill_arm.get("arm") or "")
+        if arm:
+            extra["skill_arm"] = arm
+            if skill_arm.get("propensity") is not None:
+                extra["skill_arm_propensity"] = skill_arm["propensity"]
+    arms = None
+    if route is not None or isinstance(skill_arm, dict):
+        arms = {"route": route,
+                "skill_arm": (skill_arm if isinstance(skill_arm, dict)
+                              else None)}
+    return context_recipe, verif_mode, verif_reason, extra, arms
+
+
 def binding(ws, claim, family, *, selection=None, sampler=None, tier=1,
-            tools=None, verification_mode="static", budget=None) -> dict:
-    """The whole signal -> prompt binding for one dispatch: the macro
-    reward face, the micro family masses, the selection parameters, the
-    concrete prompt fields the executor reads, and the causal
-    provenance block. Deterministic and pure."""
+            tools=None, verification_mode="static", budget=None,
+            route=None, skill_arm=None) -> dict:
+    """The whole signal -> prompt binding for one dispatch: macro
+    reward, micro masses, selection parameters, prompt fields and the
+    causal provenance block. Deterministic and pure."""
     ws = Path(ws)
     claim = str(claim or "")
     family = str(family or "")
@@ -242,12 +278,13 @@ def binding(ws, claim, family, *, selection=None, sampler=None, tier=1,
     dead = _dead_families(masses)
     playbook_text, playbook_source = _playbook(family)
     reward = macro.get("reward")
-    verif_mode, verif_reason = _verification_mode(verification_mode, reward)
+    context_recipe, verif_mode, verif_reason, extra, arms = (
+        _decision_arm_fields(route, skill_arm, verification_mode, reward))
     fields = {
         "family": family,
         "playbook": playbook_text,
         "playbook_source": playbook_source,
-        "context_recipe": "facts_snapshot",
+        "context_recipe": context_recipe,
         "read_targets": _read_targets(ws, claim, dead),
         "tools": [str(t) for t in (tools or [])],
         "verification_mode": verif_mode,
@@ -258,6 +295,7 @@ def binding(ws, claim, family, *, selection=None, sampler=None, tier=1,
     }
     if verif_reason:
         fields["verification_reason"] = verif_reason
+    fields.update(extra)
     provenance = {
         "schema": PROVENANCE_SCHEMA,
         "signal_inputs": {
@@ -266,6 +304,7 @@ def binding(ws, claim, family, *, selection=None, sampler=None, tier=1,
         },
         "selection": _selection_block(selection, sampler),
         "prompt_fields_emitted": sorted(fields),
+        **({"decision_arms": arms} if arms is not None else {}),
     }
     return {"schema": SCHEMA,
             "claim": claim,

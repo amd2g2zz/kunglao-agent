@@ -74,7 +74,8 @@ def _settle_negative(ws: Path, claim: str) -> None:
 
 def _record(ws: Path, claim: str, outcome_ws: Path | None = None) -> None:
     res = store.record_outcome(ws, SKILL, claim=claim,
-                               outcome_ws=outcome_ws)
+                               outcome_ws=outcome_ws,
+                               verdict=store.OUTCOME_VERIFIED)
     assert res["recorded"], res
 
 
@@ -275,7 +276,8 @@ def test_promotion_has_no_rank_top_k_or_capacity(tmp_path):
         assert store.create_candidate(
             ws, name, _skill_md().replace(SKILL, name))["created"]
         for claim in ("C-1", "C-2"):
-            rec = store.record_outcome(ws, name, claim=claim)
+            rec = store.record_outcome(
+                ws, name, claim=claim, verdict=store.OUTCOME_VERIFIED)
             assert rec["recorded"], rec
     promotions = store.promote_staged(ws)
     assert all(p["promoted"] for p in promotions), promotions

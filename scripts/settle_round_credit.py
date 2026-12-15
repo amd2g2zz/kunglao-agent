@@ -1060,12 +1060,10 @@ def run(ws: Path, *, dry_run: bool = False) -> dict:
             # is ONE canonical warn — never silent, never a blocked
             # settle pass.
             _rc_relay.mark_settled_for_claim(ws, cid)
-            # #1138 5.2: retirement rides the same wire — a failed or
-            # refuted settled outcome demotes every active skill whose
-            # use evidence names this claim (fail-open inside the store
-            # face: one canonical warn, never a settle-pass death)
-            _skill_store.demote_failed_uses(ws, cid,
-                                            str(d.get("status") or ""))
+            # K21: attribute pending skill uses from the settled outcome,
+            # then the failed-use retirement sweep (fail-open inside)
+            _skill_store.settle_claim_skills(
+                ws, cid, str(d.get("status") or ""))
         # promotion executor: evidence-gated, after the demotions
         out["skill_promotions"] = _skill_store.promote_staged(ws)
     from rlvr import scalar as _sc

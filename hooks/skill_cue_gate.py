@@ -69,31 +69,6 @@ _NO_IDENTITY = (
     "skill_cue_gate: DENY — the PreToolUse Skill payload carries no "
     "tool_input.skill; the invocation cannot be adjudicated (fail-closed).")
 
-#: the deployed product skill package root — the basename of the
-#: manifest's SKILL_PACKAGE_DEST (scripts/deploy_manifest.py); the ONE
-#: name whose invocation is exempt from the cue gate. The pin test
-#: (test_gate_package_root_constant_pins_the_deploy_manifest) refuses
-#: drift between this constant and the manifest.
-_PRODUCT_PACKAGE_ROOT_NAME = "kunglao-agent"
-
-#: the structural proof that a resolved dir IS the deployed package:
-#: the package subtree (deploy_manifest._skill_entries mirrors the
-#: repo's skills/** into <package-root>/skills/**) carrying the router
-#: registry. The exemption is structure-keyed, never name-only (owner
-#: ruling 2026-12-09, option 2): a same-named dir without the package
-#: subtree stays under the fail-closed rule.
-_PACKAGE_TREE_REL = "skills"
-_PACKAGE_REGISTRY_REL = "skills/subcommands.yaml"
-
-
-def _is_product_package(skill_md: Path) -> bool:
-    """The resolved dir is the deployed product package: the router
-    SKILL.md beside the package subtree carrying the router registry."""
-    root = skill_md.parent
-    return ((root / _PACKAGE_TREE_REL).is_dir()
-            and (root / _PACKAGE_REGISTRY_REL).is_file())
-
-
 def _resolve(store, ws: Path, skill: str) -> Path | None:
     """The skill's SKILL.md when the name is a plain token resolving under
     <ws>/.claude/skills/; None = out of scope (nothing to gate)."""
@@ -212,12 +187,12 @@ def adjudicate(payload, *, store=None) -> tuple[int, str, str | None]:
         # out of scope: built-in, plugin `plugin:skill`, staged candidate
         return RC_ALLOW, "", None
 
-    if (skill == _PRODUCT_PACKAGE_ROOT_NAME
-            and _is_product_package(skill_md)):
+    from rlvr import skill_exemption as _skill_exemption  # noqa: PLC0415
+    if _skill_exemption.is_exempt_skill(ws, skill):
         # the deployed product package root (the manifest's
         # SKILL_PACKAGE_DEST) is product placed by deployment, not a
-        # learned skill: the mis-recall gate does not apply; the
-        # structure check above earns the exemption, never the name.
+        # learned skill: the exemption predicate is structure-keyed
+        # (never name-only) and shared with the skill-arm sampler.
         return RC_ALLOW, "", None
 
     cue = store.evaluate_cue(ws, skill)

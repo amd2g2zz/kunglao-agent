@@ -59,7 +59,8 @@ def _active_skill(store_ws: Path, tmp_path: Path | None = None) -> None:
     for claim in ("C-1", "C-2"):
         _settle_row(store_ws, claim)
         assert store.record_outcome(
-            store_ws, FAMILY, claim=claim)["recorded"]
+            store_ws, FAMILY, claim=claim,
+            verdict=store.OUTCOME_VERIFIED)["recorded"]
     assert store.promote(store_ws, FAMILY)["promoted"]
     assert store.list_active(store_ws) == [FAMILY]
 
@@ -90,7 +91,9 @@ def _settle_claim(ws: Path, claim_id: str, status: str) -> dict:
 def test_a_refuted_settlement_demotes_the_used_skill(tmp_path):
     ws = _ws(tmp_path, "store")
     _active_skill(ws, tmp_path)
-    assert store.record_outcome(ws, FAMILY, claim="C-9")["recorded"]
+    assert store.record_outcome(
+        ws, FAMILY, claim="C-9",
+        verdict=store.OUTCOME_VERIFIED)["recorded"]
 
     _settle_claim(ws, "C-9", "REFUTED")
 
@@ -111,7 +114,9 @@ def test_a_refuted_settlement_demotes_the_used_skill(tmp_path):
 def test_a_negative_settlement_demotes_the_used_skill(tmp_path):
     ws = _ws(tmp_path, "store")
     _active_skill(ws, tmp_path)
-    assert store.record_outcome(ws, FAMILY, claim="C-8")["recorded"]
+    assert store.record_outcome(
+        ws, FAMILY, claim="C-8",
+        verdict=store.OUTCOME_VERIFIED)["recorded"]
 
     _settle_claim(ws, "C-8", "NEGATIVE")
 
@@ -123,7 +128,9 @@ def test_a_negative_settlement_demotes_the_used_skill(tmp_path):
 def test_a_passed_settlement_does_not_demote(tmp_path):
     ws = _ws(tmp_path, "store")
     _active_skill(ws, tmp_path)
-    assert store.record_outcome(ws, FAMILY, claim="C-7")["recorded"]
+    assert store.record_outcome(
+        ws, FAMILY, claim="C-7",
+        verdict=store.OUTCOME_VERIFIED)["recorded"]
 
     _settle_claim(ws, "C-7", "PROVEN")
 
@@ -136,7 +143,9 @@ def test_a_censored_settlement_does_not_demote(tmp_path):
     (retirement is evidence-triggered, never rank)."""
     ws = _ws(tmp_path, "store")
     _active_skill(ws, tmp_path)
-    assert store.record_outcome(ws, FAMILY, claim="C-6")["recorded"]
+    assert store.record_outcome(
+        ws, FAMILY, claim="C-6",
+        verdict=store.OUTCOME_VERIFIED)["recorded"]
 
     _settle_claim(ws, "C-6", "DEFERRED")
 
@@ -150,7 +159,9 @@ def test_a_failed_claim_without_a_used_skill_settles_clean(tmp_path):
     failed settlement)."""
     ws = _ws(tmp_path, "store")
     _active_skill(ws, tmp_path)
-    assert store.record_outcome(ws, FAMILY, claim="C-5")["recorded"]
+    assert store.record_outcome(
+        ws, FAMILY, claim="C-5",
+        verdict=store.OUTCOME_VERIFIED)["recorded"]
 
     out = _settle_claim(ws, "C-9", "REFUTED")
 
@@ -166,7 +177,9 @@ def test_a_store_fault_never_kills_the_settle_pass(tmp_path, monkeypatch):
     and the next pass retries."""
     ws = _ws(tmp_path, "store")
     _active_skill(ws, tmp_path)
-    assert store.record_outcome(ws, FAMILY, claim="C-9")["recorded"]
+    assert store.record_outcome(
+        ws, FAMILY, claim="C-9",
+        verdict=store.OUTCOME_VERIFIED)["recorded"]
 
     def _boom(*_a, **_kw):
         raise RuntimeError("probe fault")

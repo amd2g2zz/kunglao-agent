@@ -112,9 +112,9 @@ DISPATCH_ACTION_ENVELOPE = {
 _STEP_DESCRIPTIONS = {
     "dispatch": "launch the kunglao-worker on claim {claim} with family "
                 "{family} per the v2 action-tuple dispatch envelope "
-                "(action_type=dispatch, context_recipe=facts_snapshot, "
-                "verification_mode=none, control=continue — the chain's "
-                "first step)",
+                "(action_type=dispatch, context_recipe={context_recipe}, "
+                "verification_mode={verification_mode}, control=continue — "
+                "the chain's first step{skill_arm})",
     "continue": "resume worker segments from the relay handoff for claim "
                 "{claim} until its work is complete",
     "verify": "independent verification of the facts claim {claim} "
@@ -170,7 +170,32 @@ def _chain_plan_values(slice_doc: dict, family: str) -> dict:
     }
 
 
-def _plan_actions(claim: str, family: str, values: dict) -> list[dict]:
+def _route_envelope(claim: str, route=None, skill_arm=None) -> dict:
+    """The dispatch step's v2 envelope: the schema defaults overlaid
+    with the sampled route tuple (K20) + its propensities and the
+    planned skill arm (K21). ``DISPATCH_ACTION_ENVELOPE`` stays the
+    cold-start default when no route was sampled."""
+    route = route if isinstance(route, dict) else {}
+    env = dict(DISPATCH_ACTION_ENVELOPE, claim=claim, tier=1)
+    if route.get("context_recipe"):
+        env["context_recipe"] = str(route["context_recipe"])
+    if route.get("verification_mode"):
+        env["verification_mode"] = str(route["verification_mode"])
+    if route.get("agent"):
+        env["agent"] = str(route["agent"])
+    for key in ("context_recipe_propensity", "verification_propensity",
+                "recipe_id", "recipe_propensity"):
+        if route.get(key) is not None:
+            env[key] = route[key]
+    if isinstance(skill_arm, dict):
+        arm = str(skill_arm.get("arm") or "")
+        if arm and arm != "none":
+            env["skill_arm"] = arm
+    return env
+
+
+def _plan_actions(claim: str, family: str, values: dict, *,
+                  route=None, skill_arm=None) -> list[dict]:
     """The chain's complete action rows (seq / action / description /
     expected_value / depends_on — one linear dependency edge)."""
     p_chain = float(values["chain_probability"])
@@ -181,13 +206,20 @@ def _plan_actions(claim: str, family: str, values: dict) -> list[dict]:
                       * values["deps_factor"]),
         "settle": p_chain,
     }
+    env = _route_envelope(claim, route, skill_arm)
+    arm = str((skill_arm or {}).get("arm") or "") \
+        if isinstance(skill_arm, dict) else ""
+    skill_note = f", skill_arm={arm}" if arm and arm != "none" else ""
     actions = []
     for seq, action in enumerate(CHAIN_PLAN_STEPS, start=1):
         row = {
             "seq": seq,
             "action": action,
             "description": _STEP_DESCRIPTIONS[action].format(
-                claim=claim, family=family),
+                claim=claim, family=family,
+                context_recipe=env["context_recipe"],
+                verification_mode=env["verification_mode"],
+                skill_arm=skill_note),
             "expected_value": round(float(step_values[action]), 4),
             "depends_on": [] if seq == 1 else [seq - 1],
         }
@@ -195,8 +227,7 @@ def _plan_actions(claim: str, family: str, values: dict) -> list[dict]:
             # The machine-readable emitter face — the execution face
             # copies this tuple into the dispatch prompt; all four v2
             # action fields are declared here, never defaulted later.
-            row["envelope"] = dict(DISPATCH_ACTION_ENVELOPE,
-                                   claim=claim, tier=1)
+            row["envelope"] = dict(env)
         actions.append(row)
     return actions
 
@@ -207,7 +238,9 @@ def chain_plan_doc(plan: dict, pending_rel: str, values: dict) -> dict:
     depends_on), the chain total, and the anchor + slice references."""
     claim = str(plan.get("claim") or "")
     family = str(plan.get("family") or "")
-    return {
+    route = plan.get("route_arms")
+    skill_arm = plan.get("skill_arm")
+    doc = {
         "schema": CHAIN_PLAN_SCHEMA,
         "decision_id": str(plan.get("decision_id") or ""),
         "claim": claim,
@@ -217,7 +250,8 @@ def chain_plan_doc(plan: dict, pending_rel: str, values: dict) -> dict:
         "pending_record": pending_rel,
         "decision_context_schema":
             (plan.get("decision_context") or {}).get("schema"),
-        "actions": _plan_actions(claim, family, values),
+        "actions": _plan_actions(claim, family, values, route=route,
+                                 skill_arm=skill_arm),
         "total_expected_value": round(
             float(values["chain_probability"])
             * values["evidence_factor"] * values["budget_factor"], 4),
@@ -232,6 +266,11 @@ def chain_plan_doc(plan: dict, pending_rel: str, values: dict) -> dict:
             **values,
         },
     }
+    if isinstance(route, dict) and route:
+        doc["route_arms"] = route
+    if isinstance(skill_arm, dict) and skill_arm:
+        doc["skill_arm"] = skill_arm
+    return doc
 
 
 def _pending_record_path(ws, decision_id: str) -> Path | None:
@@ -451,7 +490,8 @@ def _observe_pending_policy(ws: Path, state, policy,
     return [k for k in seen_list if k in pending_set]
 
 
-def decide_once(ws: Path | str, *, seed: int | None = None) -> int:
+def decide_once(ws: Path | str, *, seed: int | None = None,
+                agent: str | None = None) -> int:
     """One MDP step over the current state — the ``decide`` subcommand's
     body. Mirrors ``_decision_step``'s order: the terminal judgment
     first (the loop's only stop condition), then ``decide_chain`` (the
@@ -488,7 +528,8 @@ def decide_once(ws: Path | str, *, seed: int | None = None) -> int:
         return DECIDE_RC_TERMINAL
     executors = event_loop._resolve_action_executors(event_loop.ACTIONS)
     executors["run_chain"] = _decide_run_chain_executor
-    if event_loop.decide_chain(ws, state, executors, seed=seed):
+    if event_loop.decide_chain(ws, state, executors, seed=seed,
+                               agent=agent):
         _save_policy(ws, policy, seen)
         return DECIDE_RC_CHAIN_PLAN
     action = policy.sample(state.snapshot())

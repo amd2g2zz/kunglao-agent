@@ -82,6 +82,7 @@ from . import rollout_timer
 from . import rollout_timer_host
 from . import rollout_chain
 from . import rollout_relay
+from . import route_arms
 from . import route_ledger
 from . import rubric
 from . import scalar
@@ -91,6 +92,8 @@ from . import settlement_wire
 from . import signal_arrival
 from . import signal_binding
 from . import signal_guard
+from . import skill_arms
+from . import skill_exemption
 from . import skill_store
 from . import skill_usage
 from . import source_reliability
@@ -188,8 +191,11 @@ __all__ = [
     "rollout_timer_host",
     "signal_binding",
     "signal_guard",
+    "route_arms",
     "skill_store",
     "skill_usage",
+    "skill_arms",
+    "skill_exemption",
     "route_ledger",
     "scalar",
     "settlement_scorer",

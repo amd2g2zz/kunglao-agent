@@ -137,7 +137,7 @@ def record_use(ws, name, *, session_id: str = "") -> dict:
     try:
         return store.record_outcome(
             ws, name, claim=ctx["claim"], outcome_ws=ws,
-            verdict=store.OUTCOME_VERIFIED,
+            verdict=store.OUTCOME_PENDING,
             dispatch_id=ctx.get("dispatch_id"), session_id=session_id)
     except Exception as exc:  # noqa: BLE001 — the gate verdict stands
         warn("rlvr.skill_usage.record_use", f"{type(exc).__name__}: {exc}")

@@ -70,11 +70,12 @@ SCHEMA_OUTCOME = "skill-outcome/1"
 SCHEMA_TOMBSTONE = "skill-tombstone/1"
 SCHEMA_DEMOTION = "skill-demotion/1"
 
+OUTCOME_PENDING = "pending"
 OUTCOME_VERIFIED = "verified"
 OUTCOME_FAILED = "failed"
 OUTCOME_REFUTED = "refuted"
 OUTCOME_VERDICTS = frozenset(
-    {OUTCOME_VERIFIED, OUTCOME_FAILED, OUTCOME_REFUTED})
+    {OUTCOME_PENDING, OUTCOME_VERIFIED, OUTCOME_FAILED, OUTCOME_REFUTED})
 #: demotion evidence must be a failed or refuted use
 RETIREMENT_VERDICTS = frozenset({OUTCOME_FAILED, OUTCOME_REFUTED})
 
@@ -88,6 +89,11 @@ _RETIREMENT_STATUS_MAP = {
     "REFUTED": OUTCOME_REFUTED,
     "DEAD": OUTCOME_FAILED,
 }
+
+#: the successful terminal status words whose settled positive-credit
+#: outcome attributes a pending use as verified (settlement-time
+#: attribution — a use row is never stamped verified at use time).
+_SUCCESS_CLAIM_STATUSES = frozenset({"PROVEN", "VERIFIED"})
 
 #: the admission floor: independent settled chains (distinct claims) in
 #: the promoting workspace
@@ -351,13 +357,15 @@ def validate_skill_md(name, skill_md) -> dict:
 
 # ------------------------------------------------------------- the outcomes
 def record_outcome(ws, name, *, claim, outcome_ws=None,
-                   verdict: str = OUTCOME_VERIFIED,
+                   verdict: str = OUTCOME_PENDING,
                    dispatch_id: str | None = None,
-                   session_id: str | None = None) -> dict:
-    """Append one outcome reference to the skill's evidence log. The row
-    names the workspace where the use happened and the settled-ledger
-    claim it points at; nothing is admitted here. Dispatch and session
-    linkage ride the row only when known."""
+                   session_id: str | None = None,
+                   attributed: bool = False,
+                   credit_units=None) -> dict:
+    """Append one outcome reference to the skill's evidence log (the
+    workspace, the settled-ledger claim; nothing is admitted here). A
+    use row defaults to ``pending`` — the outcome is earned at settlement
+    time or stated explicitly; ``attributed`` marks an attribution row."""
     ws_path = _require_ws(ws)
     skill = _valid_name(name)
     claim_text = str(claim or "").strip()
@@ -379,6 +387,11 @@ def record_outcome(ws, name, *, claim, outcome_ws=None,
         row["dispatch_id"] = str(dispatch_id).strip()
     if str(session_id or "").strip():
         row["session_id"] = str(session_id).strip()
+    if attributed:
+        row["attributed"] = True
+    if isinstance(credit_units, (int, float)) \
+            and not isinstance(credit_units, bool):
+        row["credit_units"] = float(credit_units)
     try:
         _append_jsonl(home[1] / OUTCOMES_FILE, row)
     except OSError as exc:
@@ -645,6 +658,103 @@ def tombstones(ws) -> list[dict]:
 
 
 # ------------------------------------------- the settle-wire retirement face
+def _attribution_verdict(ws_path: Path, claim: str,
+                         status) -> tuple:
+    """(verdict, credit_units) earned by a SETTLED claim, else (None, None)."""
+    word = str(status or "").strip().upper()
+    verdict = _RETIREMENT_STATUS_MAP.get(word)
+    if verdict is None and word not in _SUCCESS_CLAIM_STATUSES:
+        return None, None
+    settled = _settled(str(ws_path.resolve()), claim)
+    if settled is None:
+        return None, None
+    if verdict is not None:
+        return verdict, None
+    credit = settled.get("credit_units")
+    if isinstance(credit, (int, float)) and not isinstance(credit, bool) \
+            and float(credit) > 0.0:
+        return OUTCOME_VERIFIED, float(credit)
+    return None, None
+
+
+def _attribute_skill_use(ws_path, skill, claim_text, here, verdict,
+                         credit_units):
+    """One skill's pending-use attribution row (None = nothing to do)."""
+    try:
+        rows = list_outcomes(ws_path, skill)
+        same = [r for r in rows if r.get("schema") == SCHEMA_OUTCOME
+                and str(r.get("claim") or "").strip() == claim_text
+                and str(r.get("workspace") or "").strip() == here]
+        if any(r.get("attributed") is True for r in same):
+            return None
+        pending = [r for r in same
+                   if str(r.get("verdict") or "") == OUTCOME_PENDING]
+        if not pending:
+            return None
+        did = next((str(r.get("dispatch_id")).strip() for r in pending
+                    if str(r.get("dispatch_id") or "").strip()), None)
+        return record_outcome(
+            ws_path, skill, claim=claim_text, outcome_ws=ws_path,
+            verdict=verdict, dispatch_id=did, attributed=True,
+            credit_units=credit_units)
+    except Exception as exc:  # noqa: BLE001 — one bad skill never
+        warn("rlvr.skill_store.attribute_claim_outcomes",  # stops sweep
+             f"{skill}: {type(exc).__name__}: {exc}")
+        return None
+
+
+def attribute_claim_outcomes(ws, claim, status) -> list[dict]:
+    """Attribute pending skill uses naming ``claim`` from its settled
+    outcome (K21). Append-only, idempotent, fail-open."""
+    ws_path = Path(ws)
+    claim_text = str(claim or "").strip()
+    verdict, credit_units = (_attribution_verdict(ws_path, claim_text,
+                                                  status)
+                             if claim_text else (None, None))
+    if verdict is None:
+        return []
+    here = str(ws_path.resolve())
+    out: list[dict] = []
+    try:
+        names = sorted(set(list_active(ws_path))
+                       | set(list_candidates(ws_path)))
+    except Exception as exc:  # noqa: BLE001 — never the settle pass
+        warn("rlvr.skill_store.attribute_claim_outcomes",
+             f"{type(exc).__name__}: {exc}")
+        return out
+    for skill in names:
+        res = _attribute_skill_use(ws_path, skill, claim_text, here,
+                                   verdict, credit_units)
+        if res is not None:
+            out.append(res)
+    return out
+
+
+def settle_claim_skills(ws, claim, status) -> dict:
+    """The settle pass's skill disposition for one claim: attribute the
+    pending uses from the settled outcome, then the retirement sweep."""
+    attributed = attribute_claim_outcomes(ws, claim, status)
+    demoted = demote_failed_uses(ws, claim, status)
+    return {"attributed": len(attributed), "demoted": len(demoted)}
+
+
+def outcome_counts(ws, name) -> tuple[float, float]:
+    """(success, failure) of THIS workspace's attributed settled outcomes."""
+    here = str(Path(ws).resolve())
+    success = failure = 0.0
+    for row in list_outcomes(ws, name):
+        if row.get("schema") != SCHEMA_OUTCOME \
+                or str(row.get("workspace") or "").strip() != here \
+                or row.get("attributed") is not True:
+            continue
+        verdict = str(row.get("verdict") or "")
+        if verdict == OUTCOME_VERIFIED:
+            success += 1.0
+        elif verdict in RETIREMENT_VERDICTS:
+            failure += 1.0
+    return success, failure
+
+
 def demote_failed_uses(ws, claim, status) -> list[dict]:
     """On one claim's FAILED-word settlement, demote every active skill
     whose use evidence names that claim in this workspace (#1138 D5:

@@ -98,6 +98,7 @@ from rlvr import state as ssig  # the package face (issue 420 Phase 2)
 from rlvr import learning_seal as _seal  # #799: the seal
 from rlvr import consolidated_ledger as _cl  # #721: the consolidated files
 from rlvr import settlement_feed as _feed  # the settlement spend + loop-event face
+from rlvr import route_arms as _route_arms  # K20 route-component arms (lazy-safe)
 
 SCHEMA_TAG = "q-cells/1"
 OBS_SCHEMA = "q-cell-obs/1"
@@ -1412,7 +1413,7 @@ def append_observation(ws, signature_hash: str, method_family: str,
                        reason: str | None = None,
                        reward: float | None = None,
                        confidence_band: str | None = None,
-                       tier=None, tools=None,
+                       tier=None, tools=None, route_props=None,
                        sampler_view: dict | None = None,
                        override_reason: str | None = None,
                        cost_t=None, cost_source=None, arm_defaulted=None,
@@ -1447,7 +1448,6 @@ def append_observation(ws, signature_hash: str, method_family: str,
     validation, and may carry ``failure_delta`` (the signed Δfailure the
     fold applies verbatim). failure_delta outside a calibration row is
     dropped with ONE warn — the column has exactly one legal home.
-
     Attribution: when ``sampler_view`` reports a draw for a family other
     than ``method_family``, the row carries ``family_override`` plus the
     override source (and the recorded-reason slot) and the bare
@@ -1497,6 +1497,7 @@ def append_observation(ws, signature_hash: str, method_family: str,
         row["recipe_id"] = rid_out
         row["recipe_propensity"] = rprop_out
         row["recipe_source"] = rsrc_out
+    _feed.apply_route_props(row, route_props)
     # #712: the signed Δfailure rides only a calibration row (the guard
     # above already refused every other home).
     if failure_delta_out is not None:
@@ -2646,29 +2647,6 @@ def declared_family(envelope_meta, prompt_text: str) -> str | None:
     return None
 
 
-#: the #695 recipe-view gap — the honest none (explicit nulls; the
-#: dispatch row stays byte-identical to pre-#695 on any miss).
-_RECIPE_GAP = {"recipe_id": None, "propensity": None, "source": "none",
-               "sampled_recipe": None, "deviates": False,
-               "registered": None, "reason": None}
-
-
-def _recipe_view(ws, family: str, meta: dict, prompt: str | None,
-                 agent: str | None, claim: str | None) -> dict:
-    """#695: the recipe-arms view at the ALLOW tail (lazy import — the
-    decision faces stay import-clean). Fail-open to the none gap with
-    one rate-limited warn: a recipe failure never breaks the dispatch
-    observation itself."""
-    try:
-        from rlvr import recipe_arms as _ra695  # noqa: PLC0415 — lazy
-        return _ra695.record_dispatch_recipe(
-            ws, family=family, envelope_meta=meta, prompt=prompt,
-            agent=agent, claim=claim)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
-        warn("q_cells.recipe_view", f"{type(exc).__name__}: {exc}")
-        return dict(_RECIPE_GAP)
-
-
 def task_open_signature(ws: str | Path) -> str:
     """The task-open learning-key signature — the SINGLE cell-address
     source every learning face shares (the write side keys its dispatch
@@ -2745,9 +2723,9 @@ def record_dispatch_observation(ws, prompt: str, *,
         # an envelope-declared agent_type appends the 5th dim so the
         # dispatch opens the AGENT's own cell.
         meta = envelope_meta if isinstance(envelope_meta, dict) else {}
-        view = _recipe_view(ws, family, meta, prompt, agent, claim)
-        recipe, verif, real_tier, defaulted = _feed.effective_arm_dims(
-            meta, view, tier)
+        view, route = _route_arms.dispatch_views(
+            ws, family, meta, prompt=prompt, agent=agent, claim=claim)
+        ctx_recipe, verif, real_tier, defaulted = _feed.effective_arm_dims(meta, tier)
         if defaulted:
             warn("q_cells.arm_defaulted",
                  f"dispatch arm record defaulted fields {defaulted} — "
@@ -2760,7 +2738,7 @@ def record_dispatch_observation(ws, prompt: str, *,
                                  claim=claim, agent=agent,
                                  fingerprint=fingerprint,
                                  dispatch_id=dispatch_id,
-                                 arm_key_col=arm_key(family, recipe,
+                                 arm_key_col=arm_key(family, ctx_recipe,
                                                      verif, real_tier,
                                                      meta.get("agent_type")),
                                  arm_defaulted=bool(defaulted),
@@ -2770,7 +2748,7 @@ def record_dispatch_observation(ws, prompt: str, *,
                                  recipe_propensity=view.get("propensity"),
                                  recipe_source=view.get("source"),
                                  tier=tier, tools=tools,
-                                 sampler_view=sampler_view,
+                                 sampler_view=sampler_view, route_props=route,
                                  override_reason=_dispatch_reason(prompt))
         return {"appended": out["appended"], "reason": None,
                 "family": family, "signature_hash": sig,
