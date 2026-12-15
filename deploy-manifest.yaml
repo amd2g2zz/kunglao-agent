@@ -23,7 +23,7 @@ files:
   - src: hooks/cost_input_capture.py
     dest: .claude/hooks/cost_input_capture.py
     kind: hook
-    sha256: dcd1f8904eefc061125c15732c5913fbb63306453b6c9705a067951d788ef614
+    sha256: 21c679b697974eb3e84fec2d45cc80c0499ba1a425f59d36ee1bda39cf62d704
   - src: hooks/dispatch_gate.py
     dest: .claude/hooks/dispatch_gate.py
     kind: hook
@@ -327,7 +327,7 @@ files:
   - src: scripts/context_budget.py
     dest: .claude/scripts/context_budget.py
     kind: scaffold
-    sha256: 225b9d44299c694cacd8878042378ff3597e5f48724079581837b8dbbce97aef
+    sha256: 7fee6b8b466caa795ce5859d3788a316b30dd699353007dc45a96c50749e94fe
   - src: scripts/contracts.py
     dest: .claude/scripts/contracts.py
     kind: scaffold
@@ -1663,7 +1663,7 @@ files:
   - src: scripts/rlvr/settlement_feed.py
     dest: .claude/scripts/rlvr/settlement_feed.py
     kind: scaffold
-    sha256: 0a5c607946b6d26a945f8ad843ddaec1a3b314a7a856edd2f1e4d63967b8cb2d
+    sha256: cb30a8c94dbaf2f8b3f9a98d2d2392858c47006e2787c63b607af149b02519f5
   - src: scripts/rlvr/settlement_scorer.py
     dest: .claude/scripts/rlvr/settlement_scorer.py
     kind: scaffold

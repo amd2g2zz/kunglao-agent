@@ -12,6 +12,13 @@ Two faces sit beside the q-cell settlement bank:
     ``(None, None)`` — the cost column is never fabricated. The cost
     convention is the settlement bookkeeping's own ratio
     (tokens/1e4 + seconds/3600), matching ``reward_signal.cost_term``.
+    Orchestrator (machine) spend is NOT included: the only machine face
+    (``runs/.cockpit-ratio.json``) is a session-cumulative
+    machine/analysis ratio sample overwritten per tool call, with no
+    per-dispatch token count or window — folding it into a dispatch's
+    ``cost_t`` would either double-count across settlements or fabricate
+    a share (residual gap documented in the rc6 F4b handoff; an exact
+    attribution needs a recorded machine-spend baseline/row per round).
   - ``emit_settle_event`` feeds one banked terminal settlement credit to
     the event loop as a ``settle.appended`` receipt carrying the credit
     and the arm, so the loop's policy observation face receives it. The
@@ -130,7 +137,9 @@ def settle_cost(ws, dispatch_row) -> tuple[float | None, str | None]:
     ``usage`` mapping (tokens/seconds); the worker's terminal status file
     (with the step ledger filling a missing duration); the step ledger's
     wall time alone. ``(None, None)`` when nothing measured spend —
-    absence stays visible, never a fabricated number."""
+    absence stays visible, never a fabricated number. Orchestrator
+    (machine) spend is excluded by design: the cockpit ratio face is
+    session-cumulative, not per-dispatch (see the module docstring)."""
     row = dispatch_row if isinstance(dispatch_row, dict) else {}
     for key in ("cost_t", "cost"):
         value = row.get(key)

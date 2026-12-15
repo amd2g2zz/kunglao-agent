@@ -242,6 +242,34 @@ class TestCockpitRatio:
                 f.read_text(encoding="utf-8").splitlines() if ln.strip()]
         assert any(r.get("action") == "cockpit_ratio_alarm" for r in rows)
 
+    def test_process_event_with_cost_match_still_refreshes_ratio_face(
+            self, tmp_path):
+        """rc6 F4b (K23/D1): a COST-matched PostToolUse is the high-spend
+        moment the cost breaker reads the ratio face for — the refresh
+        used to live only in the no-match branch, so the live sample went
+        stale exactly while spending happened. Both faces must land."""
+        import cost_input_capture as cic
+        ws = _make_ws(tmp_path)
+        tx = tmp_path / "t.jsonl"
+        tx.write_text("\n".join([
+            _tx_row(9000, 100, sidechain=False),
+            _tx_row(10, 1000, sidechain=True),
+        ]) + "\n", encoding="utf-8")
+        rc = cic.process_event({
+            "cwd": str(ws), "tool_name": "Agent",
+            "tool_response": "COST WARNING: session total ~$12.34",
+            "transcript_path": str(tx)})
+        assert rc == 0
+        face = json.loads(
+            (ws / "runs" / ".cockpit-ratio.json").read_text(encoding="utf-8"))
+        assert face["ratio"] == pytest.approx(9000 / 1010)
+        assert face["alarm"] is True
+        rows = [json.loads(ln) for ln in (
+            ws / "runs" / "settlement.jsonl").read_text(
+                encoding="utf-8").splitlines() if ln.strip()]
+        assert rows[-1]["schema"] == "cost-event/1"
+        assert rows[-1]["amount"] == 12.34
+
     def test_ratio_words_registered(self):
         """Telemetry words are registered (sorted+unique EMIT_ACTIONS)."""
         sys.path.insert(0, str(SCRIPTS))
