@@ -366,7 +366,7 @@ ext:
     consume: "invoke"
     source: "scripts/context_budget.py"
     usage: "python scripts/context_budget.py"
-    description: "context_budget.py — issue 300 WS1: per-dispatch fixed context bytes."
+    description: "context_budget.py — issue 300 WS1: per-dispatch fixed context bytes,"
   - name: "convergence_check"
     capability: "converge:check"
     type: "tool"

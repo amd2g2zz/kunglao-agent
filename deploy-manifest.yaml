@@ -2431,7 +2431,7 @@ files:
   - src: tools/_INDEX.ext.yaml
     dest: .claude/tools/_INDEX.ext.yaml
     kind: asset
-    sha256: b13ec64f5c05edebe4eac4d29b083b742ad713433b938748a9d4637f2bf57adb
+    sha256: f214d9adecf62e8a8ae649131d740651b2a7d790ad940bc839ed74d93d2d8b77
   - src: tools/_INDEX.md
     dest: .claude/tools/_INDEX.md
     kind: asset
