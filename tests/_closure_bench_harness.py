@@ -9,10 +9,13 @@ from __future__ import annotations
 import time
 
 from _closure_bench_assertions import AssertionMixin
-from _closure_bench_core import ClosureBenchCore
+from _closure_bench_core import ASSERTION_IDS, ClosureBenchCore
+from _closure_bench_seams import SeamAssertionMixinA
+from _closure_bench_seams_b import SeamAssertionMixinB
 
 
-class ClosureBench(AssertionMixin, ClosureBenchCore):
+class ClosureBench(SeamAssertionMixinB, SeamAssertionMixinA,
+                   AssertionMixin, ClosureBenchCore):
     def run(self) -> "ClosureBench":
         started = time.monotonic()
         try:
@@ -31,9 +34,20 @@ class ClosureBench(AssertionMixin, ClosureBenchCore):
             self._a12()
             self._a13()
             self._a14()
+            self._a15()
+            self._a16()
+            self._a17()
+            self._a18()
+            self._a19()
+            self._a20()
+            self._a21()
+            self._a22()
+            self._a23()
+            self._a24()
+            self._a25()
         except Exception as exc:  # noqa: BLE001 — the report is the truth
             self.facts["fatal"] = f"{type(exc).__name__}: {exc}"
-            for aid in [f"A{i}" for i in range(1, 15)]:
+            for aid in ASSERTION_IDS:
                 if aid not in self.results:
                     self._result(aid, False,
                                  f"experiment aborted before this "

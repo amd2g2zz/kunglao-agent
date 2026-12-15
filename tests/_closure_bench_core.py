@@ -67,6 +67,10 @@ OWNERS = {
     "A5": "P2 #1201", "A6": "P2 #1201", "A7": "P2 + #1168",
     "A8": "P2", "A9": "#1168/P2", "A10": "P0 #1198", "A11": "P1 #1199",
     "A12": "P1 #1199", "A13": "#613 + wake", "A14": "P0+P1",
+    "A15": "F6.1 K1", "A16": "F6.1 K2", "A17": "F6.1 K3",
+    "A18": "F6.1 K4", "A19": "F6.1 K5", "A20": "F6.1 K8",
+    "A21": "F6.1 K11", "A22": "F6.1 K20", "A23": "F6.1 K21",
+    "A24": "F6.1 K25", "A25": "F6.1 K26",
 }
 TITLES = {
     "A1": "init oracle cases armed AND accepted by oracle_case_admission",
@@ -86,7 +90,30 @@ TITLES = {
     "A13": "guards: no auto-renew, one-shot wake, byte-identical replay",
     "A14": "task reward is red/green aligned, not NEUTRAL when the oracle "
            "answered",
+    "A15": "redteam template record (verdict + verifier-identity) is "
+           "accepted and mints PROVEN; heading-only is refused",
+    "A16": "duplicate-settle mints PROVEN without deadlock or double-bank",
+    "A17": "blind park admits runs/ artifacts and a phantom stop neither "
+           "consumes nor parks",
+    "A18": "completion_gate blocks Stop with SETTLEMENTS_PENDING naming "
+           "claim + settler; a landed verdict clears it",
+    "A19": "tripped cost breaker refuses a worker dispatch and admits a "
+           "verifier-role dispatch",
+    "A20": "A1/signed credit drives event-loop policy observation; legacy "
+           "ladder rows are excluded",
+    "A21": "worker brief injected via updatedInput; verifier dispatch gets "
+           "no brief and leaves pending unconsumed",
+    "A22": "dispatch row carries the sampled route arms + propensities; "
+           "settlement credit folds the sampled arm",
+    "A23": "skill arm drawn with propensity and attributed at settlement; "
+           "failed reuse demotes; unreproduced step banks no mass",
+    "A24": "stop face flushes late facts into facts/_INDEX.md",
+    "A25": "unchanged state reuses the pending chain decision; changed "
+           "state mints a superseding decision",
 }
+
+#: the closure-bench assertion id order (A1-A14 original + rc6 seams A15+)
+ASSERTION_IDS = tuple(f"A{i}" for i in range(1, 26))
 
 
 
@@ -193,7 +220,7 @@ class ClosureBenchCore:
                          "verifier", "settle", "dispatch_id", "error")
 
     def report(self) -> dict:
-        order = [f"A{i}" for i in range(1, 15)]
+        order = list(ASSERTION_IDS)
         assertions = [self.results.get(aid) or {
             "id": aid, "owner": OWNERS[aid], "title": TITLES[aid],
             "status": "FAIL", "reason": "assertion never evaluated",

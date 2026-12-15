@@ -39,11 +39,34 @@ Two semantics share one action space:
                      undelivered with the settlement still parked.
   fix_enabled=True   the fixed contract: a decision tick refreshes from
                      the parked input and carries it as a pending
-                     settlement, and exit is refused while an unbanked
-                     parked settlement exists. Exit is a delivery
-                     attempt at the tip: it closes when the verdict
-                     contract is already met and fails closed only when
-                     the contract is unmet.
+                     settlement, and exit is refused while a settlement
+                     input is parked and UNRULED (the F2/K4 Stop
+                     interlock: completion_gate blocks Stop while
+                     pending_settlements is non-empty; a parsed verdict
+                     clears the pending set even when the mint still
+                     fails closed). Exit is a delivery attempt at the
+                     tip: it closes when the verdict contract is already
+                     met and fails closed only when the contract is unmet.
+
+Current-code semantics modelled precisely (rc6 F1-F5):
+
+  park window (K3)       pre-fix parks only when the step window on the
+                         narrow evidence/ surface is non-empty; fixed
+                         semantics parks on the widened evidence/ +
+                         runs/ + scripts/ surface. ``artifact_surface``
+                         selects the worker's output surface; a
+                         ``none`` surface parks under neither.
+  duplicate dedupe (K2)  ``verification_timing="late"`` lands the
+                         verification record after the first settle
+                         attempt: the ledger settles and the mint is
+                         refused, then the record lands and a duplicate
+                         re-settle must mint PROVEN without banking a
+                         second credit (pre-fix the duplicate path stays
+                         deadlocked).
+  roles (K5)             ``cost_breaker=True`` trips the control-plane
+                         breaker: worker dispatch is refused under both
+                         semantics, while a verifier-role dispatch is
+                         exempt only under the fixed contract.
 
 Determinism: every draw is seeded from the scenario stamp and the
 playout index; the clock is a step counter; no wall clock or global
@@ -68,6 +91,12 @@ VERIFICATION_OUTCOMES = ("pass", "fail", "absent")
 SETTLER_OUTCOMES = ("pass", "fail", "absent", "delayed")
 BUDGET_CUT_MODES = ("none", "before_worker_stop", "after_worker_stop",
                     "after_park_before_settle")
+ARTIFACT_SURFACES = ("evidence", "scripts", "runs", "none")
+#: the widened step-window surface (F2/K3a: evidence/ + runs/ + scripts/)
+PARK_WINDOW_FIXED = ("evidence", "scripts", "runs")
+#: the narrow pre-fix window (evidence/ only)
+PARK_WINDOW_PRE_FIX = ("evidence",)
+VERIFICATION_TIMINGS = ("before", "late")
 
 ACTIONS = (
     "dispatch_worker",
@@ -116,6 +145,9 @@ class Scenario:
     gate_block: bool = False
     snapshot_ready: bool = True
     readtargets_ok: bool = True
+    artifact_surface: str = "evidence"
+    verification_timing: str = "before"
+    cost_breaker: bool = False
 
     def __post_init__(self) -> None:
         if self.worker not in WORKER_OUTCOMES:
@@ -133,6 +165,16 @@ class Scenario:
                              f"{self.budget_cut!r}")
         if type(self.cut_delay) is not int or not 0 <= self.cut_delay <= 3:
             raise ValueError("cut_delay must be an int in 0..3")
+        if self.artifact_surface not in ARTIFACT_SURFACES:
+            raise ValueError(f"artifact_surface must be one of "
+                             f"{ARTIFACT_SURFACES}: "
+                             f"{self.artifact_surface!r}")
+        if self.verification_timing not in VERIFICATION_TIMINGS:
+            raise ValueError(f"verification_timing must be one of "
+                             f"{VERIFICATION_TIMINGS}: "
+                             f"{self.verification_timing!r}")
+        if not isinstance(self.cost_breaker, bool):
+            raise ValueError("cost_breaker must be a bool")
 
     def stamp(self) -> str:
         """Stable identity used to seed every draw of this scenario."""
@@ -155,17 +197,32 @@ def sample_scenario(seed: int) -> Scenario:
     per-seed RNG (deterministic, no global RNG)."""
     s = int(seed)
     rng = random.Random(f"loop-mcts/scenario/{s}")
+    duplicate_events = rng.random() < 0.25
+    listener_absent = rng.random() < 0.20
+    gate_block = rng.random() < 0.10
+    snapshot_ready = rng.random() >= 0.10
+    readtargets_ok = rng.random() >= 0.10
+    surface_r = rng.random()
+    timing_r = rng.random()
+    breaker_r = rng.random()
+    artifact_surface = (
+        "none" if surface_r < 0.06 else
+        "scripts" if surface_r < 0.12 else
+        "runs" if surface_r < 0.25 else "evidence")
     return Scenario(
         worker=WORKER_OUTCOMES[s % 3],
         verification=VERIFICATION_OUTCOMES[(s // 3) % 3],
         settler=SETTLER_OUTCOMES[(s // 9) % 4],
         budget_cut=BUDGET_CUT_MODES[(s // 36) % len(BUDGET_CUT_MODES)],
         cut_delay=(s // 144) % 3,
-        duplicate_events=rng.random() < 0.25,
-        listener_absent=rng.random() < 0.20,
-        gate_block=rng.random() < 0.10,
-        snapshot_ready=rng.random() >= 0.10,
-        readtargets_ok=rng.random() >= 0.10,
+        duplicate_events=duplicate_events,
+        listener_absent=listener_absent,
+        gate_block=gate_block,
+        snapshot_ready=snapshot_ready,
+        readtargets_ok=readtargets_ok,
+        artifact_surface=artifact_surface,
+        verification_timing=("late" if timing_r < 0.20 else "before"),
+        cost_breaker=breaker_r < 0.12,
     )
 
 
@@ -183,6 +240,7 @@ class LoopState:
     worker_stop_done: bool = False
     verifier: str = "none"
     verifier_dispatched: bool = False
+    verifier_timer: int = -1
     parked: bool = False
     surfaced: bool = False
     ever_surfaced: bool = False
@@ -190,6 +248,9 @@ class LoopState:
     settler_ruled: bool = False
     settler_absent: bool = False
     settled: bool = False
+    settle_recorded: bool = False
+    duplicate_settles: int = 0
+    duplicate_mints: int = 0
     credit: float = 0.0
     fact_written: bool = False
     delivered: bool = False
@@ -226,7 +287,8 @@ def legal_actions(state: LoopState) -> tuple[str, ...]:
             and state.claim == OPEN):
         legal.append("dispatch_worker")
     if (state.worker == "done" and state.claim == IN_PROGRESS
-            and not state.parked and not state.settler_ruled):
+            and not state.parked and not state.settler_ruled
+            and _parkable(state)):
         legal.append("park")
     if state.worker == "done" and not state.verifier_dispatched:
         legal.append("dispatch_verifier")
@@ -243,12 +305,29 @@ def legal_actions(state: LoopState) -> tuple[str, ...]:
     return tuple(legal)
 
 
+def _parkable(state: LoopState) -> bool:
+    """The K3 park window: the step window's raw-artifact surface. The
+    pre-fix scan covered evidence/ only; fixed semantics parks on the
+    widened evidence/ + runs/ + scripts/ surface (housekeeping faces are
+    filtered by the settlement scorer's exclusion wall, not modelled as
+    a separate surface here). A ``none`` surface has no raw artifact and
+    parks under neither semantics."""
+    surface = state.scenario.artifact_surface
+    if surface == "none":
+        return False
+    allowed = (PARK_WINDOW_FIXED if state.fix_enabled
+               else PARK_WINDOW_PRE_FIX)
+    return surface in allowed
+
+
 def _exit_legal(state: LoopState) -> bool:
-    """The fixed contract never lets the loop walk away from an
-    unbanked parked settlement; the pre-fix loop has no such guard."""
+    """The K4 Stop interlock: completion_gate blocks Stop while a
+    settlement input is parked and UNRULED (pending_settlements
+    non-empty). A parsed ruling clears the pending set even when the
+    mint later fails closed; the pre-fix loop has no such guard."""
     if not state.fix_enabled:
         return True
-    return not (state.parked and not state.settled)
+    return not (state.parked and not state.settler_ruled)
 
 
 def _end(state: LoopState, reason: str) -> None:
@@ -263,7 +342,7 @@ def _refresh_decision(state: LoopState) -> None:
     carries it (the located cadence break). The dispatch gates belong
     to the dispatch envelope and do not touch this read."""
     state.decide_ticks += 1
-    if state.fix_enabled and state.parked and not state.settled:
+    if state.fix_enabled and state.parked and not state.settler_ruled:
         state.surfaced = True
         state.ever_surfaced = True
         _note(state, "decision.pending")
@@ -283,16 +362,42 @@ def _rule(state: LoopState, verdict: str) -> None:
         state.claim = REFUTED
         state.parked = False
         state.settled = True
+        state.settle_recorded = True
         _note(state, "claim.refuted")
         return
     if state.verifier != "pass":
+        # the ledger settles; the PROVEN mint is refused without a
+        # PASSED verification record
+        state.settle_recorded = True
         _note(state, "settle.blocked.verification")
         return
     state.claim = PROVEN
     state.credit += SETTLE_CREDIT
     state.parked = False
     state.settled = True
+    state.settle_recorded = True
     _note(state, "claim.proven", "credit.banked")
+
+
+def _land_verifier(state: LoopState) -> None:
+    """Land a late verification record and run the K2 duplicate re-settle:
+    the fixed contract mints PROVEN without double-bank; the pre-fix
+    duplicate path stays deadlocked (settled=False -> no mint)."""
+    state.verifier = state.scenario.verification
+    _note(state, f"verify.landed.{state.verifier}")
+    if not (state.settler_ruled and state.parked and not state.settled):
+        return
+    state.duplicate_settles += 1
+    if state.fix_enabled and state.verifier == "pass":
+        state.claim = PROVEN
+        state.credit += SETTLE_CREDIT
+        state.parked = False
+        state.settled = True
+        state.duplicate_mints += 1
+        _note(state, "settle.duplicate.minted", "claim.proven",
+              "credit.banked")
+    else:
+        _note(state, "settle.duplicate.refused")
 
 
 def _advance_environment(state: LoopState) -> None:
@@ -317,6 +422,10 @@ def _advance_environment(state: LoopState) -> None:
         state.settler_delay -= 1
         if state.settler_delay == 0:
             _rule(state, "pass")
+    if state.verifier_timer > 0:
+        state.verifier_timer -= 1
+        if state.verifier_timer == 0:
+            _land_verifier(state)
     if (not state.scenario.listener_absent and state.wake_pending > 0
             and not state.terminal):
         state.wake_pending -= 1
@@ -344,6 +453,10 @@ def _do_dispatch_worker(state: LoopState, scenario: Scenario) -> None:
         state.dispatch_blocks += 1
         _note(state, f"dispatch.blocked.{block}")
         return
+    if scenario.cost_breaker:
+        state.dispatch_blocks += 1
+        _note(state, "dispatch.blocked.costbreaker")
+        return
     state.claim = IN_PROGRESS
     state.worker = "running"
     state.worker_started = True
@@ -364,6 +477,17 @@ def _do_dispatch_verifier(state: LoopState, scenario: Scenario) -> None:
     if block:
         state.dispatch_blocks += 1
         _note(state, f"verifier.blocked.{block}")
+        return
+    if scenario.cost_breaker and not state.fix_enabled:
+        # K5 role exemption: the fixed breaker admits verifier-role
+        # dispatches; the pre-fix breaker refused them too
+        state.dispatch_blocks += 1
+        _note(state, "verifier.blocked.costbreaker")
+        return
+    if scenario.verification_timing == "late":
+        state.verifier = "pending"
+        state.verifier_timer = DELAY_TICKS
+        _note(state, "dispatch.verifier", "verify.pending")
         return
     state.verifier = scenario.verification
     _note(state, "dispatch.verifier", f"verify.{scenario.verification}")
@@ -478,7 +602,9 @@ def classify(state: LoopState) -> str:
         return "closure"
     if state.delivered:
         return "delivered_no_credit"
-    unbanked_parked = state.parked and not state.credit
+    # a parked input only counts as an undelivered settlement while it
+    # is unruled (the Stop interlock's pending_settlements set)
+    unbanked_parked = state.parked and not state.settler_ruled
     if state.end_reason == "exit" and unbanked_parked:
         return "undelivered_exit_parked"
     if state.end_reason in ("budget_cut", "step_cap") and unbanked_parked:
@@ -727,7 +853,8 @@ def explore(seeds, playouts: int = 200,
     coverage = {key: {} for key in (
         "worker", "verification", "settler", "budget_cut", "cut_delay",
         "duplicate_events", "listener_absent", "gate_block",
-        "snapshot_ready", "readtargets_ok")}
+        "snapshot_ready", "readtargets_ok", "artifact_surface",
+        "verification_timing", "cost_breaker")}
     outcome_totals = {}
     failures = []
     wins = []

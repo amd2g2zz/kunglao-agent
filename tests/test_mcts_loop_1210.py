@@ -114,3 +114,105 @@ def test_replay_determinism_same_seeds_byte_identical():
     fixed = mcts.explore(seeds=(0, 1, 2), playouts=80, fix_enabled=True)
     assert json.dumps(fixed, sort_keys=True) != json.dumps(first,
                                                            sort_keys=True)
+
+
+# ---------------------------------------------- rc6 F6.2 model audit
+
+def _verifier_role_state(scenario, fix_enabled):
+    return mcts.LoopState(
+        scenario=scenario, fix_enabled=fix_enabled, claim=mcts.IN_PROGRESS,
+        worker="done", worker_started=True, worker_stop_done=True)
+
+
+def test_park_window_is_widened_to_runs_artifacts_only_under_fix():
+    """K3 seam: pre-fix parked only when the narrow evidence/ window held
+    an artifact; the fixed scan admits runs/ (and scripts/) artifacts.
+    The action legality mirrors the park window, not a bare worker-done
+    transition."""
+    runs = mcts.make_scenario(worker="done", verification="pass",
+                              settler="pass", artifact_surface="runs")
+    pre_state = _verifier_role_state(runs, False)
+    post_state = _verifier_role_state(runs, True)
+    assert "park" not in mcts.legal_actions(pre_state), (
+        "pre-fix narrow window must not park a runs/ artifact")
+    assert "park" in mcts.legal_actions(post_state), (
+        "fixed widened window must park a runs/ artifact")
+    none_scen = mcts.make_scenario(worker="done", verification="pass",
+                                   settler="pass", artifact_surface="none")
+    assert "park" not in mcts.legal_actions(
+        _verifier_role_state(none_scen, True)), (
+        "no raw artifact -> nothing to blind-settle under either semantics")
+    pre = mcts.search(runs, playouts=160, fix_enabled=False)
+    post = mcts.search(runs, playouts=160, fix_enabled=True)
+    assert pre["outcome_counts"].get("closure", 0) == 0
+    assert post["best"]["outcome"] == "closure"
+    assert post["best"]["delivered"] is True
+    assert post["best"]["credit"] > 0
+
+
+def test_duplicate_settle_after_late_verification_mints_once():
+    """K2 duplicate dedupe: the verification record lands after the
+    first settle attempt (ledger settled, mint refused); the duplicate
+    re-settle mints PROVEN and banks credit exactly once under the
+    fixed contract, while the pre-fix duplicate path stays deadlocked."""
+    scenario = mcts.make_scenario(
+        worker="done", verification="pass", settler="pass",
+        verification_timing="late")
+    post = mcts.search(scenario, playouts=160, fix_enabled=True)
+    assert post["best"]["outcome"] == "closure"
+    assert post["best"]["delivered"] is True
+    assert post["best"]["credit"] == mcts.SETTLE_CREDIT
+    assert all(w["credit"] == mcts.SETTLE_CREDIT for w in post["wins"])
+    pre = mcts.search(scenario, playouts=160, fix_enabled=False)
+    assert pre["best"]["outcome"] != "closure"
+    assert pre["best"]["credit"] == 0.0
+    assert pre["outcome_counts"].get("closure", 0) == 0
+    assert pre["outcome_counts"].get("undelivered_exit_parked", 0) > 0
+
+
+def test_cost_breaker_refuses_worker_and_admits_verifier_role_only_fixed():
+    """K5 role exemption: a tripped breaker refuses a worker dispatch
+    under both semantics, while a verifier-role dispatch is exempt only
+    under the fixed contract."""
+    breaker = mcts.make_scenario(worker="done", verification="pass",
+                                 settler="pass", cost_breaker=True)
+    for fix_enabled in (False, True):
+        blocked = mcts.apply_action(
+            mcts.initial_state(breaker, fix_enabled), "dispatch_worker")
+        assert blocked.dispatch_blocks == 1, blocked
+        assert blocked.worker_started is False
+        assert blocked.claim == mcts.OPEN
+        assert "dispatch.blocked.costbreaker" in blocked.ledger
+    pre = mcts.apply_action(_verifier_role_state(breaker, False),
+                            "dispatch_verifier")
+    assert pre.verifier == "none" and pre.dispatch_blocks == 1
+    assert "verifier.blocked.costbreaker" in pre.ledger
+    post = mcts.apply_action(_verifier_role_state(breaker, True),
+                             "dispatch_verifier")
+    assert post.dispatch_blocks == 0
+    assert post.verifier == "pass"
+    assert "dispatch.verifier" in post.ledger
+
+
+def test_stop_interlock_blocks_only_unruled_parked_settlements():
+    """K4 stop interlock: exit is refused while a parked settlement is
+    unruled (pending_settlements); a parsed ruling clears the interlock
+    even when the settlement stays unbanked, and the exit still fails
+    delivery closed (never a closure)."""
+    scenario = mcts.make_scenario(worker="done", verification="fail",
+                                  settler="pass")
+    parked = mcts.LoopState(
+        scenario=scenario, fix_enabled=True, claim=mcts.IN_PROGRESS,
+        worker="done", worker_started=True, worker_stop_done=True,
+        parked=True, surfaced=True)
+    assert "exit" not in mcts.legal_actions(parked)
+    assert "exit" in mcts.legal_actions(mcts.replace(
+        parked, fix_enabled=False)), "pre-fix has no stop interlock"
+    ruled = mcts.replace(parked, settler_ruled=True, surfaced=False)
+    assert "exit" in mcts.legal_actions(ruled), (
+        "a parsed verdict clears pending_settlements (stop interlock)")
+    ended = mcts.apply_action(ruled, "exit")
+    assert ended.end_reason == "exit"
+    assert ended.delivered is False
+    assert mcts.classify(ended) != "closure"
+    assert mcts.classify(ended) != "undelivered_exit_parked"
