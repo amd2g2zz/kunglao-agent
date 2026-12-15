@@ -75,6 +75,15 @@ def _bank(ws, fam: str, credit: float, n: int = 12) -> None:
                                    arm_key_col=_ak(fam))
 
 
+def _bank_a1(ws, fam: str, credit: float) -> None:
+    """Bank one A1 reward observation (the decision-seed feed; rc6 K15:
+    legacy ladder rows are audit-only and no longer move the seed)."""
+    out = q_cells.append_observation(
+        ws, SIG, fam, credit, source="a1", arm_key_col=_ak(fam),
+        credit_kind=q_cells.CREDIT_KIND_A1_REWARD)
+    assert out.get("appended") is True, out
+
+
 def _assign(ws, ranks, **over):
     return assigner.assign_method(
         ws, list(ranks), dict(ranks), signature_hash=SIG, tier=2, **over)
@@ -434,16 +443,17 @@ def test_assign_deterministic_given_seed_and_random_zero_default(tmp_path):
 
 
 def test_seed_state_is_ledger_content_never_wall_clock(tmp_path):
-    """Two workspaces banked with the same content (appended at
-    different real times) derive the SAME seed; one more banked failure
-    moves it (the contract the assigner's live callers thread)."""
+    """Two workspaces banked with the same A1 content (appended at
+    different real times) derive the SAME seed; one more banked A1 reward
+    moves it (the contract the assigner's live callers thread; rc6 K15 —
+    the legacy settlement rows are audit-only and never move the seed)."""
     ws1 = tmp_path / "ws1"
     ws2 = tmp_path / "ws2"
     ws3 = tmp_path / "ws3"
-    _bank(ws1, FAM_A, 0.0)
-    _bank(ws2, FAM_A, 0.0)
-    _bank(ws3, FAM_A, 0.0)
-    _bank(ws3, FAM_B, 0.0)
+    _bank_a1(ws1, FAM_A, 0.8)
+    _bank_a1(ws2, FAM_A, 0.8)
+    _bank_a1(ws3, FAM_A, 0.8)
+    _bank_a1(ws3, FAM_B, 0.8)
     s1 = q_cells.q_cells_seed_state(ws1)[0].getrandbits(64)
     s2 = q_cells.q_cells_seed_state(ws2)[0].getrandbits(64)
     s3 = q_cells.q_cells_seed_state(ws3)[0].getrandbits(64)

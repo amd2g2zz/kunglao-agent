@@ -722,13 +722,94 @@ def _accepted_tool_input(tool_input: dict, view: dict) -> dict:
             prompt[start.start() + size:])}
 
 
+def _method_adopted_input(payload: dict, paths: dict,
+                          view: dict | None) -> dict:
+    """The tool_input after any sampled-adoption rewrite (the pre-K11
+    face). Only a host-correlated call (tool_use_id + workspace) adopts,
+    matching the staging boundary; a rewrite fault is one loud warn."""
+    tool_input = payload.get("tool_input") or {}
+    if _tool_call_key(payload) is None or not paths.get("workspace"):
+        return tool_input
+    if not view or not view.get("actual_method_family") \
+            or view.get("method_source") != "sampled-adoption":
+        return tool_input
+    try:
+        return _accepted_tool_input(tool_input, view)
+    except Exception as exc:  # noqa: BLE001 — missing receipt leaves credit unknown
+        warn("method_family.stage", f"{type(exc).__name__}: {exc}")
+        return tool_input
+
+
+def _envelope_family(prompt: str) -> str | None:
+    """The dispatch envelope's declared method family (single parse face)."""
+    try:
+        meta = load_hooks_lib().parse_dispatch_json(prompt or "")[3]
+        fam = meta.get("method_family") if isinstance(meta, dict) else None
+        return str(fam).strip() if fam else None
+    except Exception:  # noqa: BLE001 — envelope parse is best-effort
+        return None
+
+
+def _apply_worker_brief(tool_input: dict, paths: dict, claim,
+                        family: str | None = None,
+                        dispatch_id: str | None = None,
+                        verifier_role: bool = False) -> dict:
+    """Append the pending decision's signal binding + applicable compose
+    cards to the worker dispatch prompt (rc6 K11). The block is rendered
+    by dispatch_context.worker_brief_inject (ONE text source); an already
+    injected prompt is left untouched (idempotent). Verifier-role
+    dispatches get no worker brief. Fail-open loud: a render fault is ONE
+    warn and the original tool_input still dispatches."""
+    ws = paths.get("workspace") if isinstance(paths, dict) else None
+    prompt = tool_input.get("prompt") if isinstance(tool_input, dict) else None
+    if (not ws or not claim or verifier_role
+            or not isinstance(prompt, str) or not prompt):
+        return tool_input
+    try:
+        import dispatch_context as _dc
+        if _dc.DISPATCH_INJECT_MARKER in prompt:
+            return tool_input
+        fam = str(family or "").strip() or _envelope_family(prompt)
+        block = _dc.worker_brief_inject(
+            ws, claim, family=fam, dispatch_id=dispatch_id,
+            verifier_role=verifier_role)
+        if not block:
+            return tool_input
+        return {**tool_input, "prompt": f"{prompt}\n\n{block}"}
+    except Exception as exc:  # noqa: BLE001 — render fault: one warn, dispatch intact
+        warn("worker_brief.inject", f"{type(exc).__name__}: {exc}")
+        return tool_input
+
+
+def _accept_dispatch_input(payload: dict, paths: dict, *, claim, agent,
+                           dispatch_id, tier, tools, view, family,
+                           verifier_role: bool = False) -> bool:
+    """Fold the method-adoption rewrite and the K11 worker brief into ONE
+    accepted tool_input, stage the execution receipt, and emit the single
+    PreToolUse updatedInput on stdout. Returns the deferred_observation
+    flag for _dispatch_lifecycle."""
+    accepted = _method_adopted_input(payload, paths, view)
+    accepted = _apply_worker_brief(accepted, paths, claim, family=family,
+                                   dispatch_id=dispatch_id,
+                                   verifier_role=verifier_role)
+    deferred = _stage_method_decision(
+        payload, paths, claim=claim, agent=agent, dispatch_id=dispatch_id,
+        tier=tier, tools=tools, view=view, accepted_input=accepted)
+    if accepted != payload.get("tool_input"):
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "updatedInput": accepted,
+        }}, ensure_ascii=False))
+    return deferred
+
+
 def _input_digest(tool_input: dict) -> str:
     canonical = json.dumps(tool_input, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 def _stage_method_decision(payload: dict, paths: dict, *, claim, agent,
-                           dispatch_id, tier, tools, view) -> bool:
+                           dispatch_id, tier, tools, view,
+                           accepted_input: dict | None = None) -> bool:
     """Stage host hook calls until PostToolUse proves that they ran."""
     call_key = _tool_call_key(payload)
     if call_key is None or not paths.get("workspace"):
@@ -739,8 +820,8 @@ def _stage_method_decision(payload: dict, paths: dict, *, claim, agent,
         from _common import atomic_write_text
         from rlvr import learning_seal, q_cells
 
-        tool_input = payload["tool_input"]
-        accepted = _accepted_tool_input(tool_input, view)
+        accepted = (accepted_input if accepted_input is not None
+                    else payload["tool_input"])
         receipt = learning_seal.sign_row({
             "tool_call_key": call_key,
             "input_sha256": _input_digest(accepted),
@@ -751,10 +832,6 @@ def _stage_method_decision(payload: dict, paths: dict, *, claim, agent,
         path = (Path(paths["workspace"]) / q_cells.DISPATCH_DECISION_REL
                 / f"{dispatch_id}-{call_key}.json")
         atomic_write_text(path, json.dumps(receipt, ensure_ascii=False), unique=True)
-        if accepted is not tool_input:
-            print(json.dumps({"hookSpecificOutput": {
-                "hookEventName": "PreToolUse", "updatedInput": accepted,
-            }}, ensure_ascii=False))
     except Exception as exc:  # noqa: BLE001 — missing receipt leaves credit unknown
         warn("method_family.stage", f"{type(exc).__name__}: {exc}")
     return True
@@ -1147,15 +1224,15 @@ def _stamp_pending_view(view, pending, conflict, envelope_declared) -> dict:
 def _method_family_gate(paths: dict, prompt: str, cid: str | None,
                         row_agent: str, tier: int,
                         tools: list, dispatch_id: str | None = None,
+                        verifier_role: bool = False,
                         ) -> tuple[int | None, str | None, dict | None]:
     """Resolve one method decision and enforce current dispatch eligibility.
 
-    A supported draw can supply an omitted declaration. The draw and
-    actual method ride the same observation. An explicit declaration may
-    deviate from the draw, subject to the vocabulary and task constraints.
-
-    Return (reject code or None, accepted method or None, decision view).
-    A cold sampler and absent declaration leave the method unspecified.
+    A supported draw can supply an omitted declaration; an explicit one may
+    deviate subject to vocabulary/task constraints. A verifier-role dispatch
+    never binds or consumes a pending chain decision. Return (reject code or
+    None, accepted method or None, decision view); a cold sampler and absent
+    declaration leave the method unspecified.
     """
     if cid is None:
         return (None, None, None)
@@ -1175,10 +1252,10 @@ def _method_family_gate(paths: dict, prompt: str, cid: str | None,
         mf_meta = None
     declared = _mf432.declared_value(mf_meta, prompt)
     envelope_declared = declared
-    decision_family, pending, conflict = _bind_pending_decision(
-        paths.get('workspace'), cid, declared)
-    if decision_family:
-        declared = decision_family
+    decision_family, pending, conflict = (
+        ('', None, False) if verifier_role
+        else _bind_pending_decision(paths.get('workspace'), cid, declared))
+    declared = decision_family or declared
     view = _sample_reconciliation(paths.get('workspace'), declared,
                                   arm_meta=mf_meta)
     mf_value = view.get('actual_method_family') or declared
@@ -1538,9 +1615,9 @@ def pre_check(payload: dict, paths: dict) -> int:
     # chokepoint (see _method_family_gate). Placed as the LAST validation
     # leg before the ALLOW-tail side effects: dispatches REJECTED by any
     # battery gate keep their pre-#432 faces byte-identical.
-    mf_rc, mf_value, mf_view = _method_family_gate(paths, prompt, cid,
-                                                   row_agent, tier, tools,
-                                                   dispatch_id=_did800)
+    mf_rc, mf_value, mf_view = _method_family_gate(
+        paths, prompt, cid, row_agent, tier, tools,
+        dispatch_id=_did800, verifier_role=verifier_role)
     if mf_rc is not None:
         return mf_rc
     # issue 805: the battery's LIVENESS EVIDENCE — a full pass lands ONE
@@ -1583,9 +1660,9 @@ def pre_check(payload: dict, paths: dict) -> int:
     # q-cell pending row, and survives to settlement attribution
     # (production 2026-10-21/22: rows were claim-alias keyed, the key
     # NULL on 100% of settlement rows). Fail-open telemetry.
-    deferred_observation = _stage_method_decision(
+    deferred_observation = _accept_dispatch_input(
         payload, paths, claim=cid, agent=row_agent, dispatch_id=_did800,
-        tier=tier, tools=tools, view=mf_view)
+        tier=tier, tools=tools, view=mf_view, family=mf_value, verifier_role=verifier_role)
     _dispatch_lifecycle(paths, tier, tools, cid, row_agent, prompt=prompt,
                         method_family=mf_value, dispatch_id=_did800,
                         sampler_view=mf_view, record_observation=not deferred_observation)

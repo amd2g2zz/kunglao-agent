@@ -535,6 +535,17 @@ def _producing_dispatch(ws: Path, claim: str) -> str:
     return claim
 
 
+def _settlement_route(ws: Path, claim: str, act_outcome: str):
+    """The censoring/pending route for one claim — the single route face
+    shared by the member bank and the group finalizer. None = the
+    outcome settles; a tuple = censored/pending (banks nothing)."""
+    from rlvr import scalar as _sc  # noqa: PLC0415 — lazy sibling
+    return _sc.settlement_route(
+        _claim_status(ws, claim), str(act_outcome or ""),
+        [a for a in _sc.fact_artifacts(ws)
+         if str(a.get("claim_id") or "") == claim])
+
+
 def _bank_settled_verdict(ws: Path, claim: str, res: dict, *,
                           target: str, act_outcome: str) -> dict | None:
     """Bank one settled blind verdict into the q-cell fold — the learning
@@ -561,10 +572,7 @@ def _bank_settled_verdict(ws: Path, claim: str, res: dict, *,
     try:
         from rlvr import q_cells as _qc  # noqa: PLC0415 — lazy sibling
         from rlvr import scalar as _sc  # noqa: PLC0415 — lazy sibling
-        route = _sc.settlement_route(
-            _claim_status(ws, claim), str(act_outcome or ""),
-            [a for a in _sc.fact_artifacts(ws)
-             if str(a.get("claim_id") or "") == claim])
+        route = _settlement_route(ws, claim, act_outcome)
         if route is not None:
             return {"appended": False, "matched": False,
                     "route": route[0], "class": route[1].get("class"),
@@ -1026,8 +1034,18 @@ def _finalize_settlement(ws, claim, res, *, target: str | None,
     if target is None:
         # the verified group belongs to its rollout; no member bank or
         # deferral — the MACRO reward and the blinded micro credit still
-        # book on the claim
+        # book on the claim, through the SAME censoring route as the
+        # target branch (a censored/pending outcome banks nothing)
         if res.get("settled"):
+            route = _settlement_route(ws, str(claim),
+                                      load_act_outcome(ws, claim))
+            if route is not None:
+                res["q_cell_bank"] = {
+                    "appended": False, "matched": False,
+                    "route": route[0], "class": route[1].get("class"),
+                    "reason": str(route[1].get("reason") or route[0]),
+                    "dispatch_id": None, "beta_updated": False}
+                return res
             _micro_credit(ws, str(claim), str(claim),
                           _blinded_signed_credit(res))
             a1 = _a1_reward_leg(ws, str(claim), None)

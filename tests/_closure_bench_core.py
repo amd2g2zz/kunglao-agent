@@ -142,6 +142,20 @@ def _run_hook(module_main, payload: dict) -> tuple[int, str, str]:
     return rc, out.getvalue(), err.getvalue()
 
 
+def _updated_tool_input(stdout: str) -> dict | None:
+    """The PreToolUse hook's ``updatedInput`` (the host applies it to the
+    tool input before execution/PostToolUse) — None when the hook emitted
+    no rewrite. Malformed stdout is ignored (the raw payload stands)."""
+    try:
+        doc = json.loads(stdout) if stdout.strip() else {}
+    except ValueError:
+        return None
+    if not isinstance(doc, dict):
+        return None
+    updated = (doc.get("hookSpecificOutput") or {}).get("updatedInput")
+    return updated if isinstance(updated, dict) else None
+
+
 # --------------------------------------------------------- the experiment
 
 
@@ -372,16 +386,20 @@ class ClosureBenchCore:
     def _admit(self, payload: dict) -> dict:
         import worker_budget  # noqa: PLC0415
         import dispatch_gate  # noqa: PLC0415
-        wb_rc, _wb_out, wb_err = _run_hook(
+        wb_rc, wb_out, wb_err = _run_hook(
             lambda: worker_budget.pre_check(payload, self._paths()),
             payload)
+        updated = _updated_tool_input(wb_out)
+        effective = ({**payload, "tool_input": updated} if updated
+                     else payload)
         dg = {"rc": None, "out": "", "err": ""}
         if wb_rc == 0:
             dg_rc, dg_out, dg_err = _run_hook(
                 dispatch_gate.main,
-                {**payload, "hook_event_name": "PreToolUse"})
+                {**effective, "hook_event_name": "PreToolUse"})
             dg = {"rc": dg_rc, "out": dg_out[-800:], "err": dg_err[-800:]}
         return {"wb_rc": wb_rc, "wb_err": wb_err[-1200:],
+                "updated_input": updated,
                 "dg_rc": dg["rc"], "dg_out": dg["out"], "dg_err": dg["err"]}
 
     def _dispatch_rows(self, claim: str) -> list[dict]:
@@ -482,23 +500,27 @@ class ClosureBenchCore:
                    "tool_input": {"name": "kunglao-redteam",
                                   "description": "Verify the keygen fact",
                                   "prompt": prompt}}
-        wb_rc, _out, wb_err = _run_hook(
+        wb_rc, wb_out, wb_err = _run_hook(
             lambda: worker_budget.pre_check(payload, self._paths()),
             payload)
+        updated = _updated_tool_input(wb_out)
+        effective = ({**payload, "tool_input": updated} if updated
+                     else payload)
         dg_rc = None
         if wb_rc == 0:
             dg_rc, _dg_out, _dg_err = _run_hook(
                 dispatch_gate.main,
-                {**payload, "hook_event_name": "PreToolUse"})
+                {**effective, "hook_event_name": "PreToolUse"})
         worker_budget_sinks.post_check(
-            {**payload, "hook_event_name": "PostToolUse",
+            {**effective, "hook_event_name": "PostToolUse",
              "tool_response": {"content": [{"type": "text",
                                             "text": "verifier done"}]}},
             self._paths())
         return {"wb_rc": wb_rc, "dg_rc": dg_rc, "wb_err": wb_err[-400:]}
 
     def _scripted_executor(self, claim: str, family: str, kind: str,
-                           round_no: int) -> dict:
+                           round_no: int,
+                           accepted_input: dict | None = None) -> dict:
         """The ONLY substituted seam: play the worker's sanctioned writes."""
         import worker_budget_sinks  # noqa: PLC0415
         import round_closure  # noqa: PLC0415
@@ -506,6 +528,8 @@ class ClosureBenchCore:
         import settle_round_credit  # noqa: PLC0415
 
         payload = self._envelope(claim, family, round_no)
+        if accepted_input is not None:
+            payload = {**payload, "tool_input": accepted_input}
         post = {**payload, "hook_event_name": "PostToolUse",
                 "tool_response": {"content": [{"type": "text",
                                                "text": "worker done"}]}}
@@ -575,8 +599,9 @@ class ClosureBenchCore:
             record["error"] = (admit["wb_err"] or admit["dg_err"] or
                                admit["dg_out"] or "dispatch rejected")
             return record
-        record.update(self._scripted_executor(claim, family, kind,
-                                              round_no))
+        record.update(self._scripted_executor(
+            claim, family, kind, round_no,
+            accepted_input=admit.get("updated_input")))
         record["dispatch_id"] = str(
             (record.get("observation") or {}).get("dispatch_id") or "")
         return record

@@ -424,6 +424,36 @@ def _card_text(kind: str, family: str, bands: Sequence[str],
             f"check the cited rows before re-entry")
 
 
+def row_direction(row: dict) -> tuple[str, str] | None:
+    """The card direction of one settled row: (kind, band) or None.
+
+    The v1 polarity bands map directly. The blind-settlement production
+    band ``TRAJECTORY`` (scalar.apply_trajectory_settlement) carries its
+    direction in the tier/reward the same writer stamps: RED/TRACE are
+    failed outcomes (dead_path), GOLD/SILVER/BRONZE positive outcomes
+    (success_recipe), NEUTRAL no direction. A tier-less TRAJECTORY row
+    falls back to the reward sign (<= 0 failure, > 0 success)."""
+    band = str(row.get("band") or "")
+    if band in ("SETTLED_RED", "ADVERSE"):
+        return "dead_path", band
+    if band in ("SETTLED_GREEN", "HELPED"):
+        return "success_recipe", band
+    if band != "TRAJECTORY":
+        return None
+    st = row.get("settlement") or {}
+    tier = str(st.get("tier") or "").strip().upper()
+    if tier in ("RED", "TRACE"):
+        return "dead_path", band
+    if tier in ("GOLD", "SILVER", "BRONZE"):
+        return "success_recipe", band
+    if tier == "NEUTRAL":
+        return None
+    reward = st.get("reward", row.get("reward"))
+    if isinstance(reward, bool) or not isinstance(reward, (int, float)):
+        return None
+    return ("dead_path" if float(reward) <= 0.0 else "success_recipe"), band
+
+
 def refresh_cards(ws, *, tick: int) -> dict:
     """Accumulate cards from settlement events (the issue-429 settlement
     clock feeds the card bank). Groups settled task rows by (kind,
@@ -449,13 +479,10 @@ def refresh_cards(ws, *, tick: int) -> dict:
                for i, row in enumerate(rows)}
     groups: dict[tuple[str, str], dict] = {}
     for row in rows:
-        band = str(row.get("band") or "")
-        if band in ("SETTLED_RED", "ADVERSE"):
-            kind = "dead_path"
-        elif band in ("SETTLED_GREEN", "HELPED"):
-            kind = "success_recipe"
-        else:
+        direction = row_direction(row)
+        if direction is None:
             continue  # neutral bands reflect nothing
+        kind, band = direction
         key = (kind, method_family_of_row(row))
         entry = groups.setdefault(key, {"refs": [], "bands": [],
                                         "rules": [], "rows": []})

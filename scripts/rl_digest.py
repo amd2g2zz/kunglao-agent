@@ -418,8 +418,8 @@ def _last_banked_row(ws: Path, claim: str | None) -> tuple | None:
 
 
 def _cell_counts(ws: Path, claim: str | None) -> tuple | None:
-    """The claim cell's fold counts (α, β) — read off the SAME fold the
-    sampler consumes. None = the honest gap."""
+    """The claim cell's legacy audit-fold counts (α, β) — display-only
+    telemetry; decision faces read the A1 selection fold. None = gap."""
     last = _last_banked_row(ws, claim)
     if last is None:
         return None
