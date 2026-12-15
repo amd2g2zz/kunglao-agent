@@ -166,7 +166,7 @@ def read_pending(ws, claim) -> dict | None:
 def _pending_record(*, decision_id, claim, family, prior_chains,
                     signature, created_ts, decision_context,
                     prompt_binding=None, route_arms=None,
-                    skill_arm=None) -> dict:
+                    skill_arm=None, state_fp=None) -> dict:
     """The pending record row. The decision-context slice rides the
     record whole — never a summary; absent/empty/non-dict keeps the
     legacy record byte-identical (the additive-column discipline: the
@@ -174,7 +174,8 @@ def _pending_record(*, decision_id, claim, family, prior_chains,
     signal -> prompt fields the NEXT dispatch reads) rides additively
     when the decision authored one; ``route_arms`` (the sampled K20
     route tuple) and ``skill_arm`` (the sampled K21 skill operation)
-    ride the same additive posture."""
+    ride the same additive posture. ``state_fp`` is the live state
+    signature the decision was minted at (the idempotence key)."""
     record = {"schema": PENDING_SCHEMA, "decision_id": decision_id,
               "claim": claim, "family": family,
               "prior_chains": (list(prior_chains)
@@ -191,13 +192,15 @@ def _pending_record(*, decision_id, claim, family, prior_chains,
         record["route_arms"] = route_arms
     if isinstance(skill_arm, dict) and skill_arm:
         record["skill_arm"] = skill_arm
+    if isinstance(state_fp, str) and state_fp:
+        record["state_fp"] = state_fp
     return record
 
 
 def write_pending(ws, *, decision_id, claim, family, prior_chains=None,
                   signature=None, created_ts=None,
                   decision_context=None, prompt_binding=None,
-                  route_arms=None, skill_arm=None) -> dict:
+                  route_arms=None, skill_arm=None, state_fp=None) -> dict:
     """Persist the decision's pending record (newest wins) BEFORE the
     dispatch step. Returns ``{"written", "reason", "superseded",
     "decision_id", "path"}``; the replaced record's id rides
@@ -226,7 +229,7 @@ def write_pending(ws, *, decision_id, claim, family, prior_chains=None,
             prior_chains=prior_chains, signature=signature,
             created_ts=created_ts, decision_context=decision_context,
             prompt_binding=prompt_binding, route_arms=route_arms,
-            skill_arm=skill_arm)
+            skill_arm=skill_arm, state_fp=state_fp)
         if superseded:
             record["supersedes"] = superseded
         path = _pending_path(ws, c_claim)

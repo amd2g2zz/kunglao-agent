@@ -59,7 +59,7 @@ files:
   - src: hooks/round_closure.py
     dest: .claude/hooks/round_closure.py
     kind: hook
-    sha256: ff54b0ddb9dfba457ce3383251c8353e67bf364a2d6659c8687f8ba7a4e8b6fc
+    sha256: d38023f6bf8ccc052e62b788c7eee55d369d2a15606e2ebbaff5b0596057e462
   - src: hooks/rt_read_barrier.py
     dest: .claude/hooks/rt_read_barrier.py
     kind: hook
@@ -495,7 +495,7 @@ files:
   - src: scripts/eval_loop_runner.py
     dest: .claude/scripts/eval_loop_runner.py
     kind: scaffold
-    sha256: 307c3d6f1c1318dbc8dd8f053b084633a0c15b40c8e6b6b0a18f85b44a4a9272
+    sha256: 895db8f7f7bdb1be0aa253ab6879719be8382e4cbe189af43d490b1fd837d2ad
   - src: scripts/eval_matrix_report.py
     dest: .claude/scripts/eval_matrix_report.py
     kind: scaffold
@@ -547,7 +547,7 @@ files:
   - src: scripts/event_loop.py
     dest: .claude/scripts/event_loop.py
     kind: scaffold
-    sha256: 23b41d6185cebded1ba628ee15e792e4a6ca76b5250ee53bc33d4e482ea21862
+    sha256: 8bea510e8b08708af6f86a208c44ccf1d5e7643b7c3c227ba3f06d2b365f38d0
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
@@ -1039,7 +1039,7 @@ files:
   - src: scripts/release_check_selfcheck.py
     dest: .claude/scripts/release_check_selfcheck.py
     kind: scaffold
-    sha256: 09fff8e90b4fea31a83a1ac98f0fb063a5263cdada1291bb8b38e4d62e48b602
+    sha256: e19df7d81d99cf84cd0cfab4243907cf2a3cc7a20ac954e9176b9f3844b153e8
   - src: scripts/release_receipt.py
     dest: .claude/scripts/release_receipt.py
     kind: scaffold
@@ -1275,7 +1275,7 @@ files:
   - src: scripts/update_index.py
     dest: .claude/scripts/update_index.py
     kind: scaffold
-    sha256: 2e72acd0ffa691d8eead09b50aef05d1b24d2e2bc5c7aeff08b13d4feff22894
+    sha256: 2fa9f8f8e2910a982304df0b78f98983564d0f8454ca81d5301079692c8f3e32
   - src: scripts/user_signal.py
     dest: .claude/scripts/user_signal.py
     kind: scaffold
@@ -1415,7 +1415,7 @@ files:
   - src: scripts/rlvr/decision_context.py
     dest: .claude/scripts/rlvr/decision_context.py
     kind: scaffold
-    sha256: 5495e38f097382519a3b7bdc8139b446fa072bc213adcdfee410fbb680eeb17c
+    sha256: 570c178facfb73571a11a585771d5bdf1e3a9328fb50d4f204c26f3a02bc71ac
   - src: scripts/rlvr/deliverable_checker.py
     dest: .claude/scripts/rlvr/deliverable_checker.py
     kind: scaffold
@@ -1631,7 +1631,7 @@ files:
   - src: scripts/rlvr/rollout_chain.py
     dest: .claude/scripts/rlvr/rollout_chain.py
     kind: scaffold
-    sha256: 2bc90d77cf864e2ab139222eaff2672228b26b93764fb868af5e4638d090f7ea
+    sha256: fa3bfc9564d7827b4293dce950f9b425658b0ffbe6f41b9ef582e2b810d507c2
   - src: scripts/rlvr/rollout_relay.py
     dest: .claude/scripts/rlvr/rollout_relay.py
     kind: scaffold
@@ -1775,7 +1775,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: f8d40a2dc8a50420c26de43e4f75ccb345c7f0db5fff95623ec3e3357f776951
+    sha256: 2de6b835dd17fe0117bc1db2b4de05d4f041e985ab838dd48746bfebb04bd4d4
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold

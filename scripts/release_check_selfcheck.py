@@ -4,6 +4,8 @@
 
 Parses .github/workflows/*.yml with yaml.safe_load and prints any parse
 error with line context. Exit 0 = all parse; 1 = at least one broken.
+Also asserts the release workflow's quality_gates gate ids exist in the
+GATES registry.
 """
 from __future__ import annotations
 
@@ -17,31 +19,11 @@ from _hooks_path import load_module_by_path  # #863 Family B: loader delegation 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
 
-def main() -> int:
-    broken = False
-    for p in sorted(WORKFLOWS.glob("*.yml")):
-        text = p.read_text(encoding="utf-8")
-        try:
-            yaml.safe_load(text)
-        except yaml.YAMLError as exc:
-            broken = True
-            mark = getattr(exc, "problem_mark", None)
-            line = mark.line + 1 if mark else "?"
-            print(f"YAML BROKEN: {p} line {line}: {exc}", file=sys.stderr)
-    return 1 if broken else 0
-
-
-if __name__ == "__main__":
-    from _boot import force_utf8  # entry UTF-8 boot (_boot)
-    force_utf8()
-    sys.exit(main())
-
-
-def check_quality_gate_ids() -> bool:
+def check_quality_gate_ids(wf: Path | None = None) -> bool:
     """#563: every gate id the release workflow names must exist in the
     quality_gates GATES registry — stale numbering fails loudly."""
     import re
-    wf = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release-check.yml"
+    wf = Path(wf) if wf is not None else WORKFLOWS / "release-check.yml"
     qg = load_module_by_path(
         "qg", Path(__file__).resolve().parent.parent / "devkit" / "quality_gates.py")
     registry = set(qg.GATES)
@@ -54,3 +36,25 @@ def check_quality_gate_ids() -> bool:
               f"{sorted(registry)} (stale numbering)")
         return False
     return True
+
+
+def main() -> int:
+    broken = False
+    for p in sorted(WORKFLOWS.glob("*.yml")):
+        text = p.read_text(encoding="utf-8")
+        try:
+            yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            broken = True
+            mark = getattr(exc, "problem_mark", None)
+            line = mark.line + 1 if mark else "?"
+            print(f"YAML BROKEN: {p} line {line}: {exc}", file=sys.stderr)
+    if not check_quality_gate_ids():
+        broken = True
+    return 1 if broken else 0
+
+
+if __name__ == "__main__":
+    from _boot import force_utf8  # entry UTF-8 boot (_boot)
+    force_utf8()
+    sys.exit(main())

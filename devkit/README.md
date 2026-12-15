@@ -78,7 +78,7 @@ devkit/
 # GATES 注册表(本文不复制计数 — 派生不复制,#446 G 类):
 Gate 1 (Requirement Correctness) — 验 scripts/ 里的契约模块能 import
 Gate 2 (Regression Safety)       — 调 pytest(在 tests/ 跑)
-Gate 3 (Engineering Quality)     — pytest --collect-only + structure ratchet + compat residue + wiring gate(Issue 1093 — devkit/structure_audit.py;devkit/compat_residue.py;devkit/wiring_gate.py)
+Gate 3 (Engineering Quality)     — pytest --collect-only + structure ratchet + compat residue + wiring gate + symbol census ratchet(Issue 1093 — devkit/structure_audit.py;devkit/compat_residue.py;devkit/wiring_gate.py;devkit/symbol_census.py)
 Gate 4 (Test Effectiveness)      — mutmut 可用性
 Gate 5 (Subagent Review)         — .subagent-review 执行层证据(#462)
 Gate 6 (Agents Contract)         — agents/*.md 三要素声明 lint(#492)
