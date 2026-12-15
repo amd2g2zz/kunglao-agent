@@ -550,16 +550,19 @@ def process_event(payload: dict) -> int:
     """Testable core。恒返 0——recorder 是 FAIL_OPEN 面，永不阻塞工具流。"""
     text = str(payload.get("tool_response") or "")
     amount = extract_amount(text)
-    if amount is None:
-        # #801 Face 3: the cockpit-ratio face rides the same PostToolUse
-        # stream — a live machine:analysis sample per tool call when the
-        # payload carries the transcript. Fail-open, silent when absent.
-        tx = payload.get("transcript_path")
-        ws = resolve_ws(payload)
-        if tx and ws is not None:
-            cockpit_ratio(ws, tx)
-        return 0
+    # #801 Face 3: the cockpit-ratio face rides the same PostToolUse
+    # stream — a live machine:analysis sample per tool call when the
+    # payload carries the transcript. Refreshed on BOTH branches: a
+    # COST-matched response is the high-spend moment the breaker reads
+    # this face for; refreshing only the no-match branch went stale
+    # exactly while spending happened (rc6 F4b). Fail-open, silent when
+    # absent.
+    tx = payload.get("transcript_path")
     ws = resolve_ws(payload)
+    if tx and ws is not None:
+        cockpit_ratio(ws, tx)
+    if amount is None:
+        return 0
     if ws is None:
         return 0
     try:

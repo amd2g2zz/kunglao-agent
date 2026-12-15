@@ -37,10 +37,16 @@ from context_budget import (
     BASELINE_TEMPLATE_BYTES,
     CAP_RATIO,
     CAP_TOTAL_BYTES,
+    ORCHESTRATOR_SKILL_CAP_BYTES,
+    ORCHESTRATOR_SKILL_PATH,
+    ORCHESTRATOR_RULES_PATH,
+    ORCHESTRATOR_STANDING_BASELINE_BYTES,
+    ORCHESTRATOR_STANDING_RATCHET_BYTES,
     OWNER_APPROVED_EXCEPTIONS,
     WS1_STANDING_TOTAL_BYTES,
     cap_status,
     measure,
+    orchestrator_status,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -147,3 +153,64 @@ def test_section_table_feeds_the_audit() -> None:
     assert "⚡ GOLDEN RULES (top of context — read these first)" in names
     assert "Memory carriers (write/recall contract)" in names
     assert all(b > 0 for _src, _n, b in table)
+
+
+# ---- orchestrator standing load (rc6 F4b / K23) -------------------------
+
+def test_orchestrator_standing_measure_reads_real_files() -> None:
+    """The orchestrator's always-present contract surface is measured:
+    the skill entry file plus the always-on distilled rules bundled with
+    it (never the on-demand references/)."""
+    m = measure()
+    skill_bytes = ORCHESTRATOR_SKILL_PATH.stat().st_size
+    rules_bytes = ORCHESTRATOR_RULES_PATH.stat().st_size
+    assert m["orchestrator_skill_bytes"] == skill_bytes
+    assert m["orchestrator_rules_bytes"] == rules_bytes
+    assert m["orchestrator_standing_bytes"] == skill_bytes + rules_bytes
+    assert m["orchestrator_skill_cap_bytes"] == ORCHESTRATOR_SKILL_CAP_BYTES
+    assert m["orchestrator_standing_baseline_bytes"] == (
+        ORCHESTRATOR_STANDING_BASELINE_BYTES)
+    assert m["orchestrator_standing_ratchet_bytes"] == (
+        ORCHESTRATOR_STANDING_RATCHET_BYTES)
+
+
+def test_orchestrator_baseline_constants_pinned() -> None:
+    """The new orchestrator gate's anchors are explicit: the 40 KiB skill
+    entry cap and the measured standing baseline."""
+    assert ORCHESTRATOR_SKILL_CAP_BYTES == 40_960
+    assert ORCHESTRATOR_STANDING_BASELINE_BYTES == 48_160
+    assert ORCHESTRATOR_STANDING_RATCHET_BYTES == (
+        ORCHESTRATOR_STANDING_BASELINE_BYTES)
+
+
+def test_orchestrator_standing_within_cap_and_ratchet() -> None:
+    """Shrink-only: the skill entry stays under its 40 KiB cap and the
+    standing surface never grows past the measured baseline."""
+    m = measure()
+    assert m["orchestrator_skill_bytes"] <= ORCHESTRATOR_SKILL_CAP_BYTES, (
+        f"orchestrator SKILL.md grew past the 40 KiB cap "
+        f"({m['orchestrator_skill_bytes']}B)")
+    assert m["orchestrator_standing_bytes"] <= (
+        ORCHESTRATOR_STANDING_RATCHET_BYTES), (
+        f"orchestrator standing grew: {m['orchestrator_standing_bytes']}B "
+        f"> ratchet {ORCHESTRATOR_STANDING_RATCHET_BYTES}B "
+        "(shrink-only; raise requires an owner citation)")
+    assert orchestrator_status()[0] == "ok"
+
+
+def test_orchestrator_gate_refuses_cap_or_ratchet_growth(
+        tmp_path, monkeypatch) -> None:
+    """The gate has teeth: an oversized skill file or a standing total
+    over the ratchet is refused, not silently accepted."""
+    skill = tmp_path / "SKILL.md"
+    rules = tmp_path / "rules.md"
+    rules.write_text("x" * 100, encoding="utf-8")
+    skill.write_text("x" * (ORCHESTRATOR_SKILL_CAP_BYTES + 1),
+                     encoding="utf-8")
+    monkeypatch.setattr(context_budget, "ORCHESTRATOR_SKILL_PATH", skill)
+    monkeypatch.setattr(context_budget, "ORCHESTRATOR_RULES_PATH", rules)
+    assert orchestrator_status()[0] == "overcap"
+    skill.write_text("x" * 100, encoding="utf-8")
+    rules.write_text("x" * ORCHESTRATOR_STANDING_RATCHET_BYTES,
+                     encoding="utf-8")
+    assert orchestrator_status()[0] == "over-ratchet"
