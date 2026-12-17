@@ -648,10 +648,6 @@ files:
     dest: .claude/scripts/hypothesis_store.py
     kind: scaffold
     sha256: 3e2985f555183c5865514244731de79e550e03733cf28c04f649b6c7751cf654
-  - src: scripts/hypothesis_view.py
-    dest: .claude/scripts/hypothesis_view.py
-    kind: scaffold
-    sha256: 6838fe9c0ba09753768ef3ccf445f50ed4f2f35e2b23fabc8703f132ff5c91ab
   - src: scripts/incremental_telemetry.py
     dest: .claude/scripts/incremental_telemetry.py
     kind: scaffold
@@ -1807,7 +1803,7 @@ files:
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: d8f7ca69adc20954ba2e729cb52eb8fa4d617b0bccfd398fc5b62c7e2d6db313
+    sha256: f33c6e4f7d8961c16256da4c7a7dfa1bc63c3df1959ccd89e1a5553e9ecb159b
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
