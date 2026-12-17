@@ -319,11 +319,16 @@ def test_every_env_read_resolves_through_the_registry():
     assert not offenders, "\n".join(offenders)
 
 
-def test_allowlist_is_the_documented_three_sites():
+def test_allowlist_is_the_documented_sites():
     assert set(rs.ALLOWLIST_SITES) == {
         "KUNGLAO_PROBE_TIMEOUT_FLOOR",
         "KUNGLAO_E2E_MAX_PARALLEL",
         "GITHUB_SHA",
+        # the external-prior recon face (#1230): the seven CTI keys are
+        # read only by the init recon gate CLI
+        "VT_API_KEY", "KUNGLAO_VT_KEY", "VIRUSTOTAL_API_KEY",
+        "ANYSEARCH_API_KEY", "KUNGLAO_CTI_KEYS", "MISP_API_KEY",
+        "OTX_API_KEY",
     }
     for name, sites in rs.ALLOWLIST_SITES.items():
         assert name in rs.SWITCHES, name
