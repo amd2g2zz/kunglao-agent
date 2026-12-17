@@ -127,7 +127,7 @@ files:
   - src: agents/kunglao-redteam.md
     dest: .claude/agents/kunglao-redteam.md
     kind: agent
-    sha256: ecd25a70465d32bfaa2b752a2fa076fad1104a869e526f8cf0575b3b54cf3925
+    sha256: aea4203f11c66cf5a47ced1d34b537b65885135d55cba4a55cd5d4d9eef766b3
   - src: agents/kunglao-settler.md
     dest: .claude/agents/kunglao-settler.md
     kind: agent
@@ -1119,7 +1119,7 @@ files:
   - src: scripts/runtime_switches.py
     dest: .claude/scripts/runtime_switches.py
     kind: scaffold
-    sha256: f36b656e83fda7a4da860fcffcf6079966ae5d88663f5849c70c1b7bbf6cb5bc
+    sha256: d8cafc7a74027abd479a7de0e935d6519554adc4be613139825f3b6c7469c4b9
   - src: scripts/scalar_settlement.py
     dest: .claude/scripts/scalar_settlement.py
     kind: scaffold
@@ -1775,7 +1775,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 2de6b835dd17fe0117bc1db2b4de05d4f041e985ab838dd48746bfebb04bd4d4
+    sha256: 783db1f4de7c80f31cbaa742851218711ee5fbf35db1650a208c64207331926c
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -2767,7 +2767,7 @@ files:
   - src: skills/kunglao-agent/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/SKILL.md
     kind: asset
-    sha256: e3aeb37083ee8e7c8f2e2dd5eb0357b5fec6dc8ea4c795aae2ba4fa955520d78
+    sha256: 2c87b61cc04ebd9d131338056b5e020a372d6b174e378e62f17efbc2b73ddd76
   - src: skills/kunglao-agent/rules/kunglao-convergence-loop.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/rules/kunglao-convergence-loop.md
     kind: asset
