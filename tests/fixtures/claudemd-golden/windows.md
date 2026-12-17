@@ -59,7 +59,7 @@ Capability discovery goes through the ONE search face — `uv run --project /kun
 | `blockers/` | Active blocker files |
 | `runs/` | Worker status files + the event-loop listener registry (`.event-loop.json`) |
 
-**Facts** go in `facts/`, one file per fact, `F<NNN>-<slug>` naming (the bare `F-001` shape is REFUSED by the lint). Byte-anchored, reproducible evidence; the authoritative frontmatter contract is **`.claude/templates/fact-frontmatter.md`** — read it before your first fact write. Carrier write/recall contracts and write criteria: `/kunglao/skill-sentinel/references/orchestration/handbook-memory-carriers.md`. `claim-register.yaml` is single-writer (#516): mutate ONLY via `python3 scripts/ws_yaml.py set|del claim-register.yaml <dotted.path> <value>`.
+**Facts** go in `facts/`, one file per fact, `F<NNN>-<slug>` naming (the bare `F-001` shape is REFUSED by the lint). Byte-anchored, reproducible evidence; the authoritative frontmatter contract is **`.claude/templates/fact-frontmatter.md`** — read it before your first fact write. Carrier write/recall contracts and write criteria: `/kunglao/skill-sentinel/references/orchestration/handbook-memory-carriers.md`. `claim-register.yaml` is single-writer (#516): mutate ONLY via `uv run --project /kunglao/skill-sentinel python /kunglao/skill-sentinel/scripts/ws_yaml.py set|del claim-register.yaml <dotted.path> <value>`.
 
 ## Roles & responsibilities
 
@@ -129,7 +129,38 @@ Dispatch shape (protocol v1): {"kunglao_dispatch": {"version": 1, "claim": "C-NN
 | T4 project memory (Claude Code native) | Claude Code per-project memory dir (`MEMORY.md` index + typed files) | How-we-work knowledge for THIS repo across sessions | User correction / ruling / validated judgment | Persists across sessions |
 | T5 operator global | Host-global harness config | Machine-level conventions | Setup-time only | Cross-everything |
 
-Routing discipline: sample evidence NEVER leaves T1; distillation upward requires repetition or a terminal rollup; user rulings about value/priority enter ONLY the structured channels (`task_spec.yaml` / `runs/value-weights.yaml`). The six-carrier contract table, the five write criteria, and skip cases: `/kunglao/skill-sentinel/references/orchestration/handbook-memory-carriers.md`. Recall is gated by `convergence_check.py` every round — disk is truth.
+Routing discipline:
+
+- Sample evidence NEVER leaves T1; collaboration/process learnings NEVER enter T1. A repeated mistake that is sample-specific -> T1 blocker/note; one that is process-specific -> T4 feedback entry.
+- Distillation upward requires repetition or a terminal-state rollup: one hit does not justify T2/T3 writes.
+- User rulings about value/priority enter ONLY the structured channels (`task_spec.yaml` constraints / `runs/value-weights.yaml`).
+- Library-worthy technique observed once: record the fact in T1; do not edit shared libraries mid-analysis.
+
+Notes travel in six carriers; each row is the contract for what lands there, who writes it, when it is recalled, and how corrections work:
+
+| Carrier | Write what | Who writes, when | When to recall | Correction semantics |
+|---------|------------|------------------|----------------|----------------------|
+| `claim-register.yaml` | New OPEN claims or status transitions | Worker, when evidence emerges | Every round, before `convergence_check.py` | Status moves forward only with verifier sign-off; history is never edited |
+| `facts/_INDEX.md` + `facts/F001-first-finding.md` | Byte-anchored reproducible facts | Worker, on first observation | Every round, on claim cite | A superseding fact lands as a new `F`-series entry; the prior row stays |
+| `blockers/` | Blocker files for unresolvable environment/tooling gaps | Worker, after the self-repair ladder fails | Every round, before dispatch | A blocker closes only when its root cause is resolved and recorded |
+| `global_plan.txt` | High-level strategy shifts only | Orchestrator, on milestone change | Every round, after the convergence verdict | Amendments append; the prior plan text is preserved under `runs/` |
+| `analysis_state.txt` | Venv path, sample hash, toolchain, worker roster | Init and env repair | Every cold start and post-compact re-entry | The file is authoritative; in-memory guesses are discarded |
+| `task-oracle.yaml` | Verbatim task text, open items, deferrals, verdicts | Orchestrator (init writes the skeleton) | Every round, after `convergence_check.py` | Oracle verdicts are terminal until a blocker is filed |
+
+**Write criteria** — write to a carrier only when ALL five hold:
+
+1. The information is new: a re-read of the existing carrier cannot reconstruct it.
+2. It has exactly one owning carrier — no two carriers may both claim it.
+3. Its recall trigger is reachable from `convergence_check.py` (per-round and mechanical, never user-prompted).
+4. Replacement test (HARD default): a freshly spawned worker with zero conversation history, given workspace read access alone, can locate this information through the recall trigger.
+5. It outlives the current round — per-round scratch belongs in `runs/` or the `scratch/` free-zone, never in a carrier.
+
+**When to skip a write** (specific cases, not a general write ban):
+
+- The information already lives in the pointed-to source file; carriers are the source, not a cache.
+- It is per-turn scratch state — use `runs/` or `scratch/`.
+- Two carriers both want it: pick the canonical one and cross-reference; duplicate nothing.
+- It cannot survive a `convergence_check.py` review — transient by definition.
 
 ## Five-layer analysis principle
 
@@ -207,7 +238,7 @@ Path: `.venv/`. Dependencies are lock-managed (`uv.lock`). The discipline is uv-
 
 - Invoke everything through `uv run --project /kunglao/skill-sentinel python ...`.
 - Never `pip install` / `pip3 install`: dependencies live in `pyproject.toml`; apply them with `uv sync` (the lock is the truth). Ad-hoc tool installs use `uv pip install` (uv-prefixed only), never bare pip.
-- Never bare `python3` for env-dependent work: PATH is unreliable — a stray venv can shadow the system python.
+- Never bare `python3` for env-dependent work: on real machines PATH is unreliable — a stray venv can shadow the system python, and `pip3` and `python3` can be different interpreters.
 - uv missing? `curl -LsSf https://astral.sh/uv/install.sh | sh` (the toolchain gate's AGENT-DO remediation).
 
 ## Keeping this handbook alive
