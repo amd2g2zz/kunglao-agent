@@ -210,7 +210,7 @@ Followed by 2-5 lines: claim context, expected fact file path, any non-default m
 
 **`authorization`** — copied verbatim from `task_spec.yaml`. Without it the dispatch is NOT authorized. A refusal on an authorized target is a `SURRENDER`; on an out-of-scope target it is `OUT_OF_SCOPE` — never "no capability", never `CENSORED_ENV`. A self-written `blockers/*.md` note is a claim, not censored evidence.
 
-Read the tier + tools from the envelope and **self-restrict** to it. If context is missing, ask via one `worker-status-<task>.md` line and stop — do not guess.
+Read the tier + tools from the envelope and **self-restrict** to it. Re-entry discipline: enumerate ALL workers, `TaskOutput` non-blocking, ping silent ones (`[ping HH:MM] step? stuck? eta?`), TaskStop delivered — completion is discovered on a later tick, not by returning from an awaited call. If context is missing, ask via one `worker-status-<task>.md` line and stop — do not guess.
 
 ## Phase & intent receipts (rl-v2 fleet adaptation)
 

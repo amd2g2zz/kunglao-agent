@@ -51,7 +51,7 @@ worker=maker, orchestrator=checker, **no self-stamping** — own synthesized con
 5. **VM-ONLY dynamic tools (non-negotiable)** — x64dbg and Frida are VM-resident; the host session is structurally forbidden from launching/attaching/injecting into a sample on the host. HOST_FORBIDDEN_TOOLS bans host x64dbg/frida channels; samples execute in the VM only.
 6. **No declare done on OPEN claim** — handoff-check PASS decides; the open-claim count is the truth.
 
-**State-layer repair**: walk installed? / registered? / connects? / capable? / input ready? and repair at the first failing layer; tool-jumping on a layer failure is invalid; `decision_lint.py` blocks known-incompatible installs; reports name the layer, never a "dead" verdict.
+**State-layer repair**: on a tool failure, diagnose at the failed layer — walk installed? / registered? / connects? / capable? / input ready? and repair at the first failing layer; tool-jumping on a layer failure is invalid (the decompiler XOR family is chosen by lane, never by a layer failure); `decision_lint.py` blocks known-incompatible installs; reports name the layer, never a "dead" verdict.
 
 ## 5. File map (re-read every round; disk is the truth)
 

@@ -32,9 +32,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
+from pathlib import Path as _P
+
+sys.path.insert(0, str(_P(__file__).resolve().parent))
+from runtime_switches import get_str
 from pathlib import Path
 
 CTI_KEY_ENV_VARS = (
@@ -84,7 +87,7 @@ def _is_test_class(ws: Path, spec: dict) -> tuple[bool, str]:
 def _cti_keys_present() -> tuple[bool, list[str]]:
     found = []
     for var in CTI_KEY_ENV_VARS:
-        val = os.environ.get(var)
+        val = get_str(var)
         if val and val.strip():
             found.append(var)
     if found:
@@ -133,7 +136,7 @@ def main() -> int:
     else:
         print(f"recon decision: {decision['decision']} — {decision['reason']}")
         for w in decision.get("warns") or []:
-            print(f"WARN: {w}", file=sys.stderr)
+            print(f"WARN: {w}")
     return 0
 
 

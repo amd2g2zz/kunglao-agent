@@ -72,7 +72,7 @@ Before planning: `python <skill_root>/scripts/references_recall.py verify-static
 ## Dynamic verification rules
 
 - Static derivation + file-level machine checks FIRST; dynamic sessions only when they cannot settle a DIFF.
-- x64dbg = WINDOWS-NATIVE targets only; frida = cross-platform native (web/JS uses camoufox browser instrumentation instead). Every dynamic session terminates cleanly when answered; a runtime observation is not a verdict.
+- x64dbg = WINDOWS-NATIVE targets only; frida covers cross-platform native instrumentation. It does NOT apply to web/JS artifacts — the web lane uses camoufox browser instrumentation instead. Every dynamic session terminates cleanly when answered; a runtime observation is not a verdict.
 
 ## MACHINE-CHECK oracle contract (mandatory)
 
@@ -98,7 +98,11 @@ Exception path — ONLY pure-CTI-class claims (no artifact bytes; declare `machi
 
 **Reproduction claims**: EXECUTE the controlled comparison yourself — `python scripts/replay_equivalence.py --execute <repro_client.py> --artifact evidence/replay-<claim>.json` (per-pair byte equality + first-divergent offset; mutation-must-red enforced). Reading the worker's replay JSON is not verification. Lane channels and details: `references/orchestration/redteam-web-lane.md`.
 
-**Web lane**: on `lane: web` the raw material is the capture set and the machine check is OFFLINE replay recomputation — never a live re-request. Check shapes and the four web-specific attack angles: `references/orchestration/redteam-web-lane.md`.
+**Web lane**: on `lane: web` the raw material is the capture set (`evidence/` captured I/O pairs, `evidence/unpack_out/` registries, page snapshots) and the machine check is OFFLINE replay recomputation — never a live re-request.
+
+Web machine-check shapes: signature/parameter claims → `verify_signer_offline(request_id, signature)`; replay/equivalence claims → `python scripts/replay_equivalence.py --execute <repro_client.py> --artifact evidence/replay-<claim>.json`; unpack/deobfuscate claims → re-derive from the `evidence/unpack_out/` registry artifacts; environment claims → `scripts/normalize_trace.py` normalized diff.
+
+Web attack angles: wrong initiator attribution / replay-window contamination / sampled-input bias / emulator-vs-browser environment gap. Full shapes and angles: `references/orchestration/redteam-web-lane.md`.
 
 ## Output format (your final report)
 
