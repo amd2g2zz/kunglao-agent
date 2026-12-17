@@ -123,19 +123,19 @@ files:
   - src: agents/kunglao-init-worker.md
     dest: .claude/agents/kunglao-init-worker.md
     kind: agent
-    sha256: 5ee3fed9732398f8f409228efeaf9fdaab64a5480068fba49a0f99ea900e109b
+    sha256: f90841ff3cce013b91f8cebc6035aba6ccebaa2009207db653344df60ef1b98c
   - src: agents/kunglao-redteam.md
     dest: .claude/agents/kunglao-redteam.md
     kind: agent
-    sha256: 1e0f27ce3376cedb3899497961547bb5176b9029cccfdb36489563e8a7df44f3
+    sha256: 93d57b59a810d3cb38c3f614097d5008189b55486060b97ae9fac3e53244280a
   - src: agents/kunglao-settler.md
     dest: .claude/agents/kunglao-settler.md
     kind: agent
-    sha256: 6279ca3c877304694d53dd287b5fd74360b2cfb804d67bde6b00e2f0b5ab0c88
+    sha256: 54d0252c20fff9e2581d32a4369b79672165729961cb00c6bfca89c0af21de1d
   - src: agents/kunglao-worker.md
     dest: .claude/agents/kunglao-worker.md
     kind: agent
-    sha256: 755a13e7bf2bb30becc402a0ed36c05695f010bf20e600c8611d3db046df285a
+    sha256: 4edd403cea8ba41da7fb138a8f51640f51e33d37d61d3462d9975fca76fbb26f
   - src: agents/verdict-scorer.md
     dest: .claude/agents/verdict-scorer.md
     kind: agent
@@ -668,6 +668,10 @@ files:
     dest: .claude/scripts/init_channel_default.py
     kind: scaffold
     sha256: 3a03ce999d89e3ab8d8e95ea9032b40deb52398853e8592f1787912561894627
+  - src: scripts/init_recon_gate.py
+    dest: .claude/scripts/init_recon_gate.py
+    kind: scaffold
+    sha256: 2a20564fd8c7a68d0c0f13ea65d63da46d546ffa9c5e3fcc1ccbf95deefa4dd8
   - src: scripts/init_state.py
     dest: .claude/scripts/init_state.py
     kind: scaffold
@@ -1071,7 +1075,7 @@ files:
   - src: scripts/retirement_gate.py
     dest: .claude/scripts/retirement_gate.py
     kind: scaffold
-    sha256: c171e0edccc8adf05e4ce180e939200e3e3d51c37adadc8c9fb11fefc62c9db7
+    sha256: b6b0850684fc2ceff56b3fbbc556e4c13c94893603891c1cf388cce1612cf0d6
   - src: scripts/retract_claim.py
     dest: .claude/scripts/retract_claim.py
     kind: scaffold
@@ -1799,11 +1803,11 @@ files:
   - src: references/_INDEX.md
     dest: .claude/references/_INDEX.md
     kind: asset
-    sha256: c5e56fa0802ffe0dccce40d5a4195b8b4683247d7f54c2ad860c4f62e64cc5c6
+    sha256: ea4afbb4bcf7c1ae880c3eac27da6bb8578a74955ce72fb1087642cc79228207
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: 84ce9654216354c21b7e52d247dc3b40b7f265423bbe48b40b9c8f0482801f20
+    sha256: 1da5f20d0590e18f1f2d8aaad45e6e8f807aed7bab3db84cdca7ee67ca316c4a
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
@@ -1936,6 +1940,10 @@ files:
     dest: .claude/references/methods/_INDEX.md
     kind: asset
     sha256: 5407b4d87dcffac54e1aa08763b73997ca1bf35e0561060245640a3a729ed0f3
+  - src: references/methods/external-prior-recon.md
+    dest: .claude/references/methods/external-prior-recon.md
+    kind: asset
+    sha256: 98484e2fc6cb4fa7d04f6b5a3cf0a6dbf00e4618b3d253a83b5b836b0ce60412
   - src: references/methods/floss-filter.md
     dest: .claude/references/methods/floss-filter.md
     kind: asset
@@ -2335,7 +2343,7 @@ files:
   - src: templates/CLAUDE.md.base.tmpl
     dest: .claude/templates/CLAUDE.md.base.tmpl
     kind: asset
-    sha256: 57d3af8a5bb8eca0388a99ae34dd54c6e2559d3b3c7ab3b6f5f32877f13e3535
+    sha256: 25fa4f2dab2d5bd0eaee7e84bc629b8ed6d2ea95199c65f3336f416185bbbd64
   - src: templates/README.md
     dest: .claude/templates/README.md
     kind: asset
@@ -2763,11 +2771,11 @@ files:
   - src: skills/kunglao-agent/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/SKILL.md
     kind: asset
-    sha256: 977f16d01c95c0371fb2c19d48c26b2665d0cb9dae87eb4d3a01924da962cf76
+    sha256: 81d2761c3663eaee927ee331d2dd203bc433cd1aebc2daccaf72df6aa94cf8c8
   - src: skills/kunglao-agent/rules/kunglao-convergence-loop.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/rules/kunglao-convergence-loop.md
     kind: asset
-    sha256: 18d25f8ce4033472134008534f3bc0fa980317bf2dc46cde4f91082848b045aa
+    sha256: 1b39728cb0951a27f3d6e049f263c00e1206a71691d03a4c186012ad3436ad36
   - src: skills/resume/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/resume/SKILL.md
     kind: asset

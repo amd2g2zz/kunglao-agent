@@ -254,6 +254,27 @@ input ready? -> no -> input completeness (path/permission/format)
   lines you relay: when a registered MCP endpoint is unreachable, the
   detail/fix name the connection layer and propose the agent-do repair.
 
+## External-prior recon gate (after intake confirmation)
+
+Once the user and the sample are confirmed (intake complete), decide
+whether the external-prior recon face runs — BEFORE handing off to the
+analysis loop:
+
+1. Run `uv run --project <skill_root> python <skill_root>/scripts/init_recon_gate.py <workspace> --json`.
+2. `decision: skip` — benchmark/CTF/test-class target: fast lane, do NOT
+   ask the user about recon; proceed to cultivation.
+3. `decision: lite` — real target, no CTI keys: the WARN in stderr tells
+   the user which keys to deploy for the NEXT engagement (never blocks
+   this run); recon runs as public-write-up aggregation only. Relay the
+   WARN to the user once, verbatim.
+4. `decision: deep` — real target + CTI keys: ask the user
+   (AskUserQuestion): deep intel research / local-probe only / skip.
+   Record the choice; on deep, dispatch the recon chain
+   (`external-prior-recon` family playbook:
+   `references/methods/external-prior-recon.md`) BEFORE the analysis
+   chains, so the distilled priors are available to every later dispatch.
+5. The gate NEVER runs external queries itself and NEVER blocks init.
+
 ## Handbook cultivation (render + cultivate)
 
 CLAUDE.md is a living handbook, not a frozen render — its north star is

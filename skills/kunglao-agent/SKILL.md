@@ -102,7 +102,7 @@ The session IS the listener: register at entry, then consume the wake queue (`ev
 | 20 | the loop is terminal | stop; the decide face has delivered `evidence/verdict.json` + `runs/terminal-delivery.json`, and a Stop with queued claims is refused loudly |
 | 2 | refusal (not an initialized workspace) | fix entry (init/upgrade), never dispatch |
 
-- **THINK seat**: during a waiting period, `think_seat.py <WORKSPACE>` writes `runs/.think-<ts>.md` — filling its three sections IS that turn's action (EMPTY forbidden); its `suggested_searches` MUST execute as the NEXT action when present.
+- **THINK seat**: during a waiting period, `think_seat.py <WORKSPACE>` writes `runs/.think-<ts>.md` — filling its three sections IS that turn's action (EMPTY forbidden); its `suggested_searches` MUST execute as the NEXT action when present (not searching is a deterministic loss).
 - **Premise expiry**: an env-class blocker unverified >12 turns drops out; a premise contradicting a liveness PASS is SUSPECT → one-shot re-probe, the probe wins.
 - **Teardown**: converge first; the event loop dies with its process.
 
@@ -110,7 +110,7 @@ The session IS the listener: register at entry, then consume the wake queue (`ev
 
 The loop's decision product is ONE rollout chain plan — never a bare action. `scripts/event_loop.py` records it as a `chain-decision/1` row (claim + method family + `prior_chains`) BEFORE execution; the session consumes that row: execute its claim + family as one `run_chain` step — the single `kunglao-worker` runs the chain, and dispatch is the chain's internal first step, never the decision itself.
 
-- **One open chain** — a new chain decision is legal only when no chain is open and a dispatchable claim exists.
+- **One open chain** — a new chain decision is legal only when no chain is open and a dispatchable claim exists. Re-dispatch planning: when `plan_reviser.py --check` exit 3 (`suggest_revision`) fires, produce a revision via `--apply` ("no change" still records one). Re-dispatch planning: when `plan_reviser.py --check` exit 3 (`suggest_revision`) fires, produce a revision via `--apply` ("no change" still records one).
 - **Completion** — terminal + at least one executed step + settled (a settled `round_credit` row, or a censored terminal). The Stop gate (`rlvr/production_terminal._require_chain_contract`) refuses a session whose recorded `chain_decision` produced no complete chain.
 - **Next-chain conditioning** — the next family is a Thompson draw conditioned on the settled credit of `prior_chains`; no candidate support → registered method-family vocabulary under Beta(1,1), `prior_source: cold_registry`.
 - **Seal** — chain rows carry the learning seal; an unsealed or tampered row is not evidence.
@@ -131,7 +131,7 @@ Act on the decision + exit code — it is a command, not a suggestion:
 | `DISPATCH_VERIFIER` | 2 | dispatch a verifier; no PROVEN without sign-off |
 | `SATURATED` | 3 | 0 free slots — poll stuck workers, never idle |
 | `BLOCKED` | 4 | all claims blocked — self-recover, re-check |
-| `THINK` | - | waiting period; fill `runs/.think-<ts>.md` IN PLACE (EMPTY forbidden), execute `suggested_searches` |
+| `THINK` | - | waiting period; fill `runs/.think-<ts>.md` IN PLACE (EMPTY forbidden), execute `suggested_searches`; structured branching goes through the sequentialthinking chain |
 | `CONVERGED` | 0 | zero open claims/partials, every PQ passes-noted, zero contradictions/discoveries, PROVEN provenance — STOP dispatch; deliver |
 | `CRASHED` | 65 | read the stderr traceback, repair the named file; never dispatch on 65 |
 | `EMPTY_WORKSPACE` | 66 | re-run init intake; never read as converged |
@@ -143,7 +143,7 @@ Act on the decision + exit code — it is a command, not a suggestion:
 
 ## The dispatch contract
 
-Fixed shape: a **v2 action-tuple JSON envelope** opens the dispatch prompt — `{"kunglao_dispatch": {"version": 2, "claim": "C-NN", "tier": <N>, "tools": [...], "agent": "<agent>", "action_type": "...", "context_recipe": "...", "verification_mode": "...", "control": "continue", "authorization": {"targets": [...], "excluded": [...], "authorization_ref": "..."}}}` — parsed by `hooks/lib_kunglao.py:parse_dispatch` (single source). T1 cheap / T2 medium / T3 expensive (one T3 at a time, VM singleton). **T1_DIRECT** — if a registered tool directly covers the task, execute it first before any decomposition. Full field semantics, authorization scope, coordinates-first, fire-and-continue, slot parameters (explicit 1..5), plan-to-execute, shelf-miss distillation, learned-skill authoring, tool-first, rotation/Ghidra/playbooks, isolation-first, over-envelope settle, init-worker path, layered tool diagnosis, reusable logic script discipline (parameterized CLI, never inline) — ALL in `references/orchestration/dispatch-protocol.md` (runtime contract) + `references/orchestration/goal-operationalization.md` (layered diagnosis).
+Fixed shape: a **v2 action-tuple JSON envelope** opens the dispatch prompt — `{"kunglao_dispatch": {"version": 2, "claim": "C-NN", "tier": <N>, "tools": [...], "agent": "<agent>", "action_type": "...", "context_recipe": "...", "verification_mode": "...", "control": "continue", "authorization": {"targets": [...], "excluded": [...], "authorization_ref": "..."}}}` — parsed by `hooks/lib_kunglao.py:parse_dispatch` (single source). T1 cheap / T2 medium / T3 expensive (one T3 at a time, VM singleton). **T1_DIRECT** — if a registered tool directly covers the task, execute it first before any decomposition. Full field semantics, authorization scope, coordinates-first, fire-and-continue, slot parameters (explicit 1..5), plan-to-execute, shelf-miss distillation, learned-skill authoring, tool-first, rotation/Ghidra/playbooks, isolation-first, over-envelope settle, init-worker path, layered tool diagnosis (five-layer ladder: installed? / registered? / connects? / capable? / input ready? — repair at the failed layer), reusable logic script discipline (parameterized CLI, never inline), learned-skill authoring (`skill-create` into `<WORKSPACE>/.claude/skill-staging/<name>/` ONLY — promotion is evidence-gated, gates/tools/credentials/harness candidates require owner approval (`owner_approval` frontmatter)) — ALL in `references/orchestration/dispatch-protocol.md` (runtime contract) + `references/orchestration/goal-operationalization.md` (layered diagnosis) + `references/orchestration/skill-lifecycle.md` (authoring lifecycle).
 
 **Dispatch is fire-and-continue**: launch the worker as a BACKGROUND task and return to the tick loop immediately — NEVER wait inline. A foreground Task call collapses monitoring (no parallelism, no tick loop, no smart pings while you block on one worker); re-enter MONITOR instead — enumerate ALL workers, TaskOutput non-blocking, ping silent ones, TaskStop delivered. `hooks/worker_budget_gates.py` counts active workers from `runs/worker-status-*.md` (`scan_active_workers`), so a dispatched-but-unwritten worker is invisible to the ≤3 gate — which is why the worker writes its status file FIRST (before any tool use), and why the orchestrator must not fire 4 launches in one turn assuming the gate will catch it. `hooks/worker_budget_gates.py` counts active workers from `runs/worker-status-*.md`, which is why the worker writes its status file FIRST and why the orchestrator must not fire 4 launches in one turn.
 
@@ -157,7 +157,7 @@ Fixed shape: a **v2 action-tuple JSON envelope** opens the dispatch prompt — `
 
 ## Convergence health
 
-`convergence_health.py <WORKSPACE>` every 3rd turn — HEALTHY/STALLED/SPINNING; `worker_budget.py` REJECTS dispatch while STALLED/SPINNING except the prescribed remedy. **A failed attempt is not a negative result**: run `failure_analysis_gate.py <WORKSPACE> <C-NN>` before re-dispatch or NEGATIVE. **Claim creation (PQ seeding)**: mint only through `pq_claims.py <WORKSPACE> mint-pq` (idempotent; the decide face re-seeds automatically); `claim-register.yaml` is single-writer. **Dispatch policy**: claim-driven, tier-gated, greedy best-first via `priority_ratio.py`; value rulings live in `runs/value-weights.yaml` (structured, never SendMessage).
+`convergence_health.py <WORKSPACE>` every 3rd turn — HEALTHY/STALLED/SPINNING; `worker_budget.py` REJECTS dispatch while STALLED/SPINNING except the prescribed remedy. **A failed attempt is not a negative result**: run `failure_analysis_gate.py <WORKSPACE> <C-NN>` before re-dispatch or NEGATIVE. **Claim creation (PQ seeding)**: mint only through `pq_claims.py <WORKSPACE> mint-pq` (idempotent; the decide face re-seeds automatically); `claim-register.yaml` is single-writer. **Assumption rewrite**: `notes/` + `supersedes_hypothesis:` + `notes_writer.py --supersede-hyp`. **Dispatch policy**: claim-driven, tier-gated, greedy best-first via `priority_ratio.py`; value rulings live in `runs/value-weights.yaml` (structured, never SendMessage).
 **External memory**: `task_spec.yaml` · `claim-register.yaml` · `claim_deps.yaml` · `analysis_state.txt` · `global_plan.txt` · `progress.txt` (human log only, narrative not machine-ingested as state) · `facts/_INDEX.md` · `blockers/`. Every round is a cold start from these files.
 
 ## Phase 3 Verify
@@ -167,7 +167,9 @@ Fixed shape: a **v2 action-tuple JSON envelope** opens the dispatch prompt — `
 1. **L1 mechanical**: `<MALWARE_VERI_NOTES>/scripts/kunglao-verify.py` — reproduce the worker's command + byte-exact compare; must pass before L2.
 2. **L2 unified redteam**: dispatch `kunglao-redteam` BLIND — raw evidence path + questions only; it derives its own finding, passes only on exact match, DIFFs every divergence. No sign-off → no PROVEN.
 
-**Settle→dispose obligation**: settling a claim also ends its waits (terminal/CONFIRMED → `stop`; REFUTED → gap-only redo via `dispatch_context.py --redo-diff`). **Expected-anchor provenance**: `expected` must NOT be computed by the producing script; PASS requires anchors. **Cross-workflow provenance**: `provenance: cross_workflow` facts MUST pass kunglao-redteam sampling first. **Tool-use boundary**: never call an analysis tool directly — workers gather, you verify; §1b verifiers must be BLIND; re-dispatches are GAP-ONLY — the redo prompt carries WHERE it diverged, never the verifier's derived answer; §1c checkpoint state immediately (`facts-snapshot:`); §1d project must be git, workers in isolated worktrees. Isolation-first details and own-synthesis-note verification (`verify-note.py` / `synthesis: true`): see the dispatch-protocol reference.
+**Settle→dispose obligation**: settling a claim also ends its waits (terminal/CONFIRMED → `stop`; REFUTED → gap-only redo via `dispatch_context.py --redo-diff`). **Expected-anchor provenance**: `expected` must NOT be computed by the producing script; PASS requires anchors. **Cross-workflow provenance**: `provenance: cross_workflow` facts MUST pass kunglao-redteam sampling first. ### 1. Tool-use boundary
+
+Never call an analysis tool directly — tools produce evidence; workers gather it, you verify it. Violation: stop, write a fact if evidence was produced, route the rest through `Agent` dispatches. §1b verifiers must be BLIND; §1b verifiers must be BLIND; re-dispatches are GAP-ONLY — the redo prompt carries WHERE it diverged, never the verifier's derived answer; §1c checkpoint state immediately (`facts-snapshot:`); §1d project must be git, workers in isolated worktrees. Isolation-first details and own-synthesis-note verification (`verify-note.py` / `synthesis: true`): see the dispatch-protocol reference.
 
 ## Phase 4 Completion Transaction
 
@@ -178,7 +180,7 @@ Fixed shape: a **v2 action-tuple JSON envelope** opens the dispatch prompt — `
 ## Phase 5 Delivery
 
 1. **Closeout**: §6.3 checklist (`references/governance/guardrails.md`) + independent verification + handoff-check PASS before declaring delivery.
-2. **Deliverable-use review** (optional): fresh foreground Agent returns a `deliverable-use/1` receipt; full protocol: `references/orchestration/delivery-closeout.md`.
+2. **Deliverable-use review** (optional): a fresh foreground `general-purpose` Agent inspects a candidate fact in the deliverable and returns a raw `deliverable-use/1` JSON receipt (`fact_id`, `deliverable`, `fact_sha256`, `deliverable_sha256`, a shared excerpt ≥32 chars, `verifier_id`, `verdict: used|unknown`); full protocol: `references/orchestration/delivery-closeout.md`.
 3. **Receipt**: `scripts/release_receipt.py` + `references/contracts/downstream-contract.md`.
 
 ## Observability
@@ -187,7 +189,7 @@ Monitor from disk — no live server: `kunglao-status.py <WORKSPACE>`; every act
 
 ## RL learning system (rl-v2)
 
-One pass of `select → assign → execute → terminate → settle → credit → belief` per dispatch; mechanism detail in `references/orchestration/rl-learning-system.md`. **Disposition** — every rollout ends in exactly one evidence-gated `disposition/1` row (`SOLVED > OUT_OF_SCOPE > CENSORED_ENV > ATTEMPTED_EXHAUSTED > INFRA > FAILED > SURRENDER`), at `runs/disposition/<episode>.json`; a refusal without a corroborated wall is `SURRENDER`, never `CENSORED_ENV`. **Ledgers (loop-owned, never hand-edited)**: `runs/experience.jsonl`, `runs/.chain-decisions/`, `runs/chain-plan/`.
+One pass of `select → assign → execute → terminate → settle → credit → belief` per dispatch; mechanism detail in `references/orchestration/rl-learning-system.md`. **Disposition** — every rollout ends in exactly one evidence-gated `disposition/1` row (`SOLVED > OUT_OF_SCOPE > CENSORED_ENV > ATTEMPTED_EXHAUSTED > INFRA > FAILED > SURRENDER`), at `runs/disposition/<episode>.json` and announced by `disposition_recorded`; consumers read that row, never a second classifier; a refusal without a corroborated wall is `SURRENDER`, never `CENSORED_ENV`. **Ledgers (loop-owned, never hand-edited)**: `runs/experience.jsonl`, `runs/.chain-decisions/`, `runs/chain-plan/`.
 
 ## Failure Routing
 

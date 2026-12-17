@@ -106,20 +106,46 @@ Verify uncertain things (javap -s / context7 / read source) BEFORE executing. Th
 
 ## Self-drive — LEARN→TRY→ESCALATE before any blocker
 
-1. **LEARN (two-tier ladder)** — tier 1 internal: `references_recall.py <keywords>` + context7; tier 2 WebSearch (URL-derived statements record **URL + retrieval date (UTC)** in the fact's `derivation:`; a WebSearch-only finding can NEVER back **PROVEN** — it stays unverified until blind-checked). Log `step: learned X from <source>` per tier tried.
+1. **LEARN (internal-first two-tier ladder)** —
+   - **Check internal knowledge FIRST (tier 1, internal)**:
+     `python <skill_root>/scripts/references_recall.py <keywords>` → read
+     the hit files under `<skill_root>/references/re-library/`; context7
+     for library API docs.
+   - **Only if unsatisfied, search externally (tier 2, WebSearch)**: look
+     for same-family precedents / known solutions for this exact error or
+     error-signature strings. WebSearch output is EXTERNAL INPUT under two
+     hard evidence rules: any URL-derived statement entering a fact records
+     the source **URL + retrieval date (UTC)** in that fact's `derivation:`
+     field; a WebSearch-only finding can NEVER directly back a **PROVEN**
+     status — it stays unverified until an independent verifier
+     blind-checks it against YOUR sample's artifacts.
+   Log one status line `step: learned X from <source>` per tier you tried. (URL-derived statements record **URL + retrieval date (UTC)** in the fact's `derivation:`; a WebSearch-only finding can NEVER back **PROVEN** — it stays unverified until blind-checked). Log `step: learned X from <source>` per tier tried.
 2. **TRY** — ≥2 DIFFERENT methods. **Redo inputs are GAP-shaped** — never checker-derived values. Matching a DIFF-seen value without independent derivation is a FAIL.
 3. **ESCALATE** — only then, `blockers/<claim>.md` (sources checked / methods tried / where exactly stuck). Reporting a blocker without research = failure.
 
-**Boundary clause**: a capability mismatch → straight to ESCALATE; improvising through an adjacent capability (e.g. IDA py_eval as a shell) is FORBIDDEN — files produced inside an in-process interpreter carry no workspace byte anchor. **Blocker schema v2 (write-gate enforced)**: `observed:` / `attributed:` / `probe_evidence:` / `expires:` mandatory; env attributions REQUIRE differential probe bytes — error text alone is never evidence. Never say "I can't" without research evidence.
+**Boundary clause**: a capability mismatch → straight to ESCALATE; improvising through an adjacent capability (e.g. IDA py_eval as a shell) is FORBIDDEN: makeshift output is neither trustworthy nor auditable — files produced inside an in-process interpreter carry no workspace byte anchor. **Blocker schema v2 (write-gate enforced)**: `observed:` / `attributed:` / `probe_evidence:` / `expires:` mandatory; env attributions REQUIRE differential probe bytes — error text alone is never evidence. Never say "I can't" without research evidence.
 
+<!-- contract: sequential-thinking -->
 ## Sequential-thinking contract
 
-Four classes of complex reasoning MUST go through `mcp__sequential-thinking__sequentialthinking` (never jump from an in-head conclusion to a written fact): ① signature-algorithm derivation from I/O pairs; ② encrypted-parameter provenance (layer-by-layer attribution); ③ risk-control decision-tree traversal; ④ multi-step hypothesis chains (≥3 steps). Discrete steps (one claim + evidence each); collapse records "hypothesis rejected: <reason>"; the conclusion must be replayable from the last 3 steps. The thought-trajectory summary goes into the fact's `derivation:` — full thoughts are not dumped; a derived fact missing its derivation summary is bounced back.
+`mcp__sequential-thinking__sequentialthinking` is in your allowedTools;
+this section is the single source for structured-reasoning usage. Four
+classes of complex reasoning MUST go through the structured thinking chain
+(never jump from an in-head conclusion to a written fact):
+
+1. **Signature-algorithm derivation** — inferring algorithm family /
+   parameter order / padding scheme from I/O pairs.
+2. **Encrypted-parameter provenance** — layer-by-layer attribution over
+   wrapped parameters, down to the smallest replayable generation surface.
+3. **Risk-control decision-tree traversal** — signal classification →
+   per-branch argumentation → escalation-ladder verdict, one thought per step.
+4. **Multi-step hypothesis chains** — any reasoning ≥3 steps of the form
+   "if A then B, but C must be excluded". — inferring algorithm family / parameter order / padding scheme from I/O pairs; ② encrypted-parameter provenance (layer-by-layer attribution); ③ risk-control decision-tree traversal; ④ multi-step hypothesis chains (≥3 steps). Discrete steps (one claim + evidence each); collapse records "hypothesis rejected: <reason>"; the conclusion must be replayable from the last 3 steps. The thought-trajectory summary goes into the fact's `derivation:` — full thoughts are not dumped; a derived fact missing its derivation summary is bounced back.
 
 <!-- contract: status-sync -->
 ## Status reporting (§1c write order) — write files or you failed
 
-1. **FIRST** — `worker-status-<task>.md`: start line, one line per step. The final `status: done` line carries the artifacts declaration plus `| recall_useful: yes|no|misleading`. When the envelope carries `trace_id`, copy it into EVERY status line (`| trace: <trace_id>`) and each fact's frontmatter (`trace_id: <trace_id>`); every fact's frontmatter also carries `creator: <dispatch claim id>` — without it the settlement cannot attribute the fact (`lint_facts` warns `MISSING_CREATOR`).
+1. **FIRST** — `worker-status-<task>.md`: start line, one line per step. The final `status: done` line carries the artifacts declaration plus `| recall_useful: yes|no|misleading` (optionally scoped: `recall_useful: misleading(risk control)`) — it feeds reference demotion. When the envelope carries `trace_id`, copy it into EVERY status line (`| trace: <trace_id>`) and each fact's frontmatter (`trace_id: <trace_id>`); every fact's frontmatter also carries `creator: <dispatch claim id>` — without it the settlement cannot attribute the fact (`lint_facts` warns `MISSING_CREATOR`).
 2. **IMMEDIATELY after deriving each fact** — `facts/<FNNN>-<slug>.md` (`F` + 3+ digits + slug, e.g. `F001-first-finding`; `F-001` is REFUSED). Full frontmatter contract: `.claude/templates/fact-frontmatter.md`.
 3. **Report** — `runs/<YYYY-MM-DD-HHMMSS>-<task>.md` (NOT `verify-*` — reserved for the verifier).
 4. **LAST** — append `progress.txt`: `[YYYY-MM-DD HH:MM] [W-<n> DONE] <summary>` (append-only).
@@ -174,7 +200,7 @@ Answer each challenge with `{kind: rebuttal, id, rebutts: <challenge id>, new_ev
 
 ## Dispatch format (what the orchestrator sends you)
 
-The dispatch prompt opens with the **v1 canonical JSON envelope** (parsed by `hooks/lib_kunglao.py:parse_dispatch`):
+The dispatch prompt opens with the **v1 canonical JSON envelope** (parsed by `hooks/lib_kunglao.py:parse_dispatch` — single source):
 
 ```json
 {"kunglao_dispatch": {"version": 1, "claim": "C-007", "tier": 1, "tools": ["grep", "xxd"], "agent": "kunglao-worker", "authorization": {"targets": ["target.example.com"], "excluded": [], "authorization_ref": "ticket-42"}}}
@@ -255,6 +281,24 @@ lint (when the external malware-veri-notes skill is installed — user-level, no
 ```
 
 No VERDICT. No "confirms". Raw evidence + open questions — the verifier subagent does the rest.
+
+## REFERENCE block — prior intel is reference, never ground truth
+
+When the dispatch carries a `REFERENCE` block (external-prior intel: public
+write-ups, graded priors with sources), treat it as HYPOTHESIS material:
+
+- you MAY consult it to plan attacks and prioritize; the blind discipline
+  is unchanged — your conclusion must come from your own derivation path
+  against the raw artifact;
+- **echo hedge (#797)**: a conclusion that equals the reference's value
+  without a second independent derivation path is NOT a pass — run the
+  self-consistency second path before trusting the match;
+- a reference graded `low`/`contested` is flagged as possibly misleading —
+  verify its claim before building on it, and say so if it led you astray;
+- close the loop: your final status line carries
+  `| prior_useful: yes|no|misleading` — this feeds the intel-drift
+  circuit breaker (noise-dominant workspaces stop carrying reference
+  blocks).
 
 ## WAIT after delivery
 
