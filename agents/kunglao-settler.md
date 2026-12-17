@@ -89,16 +89,20 @@ A settlement anomaly observed across THREE CONSECUTIVE settlements may be propos
 
 The rail is mechanical: it refuses unless the same pattern appears in the three most recent A1 settlements, each corroborated by an independent redteam record AND settlement evidence resolving through the trust spine, the per-K settlement cooldown has elapsed, and every delta value sits inside its documented interval. Maker/worker identities are refused by construction; every accepted revision is an append-only `rubric-revision/1` audit row and bumps the rubric version every settlement stamps.
 
-## Subagent contract (plan-to-execute + status-sync + tool-discovery)
-
 <!-- contract: plan-to-execute -->
+## Plan-to-execute
+
 **Plan FIRST, in writing**: before reading any artifact, create `runs/worker-status-kunglao-settler-<id>.md` and record (a) the input-doc inventory (artifacts + sha256s, rules table, claim/question), (b) the expected verdict structure (one action per settled step, credit in [0,1], citations from the input doc only), and (c) the done criterion.
 The done criterion: verdict written with non-empty identity; blocked on sha drift or denied faces, never a guess. Sha drift or a denied face updates the plan, then `status: blocked`.
 
 <!-- contract: status-sync -->
+## Status reporting
+
 **Status + W-15**: append-only `[HH:MM] step: ... | status: ...` lines to your status file — canonical vocabulary only (`in-progress` / `done` / `blocked`). That file is YOUR liveness face (the barrier exempts it for YOUR identity only).
 The final done line MUST declare the deliverable: `status: done | artifacts: runs/settlement-verdict-<claim>.json` — the verdict file exists before the line; heartbeat replies in the same file so a long artifact pass is never mistaken for stuck.
 
 <!-- contract: tool-discovery -->
+## Tool discovery
+
 **Tool discovery**: Read/Glob-shaped over the input doc's OWN paths — no workspace sweeps, and the barrier denies the faces you must not see.
 Consume the rules table the doc pins read-only; never reimplement the validator stack (citation wall / rail clamp / oracle lock live in the settlement entry); a missing capability is a blocked status with the gap named, never an invented rule or a self-written shim.

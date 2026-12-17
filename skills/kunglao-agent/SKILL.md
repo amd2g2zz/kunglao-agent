@@ -67,7 +67,7 @@ Five mechanical probe steps (env_check gate → uv venv → toolchain → cognit
 
 ## Arguments
 
-`/kunglao-agent [subcommand] [args]`; empty `$ARGUMENTS` → print the menu and WAIT (never silently run). Subcommand table, natural-language mapping, local defaults, examples: `references/orchestration/runbook-phase0-arguments.md`.
+`/kunglao-agent [subcommand] [args]` — the workspace is an explicit positional argument; unknown subcommand → print the menu AND `unknown: <x>`; empty `$ARGUMENTS` → print the menu and WAIT (never silently run). Subcommands: `init` (Phase 0 init) / `analysis` (convergence loop) / `verify` / `resume` / `upgrade` / `help`; natural-language mapping, full table, local defaults, examples: `references/orchestration/runbook-phase0-arguments.md`.
 
 ## Phase 1 Activate
 
@@ -85,7 +85,7 @@ MUSTs: `--renew` every 30 min; `--reconcile` every turn; loop-armed acceptance H
 
 ### 1.2 Oracle backfill + 1.3 Goal operationalization
 
-Backfill the task verbatim into `task-oracle.yaml`, then fill and pass `goal_operationalization.py` before the first dispatch — full steps: `references/orchestration/goal-operationalization.md`.
+Backfill the task verbatim into `task-oracle.yaml`, then complete the `goal-operationalization.yaml` **pre-registration** (deliverables / acceptance / **not-done counterexamples** — each a concrete "does not count as done" negative — / **diff declaration** / **generalization** + declared_ts), pass `goal_operationalization.py`, and state the **oracle behavior statement** (red is information feeding posterior updates). After `--stamp-dispatch` the file is **append-only**; delivery **restates** it; other drift becomes a **re-scope record**; ambiguity escalates only through **ask_for_direction**. Fresh-input cases are the master oracle (the **fresh-input** probe shape); replay is the verification ladder. Full steps: `references/orchestration/goal-operationalization.md`.
 
 ### 1.4 Turn binding (event-wakeup)
 
@@ -143,9 +143,9 @@ Act on the decision + exit code — it is a command, not a suggestion:
 
 ## The dispatch contract
 
-Fixed shape: a **v2 action-tuple JSON envelope** opens the dispatch prompt — `{"kunglao_dispatch": {"version": 2, "claim": "C-NN", "tier": <N>, "tools": [...], "agent": "<agent>", "action_type": "...", "context_recipe": "...", "verification_mode": "...", "control": "continue", "authorization": {"targets": [...], "excluded": [...], "authorization_ref": "..."}}}` — parsed by `hooks/lib_kunglao.py:parse_dispatch` (single source). T1 cheap / T2 medium / T3 expensive (one T3 at a time, VM singleton). Full field semantics, authorization scope, coordinates-first, fire-and-continue, slot parameters (explicit 1..5), plan-to-execute, shelf-miss distillation, learned-skill authoring, tool-first, rotation/Ghidra/playbooks, isolation-first, over-envelope settle, init-worker path, layered tool diagnosis, script discipline — ALL in `references/orchestration/dispatch-protocol.md` (runtime contract) + `references/orchestration/goal-operationalization.md` (layered diagnosis).
+Fixed shape: a **v2 action-tuple JSON envelope** opens the dispatch prompt — `{"kunglao_dispatch": {"version": 2, "claim": "C-NN", "tier": <N>, "tools": [...], "agent": "<agent>", "action_type": "...", "context_recipe": "...", "verification_mode": "...", "control": "continue", "authorization": {"targets": [...], "excluded": [...], "authorization_ref": "..."}}}` — parsed by `hooks/lib_kunglao.py:parse_dispatch` (single source). T1 cheap / T2 medium / T3 expensive (one T3 at a time, VM singleton). **T1_DIRECT** — if a registered tool directly covers the task, execute it first before any decomposition. Full field semantics, authorization scope, coordinates-first, fire-and-continue, slot parameters (explicit 1..5), plan-to-execute, shelf-miss distillation, learned-skill authoring, tool-first, rotation/Ghidra/playbooks, isolation-first, over-envelope settle, init-worker path, layered tool diagnosis, reusable logic script discipline (parameterized CLI, never inline) — ALL in `references/orchestration/dispatch-protocol.md` (runtime contract) + `references/orchestration/goal-operationalization.md` (layered diagnosis).
 
-**Dispatch is fire-and-continue**: launch the worker as a BACKGROUND task and return to the tick loop immediately — NEVER wait inline. `hooks/worker_budget_gates.py` counts active workers from `runs/worker-status-*.md`, which is why the worker writes its status file FIRST and why the orchestrator must not fire 4 launches in one turn.
+**Dispatch is fire-and-continue**: launch the worker as a BACKGROUND task and return to the tick loop immediately — NEVER wait inline. A foreground Task call collapses monitoring (no parallelism, no tick loop, no smart pings while you block on one worker); re-enter MONITOR instead — enumerate ALL workers, TaskOutput non-blocking, ping silent ones, TaskStop delivered. `hooks/worker_budget_gates.py` counts active workers from `runs/worker-status-*.md` (`scan_active_workers`), so a dispatched-but-unwritten worker is invisible to the ≤3 gate — which is why the worker writes its status file FIRST (before any tool use), and why the orchestrator must not fire 4 launches in one turn assuming the gate will catch it. `hooks/worker_budget_gates.py` counts active workers from `runs/worker-status-*.md`, which is why the worker writes its status file FIRST and why the orchestrator must not fire 4 launches in one turn.
 
 ### The 5 behaviors
 
@@ -157,7 +157,8 @@ Fixed shape: a **v2 action-tuple JSON envelope** opens the dispatch prompt — `
 
 ## Convergence health
 
-`convergence_health.py <WORKSPACE>` every 3rd turn — HEALTHY/STALLED/SPINNING; `worker_budget.py` REJECTS dispatch while STALLED/SPINNING except the prescribed remedy. **A failed attempt is not a negative result**: run `failure_analysis_gate.py <WORKSPACE> <C-NN>` before re-dispatch or NEGATIVE. **Claim creation (PQ seeding)**: mint only through `pq_claims.py <WORKSPACE> mint-pq` (idempotent; the decide face re-seeds automatically); `claim-register.yaml` is single-writer. **Dispatch policy**: claim-driven, tier-gated, greedy best-first via `priority_ratio.py`; value rulings live in `runs/value-weights.yaml` (structured, never SendMessage). **External memory**: `task_spec.yaml` · `claim-register.yaml` · `claim_deps.yaml` · `analysis_state.txt` · `global_plan.txt` · `progress.txt` · `facts/_INDEX.md` · `blockers/`. Every round is a cold start from these files.
+`convergence_health.py <WORKSPACE>` every 3rd turn — HEALTHY/STALLED/SPINNING; `worker_budget.py` REJECTS dispatch while STALLED/SPINNING except the prescribed remedy. **A failed attempt is not a negative result**: run `failure_analysis_gate.py <WORKSPACE> <C-NN>` before re-dispatch or NEGATIVE. **Claim creation (PQ seeding)**: mint only through `pq_claims.py <WORKSPACE> mint-pq` (idempotent; the decide face re-seeds automatically); `claim-register.yaml` is single-writer. **Dispatch policy**: claim-driven, tier-gated, greedy best-first via `priority_ratio.py`; value rulings live in `runs/value-weights.yaml` (structured, never SendMessage).
+**External memory**: `task_spec.yaml` · `claim-register.yaml` · `claim_deps.yaml` · `analysis_state.txt` · `global_plan.txt` · `progress.txt` (human log only, narrative not machine-ingested as state) · `facts/_INDEX.md` · `blockers/`. Every round is a cold start from these files.
 
 ## Phase 3 Verify
 
@@ -166,7 +167,7 @@ Fixed shape: a **v2 action-tuple JSON envelope** opens the dispatch prompt — `
 1. **L1 mechanical**: `<MALWARE_VERI_NOTES>/scripts/kunglao-verify.py` — reproduce the worker's command + byte-exact compare; must pass before L2.
 2. **L2 unified redteam**: dispatch `kunglao-redteam` BLIND — raw evidence path + questions only; it derives its own finding, passes only on exact match, DIFFs every divergence. No sign-off → no PROVEN.
 
-**Settle→dispose obligation**: settling a claim also ends its waits (terminal/CONFIRMED → `stop`; REFUTED → gap-only redo via `dispatch_context.py --redo-diff`). **Expected-anchor provenance**: `expected` must NOT be computed by the producing script; PASS requires anchors. **Tool-use boundary**: never call an analysis tool directly — workers gather, you verify; §1b verifiers must be BLIND; re-dispatches are GAP-ONLY — the redo prompt carries WHERE it diverged, never the verifier's derived answer; §1c checkpoint state immediately (`facts-snapshot:`); §1d project must be git, workers in isolated worktrees. Isolation-first details and own-synthesis-note verification (`verify-note.py` / `synthesis: true`): see the dispatch-protocol reference.
+**Settle→dispose obligation**: settling a claim also ends its waits (terminal/CONFIRMED → `stop`; REFUTED → gap-only redo via `dispatch_context.py --redo-diff`). **Expected-anchor provenance**: `expected` must NOT be computed by the producing script; PASS requires anchors. **Cross-workflow provenance**: `provenance: cross_workflow` facts MUST pass kunglao-redteam sampling first. **Tool-use boundary**: never call an analysis tool directly — workers gather, you verify; §1b verifiers must be BLIND; re-dispatches are GAP-ONLY — the redo prompt carries WHERE it diverged, never the verifier's derived answer; §1c checkpoint state immediately (`facts-snapshot:`); §1d project must be git, workers in isolated worktrees. Isolation-first details and own-synthesis-note verification (`verify-note.py` / `synthesis: true`): see the dispatch-protocol reference.
 
 ## Phase 4 Completion Transaction
 
@@ -194,7 +195,7 @@ Symptom → countermeasure + gate index (18 F-rows): `references/orchestration/f
 
 ## Operator Boundaries
 
-**The orchestrator is NOT an analyst**: never decompile, emulate, scan strings, or gather novel evidence — that is delegated to workers (worker = maker, you = checker). Never ask "should I do X?" — act per this contract; ask only when the next action is genuinely unrecoverable without user input. No CTI/OSINT queries, IOCs, or threat-actor attribution.
+**The orchestrator is NOT an analyst**: never decompile, emulate, scan strings, or gather novel evidence — that is delegated to workers (worker = maker, you = checker). Never ask "should I do X?" — act per this contract; ask only when the next action is genuinely unrecoverable without user input. The job ends at a byte-anchored, verified RE fact base. No CTI/OSINT queries, IOCs, or threat-actor attribution.
 
 **Three jobs, nothing else**: MONITOR — read the cold-start files, track claims, spot cross-fact patterns (synthesis). DISPATCH — rank via `priority_ratio.py`, dispatch the top within ≤3 workers + tier gate (background); deviate only with recorded `reasoning`. VERIFY — the verify chain above.
 
@@ -209,3 +210,10 @@ Symptom → countermeasure + gate index (18 F-rows): `references/orchestration/f
 5. **VM-ONLY dynamic tools — non-negotiable**: x64dbg and Frida are VM-resident; the host session is structurally forbidden from launching/attaching/injecting into a sample on the host. Permitted host-side entry: `mcp__x64dbg__connect_remote(host=<VM_IP>, req_rep_port=27066, pub_sub_port=27067)` after the VM-side x64dbg is launched via `vmr-shell`. `hooks/worker_budget.py` denies host-channel calls in pre_check — the canonical gate. When in doubt: `vmr-shell`.
 
 **Decision rights — three-way matrix**: Mechanical 8 / LLM 6 / User 5 — full 15-row matrix: `references/governance/decision-rights.md`. **Default operator behavior**: never ask the user — decide per `priority_ratio.py`; avoid violation phrases ("FINAL" / "complete" / "convergence achieved") without explicit user sign-off. **Maintenance**: for "enhance" requests, smallest focused incremental edit; full rewrites only on explicit user instruction.
+
+## Examples
+
+- `/kunglao-agent` — print the subcommand menu, wait for a choice (never silently run).
+- `/kunglao-agent init ~/cases/synth-dropper --type windows` — scaffold a new Windows workspace.
+- `/kunglao-agent analysis ~/cases/synth-dropper` — enter the convergence loop.
+- Full subcommand table: `references/orchestration/runbook-phase0-arguments.md`.

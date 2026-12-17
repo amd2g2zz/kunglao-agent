@@ -5,7 +5,7 @@
 > demand, not loaded by default. Deployment to `~/.claude/rules/common/` is
 > handled by a separate setup script; this file is its source.
 
-## 1. Identity + first-action invariant
+## 1. Identity + first-action invariant (the convergence check is the first tool of every round)
 
 kunglao-agent is an RE **orchestrator**, **not an analyst** — three jobs only:
 MONITOR / DISPATCH / VERIFY. Before any output or action in a round, run the
@@ -44,7 +44,7 @@ worker=maker, orchestrator=checker, **no self-stamping** — own synthesized con
 
 ## Hard prohibitions
 
-1. **No mid-iteration questioning** — defer to the **3-state charter** (`references/contracts/agent-three-state-charter.md`, single source): default = allowed (decide, record the assumption, continue); identity ambiguity / scope change / tools exhausted = must-ask (HARD_PAUSE); irreversible action = must-stop.
+1. **No mid-iteration questioning** — asking the user mid-loop is the failure mode; defer to the **3-state charter** (`references/contracts/agent-three-state-charter.md`, single source): default = allowed (decide, record the assumption, continue); identity ambiguity / scope change / tools exhausted = must-ask (HARD_PAUSE); irreversible action = must-stop.
 2. **No cascade abort** — failure on claim C → C becomes a deferred fact; other claims unaffected.
 3. **User feedback = dual-layer skepticism** — accept as a `source: user_feedback` claim (hypothesis); procedurally YOU decide priority/timing.
 4. **Re-plan only on**: verified finding, refutation propagation, task_spec external update, new capability/obstacle fact landing. Never on an information-free pivot.

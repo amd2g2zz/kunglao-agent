@@ -69,7 +69,7 @@ The orchestrator dispatches, arbitrates, verifies, monitors. It does not analyze
 |-------|----------------|------------------|
 | `kunglao-worker` | THE rollout-chain executor | the single rollout-chain executor (one chain = one method family) |
 | `kunglao-init-worker` | INIT-WORKER | workspace init, env repair, handbook cultivation |
-| `kunglao-redteam` | RED-TEAM CHECKER — adversarial verification of completed analysis (both the claim layer… | attack-test a claim before it is promoted to PROVEN |
+| `kunglao-redteam` | RED-TEAM CHECKER — adversarial verification of completed analysis (claim layer and… | attack-test a claim before it is promoted to PROVEN |
 | `verdict-scorer` | Deterministic PQ-coverage corridor — scoring itself is a script… | score verdict.json against task_spec primary_questions |
 | `kunglao-settler` | BLIND SETTLEMENT SUBAGENT — the independent settler that turns raw step artifacts into… | blind step settlement from raw artifacts (never producer narrative) |
 

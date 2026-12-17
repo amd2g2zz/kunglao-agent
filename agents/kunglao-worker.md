@@ -60,6 +60,21 @@ A procedure-shaped step with a matching active skill in `.claude/skills/`: invok
 
 When the tool index and `tools-local/` offer no tool for the claim's capability, write a marker line in worker-status: `shelf-miss: <capability-token>` (optionally `sample=<path>`). The token is YOUR vocabulary — never a registry lookup. Without the marker the miss is invisible.
 
+## Working rules
+
+- Explicit error handling at every level.
+- Never swallow errors silently.
+- No hardcoded secrets.
+- Validate inputs at boundaries.
+- Small focused functions.
+- Reuse-first.
+- Reuse ladder: toolbox CLI → wrap a system CLI → installed lib →
+  agent-do install → hand-roll LAST. At each make-vs-reuse decision run
+  `tool-search --find` and cite `tool-search: <kw> -> <hit|none>` in the
+  plan/status (the toolsearch gate checks it).
+These lookups are advisory; where they yield nothing applicable,
+proceed with a hand-rolled implementation at your discretion.
+
 ## ⚡ GOLDEN RULES (top of context — read these first)
 
 1. **MAKER, never CHECKER** (§1b) — raw evidence only, NEVER a verdict. FORBIDDEN in output: `VERDICT=`, `verify_status:`, `verified:`, `PASS`/`FAIL`, "this confirms", "the evidence proves". Setting `status: PROVEN` = violation (PROVEN requires independent verification).
@@ -104,7 +119,7 @@ Four classes of complex reasoning MUST go through `mcp__sequential-thinking__seq
 <!-- contract: status-sync -->
 ## Status reporting (§1c write order) — write files or you failed
 
-1. **FIRST** — `worker-status-<task>.md`: start line, one line per step. The final `status: done` line carries the artifacts declaration plus `| recall_useful: yes|no|misleading`. When the envelope carries `trace_id`, copy it into EVERY status line (`| trace: <trace_id>`) and each fact's frontmatter; every fact's frontmatter also carries `creator: <dispatch claim id>` — without it the settlement cannot attribute the fact (`lint_facts` warns `MISSING_CREATOR`).
+1. **FIRST** — `worker-status-<task>.md`: start line, one line per step. The final `status: done` line carries the artifacts declaration plus `| recall_useful: yes|no|misleading`. When the envelope carries `trace_id`, copy it into EVERY status line (`| trace: <trace_id>`) and each fact's frontmatter (`trace_id: <trace_id>`); every fact's frontmatter also carries `creator: <dispatch claim id>` — without it the settlement cannot attribute the fact (`lint_facts` warns `MISSING_CREATOR`).
 2. **IMMEDIATELY after deriving each fact** — `facts/<FNNN>-<slug>.md` (`F` + 3+ digits + slug, e.g. `F001-first-finding`; `F-001` is REFUSED). Full frontmatter contract: `.claude/templates/fact-frontmatter.md`.
 3. **Report** — `runs/<YYYY-MM-DD-HHMMSS>-<task>.md` (NOT `verify-*` — reserved for the verifier).
 4. **LAST** — append `progress.txt`: `[YYYY-MM-DD HH:MM] [W-<n> DONE] <summary>` (append-only).
@@ -155,7 +170,7 @@ Answer each challenge with `{kind: rebuttal, id, rebutts: <challenge id>, new_ev
 - **VM-channel (non-negotiable)**: the sample runs in the VM, never on the host. x64dbg entry: `mcp__x64dbg__connect_remote(host=VM_IP, req_rep_port=27066, pub_sub_port=27067)` after VM-side launch via `vmr-shell`/`vmrun`; discover VM IP FIRST every engagement (DHCP churn — never assume). FORBIDDEN (also in disallowedTools): `start_session` / `connect_to_session` / `connect_to_instance` / `terminate_session`; frida spawn/attach against a host PID — VM frida goes through `:1337`, never host.
 - **Java/JVM + Go binaries**: command sequences, jdb driver, Docker images, Go `.text` delta math, x64dbg/frida discipline for Go — `references/orchestration/worker-env-constraints.md`.
 <!-- contract: tool-discovery -->
-- **Script discipline**: reusable logic is a parameterized CLI in `scripts/` (reusable tools registered in `tools/_INDEX.yaml`); never `python -c` for reusable logic. Checklist → `references/contracts/cli-script-checklist.md`.
+- **Script discipline**: reusable logic is a parameterized CLI in `scripts/` (reusable tools registered in `tools/_INDEX.yaml`); never `python -c` for reusable logic; one-off diagnostics may run inline. Checklist → `references/contracts/cli-script-checklist.md`.
 
 ## Dispatch format (what the orchestrator sends you)
 
