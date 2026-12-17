@@ -21,6 +21,7 @@ findings ⊆ baseline → exit 0（已知债务，挂账 #867 清偿）；新 fi
 from __future__ import annotations
 
 import argparse
+import subprocess
 import json
 import re
 import sys
@@ -62,6 +63,20 @@ def _py_files(root: Path) -> dict:
                 if "__pycache__" in f.parts:
                     continue
                 out[f.relative_to(root).as_posix()] = f
+    # gitignored paths are not repo surface (the eval-corpus local-only
+    # ruling): a repo-local run workspace copy of a gate script must not
+    # re-trigger the deprecated-caller ratchet on a dev machine. Batch
+    # check-ignore; on any git failure (bare env) fail open to unfiltered.
+    rels = sorted(out)
+    try:
+        probe = subprocess.run(
+            ["git", "-C", str(root), "check-ignore", "--stdin"],
+            input="\n".join(rels), capture_output=True, text=True, timeout=30)
+        ignored = set(probe.stdout.split())
+    except (OSError, subprocess.SubprocessError):
+        ignored = set()
+    if ignored:
+        out = {k: v for k, v in out.items() if k not in ignored}
     return out
 
 

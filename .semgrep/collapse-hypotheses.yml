@@ -1,0 +1,53 @@
+rules:
+  - id: collapse.reward-keyed-to-claim
+    message: >
+      reward/credit 调用点带 claim 参数——学习信号以 claim 为身份
+    severity: INFO
+    languages: [python]
+    paths:
+      include:
+        - "scripts/rlvr/*"
+        - "scripts/settle_round_credit.py"
+    patterns:
+      - pattern: $F(..., claim=$CLAIM, ...)
+  - id: collapse.exploration-thompson-draw
+    message: >
+      Beta 抽样 = 既有臂集合内重加权
+    severity: INFO
+    languages: [python]
+    paths:
+      include:
+        - "scripts/**"
+    pattern: $R.betavariate($A, $B)
+  - id: collapse.hypothesis-write-no-learning
+    message: >
+      假设/先验生成面的文件直写
+    severity: INFO
+    languages: [python]
+    paths:
+      include:
+        - "scripts/priors.py"
+        - "scripts/hypothesis_seeder.py"
+    pattern: $W.write_text($TEXT)
+  - id: collapse.transfer-channel-default-off
+    message: >
+      开关关闭→迁移通道返回空
+    severity: INFO
+    languages: [python]
+    paths:
+      include:
+        - "scripts/eval_loop_runner.py"
+        - "scripts/rlvr/family_playbook.py"
+    pattern: |
+      if not $SW.get_bool($ENV):
+        ...
+        return $EMPTY
+  - id: collapse.entropy-probe-pricing
+    message: >
+      熵计算点（有效性预期机制）
+    severity: INFO
+    languages: [python]
+    paths:
+      include:
+        - "scripts/**"
+    pattern: $ENT.entropy(...)

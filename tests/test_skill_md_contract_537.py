@@ -17,10 +17,18 @@ def test_skill_md_112_removed_contradiction():
     )
 
 
+def _contract_surface() -> str:
+    """The Hook wire-up row lives in the runbook reference since the
+    2026-12 text diet moved Local defaults out of SKILL.md — the
+    contract surface is the main file plus its detail reference
+    (repo-top references/ — the deploy-assembled references source)."""
+    runbook = SKILL_MD.parent.parent.parent / "references" / "orchestration" / "runbook-phase0-arguments.md"
+    return SKILL_MD.read_text(encoding="utf-8") + "\n" + runbook.read_text(encoding="utf-8")
+
+
 def test_skill_md_112_explains_461_self_install():
     """The Hook wire-up row must state that #461 handles auto-install."""
-    text = SKILL_MD.read_text(encoding="utf-8")
-    lines = text.splitlines()
+    lines = _contract_surface().splitlines()
     row_112 = next(l for l in lines if "Hook wire-up" in l)
     assert "#461" in row_112 or "self-install" in row_112.lower() or "auto" in row_112.lower(), (
         f"F-C3 regression: the Hook wire-up row does not mention #461 / self-install. "
@@ -33,7 +41,7 @@ def test_skill_md_112_row_is_affirmative_auto_install():
     the table-cell pipe ("| Hook wire-up | NOT auto-installed"), so pin the
     Hook wire-up row itself — it must not carry the v0.1.1-era
     NOT-auto-installed posture and must reference #461."""
-    lines = SKILL_MD.read_text(encoding="utf-8").splitlines()
+    lines = _contract_surface().splitlines()
     row_112 = next(l for l in lines if "Hook wire-up" in l)
     assert "not auto-installed" not in row_112.lower(), (
         f"F-C3 regression: the Hook wire-up row still says NOT auto-installed. Got: {row_112!r}"
