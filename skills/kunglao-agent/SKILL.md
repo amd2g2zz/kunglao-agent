@@ -67,7 +67,7 @@ Five mechanical probe steps (env_check gate → uv venv → toolchain → cognit
 
 ## Arguments
 
-`/kunglao-agent [subcommand] [args]` — the workspace is an explicit positional argument; unknown subcommand → print the menu AND `unknown: <x>`; empty `$ARGUMENTS` → print the menu and WAIT (never silently run). Subcommands: `init` (Phase 0 init) / `analysis` (convergence loop) / `verify` / `resume` / `upgrade` / `help`; natural-language mapping, full table, local defaults, examples: `references/orchestration/runbook-phase0-arguments.md`.
+`/kunglao-agent [subcommand] [args]` — the workspace is an explicit positional argument; unknown subcommand → print the menu AND `unknown: <x>`; empty `$ARGUMENTS` → print the subcommand menu and WAIT — the guided no-args fallback (never a silent default, never a guess). Subcommands: `init` (Phase 0 init) / `analysis` (convergence loop) / `verify` / `resume` / `upgrade` / `help`. Natural language maps by intent (init/workspace → `init`; analyze/converge/loop → `analysis`; verify/F-NNN → `verify`; health/status → `health`). Full table, local defaults, examples: `references/orchestration/runbook-phase0-arguments.md`.
 
 ## Phase 1 Activate
 
