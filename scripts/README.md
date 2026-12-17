@@ -59,6 +59,7 @@ scripts (count in parens) · `tests` = exercised by tests/ only.
 | `mcp_repair.py` | #621 MCP connect-level probe + bounded repair ladder (R1 abs-path pin / R2 family-candidate search / R3 fix hints) — wired into init + the verified walk | kunglao-init, tests |
 | `arms_policy.py` | #649 comparison-arm-set policy, single source — floor 3 / default 5 / active ceiling 8 / library ceiling 16 (owner rulings 2026-10-10; temperature is not a lever) | hooks/dispatch_gate (floor), rlvr.expansion (ceiling clamp), hypothesis_bridge (library cap), tests |
 | `init_channel_default.py` | default local-channel resolution + KUNGLAO_CHANNEL env contract (#727); static-only probe for local + explicit-channel-never-auto-switch; consumed by kunglao-init.write_init_report(channel=) | kunglao-init, tests |
+| `init_recon_gate.py` | External-prior recon decision gate (issue #1218 follow-up / #1230 face): benchmark/CTF/test-class targets skip, missing CTI keys warn for next-engagement deployment, real targets ask. Never blocks init, never queries externally. | After intake confirmation, before the first analysis chain. |
 | `kunglao-init.py` | workspace init + re-init guard + deploy_env (#478: hooks/agents/mcp-record/skills + env-manifest ledger) | CLI, tests |
 | `kunglao-decide.py` | M1 DECIDE — convergence_check.decide + priority_ratio (#107 Thompson, single ranking path) | CLI, tests |
 | `kunglao-verify.py` | M3 VERIFY entry (thin wrapper → `kunglao_verify.py`) | CLI, tests |

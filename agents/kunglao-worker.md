@@ -290,7 +290,7 @@ write-ups, graded priors with sources), treat it as HYPOTHESIS material:
 - you MAY consult it to plan attacks and prioritize; the blind discipline
   is unchanged — your conclusion must come from your own derivation path
   against the raw artifact;
-- **echo hedge (#797)**: a conclusion that equals the reference's value
+- **echo hedge** (anti-prior-echo discipline): a conclusion that equals the reference's value
   without a second independent derivation path is NOT a pass — run the
   self-consistency second path before trusting the match;
 - a reference graded `low`/`contested` is flagged as possibly misleading —

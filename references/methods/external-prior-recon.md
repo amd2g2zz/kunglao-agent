@@ -68,8 +68,7 @@ Corroborated priors land in the worker dispatch as a `REFERENCE` block:
 
 - the prior, its grade, its sources, and its falsifier experiment;
 - the worker MAY consult it, but the blind discipline is unchanged: the
-  worker's conclusion must come from its own derivation path. **Echo
-  hedge (#797)**: a conclusion that equals the prior's value without a
+  worker's conclusion must come from its own derivation path. **Echo hedge** (the #797 anti-echo discipline): a conclusion that equals the prior's value without a
   second independent derivation path is NOT a pass — self-consistency
   applies exactly as for checker-derived values;
 - a graded `low`/`contested` prior is labeled as possibly misleading in

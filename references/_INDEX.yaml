@@ -3,7 +3,7 @@ purpose: Machine-readable index of references/ for the recall engine. files[] pi
   sha256 per file; symptom_map routes worker failure symptoms (F-row ids) to reference
   files. Generated from the F-row tables in references/failure-modes-{lifecycle,monitoring,state}.md.
 files:
-  references/_INDEX.md: ea4afbb4bcf7c1ae880c3eac27da6bb8578a74955ce72fb1087642cc79228207
+  references/_INDEX.md: b0d87fdbc19ccd4428f04b406a91308928fcef2e859fde3abe5b492013ee60a4
   references/_index-android.md: 4bf60c34cdb8d0302f6bd16efb45bb22e7b29138a9c49acef34d473b01714af1
   references/_index-anti-analysis.md: 939aec08b408d6af4469847604ebe595ba59269ca2645b6551d358881247fccd
   references/_index-dynamic.md: f116cbab64c9017fc86b61980b0c7928684db7322acc84bccb2a8948f08cabab
@@ -36,7 +36,7 @@ files:
   references/governance/mechanisms.md: 70c8771900fc9e47ee7179f1a8f1d8ee5a5a688be09faa0aade054e360bf997f
   references/lessons/README.md: 2d7dd200a129cca4ad73435c9e381bf090bcb7aaaffc53c5f35708c5efcc8ace
   references/methods/_INDEX.md: 5407b4d87dcffac54e1aa08763b73997ca1bf35e0561060245640a3a729ed0f3
-  references/methods/external-prior-recon.md: 98484e2fc6cb4fa7d04f6b5a3cf0a6dbf00e4618b3d253a83b5b836b0ce60412
+  references/methods/external-prior-recon.md: f4d2570eb516d517c04a1ce991f9bb7ae28341957ad764d4d104bba17af19519
   references/methods/floss-filter.md: 6382d48430394cb3d26adb568ad62cf37a493ea883e2270cdc818f49373ebbf8
   references/methods/ghidra-light.md: 94a2c325b5371b25a5a2b19a7fe222728dbe29fa38a60e6c124a9bfce085927a
   references/methods/go-symbols.md: afc9bd9b811324866aac218764c35acf798a2d021c9abdf72301854c2fb059b9

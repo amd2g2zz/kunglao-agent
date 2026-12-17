@@ -135,7 +135,7 @@ files:
   - src: agents/kunglao-worker.md
     dest: .claude/agents/kunglao-worker.md
     kind: agent
-    sha256: 4edd403cea8ba41da7fb138a8f51640f51e33d37d61d3462d9975fca76fbb26f
+    sha256: a5b894645707f680a120657c3f381bc2c646b3ae3955739388ab0a2989e966be
   - src: agents/verdict-scorer.md
     dest: .claude/agents/verdict-scorer.md
     kind: agent
@@ -1803,11 +1803,11 @@ files:
   - src: references/_INDEX.md
     dest: .claude/references/_INDEX.md
     kind: asset
-    sha256: ea4afbb4bcf7c1ae880c3eac27da6bb8578a74955ce72fb1087642cc79228207
+    sha256: b0d87fdbc19ccd4428f04b406a91308928fcef2e859fde3abe5b492013ee60a4
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: 1da5f20d0590e18f1f2d8aaad45e6e8f807aed7bab3db84cdca7ee67ca316c4a
+    sha256: d8f7ca69adc20954ba2e729cb52eb8fa4d617b0bccfd398fc5b62c7e2d6db313
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
@@ -1943,7 +1943,7 @@ files:
   - src: references/methods/external-prior-recon.md
     dest: .claude/references/methods/external-prior-recon.md
     kind: asset
-    sha256: 98484e2fc6cb4fa7d04f6b5a3cf0a6dbf00e4618b3d253a83b5b836b0ce60412
+    sha256: f4d2570eb516d517c04a1ce991f9bb7ae28341957ad764d4d104bba17af19519
   - src: references/methods/floss-filter.md
     dest: .claude/references/methods/floss-filter.md
     kind: asset
@@ -2771,7 +2771,7 @@ files:
   - src: skills/kunglao-agent/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/SKILL.md
     kind: asset
-    sha256: 81d2761c3663eaee927ee331d2dd203bc433cd1aebc2daccaf72df6aa94cf8c8
+    sha256: f8d87734849a089b41b6e15643a3226bc2e6ac3cb31e2e140baee9daaedd2ab3
   - src: skills/kunglao-agent/rules/kunglao-convergence-loop.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/rules/kunglao-convergence-loop.md
     kind: asset
