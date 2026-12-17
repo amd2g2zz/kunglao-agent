@@ -127,15 +127,15 @@ files:
   - src: agents/kunglao-redteam.md
     dest: .claude/agents/kunglao-redteam.md
     kind: agent
-    sha256: b2d4a8ae457531bf656796c1048038321d44dfeb1dc220dd3a01c1c9e8c15a2e
+    sha256: 1e0f27ce3376cedb3899497961547bb5176b9029cccfdb36489563e8a7df44f3
   - src: agents/kunglao-settler.md
     dest: .claude/agents/kunglao-settler.md
     kind: agent
-    sha256: a16c69d9b41779113f7eb05d38d1e567027df0ae6611e202843939b4078457ae
+    sha256: 6279ca3c877304694d53dd287b5fd74360b2cfb804d67bde6b00e2f0b5ab0c88
   - src: agents/kunglao-worker.md
     dest: .claude/agents/kunglao-worker.md
     kind: agent
-    sha256: 07d816e39974027dcfc08355897ec649a0761c541e1812dfa7b83621fc9a45f0
+    sha256: 755a13e7bf2bb30becc402a0ed36c05695f010bf20e600c8611d3db046df285a
   - src: agents/verdict-scorer.md
     dest: .claude/agents/verdict-scorer.md
     kind: agent
@@ -1992,6 +1992,14 @@ files:
     dest: .claude/references/orchestration/failure-modes/failure-modes.md
     kind: asset
     sha256: 9e7436cb6e610057ec758037672f2f813244de80620a7cff539672de896b6eab
+  - src: references/orchestration/goal-operationalization.md
+    dest: .claude/references/orchestration/goal-operationalization.md
+    kind: asset
+    sha256: 4e9f7552e109eab811d85713675ecb2b891f5a2484e09b270e8dff160596ebef
+  - src: references/orchestration/handbook-memory-carriers.md
+    dest: .claude/references/orchestration/handbook-memory-carriers.md
+    kind: asset
+    sha256: 0aee7d2d9e45936e02e80a32098572c4db53800fbebebba1078317c00e20843d
   - src: references/orchestration/malware-phase-routing.md
     dest: .claude/references/orchestration/malware-phase-routing.md
     kind: asset
@@ -2004,10 +2012,22 @@ files:
     dest: .claude/references/orchestration/operational-mechanics.md
     kind: asset
     sha256: 5f17d66da9e8f8de5693a28b82de0f3ad9fc97ced110e0c4c56e57215a65a4ff
+  - src: references/orchestration/redteam-verdict-layer.md
+    dest: .claude/references/orchestration/redteam-verdict-layer.md
+    kind: asset
+    sha256: 4c97dddc9ff650544d95a019cc54bdc95d3153234ef01afdc218e005ae91ca54
+  - src: references/orchestration/redteam-web-lane.md
+    dest: .claude/references/orchestration/redteam-web-lane.md
+    kind: asset
+    sha256: 3efab69ed6c523b04182ad472a92a0d0344599e4b2bffa8acd35eb72805a6534
   - src: references/orchestration/rl-learning-system.md
     dest: .claude/references/orchestration/rl-learning-system.md
     kind: asset
     sha256: 57d77a8ba03862bda88c8a3f540d631d95072a7c36d99c2b1b93951a3dde6ea0
+  - src: references/orchestration/runbook-phase0-arguments.md
+    dest: .claude/references/orchestration/runbook-phase0-arguments.md
+    kind: asset
+    sha256: 11785fbf6cb39ca3d77f36cb3c3caccdf2ee362684437dac171b76edfd20de97
   - src: references/orchestration/skill-lifecycle.md
     dest: .claude/references/orchestration/skill-lifecycle.md
     kind: asset
@@ -2020,6 +2040,10 @@ files:
     dest: .claude/references/orchestration/verify-static-vs-dynamic.md
     kind: asset
     sha256: d0d09cc4a86ba86db1ee59d28858f1a150c22676da0a3d5f1d4a8d4ccc707878
+  - src: references/orchestration/worker-env-constraints.md
+    dest: .claude/references/orchestration/worker-env-constraints.md
+    kind: asset
+    sha256: fff3e4ad6b086e668a86590b8da0edfb2bb1002883546aae5165d88799adf836
   - src: references/re-library/_mapping.yaml
     dest: .claude/references/re-library/_mapping.yaml
     kind: asset
@@ -2311,7 +2335,7 @@ files:
   - src: templates/CLAUDE.md.base.tmpl
     dest: .claude/templates/CLAUDE.md.base.tmpl
     kind: asset
-    sha256: 1b90aa640fc8f1728dd49d0096ac775c026d4f08d2af36bd946768affbe4432b
+    sha256: 57d3af8a5bb8eca0388a99ae34dd54c6e2559d3b3c7ab3b6f5f32877f13e3535
   - src: templates/README.md
     dest: .claude/templates/README.md
     kind: asset
@@ -2739,11 +2763,11 @@ files:
   - src: skills/kunglao-agent/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/SKILL.md
     kind: asset
-    sha256: e532c160465ed87131f778b4a9cdb73cc348dea3f0728947b3de705206f739a6
+    sha256: 977f16d01c95c0371fb2c19d48c26b2665d0cb9dae87eb4d3a01924da962cf76
   - src: skills/kunglao-agent/rules/kunglao-convergence-loop.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/rules/kunglao-convergence-loop.md
     kind: asset
-    sha256: 425c61a3c6856ee15198d60bfebc064b60a45e77b89d76b67cd89074625650d1
+    sha256: 18d25f8ce4033472134008534f3bc0fa980317bf2dc46cde4f91082848b045aa
   - src: skills/resume/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/resume/SKILL.md
     kind: asset

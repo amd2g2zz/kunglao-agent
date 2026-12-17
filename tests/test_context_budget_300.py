@@ -131,17 +131,27 @@ def test_no_growth_ratchet_ws1_high_water_mark() -> None:
 
 def test_exception_entry_converts_overcap_to_pass() -> None:
     """A well-formed, sufficient exception flips overcap to pass; a
-    bound below the standing does NOT (no blank-check exceptions)."""
+    bound below the standing does NOT (no blank-check exceptions).
+
+    The overcap state is CONSTRUCTED (measure monkeypatched past the
+    cap) instead of relying on the live bytes: the 2026-12 text diet
+    brought the real standing under the cap, and the exception path
+    must stay testable in the under-cap world too.
+    """
     m = measure()
+    overcap = dict(m, total_bytes=m["cap_bytes"] + 1000,
+                   over_by_bytes=1000)
     good = {
         "scope": "constitution+template-total",
-        "max_total_bytes": m["total_bytes"],
+        "max_total_bytes": overcap["total_bytes"],
         "owner_ref": "issue 300 owner approval 2026-09-XX",
     }
     with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(context_budget, "measure", lambda: overcap)
+        assert cap_status()[0] == "overcap-no-exception"
         mp.setattr(context_budget, "OWNER_APPROVED_EXCEPTIONS", [good])
         assert cap_status()[0] == "overcap-exception"
-        tight = dict(good, max_total_bytes=m["total_bytes"] - 1)
+        tight = dict(good, max_total_bytes=overcap["total_bytes"] - 1)
         mp.setattr(context_budget, "OWNER_APPROVED_EXCEPTIONS", [tight])
         assert cap_status()[0] == "overcap-no-exception"
 
