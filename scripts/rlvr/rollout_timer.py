@@ -3,10 +3,11 @@
 
 A rollout gets ONE timer. ``arm`` computes its budget from a comparable-
 rollout median and ONE global coefficient, persists a ``rollout-timer/1``
-row, and returns the one-shot wake contract (cron expression + prompt).
+row, and publishes the deadline for the loop's in-loop arming face
+(``_arm_timer_from_file`` -> ``call_later``; the wake map file is the
+hook->loop channel and the restart-rearm state).
 ``cancel`` retires an early finish; ``fire`` records that the deadline
-fired and returns the graceful-stop contract. Both prompts wrap up,
-settle, cancel, learn and arm the next timer — neither starts a rollout.
+fired. Both faces never start a rollout.
 
 ``learn`` moves the global coefficient through the bounded outcome table
 and audits every decision as a ``rollout-budget/1`` row. The bucket key
@@ -92,18 +93,6 @@ ON_TIME_FACTOR = 0.98
 
 #: the settlement-facing stop reason (no new disposition is introduced)
 STOP_REASON_DEADLINE = "deadline"
-
-#: the graceful wrap-up steps, in contract order
-GRACEFUL_STEPS = (
-    "persist_evidence",
-    "settle",
-    "cancel_timer",
-    "update_coefficient",
-    "arm_next_timer",
-)
-
-#: cron minutes the scheduler may fire up to ~90 seconds early
-_EARLY_FIRE_MINUTES = (0, 30)
 
 #: the scheduler's early-fire tolerance around the exact deadline
 EARLY_FIRE_TOLERANCE_SECONDS = 90
@@ -314,70 +303,6 @@ def bucket_ready(rows, bucket_key_value: str, *,
     return count >= threshold
 
 
-def deadline_cron(deadline: datetime) -> str:
-    """A one-shot cron expression for the deadline's minute and day.
-
-    Fields are rendered in UTC (the timer's clock). Whole-minute rounding
-    is upward, and minutes :00/:30 are shifted one minute ahead so an
-    early repository tick cannot fire before the deadline.
-    """
-    moment = _utc(deadline)
-    if moment.second or moment.microsecond:
-        moment = moment.replace(second=0, microsecond=0) + timedelta(
-            minutes=1)
-    if moment.minute in _EARLY_FIRE_MINUTES:
-        moment += timedelta(minutes=1)
-    return f"{moment.minute} {moment.hour} {moment.day} {moment.month} *"
-
-
-# ---------- the wake and stop contracts ----------
-
-def _wrap_up_prompt(row: dict) -> str:
-    return (
-        f"[kunglao rollout deadline] Rollout {row['rollout_id']} "
-        f"(claim {row['claim']}) reached its learned deadline "
-        f"({row['budget_min']:g} min budget, deadline "
-        f"{row['deadline_ts']}).\n"
-        "Graceful wrap-up ONLY. This wake performs no new rollout; it may "
-        "not start, dispatch, resume, or expand any claim.\n"
-        "1. persist evidence: write every partial finding and artifact to "
-        "disk before anything else.\n"
-        "2. settle: run the settlement path on what the rollout actually "
-        "produced.\n"
-        "3. cancel timer: delete this firing job and record cancel(...) so "
-        "the wake never repeats.\n"
-        "4. update coefficient: record learn(...) with the actual minutes "
-        "and the outcome.\n"
-        "5. arm next timer: only if another rollout is already queued, arm "
-        "its one-shot timer under a NEW rollout_id.\n"
-        "Nothing else: persist, settle, cancel, learn, arm."
-    )
-
-
-def _wake_contract(row: dict) -> dict:
-    return {
-        "kind": "one-shot-deadline",
-        "once": True,
-        "rollout_id": row["rollout_id"],
-        "cron": deadline_cron(_parse_ts(row["deadline_ts"])),
-        "deadline_ts": row["deadline_ts"],
-        "steps": list(GRACEFUL_STEPS),
-        "may_start_rollout": False,
-        "prompt": _wrap_up_prompt(row),
-    }
-
-
-def _stop_contract(row: dict) -> dict:
-    return {
-        "kind": "graceful-stop",
-        "rollout_id": row["rollout_id"],
-        "deadline_ts": row["deadline_ts"],
-        "steps": list(GRACEFUL_STEPS),
-        "may_start_rollout": False,
-        "prompt": _wrap_up_prompt(row),
-    }
-
-
 # ---------- ledger read faces ----------
 
 def _fold_timer(ws, rollout_id: str):
@@ -484,8 +409,8 @@ def arm(ws, rollout_id, *, claim, kind, difficulty, now,
         base_estimate_min=None) -> dict:
     """Arm the rollout's one-shot deadline timer.
 
-    Persists a ``rollout-timer/1`` row and returns the row plus the wake
-    contract. Arming an already-armed rollout is idempotent; a terminal
+    Persists a ``rollout-timer/1`` row and returns the row. Arming an
+    already-armed rollout is idempotent; a terminal
     rollout refuses re-arming (the next work needs a new rollout id).
     """
     rollout_id = _token(rollout_id, "rollout_id")
@@ -510,8 +435,7 @@ def arm(ws, rollout_id, *, claim, kind, difficulty, now,
                 raise RolloutTimerError(
                     f"rollout {rollout_id!r} is armed with a different "
                     "claim/kind/difficulty")
-            return {"row": existing, "wake": _wake_contract(existing),
-                    "idempotent": True}
+            return {"row": existing, "idempotent": True}
 
         if base_estimate_min is None:
             base = base_estimate(
@@ -546,7 +470,7 @@ def arm(ws, rollout_id, *, claim, kind, difficulty, now,
         "coeff": row["coeff"],
         "deadline_ts": row["deadline_ts"],
     })
-    return {"row": row, "wake": _wake_contract(row), "idempotent": False}
+    return {"row": row, "idempotent": False}
 
 
 def cancel(ws, rollout_id, *, now, reason) -> dict:
@@ -586,10 +510,10 @@ def cancel(ws, rollout_id, *, now, reason) -> dict:
 
 
 def fire(ws, rollout_id, *, now) -> dict:
-    """Record that the deadline fired and return the graceful-stop contract.
+    """Record that the deadline fired.
 
     A canceled timer never fires; a fired timer stays fired (idempotent);
-    a wake more than the scheduler's early-fire tolerance before the
+    a fire more than the scheduler's early-fire tolerance before the
     deadline is refused. Neither branch starts a rollout.
     """
     rollout_id = _token(rollout_id, "rollout_id")
@@ -597,10 +521,9 @@ def fire(ws, rollout_id, *, now) -> dict:
     with _timer_lock(ws):
         state = _require_timer(ws, rollout_id)
         if state.get("fired_ts"):
-            return {"fired": True, "row": state,
-                    "contract": _stop_contract(state), "idempotent": True}
+            return {"fired": True, "row": state, "idempotent": True}
         if state.get("state") == "canceled":
-            return {"fired": False, "row": state, "contract": None,
+            return {"fired": False, "row": state,
                     "reason": "canceled", "idempotent": False}
         deadline = _parse_ts(state["deadline_ts"])
         if when < deadline - timedelta(seconds=EARLY_FIRE_TOLERANCE_SECONDS):
@@ -618,8 +541,7 @@ def fire(ws, rollout_id, *, now) -> dict:
                   "remaining_min": 0.0,
                   "deadline_ts": state.get("deadline_ts"),
                   "stop_reason": STOP_REASON_DEADLINE})
-    return {"fired": True, "row": folded,
-            "contract": _stop_contract(folded), "idempotent": False}
+    return {"fired": True, "row": folded, "idempotent": False}
 
 
 def learn(ws, rollout_id, *, actual_min, completed, outcome) -> dict:
@@ -691,26 +613,3 @@ def learn(ws, rollout_id, *, actual_min, completed, outcome) -> dict:
                 "bucket_ready": bucket_ready(rows, row["bucket_key"])}
 
 
-def deadline_stop_record(row, *, now) -> dict:
-    """The settlement-facing deadline stop (no new disposition).
-
-    The record carries the timer-level ``stop_reason`` and the strategic-
-    learning exclusion; the seven-disposition vocabulary is untouched.
-    """
-    if not isinstance(row, dict):
-        raise RolloutTimerError("row must be a dict")
-    if not row.get("fired_ts"):
-        raise RolloutTimerError(
-            "a deadline stop requires a fired timer (fired_ts missing)")
-    return {
-        "rollout_id": _token(row.get("rollout_id"), "rollout_id"),
-        "claim": _token(row.get("claim"), "claim"),
-        "kind": row.get("kind"),
-        "difficulty": row.get("difficulty"),
-        "bucket_key": row.get("bucket_key"),
-        "stop_reason": STOP_REASON_DEADLINE,
-        "excluded_from_strategy_learning": True,
-        "budget_min": row.get("budget_min"),
-        "deadline_ts": row.get("deadline_ts"),
-        "stopped_ts": _iso(now),
-    }

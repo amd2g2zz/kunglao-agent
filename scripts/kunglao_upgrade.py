@@ -862,45 +862,6 @@ def migrate_to_0_1_6(ws: Path, dry: bool) -> list[str]:
     ]
 
 
-def _item_heartbeat_retire_report(ws: Path, dry: bool) -> str:
-    """The heartbeat-topology retirement report (#1130/#1129 — event-
-    wakeup is the only monitoring face). Rides the universal carry tail:
-    rc3-era workspaces upgrading past rc4 carry frozen heartbeat state
-    and possibly an armed host cron; post-rc4 workspaces report clean.
-
-    REPORT-ONLY by design: every face it inspects is either an
-    iron-rule dir (runs/) or host state outside the workspace
-    (crontab), neither of which a migration may mutate. The deployed
-    script copies themselves (heartbeat_tick.py, loop_scheduler.py,
-    the cron wrapper) are pruned by the session-boot deploy refresh —
-    manifest-unknown after the demolition.
-    """
-    if dry:
-        return "heartbeat_retire_report(dry)"
-    notes: list[str] = []
-    for name in (".heartbeat.json", ".cadence-advice.json"):
-        f = ws / "runs" / name
-        if f.exists():
-            notes.append(f"{name} frozen (legacy read; the topology that "
-                         "wrote it is retired)")
-    import subprocess  # noqa: PLC0415 — lazy leaf import
-    try:
-        crontab = subprocess.run(["crontab", "-l"], capture_output=True,
-                                 text=True, timeout=10)
-        hits = [ln for ln in crontab.stdout.splitlines()
-                if "heartbeat_tick" in ln or "loop_scheduler" in ln]
-    except (OSError, subprocess.SubprocessError):
-        hits = []
-    for ln in hits:
-        notes.append(f"host cron still armed: {ln.strip()[:120]}")
-    if notes:
-        _warn("kunglao-upgrade: heartbeat topology retired — action "
-              "needed on these faces (upgrade never touches them)",
-              "; ".join(notes), "heartbeat_retire", ws)
-        return f"heartbeat_retire_report({len(notes)} findings — loud)"
-    return "heartbeat_retire_report(clean)"
-
-
 #: the five analysis specialists retired by the single-worker topology
 #: (#1135): their method guidance moved BYTE-IDENTICAL to
 #: references/methods/ playbooks — which is exactly why the orphan
@@ -1017,7 +978,6 @@ def _carry_tail(ws: Path, dry: bool) -> list[str]:
 
     The stamp face always rides the plan — the G4 tail gate trusts it."""
     return [
-        _item_heartbeat_retire_report(ws, dry),   # standing retire report
         _item_retired_agents_sweep(ws, dry),     # rc5: specialists -> playbooks
         _item_claudemd_merge(ws, dry),            # G3/T2/A3 carry
         _item_template_stamp_refresh_quiet(ws, dry),  # G4-gated carry

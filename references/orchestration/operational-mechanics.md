@@ -416,16 +416,17 @@ registration with a worker-derived rollout id. One dispatch owns exactly
 one timer — the registration face reuses an already-armed dispatch id
 instead of arming a second one. MUSTs:
 
-- after each dispatch, read YOUR rollout's entry and `CronCreate` its `cron`
-  exactly once (never a `*/5` loop);
-- a worker finishing early → `CronDelete` that job (the round-closure hook
-  cancels the timer and learns the outcome; the worker terminal hook
-  cancels any registration timer, so no orphan wake survives);
-- the deadline wake runs
-  `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/rollout_timer_wake.py <WORKSPACE> --wake <rollout_id>`
-  and then performs the graceful wrap-up ONLY — persist evidence → settle →
-  cancel → learn → arm next. It must NOT start, dispatch, resume, or expand
-  any claim.
+- the loop arms each deadline itself (`_arm_timer_from_file` ->
+  `call_later`) — no operator or orchestrator cron exists; the
+  event-wakeup topology is the only wake channel;
+- a worker finishing early → the round-closure hook cancels the timer
+  and learns the outcome; the worker terminal hook cancels any
+  registration timer, so no orphan wake survives;
+- at the deadline the loop settles the timeout in-process
+  (`rlvr.rollout_timer_host.deadline_fire_face`: fire → cancel →
+  learn the coefficient, excluded from strategic learning) and emits
+  the reap-window event. The settle NEVER starts, dispatches, resumes,
+  or expands any claim.
 
 ## Over-envelope worker — settle (kill) then reconcile
 

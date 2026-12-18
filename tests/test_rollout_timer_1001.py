@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """Rollout timer: learned deadline arm/cancel/fire, coefficient learning.
 
-The timer is a per-rollout one-shot wake: `arm` persists a
-`rollout-timer/1` row plus the one-shot wake contract, `cancel` retires
-an early finish, `fire` records the deadline and returns the graceful-stop
-contract, and `learn` moves ONE global coefficient inside its bounds and
-audits every decision as a `rollout-budget/1` row. Pure policy helpers
-carry no clock and no I/O.
+The timer is a per-rollout one-shot deadline: `arm` persists a
+`rollout-timer/1` row and publishes the deadline for the loop's in-loop
+arming face, `cancel` retires an early finish, `fire` records the
+deadline transition, and `learn` moves ONE global coefficient inside its
+bounds and audits every decision as a `rollout-budget/1` row. Pure
+policy helpers carry no clock and no I/O.
 """
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def _seed_budget_row(ws, *, coeff_after=1.0, actual=30.0, outcome="on_time",
 
 # ---------- arm ----------
 
-def test_arm_persists_timer_row_and_one_shot_wake(ws):
+def test_arm_persists_timer_row(ws):
     result = _arm(ws)
     row = result["row"]
     assert row["schema"] == "rollout-timer/1"
@@ -77,29 +77,8 @@ def test_arm_persists_timer_row_and_one_shot_wake(ws):
     assert row["budget_min"] == 30.0
     assert row["bucket_key"] == "claim/hard"
     assert row["policy_ref"] == timer.POLICY_REF
-
-    wake = result["wake"]
-    assert wake["kind"] == "one-shot-deadline"
-    assert wake["once"] is True
-    assert wake["cron"] == "31 12 5 11 *"  # :30 is the early-fire window
-    assert wake["deadline_ts"] == row["deadline_ts"]
-    assert wake["may_start_rollout"] is False
-    assert wake["steps"] == [
-        "persist_evidence", "settle", "cancel_timer",
-        "update_coefficient", "arm_next_timer",
-    ]
     assert ledger.read(ws, "telemetry",
                        schema_prefix="rollout-timer/") == [row]
-
-
-def test_arm_cron_avoids_the_half_hour_window_and_rolls_forward(ws):
-    on_the_hour = _arm(ws, "r-hour", base=60.0)
-    assert on_the_hour["row"]["deadline_ts"] == "2026-11-05T13:00:00Z"
-    assert on_the_hour["wake"]["cron"] == "1 13 5 11 *"
-
-    quarter = _arm(ws, "r-quarter", base=45.0)
-    assert quarter["row"]["deadline_ts"] == "2026-11-05T12:45:00Z"
-    assert quarter["wake"]["cron"] == "45 12 5 11 *"
 
 
 def test_budget_clamps_to_floor_and_ceiling(ws):
@@ -198,7 +177,7 @@ def test_cancel_requires_a_reason(ws):
 
 # ---------- fire ----------
 
-def test_fire_marks_the_deadline_and_returns_the_graceful_stop_contract(ws):
+def test_fire_marks_the_deadline(ws):
     _arm(ws)
     fired = timer.fire(ws, "r-1", now=NOW + timedelta(minutes=30))
     assert fired["fired"] is True
@@ -206,13 +185,6 @@ def test_fire_marks_the_deadline_and_returns_the_graceful_stop_contract(ws):
     assert fired["row"]["fired_ts"] == "2026-11-05T12:30:00Z"
     assert fired["row"]["stop_reason"] == "deadline"
     assert fired["row"]["excluded_from_strategy_learning"] is True
-    contract = fired["contract"]
-    assert contract["kind"] == "graceful-stop"
-    assert contract["steps"] == [
-        "persist_evidence", "settle", "cancel_timer",
-        "update_coefficient", "arm_next_timer",
-    ]
-    assert contract["may_start_rollout"] is False
 
     again = timer.fire(ws, "r-1", now=NOW + timedelta(minutes=40))
     assert again["idempotent"] is True
@@ -227,21 +199,6 @@ def test_fire_refuses_a_wake_well_before_the_deadline(ws):
     # the scheduler may fire up to 90 seconds early; 60 seconds is legal
     fired = timer.fire(ws, "r-1", now=NOW + timedelta(minutes=29))
     assert fired["fired"] is True
-
-
-def test_fire_prompt_only_wraps_up_and_never_authorizes_a_new_rollout(ws):
-    _arm(ws)
-    fired = timer.fire(ws, "r-1", now=NOW + timedelta(minutes=30))
-    prompt = fired["contract"]["prompt"].lower()
-    for step in ("persist evidence", "settle", "cancel", "learn",
-                 "arm"):
-        assert step in prompt
-    assert "no new rollout" in prompt
-    for phrase in ("start a new rollout", "begin a new rollout",
-                   "dispatch a new claim", "you may start",
-                   "launch a rollout", "resume a new rollout"):
-        assert phrase not in prompt
-    assert fired["contract"]["may_start_rollout"] is False
 
 
 # ---------- learn: coefficient matrix ----------
@@ -431,24 +388,6 @@ def test_learn_records_the_bucket_but_keeps_one_global_coefficient(ws):
     assert result["bucket_ready"] is True
     assert result["coeff_after"] == round(0.98 ** 5, 6)
     assert result["row"]["outcome"] == "on_time"
-
-
-# ---------- deadline stop record ----------
-
-def test_deadline_stop_record_is_settlement_facing_and_excluded(ws):
-    armed_record = _arm(ws)["row"]
-    with pytest.raises(ValueError):
-        timer.deadline_stop_record(armed_record, now=NOW)
-    fired = timer.fire(ws, "r-1", now=NOW + timedelta(minutes=30))
-    record = timer.deadline_stop_record(
-        fired["row"], now=NOW + timedelta(minutes=31))
-    assert record["rollout_id"] == "r-1"
-    assert record["claim"] == "C-1"
-    assert record["stop_reason"] == "deadline"
-    assert record["excluded_from_strategy_learning"] is True
-    assert record["budget_min"] == 30.0
-    assert record["stopped_ts"] == "2026-11-05T12:31:00Z"
-    assert "disposition" not in record
 
 
 # ---------- lifecycle errors and registration ----------

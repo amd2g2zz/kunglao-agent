@@ -264,7 +264,7 @@ files:
   scripts/kunglao_status.py:
     r1: 7
   scripts/kunglao_upgrade.py:
-    r1: 94
+    r1: 93
   scripts/kunglao_verify.py:
     r1: 29
   scripts/kunglao_wait.py:
@@ -554,6 +554,8 @@ files:
   scripts/ws_yaml.py:
     r1: 5
   scripts/zero_output_fingerprint.py:
+    r1: 1
+  tests/_closure_bench_assertions.py:
     r1: 1
   tests/_dispatch_fixture.py:
     r1: 1
@@ -1804,6 +1806,8 @@ files:
     r1: 1
   tests/test_timeline_v2_586.py:
     r1: 1
+  tests/test_timer_host_wiring_1001.py:
+    r1: 2
   tests/test_tool_first_243.py:
     r1: 4
     r2: 1
@@ -1859,7 +1863,7 @@ files:
     r1: 5
   tests/test_upgrade_iron_log_764.py:
     r1: 1
-  tests/test_upgrade_rc4_heartbeat_retire.py:
+  tests/test_upgrade_rc5_agents_retire.py:
     r1: 1
   tests/test_upgrade_safety_753.py:
     r1: 6
