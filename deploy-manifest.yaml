@@ -1775,7 +1775,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 783db1f4de7c80f31cbaa742851218711ee5fbf35db1650a208c64207331926c
+    sha256: ceb2cb37ef8cf84822303c304f686eb91e569f050d57a7c9110578150611fb82
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -1803,7 +1803,7 @@ files:
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: f33c6e4f7d8961c16256da4c7a7dfa1bc63c3df1959ccd89e1a5553e9ecb159b
+    sha256: 9377e46fd06993366ba0b26bc82ba8483f69f9d9227ef587150a52e691c9a95e
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
@@ -1939,7 +1939,7 @@ files:
   - src: references/methods/external-prior-recon.md
     dest: .claude/references/methods/external-prior-recon.md
     kind: asset
-    sha256: f4d2570eb516d517c04a1ce991f9bb7ae28341957ad764d4d104bba17af19519
+    sha256: 981b78b1fddd105ecceb7a96e36f7b8a4e8d04fc8dcdfe9f3c85283e8a64a5de
   - src: references/methods/floss-filter.md
     dest: .claude/references/methods/floss-filter.md
     kind: asset
