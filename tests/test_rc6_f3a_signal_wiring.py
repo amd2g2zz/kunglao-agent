@@ -339,18 +339,18 @@ def test_k17_consecutive_decide_invocations_retain_the_posterior(tmp_path):
     (ws / "runs" / "worker-status-C-001.md").write_text(
         "[x] step: s1 | status: in-progress\n", encoding="utf-8")
     event_loop.emit(ws, "credit.banked", {
-        "arm": "probe", "credit": 1.0,
+        "arm": "run_chain", "credit": 1.0,
         "row": {"credit": 1.0, "credit_kind": qc.CREDIT_KIND_SIGNED_STEP,
                 "method_family": "probe", "claim": "C-001"}})
     state_path = ws / "runs" / "thompson-policy.json"
     decide_face.decide_once(ws, seed=1)
     assert state_path.is_file(), "decide must persist the policy state"
     first = json.loads(state_path.read_text(encoding="utf-8"))
-    assert first["alpha"]["probe"] == pytest.approx(2.0)
+    assert first["alpha"]["run_chain"] == pytest.approx(2.0)
     assert first["observations"] == 1
     decide_face.decide_once(ws, seed=1)
     second = json.loads(state_path.read_text(encoding="utf-8"))
-    assert second["alpha"]["probe"] == pytest.approx(2.0)
+    assert second["alpha"]["run_chain"] == pytest.approx(2.0)
     assert second["observations"] == 1
     # the decide turn never swallows control events for the loop listener
     assert any(e["kind"] == "credit.banked"
@@ -360,13 +360,13 @@ def test_k17_consecutive_decide_invocations_retain_the_posterior(tmp_path):
 def test_k17_terminal_decide_persists_the_observed_posterior(tmp_path):
     ws = _ws(tmp_path, claims=[])
     event_loop.emit(ws, "credit.banked", {
-        "arm": "probe", "credit": 1.0,
+        "arm": "run_chain", "credit": 1.0,
         "row": {"credit": 1.0, "credit_kind": qc.CREDIT_KIND_SIGNED_STEP,
                 "method_family": "probe", "claim": "C-001"}})
     decide_face.decide_once(ws, seed=1)
     doc = json.loads(
         (ws / "runs" / "thompson-policy.json").read_text(encoding="utf-8"))
-    assert doc["alpha"]["probe"] == pytest.approx(2.0)
+    assert doc["alpha"]["run_chain"] == pytest.approx(2.0)
     assert doc["observations"] == 1
     assert any(e["kind"] == "credit.banked"
                for e in event_loop.iter_pending(ws))
@@ -420,7 +420,7 @@ def test_k17_pending_event_applies_once_after_many_seen_keys(tmp_path):
     (ws / "runs" / "worker-status-C-001.md").write_text(
         "[x] step: s1 | status: in-progress\n", encoding="utf-8")
     event_loop.emit(ws, "credit.banked", {
-        "arm": "probe", "credit": 1.0,
+        "arm": "run_chain", "credit": 1.0,
         "row": {"credit": 1.0, "credit_kind": qc.CREDIT_KIND_SIGNED_STEP,
                 "method_family": "probe", "claim": "C-001"}})
     state_path = ws / "runs" / "thompson-policy.json"
@@ -433,13 +433,13 @@ def test_k17_pending_event_applies_once_after_many_seen_keys(tmp_path):
     }), encoding="utf-8")
     decide_face.decide_once(ws, seed=1)
     first = json.loads(state_path.read_text(encoding="utf-8"))
-    assert first["alpha"]["probe"] == pytest.approx(2.0)
+    assert first["alpha"]["run_chain"] == pytest.approx(2.0)
     assert first["observations"] == 1
     assert all(not k.startswith("old-") for k in first["seen_events"])
     assert first["seen_events"]
     decide_face.decide_once(ws, seed=1)
     second = json.loads(state_path.read_text(encoding="utf-8"))
-    assert second["alpha"]["probe"] == pytest.approx(2.0)
+    assert second["alpha"]["run_chain"] == pytest.approx(2.0)
     assert second["observations"] == 1
 
 

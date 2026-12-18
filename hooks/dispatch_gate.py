@@ -2450,6 +2450,18 @@ def main() -> int:
                                           actor="hook:dispatch_gate")
             elif rc == 0:
                 _cstore800.confirm_dispatch(_ATTEMPT["ws"], _ATTEMPT["cid"])
+                try:
+                    # the #1236 B production lifecycle producer: the loop
+                    # consumes dispatch.launched (A12 deadline arming rides
+                    # the event, no eval-only path)
+                    from _path_hygiene import ensure_scripts_path as _esp_b
+                    _esp_b()
+                    import event_loop as _el
+                    _el._emit_quiet(_ATTEMPT["ws"], "dispatch.launched",
+                                    {"task": _ATTEMPT["cid"]})
+                except Exception as exc:  # noqa: BLE001 — telemetry only
+                    warn("dispatch_gate_launch_emit",
+                         f"{type(exc).__name__}: {exc}")
         except Exception as exc:  # noqa: BLE001 — undo trouble never changes the verdict
             warn("claims_store_abort", f"{type(exc).__name__}: {exc}")
     return rc

@@ -5,14 +5,14 @@ files:
   hooks/compact_continuity.py: 4
   hooks/completion_gate.py: 40
   hooks/cost_input_capture.py: 9
-  hooks/dispatch_gate.py: 214
+  hooks/dispatch_gate.py: 215
   hooks/env_check_gate.py: 30
   hooks/gate_policy.py: 11
   hooks/heartbeat_touch.py: 14
   hooks/lib_kunglao.py: 54
   hooks/orchestrator_tool_guard.py: 24
   hooks/recall_inject.py: 34
-  hooks/round_closure.py: 15
+  hooks/round_closure.py: 16
   hooks/rt_read_barrier.py: 2
   hooks/session_start.py: 6
   hooks/skill_cue_gate.py: 1
@@ -72,6 +72,7 @@ files:
   scripts/convergence_health.py: 13
   scripts/cost_gate.py: 2
   scripts/dead_letter.py: 5
+  scripts/decide_face.py: 2
   scripts/decision_lint.py: 1
   scripts/decision_pending.py: 10
   scripts/dep_surface_gate.py: 1
@@ -120,6 +121,7 @@ files:
   scripts/eval_tf_graders.py: 1
   scripts/eval_tf_shadow.py: 2
   scripts/eval_toolflex.py: 6
+  scripts/event_loop.py: 4
   scripts/event_taxonomy.py: 175
   scripts/evidence_certify.py: 10
   scripts/exogenous.py: 7

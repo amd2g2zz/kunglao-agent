@@ -74,15 +74,19 @@ def test_taxonomy_declares_required_fields():
 def test_taxonomy_covers_the_loop_faces():
     for kind in ("run.launched", "run.completed", "run.exhausted",
                  "run.failed", "dispatch.launched", "dispatch.completed",
-                 "dispatch.rejected", "worker.completed", "worker.stuck",
+                 "dispatch.rejected", "worker.completed",
                  "worker.reap-window", "settle.appended", "settle.refused",
                  "settle.reconciled", "settle.amended", "credit.banked",
                  "credit.censored", "credit.clawback", "oracle.verdict",
                  "oracle.cadence", "mint.claim", "mint.oracle",
-                 "monitor.stale", "monitor.step-failure",
-                 "monitor.stuck-worker", "gate.refused", "gate.passed",
+                 "monitor.stale",
+                 "gate.refused", "gate.passed",
                  "loop.listener-registered", "loop.listener-gone"):
         assert kind in event_loop.EVENTS, f"{kind!r} missing from EVENTS"
+    # the vaporware kinds are gone (#1236 A): no emitter, no kind
+    for gone in ("worker.stuck", "monitor.step-failure",
+                 "monitor.stuck-worker"):
+        assert gone not in event_loop.EVENTS, f"{gone!r} still declared"
 
 
 def test_emit_refuses_unknown_kind(tmp_path):
@@ -360,16 +364,21 @@ def test_worker_terminal_then_policy_step_self_starts_dispatch(tmp_path):
     assert "run_chain" in policy.legal(snap)
 
 
-def test_zero_credit_sequence_shifts_sampling_to_unstick(tmp_path):
+def test_zero_credit_sequence_shifts_sampling_to_wait(tmp_path):
+    """Zero-credit failures discredit run_chain; a stall routes to the
+    planner's replan face (monitor.stale), never to a policy arm
+    (#1236: the phantom unstick arms are gone)."""
     policy = event_loop.ThompsonPolicy(seed=5)
     for _ in range(8):
         policy.observe("run_chain", -1.0)  # mechanically-settled failures
     state = {"dispatchable": 0, "workers_active": 1, "stall": 8}
     picks = [policy.sample(state) for _ in range(400)]
-    unstick = sum(1 for a in picks if a in event_loop.UNSTICK_ARMS)
-    assert unstick / 400 > 0.5, (
-        "a zero-credit sequence must drive sampling toward the unstick arms")
+    assert all(a == "wait" for a in picks), (
+        "a zero-credit sequence must drive sampling away from run_chain")
     assert policy.posterior_mean("run_chain") < 0.2
+    # the posterior records the failures (the learning is real, the
+    # correction is the planner's)
+    assert policy.observations == 8
 
 
 def test_same_seed_same_state_replays_same_actions():
@@ -755,8 +764,7 @@ DECIDE_SCRIPT = ROOT / "scripts" / "event_loop.py"
 #: the decide face's exit-code contract (documented in --help): 0 = a
 #: chain plan, 10-13 = the sampled policy arm, 14 = a bare run_chain
 #: sample without a plan, 20 = terminal, 2 = refusal.
-DECIDE_RC_POLICY = {"probe": 10, "reanchor": 11, "env_repair": 12,
-                    "wait": 13, "run_chain": 14}
+DECIDE_RC_POLICY = {"wait": 13, "run_chain": 14}
 
 
 def _run_decide(ws, *args, timeout: int = 180):
@@ -909,23 +917,20 @@ def test_decide_policy_action_line_is_byte_identical_across_same_seed_runs(
 
 
 def test_decide_policy_arm_exit_codes_are_distinct_per_arm(tmp_path):
-    """rc distinguishes the sampled policy arms: probe / reanchor /
-    env_repair / wait carry one distinct exit code each, and the code
-    always names the arm printed on stdout."""
+    """rc distinguishes the sampled policy arms: wait carries its own
+    exit code and the code always names the arm printed on stdout (the
+    phantom unstick arms are gone — #1236)."""
     # Arrange
     ws = _ws(tmp_path, claims=0)
     _worker_status(ws, "C-001")
     _credit_rows(ws, [0.0, 0.0])
     snap = _decide_state(ws).snapshot()
-    wanted = {"probe", "reanchor", "env_repair", "wait"}
     seeds: dict[str, int] = {}
     for seed in range(64):
         arm = event_loop.ThompsonPolicy(seed=seed).sample(snap)
-        if arm in wanted and arm not in seeds:
+        if arm not in seeds:
             seeds[arm] = seed
-        if set(seeds) == wanted:
-            break
-    assert set(seeds) == wanted, "every unstick arm must be reachable"
+    assert seeds, "the legal arm space must be samplable"
 
     # Act / Assert
     for arm, seed in sorted(seeds.items()):

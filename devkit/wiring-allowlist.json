@@ -16,6 +16,11 @@
       "symbol": "scripts/rlvr/l1_cells.py::GammaSchedule",
       "rationale": "typing Protocol seam carried in the public fold/schedule signatures; no runtime caller by design",
       "issue": "#1182"
+    },
+    {
+      "symbol": "scripts/decide_face.py::observe_and_persist",
+      "rationale": "the resident loop's _mdp_step consumes this through a LAZY in-function import (from decide_face import observe_and_persist inside the async body) - the static call graph cannot see across the lazy seam (the documented GitNexus blind spot); the caller is event_loop.py::_mdp_step, a production entrypoint chain",
+      "issue": "#1236"
     }
   ]
 }
