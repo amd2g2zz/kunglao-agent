@@ -6,6 +6,44 @@ versioning follows PEP 440. The internal iteration markers (v1.9.0–v1.9.38)
 used before v0.1 are development-era labels, folded into the v0.1 first
 release (see the mapping table at the end).
 
+## [0.1.6-rc6] — 2026-12-18
+
+### Contract-text diet — orchestrator/worker standing load -51%/-38%
+
+The external-corpus A/B measured the loop arm burning 25-50x bare-CC
+tokens; the dominant fixed cost was standing contract text carried every
+round/dispatch. This rc6 executes the cut pass both prior audits
+(issue 300, rc6 F4b) deferred: SKILL.md 41KB->22.1KB, always-on rules
+7.2KB->4.8KB, worker constitution 32.7KB->21.9KB, redteam 30.4KB->14.4KB,
+handbook template 22.1KB->14.9KB. Method: simplify / delete / progressive
+disclosure (6 new on-demand reference cards); behavior contracts stay in
+the main files, re-anchored by the existing suites.
+
+### Learning-signal layer (#1219): A1 wired as the single production settle leg
+
+- `phi_tree.py` / `incremental_reward.py` retired (deleted; #861 discipline).
+- `reward_signal.settle_claim_reward` is the production A1 settlement leg,
+  called from both settlement writers (`settlement_wire.py`,
+  `settle_round_credit.py`).
+- Settler-gated rubric calibration live (`settlement_scorer
+  author_rubric_revision`: 3-consecutive-settlements + independent redteam
+  corroboration + cooldown + interval bounds).
+
+### External-prior recon face (#1230)
+
+Intent-keyed lightweight web research -> three-grade distillation
+(corroborated / single-source / contested) -> prior hypotheses (family
+layer, falsifier-mandatory) / task-graph guidance / skill-nursery
+candidates. S7 model routing: R1 light, R2 never-light; separate-session
+grading independence. Decision gate: benchmark/CTF/test-class targets
+skip; missing CTI keys WARN for next-engagement deployment.
+
+### Hygiene
+
+- shipfox ticket-to-pr workflow removed (platform decommissioned).
+- `hypothesis_view` unwired module retired (#1231 audit item 1).
+- `retirement_gate` skips gitignored paths (eval-corpus local-only ruling).
+
 ## [Unreleased]
 
 The post-rc5 dev wave — the monitor retirement's residual faces, the
