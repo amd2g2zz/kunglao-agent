@@ -702,7 +702,7 @@ files:
   tests/test_challenge_ledger_909.py:
     r1: 1
   tests/test_changelog.py:
-    r1: 1
+    r1: 2
   tests/test_claim_granularity_241.py:
     r1: 1
   tests/test_claims_store_800.py:
