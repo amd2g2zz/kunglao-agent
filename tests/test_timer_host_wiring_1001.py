@@ -457,7 +457,7 @@ def test_round_close_bails_to_the_censor_path_when_the_wake_flips(
     real_timer_state = rollout_timer.timer_state
     calls = {"n": 0}
 
-    def _fire_after_first(workspace, rollout_id):
+    def _fire_after_first(workspace, rollout_id, **_kw):
         calls["n"] += 1
         state = real_timer_state(workspace, rollout_id)
         if calls["n"] == 1:
