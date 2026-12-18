@@ -1470,6 +1470,8 @@ files:
     r1: 1
   tests/test_recipe_arms_695.py:
     r1: 12
+  tests/test_recon_model_routing.py:
+    r1: 1
   tests/test_reconcile_workers.py:
     r1: 6
   tests/test_record_event_concurrent.py:
