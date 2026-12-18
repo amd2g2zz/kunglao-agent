@@ -19,8 +19,8 @@ Pinned contracts:
     Thompson policy step per turn, terminal (converged / exhausted /
     budget / refs-empty) is the only stop condition; the same seed and
     the same state replay the same action sequence (mechanical
-    reproducibility); a zero-credit sequence shifts the posterior so
-    sampling lands on the unstick arms;
+    reproducibility); a zero-credit sequence discredits run_chain (the
+    stall routes to the planner's replan face — #1236);
   - the tick-arming gate acceptance reads event_loop.armed (armed ->
     the launch may proceed; unarmed -> the loud SKIP row, same
     fail-loud refusal discipline).
@@ -1393,3 +1393,35 @@ def test_a16a_smoke_four_zero_face(tmp_path):
                          "monitor_stale_consumed", "mechanism_artifacts"}
     assert face["mechanism_artifacts"] is False  # dark: no pass ran here
 
+
+
+def test_same_process_emit_takes_the_fast_path(tmp_path):
+    """#1236 D: inside the resident loop a producer emit lands on the
+    live queue IMMEDIATELY (no feeder round-trip); the file row still
+    carries durability + the cross-process channel."""
+    ws = _ws(tmp_path)
+    queue: asyncio.Queue = asyncio.Queue()
+    event_loop._LOOP_QUEUE = queue
+    try:
+        event_loop.emit(ws, "worker.reap-window", {"window": "w-1"})
+        row = queue.get_nowait()
+        assert row["kind"] == "worker.reap-window"
+        assert row["eid"]  # the per-row identity for the dedup key
+        assert event_loop._read(ws)["events"][-1]["kind"] == \
+            "worker.reap-window"
+    finally:
+        event_loop._LOOP_QUEUE = None
+
+
+def test_eid_keeps_distinct_same_second_rows(tmp_path):
+    """Two DISTINCT same-kind rows in the same second must both consume —
+    the eid in the dedup key separates them (the second-resolution
+    (ts, kind) key would drop the second)."""
+    ws = _ws(tmp_path)
+    event_loop.emit(ws, "worker.reap-window", {"window": "w-1"})
+    event_loop.emit(ws, "worker.reap-window", {"window": "w-2"})
+    rows = event_loop._read(ws)["events"]
+    assert len(rows) == 2
+    assert rows[0]["eid"] != rows[1]["eid"]
+    keys = [(str(r["ts"]), str(r["kind"]), str(r["eid"])) for r in rows]
+    assert len(set(keys)) == 2

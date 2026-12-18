@@ -121,7 +121,7 @@ files:
   scripts/eval_tf_graders.py: 1
   scripts/eval_tf_shadow.py: 2
   scripts/eval_toolflex.py: 6
-  scripts/event_loop.py: 4
+  scripts/event_loop.py: 8
   scripts/event_taxonomy.py: 175
   scripts/evidence_certify.py: 10
   scripts/exogenous.py: 7

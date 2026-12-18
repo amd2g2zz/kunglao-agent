@@ -175,7 +175,7 @@ files:
   scripts/eval_toolflex.py:
     r1: 2
   scripts/event_loop.py:
-    r1: 5
+    r1: 9
   scripts/event_taxonomy.py:
     r1: 134
     r2: 1
@@ -1042,7 +1042,7 @@ files:
   tests/test_evals_schema.py:
     r1: 1
   tests/test_event_loop.py:
-    r1: 3
+    r1: 5
   tests/test_event_stream_adoption.py:
     r1: 27
     r2: 1

@@ -570,7 +570,8 @@ def _append_event(doc: dict, kind: str, detail: dict, *,
         raise ValueError(f"event {kind!r} payload missing required "
                          f"keys {missing} (payload_schema)")
     doc["events"].append({"ts": _now(), "kind": kind, "detail": detail,
-                          "origin": origin})
+                          "origin": origin,
+                          "eid": uuid.uuid4().hex[:12]})
     if len(doc["events"]) > EVENT_CAP:
         doc["events"] = doc["events"][-EVENT_CAP:]
 
@@ -916,13 +917,24 @@ def armed(ws: Path | str) -> bool:
     return r["workers"] > 0 or r["claims"] > 0
 
 
+#: the resident loop's live queue (set by run_loop): a same-process
+#: producer emit lands on the queue IMMEDIATELY (the fast path) while
+#: the file row still carries durability + the cross-process channel —
+#: double delivery is absorbed by the per-row eid dedup (#1236 D)
+_LOOP_QUEUE: "asyncio.Queue | None" = None
+
+
 def emit(ws: Path | str, kind: str, detail: dict) -> int:
     """Append an event (taxonomy-checked, fail-loud on an unknown kind or
-    a payload missing its required keys). Returns the stored event count."""
+    a payload missing its required keys). Returns the stored event count.
+    Inside the resident loop the new row also lands on the live queue
+    directly — same-process producers skip the feeder round-trip."""
     with _locked(ws):
         doc = _read(ws)
         _append_event(doc, kind, detail)
         _write(ws, doc)
+        if _LOOP_QUEUE is not None:
+            _LOOP_QUEUE.put_nowait(doc["events"][-1])
         return len(doc["events"])
 
 
@@ -1871,9 +1883,11 @@ def _fire_due_timer(ws: Path | str) -> None:
 
 def _mark_consumed(ws: Path | str, row: dict) -> None:
     """Write the consumption mark back to the registry row (matched by
-    ts+kind — the feeder carries file rows into the native queue, and the
-    consumption mark must land back on the FILE or the feeder re-fills
-    the queue with the same rows forever)."""
+    eid, legacy rows by ts+kind — the feeder carries file rows into the
+    native queue, and the consumption mark must land back on the FILE or
+    the feeder re-fills the queue with the same rows forever). Same-kind
+    same-second siblings (legal since the #1236 eid) disambiguate by
+    eid, never by order."""
     p_reg = Path(ws) / REG_REL
     with _locked(ws):
         try:
@@ -1881,10 +1895,16 @@ def _mark_consumed(ws: Path | str, row: dict) -> None:
         except (OSError, ValueError):
             return
         marked = False
+        want_eid = str(row.get("eid") or "")
         for r in doc.get("events", []):
-            if r.get("ts") == row.get("ts") \
-                    and r.get("kind") == row.get("kind") \
-                    and not r.get("consumed_by"):
+            if want_eid:
+                match = (str(r.get("eid") or "") == want_eid
+                         and not r.get("consumed_by"))
+            else:
+                match = (r.get("ts") == row.get("ts")
+                         and r.get("kind") == row.get("kind")
+                         and not r.get("consumed_by"))
+            if match:
                 r["consumed_by"] = f"pid:{os.getpid()}"
                 marked = True
                 break
@@ -1971,7 +1991,12 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
     import kunglao_log
 
     _mark_consumed(ws, event)
-    key = (str(event.get("ts") or ""), str(event.get("kind") or ""))
+    # the eid (unique per landed row) separates double delivery of the
+    # SAME row (fast path + feeder) from two DISTINCT same-kind rows in
+    # one second — a second-resolution (ts, kind) key would drop the
+    # latter
+    key = (str(event.get("ts") or ""), str(event.get("kind") or ""),
+           str(event.get("eid") or ""))
     if key in state.processed_events:
         return None  # a duplicate delivery of the SAME file row
     state.processed_events[key] = 1
@@ -2069,6 +2094,8 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
     from decide_face import loop_policy  # the shared persisted posterior
     policy = loop_policy(ws, seed)
     queue: asyncio.Queue = asyncio.Queue()
+    global _LOOP_QUEUE
+    _LOOP_QUEUE = queue  # same-process emits take the fast path (#1236 D)
     stop = asyncio.Event()
 
     _arm_timer_from_file(ws)
@@ -2102,6 +2129,7 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
         stop.set()
         feeder_task.cancel()
         unregister_listener(ws, session=session)
+        _LOOP_QUEUE = None  # the fast path dies with the loop (#1236 D)
     return reason
 
 

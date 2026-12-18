@@ -547,7 +547,7 @@ files:
   - src: scripts/event_loop.py
     dest: .claude/scripts/event_loop.py
     kind: scaffold
-    sha256: db041ecab083c3fd91dabe4b5b465a708afe71200ab97bae348c8ad6767933a8
+    sha256: 5c332d328cc81de5c40db85837e6fcc2f866c398d1953fda52fd148fff4bf379
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
@@ -1359,7 +1359,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: 432f0400370934d600efcb5444d78b4ef6495a8a68b2741aa803c8e9fcade5df
+    sha256: a8dddd522105deb0538675b67dff75b3d858f17dd74c357cedcdb4ffba46dafc
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold
@@ -1612,10 +1612,6 @@ files:
     dest: .claude/scripts/rlvr/refutation_fold.py
     kind: scaffold
     sha256: 0e5738a78e48a9f643c80bf511760cfa7f2acce0e5282da81bbd9a440f85023b
-  - src: scripts/rlvr/review_windows.py
-    dest: .claude/scripts/rlvr/review_windows.py
-    kind: scaffold
-    sha256: fdf59ebbd04dc449b956d3863c0302051ff56f920b310b8d657cfbf891786469
   - src: scripts/rlvr/reward.py
     dest: .claude/scripts/rlvr/reward.py
     kind: scaffold
@@ -1767,11 +1763,11 @@ files:
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
-    sha256: 9e8b329ae85aeae3c1e70a76e9439fd24089a76b3240771a405a661bf1935639
+    sha256: 4fd7219710162367fdfcb39255fed32f41b1bf9365723f8e430c8fdb0ab040df
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 4f1ffde4edf2db08a7f9c3d35e62ce308ede15228725d0f43d0680560c7ba838
+    sha256: 6b6e090bd1cac1a4bfbee686a805dca738e04a2ebeb4fef1bd322f5d8742f0a3
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold

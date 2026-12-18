@@ -77,7 +77,6 @@ from . import recipe_arms
 from . import refutation_fold
 from . import reward
 from . import reward_signal
-from . import review_windows
 from . import rollout_timer
 from . import rollout_timer_host
 from . import rollout_chain
@@ -139,7 +138,6 @@ __all__ = [
     "distill_rollout",
     "distill_score",
     "episode_pool",
-    "episode_schema",
     "production_terminal", "disposition_producer",
     # pool_indexer lives OUT of __all__ by the facade external-consumer scan:
     # its consumers are the submodule-path import
@@ -183,7 +181,6 @@ __all__ = [
     "refutation_fold",
     "reward",
     "reward_signal",
-    "review_windows",
     "rubric",
     "rollout_chain",
     "rollout_relay",
