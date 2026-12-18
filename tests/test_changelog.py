@@ -59,7 +59,7 @@ def test_manifest_and_pyproject_are_0_1():
     # The pin is the UPCOMING release's candidate identity — dev declares its
     # own release identity (owner ruling 2026-09-27); the RC cycle carries the
     # rc suffix until the final bump.
-    assert expected == "0.1.6-rc5", f"pyproject version is {expected}, expected 0.1.6-rc5"
+    assert expected == "0.1.6-rc6", f"pyproject version is {expected}, expected 0.1.6-rc6"
 
     manifest = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
     assert manifest["version"] == expected, \
@@ -97,12 +97,16 @@ def test_latest_section_shape():
 
 
 def test_latest_section_covers_all_waves_and_the_gate_reversal():
+    """Wave-anchored, version-relative: the rc5 wave stayed in
+    [0.1.6-rc5]; the current release's wave is the rc6 one (#1229 diet /
+    #1219 A1 settle leg / #1230 recon face / #1231 hygiene)."""
     section = _latest_section()
-    for issue in ("1135", "1136", "1137", "1138"):
+    # every load-bearing rc6 wave change is recorded with its (#issue)
+    for issue in ("1229", "1219", "1230", "1231"):
         assert f"#{issue}" in section, \
             f"current release does not reference wave issue #{issue}"
-    assert "SUPERSEDES" in section and "specialist" in section, \
-        "the #1135 specialist-dispatch retirement must be recorded explicitly"
-    for hard in ("decision", "relay", "playbook", "cue",
-                 "tombstone"):
-        assert hard in section, f"missing load-bearing rc5 concept: {hard}"
+    # load-bearing rc6 concepts: the standing-load diet numbers, the A1
+    # settle-leg wiring, the recon face, and the retirements
+    for hard in ("standing load", "settle_claim_reward", "phi_tree",
+                 "recon", "hypothesis_view", "shipfox"):
+        assert hard in section, f"missing load-bearing rc6 concept: {hard}"

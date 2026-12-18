@@ -6,7 +6,29 @@ versioning follows PEP 440. The internal iteration markers (v1.9.0–v1.9.38)
 used before v0.1 are development-era labels, folded into the v0.1 first
 release (see the mapping table at the end).
 
-## [0.1.6-rc6] — 2026-12-18
+## [0.1.6-rc6] - 2026-12-18
+
+### Added
+
+- **The external-prior recon face (#1230)**: intent-keyed lightweight web
+  research aggregates public RE write-ups into graded priors
+  (corroborated / single-source / contested) — family-layer hypotheses
+  (falsifier-mandatory), task-graph guidance, skill-nursery candidates;
+  S7 model routing (R1 light, R2 never-light, separate-session grading
+  independence); decision gate (benchmark/CTF/test-class skips; missing
+  CTI keys WARN for next-engagement deployment).
+- **The A1 production settle leg (#1219)**: `phi_tree.py` /
+  `incremental_reward.py` retired; `reward_signal.settle_claim_reward`
+  wired at both settlement writers; settler-gated rubric calibration
+  live.
+- **The contract-text diet (#1229)**: SKILL.md 41KB->22.1KB, always-on
+  rules 7.2KB->4.8KB, worker constitution 32.7KB->21.9KB, redteam
+  30.4KB->14.4KB, handbook template 22.1KB->14.9KB — simplify / delete /
+  progressive disclosure (six new on-demand reference cards); behavior
+  contracts stay in the main files.
+- **hypothesis_view retired (#1231)**: unwired module + its 6-test file
+  deleted (audit item 1).
+
 
 ### Contract-text diet — orchestrator/worker standing load -51%/-38%
 
@@ -19,13 +41,15 @@ handbook template 22.1KB->14.9KB. Method: simplify / delete / progressive
 disclosure (6 new on-demand reference cards); behavior contracts stay in
 the main files, re-anchored by the existing suites.
 
+### Changed
+
 ### Learning-signal layer (#1219): A1 wired as the single production settle leg
 
-- `phi_tree.py` / `incremental_reward.py` retired (deleted; #861 discipline).
-- `reward_signal.settle_claim_reward` is the production A1 settlement leg,
+- `phi_tree.py` / `incremental_reward.py` retired (deleted; #861 discipline) (#1219).
+- `reward_signal.settle_claim_reward` is the production A1 settlement leg (#1219),
   called from both settlement writers (`settlement_wire.py`,
   `settle_round_credit.py`).
-- Settler-gated rubric calibration live (`settlement_scorer
+- Settler-gated rubric calibration live (`settlement_scorer (#1219)
   author_rubric_revision`: 3-consecutive-settlements + independent redteam
   corroboration + cooldown + interval bounds).
 
@@ -38,13 +62,23 @@ candidates. S7 model routing: R1 light, R2 never-light; separate-session
 grading independence. Decision gate: benchmark/CTF/test-class targets
 skip; missing CTI keys WARN for next-engagement deployment.
 
+### Fixed
+
+### Contract-text diet detail (#1229)
+
+- The diet's detail face (ladder words, single-source parse phrase, (#1219)
+  learned-skill authoring, assumption rewrite, resume example) moved to
+  `references/orchestration/goal-operationalization.md` (#1229).
+- The recon model routing section (#1230) pins the S7 tiers: R1 light /
+  R2 never-light, separate-session grading independence (#1230).
+- The worker REFERENCE discipline (#1230): prior intel is reference
+  material — the echo hedge and `prior_useful` feed the drift breaker.
+
 ### Hygiene
 
-- shipfox ticket-to-pr workflow removed (platform decommissioned).
-- `hypothesis_view` unwired module retired (#1231 audit item 1).
-- `retirement_gate` skips gitignored paths (eval-corpus local-only ruling).
-
-## [Unreleased]
+- shipfox ticket-to-pr workflow removed (platform decommissioned). (#1230)
+- `hypothesis_view` unwired module retired (#1231 audit item 1). (#1230)
+- `retirement_gate` skips gitignored paths (eval-corpus local-only ruling). (#1230)## [Unreleased]
 
 The post-rc5 dev wave — the monitor retirement's residual faces, the
 ledger compatibility window retired, the revoke-before-migrate tombstone
@@ -110,15 +144,13 @@ slice.
   random-draw-vs-ε shapes), and the explicit exploration slot is named
   what it is — deterministic periodic coverage promotion
   (`EXPLORE_EVERY_N_ROUNDS == 0` pins enabling it as a reviewed act).
-- **The `detect_changes` mandate reconciled with index-less chain
-  worktrees (#1148)**: the mandate applies when the committing tree has
+- **The `detect_changes` mandate reconciled with index-less chain worktrees (#1148)**: the mandate applies when the committing tree has
   a current index; an unindexed tree takes the documented fallback
   (impact per changed symbol plus a handoff record naming the tree),
   and indexing in the main checkout is forbidden (it would rewrite the
   owner's context files); the rules live after the GitNexus generated
   block, which is pinned byte-for-byte.
-- **`env_check`'s module default restored after the `GHIDRA_HOME` probe
-  (#1149)**: the probe reloaded the module under a monkeypatched
+- **`env_check`'s module default restored after the `GHIDRA_HOME` probe (#1149)**: the probe reloaded the module under a monkeypatched
   `GHIDRA_HOME` and the fake `GHIDRA_DEFAULT` leaked to later tests on
   the same worker; the probe now saves and restores the module global,
   and a regression test replays both behaviours in one process.
