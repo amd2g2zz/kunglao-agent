@@ -130,12 +130,12 @@ EVENTS: dict[str, dict] = {
     # -- dispatch (the dispatch faces) --------------------------------------
     "dispatch.launched": {
         "severity": "info", "payload_schema": ["task"],
-        "producer": "scripts/eval_loop_runner.py",
+        "producer": "hooks/dispatch_gate.py (#1236 B: the commit face)",
         "description": "a dispatch action launched a worker session",
     },
     "dispatch.completed": {
         "severity": "info", "payload_schema": ["task"],
-        "producer": "scripts/eval_loop_runner.py",
+        "producer": "hooks/round_closure.py (#1236 B: the terminal seam)",
         "description": "a dispatched worker session returned",
     },
     "dispatch.rejected": {
@@ -148,11 +148,6 @@ EVENTS: dict[str, dict] = {
         "severity": "info", "payload_schema": ["worker"],
         "producer": "hooks/worker_budget_sinks.py",
         "description": "a worker session reached a terminal state",
-    },
-    "worker.stuck": {
-        "severity": "warn", "payload_schema": ["worker", "reason"],
-        "producer": "pending (no stage-1 emitter; kunglao-monitor.py consumes)",
-        "description": "a worker stopped stepping inside its step budget",
     },
     "worker.reap-window": {
         "severity": "info", "payload_schema": ["window"],
@@ -262,18 +257,8 @@ EVENTS: dict[str, dict] = {
     # -- monitors (the old watchdog reasons become proper event kinds) --------
     "monitor.stale": {
         "severity": "warn", "payload_schema": ["source"],
-        "producer": "pending (no stage-1 emitter; kunglao-monitor.py consumes)",
+        "producer": "scripts/event_loop.py (_poll_faces, rising edge)",
         "description": "a liveness source went stale (the monitor's own verdict)",
-    },
-    "monitor.step-failure": {
-        "severity": "warn", "payload_schema": ["worker", "reason"],
-        "producer": "pending (no stage-1 emitter; kunglao-monitor.py consumes)",
-        "description": "a monitored step failed inside the loop",
-    },
-    "monitor.stuck-worker": {
-        "severity": "critical", "payload_schema": ["worker"],
-        "producer": "pending (no stage-1 emitter; kunglao-monitor.py consumes)",
-        "description": "a worker is stuck beyond its reap budget",
     },
     # -- handler supervision (P2/P3: the two-level dispatch contract) --------
     "handler.timeout": {
@@ -292,12 +277,12 @@ EVENTS: dict[str, dict] = {
     # -- gates (the gate faces) -----------------------------------------------
     "gate.refused": {
         "severity": "warn", "payload_schema": ["gate", "reason"],
-        "producer": "scripts/eval_loop_runner.py",
+        "producer": "eval-only (production refusal rides dispatch.rejected)",
         "description": "a gate refused a launch (the refusal is an event too)",
     },
     "gate.passed": {
         "severity": "info", "payload_schema": ["gate"],
-        "producer": "scripts/eval_loop_runner.py",
+        "producer": "eval-only (production allow rides dispatch.launched)",
         "description": "a gate passed a launch",
     },
     # -- the loop's own bookkeeping (registration is visible in the stream) ---
@@ -585,7 +570,8 @@ def _append_event(doc: dict, kind: str, detail: dict, *,
         raise ValueError(f"event {kind!r} payload missing required "
                          f"keys {missing} (payload_schema)")
     doc["events"].append({"ts": _now(), "kind": kind, "detail": detail,
-                          "origin": origin})
+                          "origin": origin,
+                          "eid": uuid.uuid4().hex[:12]})
     if len(doc["events"]) > EVENT_CAP:
         doc["events"] = doc["events"][-EVENT_CAP:]
 
@@ -689,7 +675,13 @@ def dispatch_deadline_arm(ws: Path, rollout_id: str,
     supplied deadline wins; absent one, the default cap applies. Returns
     the wake file path (None on write failure — loud caller side)."""
     if deadline_ts is None:
-        deadline_ts = _now()
+        # the default cap applies (#1236 review fix): the deadline is
+        # NOW + the cap — defaulting to now() armed an immediately-due
+        # wake (a fake "deadline reached" per dispatch)
+        import datetime as _dt
+        deadline = datetime.now(timezone.utc) + _dt.timedelta(
+            minutes=DEFAULT_DISPATCH_DEADLINE_MIN)
+        deadline_ts = deadline.strftime("%Y-%m-%dT%H:%M:%SZ")
     wake = {"rollout_id": rollout_id, "deadline_ts": deadline_ts,
             "source": "loop-arm"}
     p = Path(ws) / TIMER_WAKE_REL
@@ -925,13 +917,24 @@ def armed(ws: Path | str) -> bool:
     return r["workers"] > 0 or r["claims"] > 0
 
 
+#: the resident loop's live queue (set by run_loop): a same-process
+#: producer emit lands on the queue IMMEDIATELY (the fast path) while
+#: the file row still carries durability + the cross-process channel —
+#: double delivery is absorbed by the per-row eid dedup (#1236 D)
+_LOOP_QUEUE: "asyncio.Queue | None" = None
+
+
 def emit(ws: Path | str, kind: str, detail: dict) -> int:
     """Append an event (taxonomy-checked, fail-loud on an unknown kind or
-    a payload missing its required keys). Returns the stored event count."""
+    a payload missing its required keys). Returns the stored event count.
+    Inside the resident loop the new row also lands on the live queue
+    directly — same-process producers skip the feeder round-trip."""
     with _locked(ws):
         doc = _read(ws)
         _append_event(doc, kind, detail)
         _write(ws, doc)
+        if _LOOP_QUEUE is not None:
+            _LOOP_QUEUE.put_nowait(doc["events"][-1])
         return len(doc["events"])
 
 
@@ -1035,14 +1038,16 @@ def wake_queue(ws: Path | str, poll_s: float = 0.05) -> WakeQueue:
 
 UNEXECUTED = "unexecuted"
 
-#: the action space — all existing loop actions (run_chain / probe /
-#: reanchor / env-repair / wait). Legality is state-gated (see
-#: ThompsonPolicy.legal), posteriors move on settlement credit only.
-#: chain-decision-execution-binding D7: ``run_chain`` replaces the bare ``dispatch`` action — the
-#: policy decides CHAINS (the plan rides the loop state into one
-#: ``run_chain`` call); dispatch is the chain's internal first step,
-#: never a policy action.
-ACTION_SPACE = ("run_chain", "probe", "reanchor", "env_repair", "wait")
+#: the action space — the scheduling actions (run_chain / wait).
+#: Legality is state-gated (see ThompsonPolicy.legal), posteriors move
+#: on settlement credit only. chain-decision-execution-binding D7:
+#: ``run_chain`` replaces the bare ``dispatch`` action — the policy
+#: decides CHAINS (the plan rides the loop state into one ``run_chain``
+#: call); dispatch is the chain's internal first step, never a policy
+#: action. The phantom unstick arms are gone (#1236): a stall is the
+#: planner's correction face (monitor.stale -> replan), never a policy
+#: action — credit settles chains only.
+ACTION_SPACE = ("run_chain", "wait")
 
 
 def _unexecuted(action: str) -> dict:
@@ -1128,12 +1133,6 @@ def _resolve_action_executors(actions: dict) -> dict:
 #    the only stop condition (converged / exhausted / budget, plus the
 #    ref semantics: refs empty exits).
 # ---------------------------------------------------------------------------
-
-#: the unstick arms (probe / reanchor / env_repair) — Thompson naturally
-#: shifts sampling toward these as the dispatch arm accumulates failures
-#: (consecutive zero-credit settlements), which IS the arm-switch
-#: mechanism. No thresholds, no separate tuning face.
-UNSTICK_ARMS = ("probe", "reanchor", "env_repair")
 
 #: budget limit source: the spend limit switch (cost-quadrant ruling
 #: lineage). Unset -> the budget terminal never fires (mechanical).
@@ -1345,34 +1344,14 @@ class ThompsonPolicy:
     credit (settlement events -> observe()). Given the same seed and the
     same state, the sampled action sequence is deterministic (mechanical
     replay). Legality is state-gated (invalid actions masked) — the
-    dispatch arm requires an idle slot + a dispatchable claim; the
-    unstick arms require an observed stall."""
+    dispatch arm requires an idle slot + a dispatchable claim; a stall
+    is the planner's correction face, never a policy action."""
 
     def __init__(self, seed: int | None = None):
         self.rng = random.Random(seed)
         self.alpha: dict[str, float] = {a: 1.0 for a in ACTION_SPACE}
         self.beta: dict[str, float] = {a: 1.0 for a in ACTION_SPACE}
         self.observations = 0
-        #: the authorized-stall exploration floor (draws still owed).
-        #: Armed ONLY by the stall event (the authorized-reset flavor);
-        #: sampling an owed draw guarantees the least-tried legal arm —
-        #: suppressed families keep a re-sampling channel without any
-        #: posterior injection (α/β never move from here).
-        self.floor_draws = 0
-
-    def arm_explore_floor(self, draws: int = 1) -> None:
-        """The authorized-stall floor arm (mechanical): the NEXT
-        ``draws`` policy steps are guaranteed the least-tried legal arm.
-        α/β never move — this biases the DRAW, never the posterior."""
-        self.floor_draws = min(self.floor_draws + max(0, int(draws)),
-                               len(ACTION_SPACE))
-
-    def _floor_sample(self, legal: list[str]) -> str:
-        """One owed floor draw: the least-tried legal arm (posterior
-        mass α+β; ties break in ACTION_SPACE order — deterministic)."""
-        best = min(legal, key=lambda a: (self.alpha[a] + self.beta[a],
-                                         ACTION_SPACE.index(a)))
-        return best
 
     def observe(self, arm: str, credit: float) -> None:
         """A mechanically-settled SIGNED credit observation moves the
@@ -1413,23 +1392,14 @@ class ThompsonPolicy:
         if state.get("dispatchable", 0) > 0 and \
                 state.get("workers_active", 0) < slots:
             legal.append("run_chain")  # slot idle AND a dispatchable claim
-        if state.get("stall", 0) > 0:
-            legal.extend(UNSTICK_ARMS)
         legal.append("wait")  # always legal (idle / no-op turn)
         return legal
 
     def sample(self, state: dict) -> str:
         """One Thompson step: draw a posterior sample per legal arm and
-        pick the argmax (deterministic for a given seed + state). An
-        armed exploration floor overrides the argmax for the owed draws
-        (the guaranteed least-tried legal arm — the suppression recovery
-        trigger; the posterior itself is untouched)."""
+        pick the argmax (deterministic for a given seed + state)."""
         legal = self.legal(state)
         best, best_theta = None, -1.0
-        if self.floor_draws > 0 and legal:
-            best = self._floor_sample(legal)
-            self.floor_draws -= 1
-            return best
         from rlvr import ecpo  # noqa: PLC0415 — the calibration leaf
         for arm in legal:
             # ECPO calibration: a low-n arm's posterior is shrunk toward
@@ -1913,9 +1883,11 @@ def _fire_due_timer(ws: Path | str) -> None:
 
 def _mark_consumed(ws: Path | str, row: dict) -> None:
     """Write the consumption mark back to the registry row (matched by
-    ts+kind — the feeder carries file rows into the native queue, and the
-    consumption mark must land back on the FILE or the feeder re-fills
-    the queue with the same rows forever)."""
+    eid, legacy rows by ts+kind — the feeder carries file rows into the
+    native queue, and the consumption mark must land back on the FILE or
+    the feeder re-fills the queue with the same rows forever). Same-kind
+    same-second siblings (legal since the #1236 eid) disambiguate by
+    eid, never by order."""
     p_reg = Path(ws) / REG_REL
     with _locked(ws):
         try:
@@ -1923,10 +1895,16 @@ def _mark_consumed(ws: Path | str, row: dict) -> None:
         except (OSError, ValueError):
             return
         marked = False
+        want_eid = str(row.get("eid") or "")
         for r in doc.get("events", []):
-            if r.get("ts") == row.get("ts") \
-                    and r.get("kind") == row.get("kind") \
-                    and not r.get("consumed_by"):
+            if want_eid:
+                match = (str(r.get("eid") or "") == want_eid
+                         and not r.get("consumed_by"))
+            else:
+                match = (r.get("ts") == row.get("ts")
+                         and r.get("kind") == row.get("kind")
+                         and not r.get("consumed_by"))
+            if match:
                 r["consumed_by"] = f"pid:{os.getpid()}"
                 marked = True
                 break
@@ -2013,7 +1991,12 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
     import kunglao_log
 
     _mark_consumed(ws, event)
-    key = (str(event.get("ts") or ""), str(event.get("kind") or ""))
+    # the eid (unique per landed row) separates double delivery of the
+    # SAME row (fast path + feeder) from two DISTINCT same-kind rows in
+    # one second — a second-resolution (ts, kind) key would drop the
+    # latter
+    key = (str(event.get("ts") or ""), str(event.get("kind") or ""),
+           str(event.get("eid") or ""))
     if key in state.processed_events:
         return None  # a duplicate delivery of the SAME file row
     state.processed_events[key] = 1
@@ -2021,23 +2004,14 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
         state.processed_events.pop(next(iter(state.processed_events)))
     obs = state.update(event)
     if obs is not None:
-        await asyncio.to_thread(policy.observe, *obs)
+        from decide_face import observe_and_persist
+        await asyncio.to_thread(observe_and_persist, ws, policy, obs)
     await emitter.dispatch(event)
     if event.get("kind") == "dispatch.launched":
         # A12: the loop-side arming face — bounded stop on disk
         task_id = str((event.get("detail") or {}).get("task") or "dispatch")
         dispatch_deadline_arm(ws, task_id)
         _arm_timer_from_file(ws)
-    if event.get("kind") == "monitor.stale":
-        # the authorized-stall exploration floor (sampler-side,
-        # mechanically triggered by the stall event itself; α/β never
-        # move — the DRAW is guaranteed, the posterior is not). GATED by
-        # the protection switch (exact 0 disables; silence defaults ON —
-        # a suppressed family without a re-sampling channel would have
-        # no recovery trigger at all).
-        import runtime_switches
-        if runtime_switches.get_bool("KUNGLAO_EXPLORE_FLOOR"):
-            policy.arm_explore_floor(1)
     if event.get("kind") in ("worker.completed", "settle.appended"):
         # the beat faces ride worker/settle (event-driven, never a timer)
         _settle_beat_faces(ws, state)
@@ -2065,6 +2039,12 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
     return _decision_step(ws, state, policy, executors)
 
 
+#: the rising-edge stall bookkeeping (per workspace): the monitor.stale
+#: producer emits once per 0->stalled transition — never per beat or per
+#: value change (#1236 A)
+_STALLED_WS: dict[str, bool] = {}
+
+
 def _poll_faces(ws: Path | str) -> None:
     """The P1 poll phase (runs when the 1s queue wait expires): due timer
     -> cadence probe -> self_check, in order. Event-driven callers (the
@@ -2077,6 +2057,14 @@ def _poll_faces(ws: Path | str) -> None:
         emit(ws, REAP_WINDOW_KIND,
              {"window": f"{silent['worker']}:"
               f"{silent['silent_minutes']}min silent"})
+    # the monitor.stale producer (#1236 A): TRUE rising edge — emit once
+    # on the 0->stalled transition (never per beat, never per value
+    # change); the planner's replan face consumes it
+    stalled = ledger_stall(ws) > 0
+    was = _STALLED_WS.get(str(ws), False)
+    if stalled and not was:
+        emit(ws, "monitor.stale", {"source": "poll-beat"})
+    _STALLED_WS[str(ws)] = stalled
     self_check(ws)
 
 
@@ -2103,8 +2091,11 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
     import planner_handler  # the manifest resolved it already — bind ws
     planner_handler.bind_workspace(ws)
     state = LoopState(ws)
-    policy = ThompsonPolicy(seed=seed)
+    from decide_face import loop_policy  # the shared persisted posterior
+    policy = loop_policy(ws, seed)
     queue: asyncio.Queue = asyncio.Queue()
+    global _LOOP_QUEUE
+    _LOOP_QUEUE = queue  # same-process emits take the fast path (#1236 D)
     stop = asyncio.Event()
 
     _arm_timer_from_file(ws)
@@ -2138,6 +2129,7 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
         stop.set()
         feeder_task.cancel()
         unregister_listener(ws, session=session)
+        _LOOP_QUEUE = None  # the fast path dies with the loop (#1236 D)
     return reason
 
 

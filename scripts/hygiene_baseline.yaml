@@ -81,6 +81,8 @@ files:
     r1: 1
   scripts/dead_letter.py:
     r1: 4
+  scripts/decide_face.py:
+    r1: 2
   scripts/decision_pending.py:
     r1: 2
   scripts/deploy_manifest.py:
@@ -173,7 +175,7 @@ files:
   scripts/eval_toolflex.py:
     r1: 2
   scripts/event_loop.py:
-    r1: 1
+    r1: 9
   scripts/event_taxonomy.py:
     r1: 134
     r2: 1
@@ -1039,6 +1041,8 @@ files:
     r1: 1
   tests/test_evals_schema.py:
     r1: 1
+  tests/test_event_loop.py:
+    r1: 5
   tests/test_event_stream_adoption.py:
     r1: 27
     r2: 1

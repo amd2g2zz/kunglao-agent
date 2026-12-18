@@ -16,10 +16,9 @@ mechanism). Three layers stay separated:
       context exposes no sampler surface (the structural capability
       decay pinned by the loop's own tests).
   DTS (the loop's ThompsonPolicy) samples the (updated) arm space; new
-      arms enter at default priors; the authorized-stall exploration
-      floor is the sampler-side bet (policy.arm_explore_floor), armed
-      by the stall event under the KUNGLAO_EXPLORE_FLOOR switch — not
-      by this module.
+      arms enter at default priors. A stall is THIS module's correction
+      face (monitor.stale -> replan) — the reasoning layer never arms
+      sampler surfaces.
   ledger (q_cells / settlement) banks outcomes; history enters this
       module only through the SELECTIVE-DISTILLATION bar.
 
