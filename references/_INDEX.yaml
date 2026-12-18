@@ -55,7 +55,7 @@ files:
   references/orchestration/handbook-memory-carriers.md: 0aee7d2d9e45936e02e80a32098572c4db53800fbebebba1078317c00e20843d
   references/orchestration/malware-phase-routing.md: d2ca5a7f18c604e34c4136d6c30c7734ea9e7822ff5abab352d8b4f9715e525c
   references/orchestration/method-constraints.md: 9482e8bbf9a1a1e8ef245866d668d16b64dfde1c95bbd2dcf44d31381965c8f0
-  references/orchestration/operational-mechanics.md: 5f17d66da9e8f8de5693a28b82de0f3ad9fc97ced110e0c4c56e57215a65a4ff
+  references/orchestration/operational-mechanics.md: 0aee9330a6264dbb94c3ccbd39af3a2cd1741afa76ac2a4b04a1d3430cc998b8
   references/orchestration/redteam-verdict-layer.md: 4c97dddc9ff650544d95a019cc54bdc95d3153234ef01afdc218e005ae91ca54
   references/orchestration/redteam-web-lane.md: 3efab69ed6c523b04182ad472a92a0d0344599e4b2bffa8acd35eb72805a6534
   references/orchestration/rl-learning-system.md: 57d77a8ba03862bda88c8a3f540d631d95072a7c36d99c2b1b93951a3dde6ea0

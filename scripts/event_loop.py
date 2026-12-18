@@ -1894,19 +1894,18 @@ class EventEmitter:
 
 
 def _fire_due_timer(ws: Path | str) -> None:
-    """A13: the due rollout deadline becomes a reap-window event.
-    Read failures return early (never reference a half-read wake);
-    the fired fact renames to <name>.fired (full name kept)."""
+    """A13: the due rollout deadline -> the host's settle face (fire/
+    cancel/learn, the timeout excluded from strategic learning), then
+    the reap-window event + the .fired rename (restart-rearm)."""
     p_wake = Path(ws) / TIMER_WAKE_REL
     if not p_wake.is_file():
         return
     try:
         wake = json.loads(p_wake.read_text(encoding="utf-8"))
-        # parse = validation only: a malformed deadline never fires
-        datetime.fromisoformat(
-            str(wake.get("deadline_ts")).replace("Z", "+00:00"))
     except (OSError, ValueError):
         return
+    from rlvr.rollout_timer_host import deadline_fire_face
+    deadline_fire_face(ws, str(wake.get("rollout_id") or ""))
     emit(ws, REAP_WINDOW_KIND,
          {"window": f"rollout:{wake.get('rollout_id')} deadline reached"})
     os.replace(p_wake, p_wake.with_name(p_wake.name + ".fired"))
