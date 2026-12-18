@@ -316,13 +316,40 @@ def _fold_timer(ws, rollout_id: str):
     return folded
 
 
-def timer_state(ws, rollout_id: str):
-    """The public read face for one rollout's folded timer view.
+def _derive_deadline_fact(state: dict, now: datetime) -> dict:
+    """Deadline-as-a-fact (#1238): an armed timer whose deadline has
+    passed PRESENTS fired semantics at read — ``fired_ts=deadline_ts``
+    (the logical fire point, replay-deterministic), the deadline stop
+    reason, and the strategic-learning exclusion — even before any
+    physical fire row lands. The timeout outcome is a pure function of
+    (row, clock), so every read consumer is clock-correct regardless of
+    process liveness; the physical landing is piggybacked by the next
+    write face (fire/cancel), each idempotent."""
+    if state.get("state") != "armed" or state.get("fired_ts"):
+        return state
+    try:
+        deadline = _parse_ts(state["deadline_ts"])
+    except (KeyError, TypeError, ValueError):
+        return state
+    if now < deadline:
+        return state
+    return {**state, "state": "fired", "fired_ts": state["deadline_ts"],
+            "stop_reason": STOP_REASON_DEADLINE,
+            "excluded_from_strategy_learning": True}
 
-    The host faces (rlvr.rollout_timer_host) resolve the timer's state
-    through this seam; the fold itself is the append-only transition
-    merge above. ``None`` = no timer row for that rollout id."""
-    return _fold_timer(ws, rollout_id)
+
+def timer_state(ws, rollout_id: str, *, now: datetime | None = None):
+    """The public read face for one rollout's folded timer view, with
+    the deadline fact derived at read (#1238): an armed timer past its
+    deadline presents fired semantics without any physical row, so the
+    censor and the exclusion markers hold even when the process that
+    should have fired is dead. ``None`` = no timer row for that rollout
+    id."""
+    folded = _fold_timer(ws, rollout_id)
+    if folded is None:
+        return None
+    return _derive_deadline_fact(folded,
+                                 now or datetime.now(timezone.utc))
 
 
 def _require_timer(ws, rollout_id: str) -> dict:
@@ -487,6 +514,12 @@ def cancel(ws, rollout_id, *, now, reason) -> dict:
         state = _require_timer(ws, rollout_id)
         if state.get("state") == "canceled":
             return {"row": state, "canceled": True, "idempotent": True}
+        derived = _derive_deadline_fact(state, _utc(now))
+        if derived.get("fired_ts") and not state.get("fired_ts"):
+            # the next write face lands the derived deadline fact (#1238)
+            # at its logical fire point — replay-deterministic
+            _append(ws, derived)
+            state = derived
         row = {**state, "state": "canceled", "canceled_ts": when,
                "cancel_reason": reason}
         _append(ws, row)
@@ -509,12 +542,14 @@ def cancel(ws, rollout_id, *, now, reason) -> dict:
             "idempotent": False}
 
 
-def fire(ws, rollout_id, *, now) -> dict:
+def fire(ws, rollout_id, *, now, attribution=None) -> dict:
     """Record that the deadline fired.
 
     A canceled timer never fires; a fired timer stays fired (idempotent);
     a fire more than the scheduler's early-fire tolerance before the
-    deadline is refused. Neither branch starts a rollout.
+    deadline is refused. Neither branch starts a rollout. ``attribution``
+    (the #1238 timeout block) rides the landed row when supplied — absent
+    keeps the legacy row byte-identical.
     """
     rollout_id = _token(rollout_id, "rollout_id")
     when = _utc(now)
@@ -533,6 +568,8 @@ def fire(ws, rollout_id, *, now) -> dict:
         row = {**state, "state": "fired", "fired_ts": _iso(when),
                "stop_reason": STOP_REASON_DEADLINE,
                "excluded_from_strategy_learning": True}
+        if attribution:
+            row["attribution"] = attribution
         _append(ws, row)
         folded = _fold_timer(ws, rollout_id)
     _emit_budget(ws, BUDGET_EXPIRED_ACTION, str(state.get("claim") or ""),

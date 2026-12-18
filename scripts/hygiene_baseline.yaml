@@ -442,6 +442,10 @@ files:
     r1: 1
   scripts/rlvr/rollout_chain.py:
     r1: 2
+  scripts/rlvr/rollout_timer.py:
+    r1: 4
+  scripts/rlvr/rollout_timer_host.py:
+    r1: 5
   scripts/rlvr/scalar.py:
     r1: 5
   scripts/rlvr/settlement_scorer.py:
@@ -844,6 +848,8 @@ files:
   tests/test_dead_code_removal.py:
     r1: 12
   tests/test_dead_letter.py:
+    r1: 3
+  tests/test_deadline_fact_1238.py:
     r1: 3
   tests/test_debug_flag_task_spec_25.py:
     r1: 3

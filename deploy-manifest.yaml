@@ -59,7 +59,7 @@ files:
   - src: hooks/round_closure.py
     dest: .claude/hooks/round_closure.py
     kind: hook
-    sha256: d38023f6bf8ccc052e62b788c7eee55d369d2a15606e2ebbaff5b0596057e462
+    sha256: 3d7b61769639a2c4c99eb3bfc8c9dbe3b6e5e0cb5a1fc814934290aa5064ab47
   - src: hooks/rt_read_barrier.py
     dest: .claude/hooks/rt_read_barrier.py
     kind: hook
@@ -1635,11 +1635,11 @@ files:
   - src: scripts/rlvr/rollout_timer.py
     dest: .claude/scripts/rlvr/rollout_timer.py
     kind: scaffold
-    sha256: 62140c2f9418b73220802d51507bd31fc4517f2a00c713674e509d0002663af7
+    sha256: e35eafb49de983ab09005ccaa679013a9453ba5554365eb375b2d6409b8bbe7a
   - src: scripts/rlvr/rollout_timer_host.py
     dest: .claude/scripts/rlvr/rollout_timer_host.py
     kind: scaffold
-    sha256: 198283ecaad7f24b4b1608802617e32b0605a8c00339d94f4c892bb67a234d25
+    sha256: 486ac5f2672b62a50a4603076efc7a5b01bddcae1ab42bead89f16a571d5ad23
   - src: scripts/rlvr/route_arms.py
     dest: .claude/scripts/rlvr/route_arms.py
     kind: scaffold
@@ -1767,11 +1767,11 @@ files:
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
-    sha256: ecda0c151d014fb971723a23d00686e8bf161715395a40a39d8fc0f4f6d83b85
+    sha256: 6f70eb8fae58fe8f5815aedb00acef3bf495f2f50a50aa2d70ff5d7057c7150c
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: a69aae81002ea5fb73b05f739b25d1e24648488bdb2f053e23780e5e38a754fe
+    sha256: 726f209e8f3d67dc179de401749203aa57b3445345f671a9b6ec432a0300883f
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -1799,7 +1799,7 @@ files:
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: 9377e46fd06993366ba0b26bc82ba8483f69f9d9227ef587150a52e691c9a95e
+    sha256: 51e7da12797b469459b25b73db6efb2475140e2aeb30438998bf0b83416766c3
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset

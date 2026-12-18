@@ -12,7 +12,7 @@ files:
   hooks/lib_kunglao.py: 54
   hooks/orchestrator_tool_guard.py: 24
   hooks/recall_inject.py: 34
-  hooks/round_closure.py: 14
+  hooks/round_closure.py: 15
   hooks/rt_read_barrier.py: 2
   hooks/session_start.py: 6
   hooks/skill_cue_gate.py: 1
@@ -262,6 +262,8 @@ files:
   scripts/rlvr/reward.py: 10
   scripts/rlvr/reward_signal.py: 2
   scripts/rlvr/rollout_chain.py: 2
+  scripts/rlvr/rollout_timer.py: 4
+  scripts/rlvr/rollout_timer_host.py: 5
   scripts/rlvr/scalar.py: 33
   scripts/rlvr/settlement_scorer.py: 5
   scripts/rlvr/signal_guard.py: 1
