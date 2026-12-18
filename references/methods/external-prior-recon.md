@@ -27,6 +27,27 @@ entry carries `url` + `retrieval_date` + `excerpt` (the load-bearing 2-5
 sentences, quoted verbatim) + `claimed_findings` (what that source says was
 achieved). Land the raw cards at `evidence/intel/raw-<slug>.md`.
 
+## Model routing (S7 complexity-routed-model-tiers contract)
+
+The recon face is model-routed per work stage, per the S7 rule
+"purely-mechanical → light; any implicit-reasoning content → never light";
+the checker is invariant across tiers (a wrong tier surfaces as a gate
+failure, never silent quality loss):
+
+| Stage | Signal set | Tier |
+| --- | --- | --- |
+| R1 research + excerpt | purely-mechanical (search, fetch, verbatim quote + URL/date) | **light** — the default worker model |
+| R2 distillation + grading | implicit-reasoning-dense (cross-source comparison, credibility/noise judgment, falsifier extraction, source-independence) | **never light — the session's main model tier** (S7: never above the session's main model) |
+| prior verification | kill-clause experiment + redteam blind check | unchanged across tiers (the gate owns safety) |
+
+Routing mechanism (P1): the R2 distillation dispatch runs as a SEPARATE
+session with the high tier selected via the session's model env
+(`ANTHROPIC_DEFAULT_*_MODEL` override) — the dispatch envelope stays
+unchanged; per-dispatch `model_hint` in envelope v2 is the P2
+generalization. R2 must never inherit the R1 session (grading the same
+context that produced the raw cards breaks the independence the grading
+exists to provide).
+
 ## Stage R2 — distillation with cross-validation (noise controls)
 
 Run the gathered cards through distillation (cleaning → clustering →
