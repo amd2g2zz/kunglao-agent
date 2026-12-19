@@ -163,7 +163,7 @@ def read_pending(ws, claim) -> dict | None:
     return doc
 
 
-def _pending_record(*, decision_id, claim, family, prior_chains,
+def _pending_record(*, decision_id, claim, family,
                     signature, created_ts, decision_context,
                     prompt_binding=None, route_arms=None,
                     skill_arm=None, state_fp=None) -> dict:
@@ -178,9 +178,7 @@ def _pending_record(*, decision_id, claim, family, prior_chains,
     signature the decision was minted at (the idempotence key)."""
     record = {"schema": PENDING_SCHEMA, "decision_id": decision_id,
               "claim": claim, "family": family,
-              "prior_chains": (list(prior_chains)
-                               if isinstance(prior_chains, (list, tuple))
-                               else []),
+
               "signature": str(signature) if signature else None,
               "created_ts": created_ts or _now_z(),
               "consumed_by": None}
@@ -197,7 +195,7 @@ def _pending_record(*, decision_id, claim, family, prior_chains,
     return record
 
 
-def write_pending(ws, *, decision_id, claim, family, prior_chains=None,
+def write_pending(ws, *, decision_id, claim, family,
                   signature=None, created_ts=None,
                   decision_context=None, prompt_binding=None,
                   route_arms=None, skill_arm=None, state_fp=None) -> dict:
@@ -226,7 +224,7 @@ def write_pending(ws, *, decision_id, claim, family, prior_chains=None,
                       if older and older.get("decision_id") != c_dec else None)
         record = _pending_record(
             decision_id=c_dec, claim=c_claim, family=c_family,
-            prior_chains=prior_chains, signature=signature,
+            signature=signature,
             created_ts=created_ts, decision_context=decision_context,
             prompt_binding=prompt_binding, route_arms=route_arms,
             skill_arm=skill_arm, state_fp=state_fp)

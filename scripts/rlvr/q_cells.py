@@ -1890,11 +1890,21 @@ def observe_settlement(ws, dispatch_id: str, credit,
                                  cost_source=cost_src)
         _feed.emit_bank_events(
             ws, out.get("row") if out.get("appended") else None)
+        # the #1236 env reference rides the RECEIPT (never the reward
+        # math): the claim's provenance-verified evidence mass at
+        # settlement — a reference reading for the ruling faces
+        try:
+            from evidence_dag import claim_evidence_ratio  # noqa: PLC0415
+            env_reading = claim_evidence_ratio(
+                ws, str(match.get("claim") or ""))
+        except Exception:  # noqa: BLE001 — a reference, never the bank
+            env_reading = None
         return {"appended": out["appended"], "matched": True,
                 "reason": None if out["appended"] else "write-failed",
                 "dispatch_id": did,
                 "credit_kind": kind,
                 "beta_updated": bool(out["appended"] and kind == "solve"),
+                "env": env_reading,
                 "signature_hash": match.get("signature_hash"),
                 "method_family": match.get("method_family"),
                 "arm_key": match.get("arm_key"),

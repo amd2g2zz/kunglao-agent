@@ -1470,22 +1470,6 @@ def _has_open_chain(ws: Path | str) -> bool:
     return bool(rollout_chain.chains(Path(ws), status="open"))
 
 
-def _prior_chain_evidence(ws: Path | str) -> list[dict]:
-    """The TERMINAL chains that condition the next decision (the chains
-    read face is itself fail-open over a dirty ledger)."""
-    from rlvr import rollout_chain
-    out = []
-    for c in rollout_chain.chains(Path(ws)):
-        if str(c.get("status") or "") == "open":
-            continue
-        terminal = c.get("terminal") or {}
-        out.append({"chain_id": str(c.get("chain_id") or ""),
-                    "family": str(c.get("family") or ""),
-                    "status": str(c.get("status") or ""),
-                    "credit_units": terminal.get("credit_units")})
-    return out
-
-
 def _cold_start_receipt(ws: Path | str,
                         state_fp: str) -> dict | None:
     """The cold-start draw: with no declared candidate support, sample
@@ -1518,7 +1502,6 @@ def _chain_plan(ws, state_fp: str, claim: str, family: str,
         "schema": CHAIN_DECISION_SCHEMA,
         "decision_id": "cd-" + uuid.uuid4().hex[:12],
         "claim": claim, "family": family,
-        "prior_chains": _prior_chain_evidence(ws),
         "signature": state_fp, "state_fp": current_fp,
         "receipt": receipt,
         "selection": selection}, anchor=state_fp)
@@ -1600,7 +1583,6 @@ def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
         ws, decision_id=str(plan.get("decision_id") or ""),
         claim=str(plan.get("claim") or ""),
         family=str(plan.get("family") or ""),
-        prior_chains=plan.get("prior_chains"),
         signature=str(plan.get("signature") or ""),
         decision_context=plan.get("decision_context"),
         prompt_binding=plan.get("prompt_binding"),

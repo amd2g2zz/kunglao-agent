@@ -460,22 +460,18 @@ def test_chain_decision_binds_the_next_claim_and_family(tmp_path, monkeypatch):
     assert plan is not None and plan["schema"] == "chain-decision/1"
     assert plan["claim"] == "C-002"  # the terminal claim never surfaces
     assert plan["family"] in ("static-decompile", "dynamic-trace")
-    assert plan["prior_chains"] == []
 
 
-def test_chain_decision_reads_prior_chains(tmp_path, monkeypatch):
+def test_chain_decision_carries_no_trajectory_history(tmp_path):
+    """#1236 channel ruling: trajectory history (prior chains and their
+    credits) never enters the plan/agent context — the only history
+    channel is credit -> posterior -> sampling."""
     ws = _decision_ws(tmp_path)
-    from rlvr import rollout_chain as rc
-    rc.open(ws, claim="C-001", method_family="static-decompile",
-            action="dispatch", params=None, dispatch_id="d-0", agent="w")
-    cid = rc.chains(ws)[0]["chain_id"]
-    assert rc.close(ws, cid, "failed")
     st = event_loop.LoopState(ws)
     st.dispatchable = 1
     plan = event_loop.chain_decision(ws, st)
-    assert plan["prior_chains"] == [{
-        "chain_id": cid, "family": "static-decompile",
-        "status": "failed", "credit_units": None}]
+    assert plan is not None
+    assert "prior_chains" not in plan
 
 
 def test_chain_decision_none_without_a_claim(tmp_path):
@@ -562,7 +558,6 @@ def test_chain_decision_persisted_before_the_dispatch_step(tmp_path):
     assert doc["schema"] == "chain-decision-pending/1"
     assert doc["claim"] == "C-002"
     assert doc["family"] in ("static-decompile", "dynamic-trace")
-    assert doc["prior_chains"] == []
     assert doc["decision_id"].startswith("cd-")
     assert doc["consumed_by"] is None
     from rlvr import q_cells

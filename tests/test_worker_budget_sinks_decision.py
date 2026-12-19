@@ -59,7 +59,7 @@ def _pending(ws: Path, *, family: str = "static-decompile",
              decision_id: str = "dec-1", claim: str = "C-001") -> dict:
     from rlvr import rollout_chain as rc
     out = rc.write_pending(ws, decision_id=decision_id, claim=claim,
-                           family=family, prior_chains=[],
+                           family=family,
                            signature="sig-1")
     assert out["written"], out
     return out

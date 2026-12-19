@@ -493,6 +493,39 @@ def cmd_seal_verdict_write(args) -> int:
     return 0
 
 
+def cmd_chains(args) -> int:
+    """Operational/audit read face: the claim's TERMINAL chains
+    (chain_id / family / status / credit_units). NOT a worker planning
+    input — trajectory history never enters agent context (the learning
+    channel is credit -> posterior -> sampling, #1236)."""
+    import json as _json
+    from pathlib import Path as _Path
+    from rlvr import rollout_chain as _rc
+    ws = _Path(args.workspace).resolve()
+    rows = []
+    for c in _rc.chains(ws):
+        if str(c.get("status") or "") == "open":
+            continue
+        if args.claim and str(c.get("claim") or "") != args.claim:
+            continue
+        terminal = c.get("terminal") or {}
+        rows.append({"chain_id": str(c.get("chain_id") or ""),
+                     "claim": str(c.get("claim") or ""),
+                     "family": str(c.get("family") or ""),
+                     "status": str(c.get("status") or ""),
+                     "credit_units": terminal.get("credit_units")})
+    if args.json:
+        print(_json.dumps(rows, ensure_ascii=False, indent=2))
+        return 0
+    for r in rows:
+        print(f"{r['chain_id']}  {r['claim']}  {r['family']}  "
+              f"{r['status']}  credit={r['credit_units']}")
+    if not rows:
+        print("no terminal chains"
+              + (f" for claim {args.claim}" if args.claim else ""))
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         prog="kunglao.py",
@@ -536,6 +569,15 @@ def main() -> int:
     p_health = sub.add_parser("health", help="convergence health (M5)")
     p_health.add_argument("workspace", nargs="?", default=".")
     p_health.set_defaults(func=cmd_health)
+
+    p_chains = sub.add_parser(
+        "chains", help="operational read: the claim's terminal chain history "
+                       "(audit/ops; never an agent planning input)")
+    p_chains.add_argument("workspace", nargs="?", default=".")
+    p_chains.add_argument("--claim", default="",
+                          help="filter to one claim (default: all)")
+    p_chains.add_argument("--json", action="store_true")
+    p_chains.set_defaults(func=cmd_chains)
 
     p_resume = sub.add_parser("resume",
                               help="crash/reboot recovery brief (read-only)")

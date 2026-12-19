@@ -108,11 +108,11 @@ The session IS the listener: register at entry, then consume the wake queue (`ev
 
 ## Rollout chain — the unit of work
 
-The loop's decision product is ONE rollout chain plan — never a bare action. `scripts/event_loop.py` records it as a `chain-decision/1` row (claim + method family + `prior_chains`) BEFORE execution; the session consumes that row: execute its claim + family as one `run_chain` step — the single `kunglao-worker` runs the chain, and dispatch is the chain's internal first step, never the decision itself.
+The loop's decision product is ONE rollout chain plan — never a bare action. `scripts/event_loop.py` records it as a `chain-decision/1` row (claim + method family) BEFORE execution; the session consumes that row: execute its claim + family as one `run_chain` step — the single `kunglao-worker` runs the chain, and dispatch is the chain's internal first step, never the decision itself.
 
 - **One open chain** — a new chain decision is legal only when no chain is open and a dispatchable claim exists. Re-dispatch planning: when `plan_reviser.py --check` exit 3 (`suggest_revision`) fires, produce a revision via `--apply` ("no change" still records one). Re-dispatch planning: when `plan_reviser.py --check` exit 3 (`suggest_revision`) fires, produce a revision via `--apply` ("no change" still records one).
 - **Completion** — terminal + at least one executed step + settled (a settled `round_credit` row, or a censored terminal). The Stop gate (`rlvr/production_terminal._require_chain_contract`) refuses a session whose recorded `chain_decision` produced no complete chain.
-- **Next-chain conditioning** — the next family is a Thompson draw conditioned on the settled credit of `prior_chains`; no candidate support → registered method-family vocabulary under Beta(1,1), `prior_source: cold_registry`.
+- **Next-chain conditioning** — the next family is a Thompson draw conditioned on settled credit (the posterior channel: settlement → credit cells → sampling); no candidate support → registered method-family vocabulary under Beta(1,1), `prior_source: cold_registry`. Trajectory history never enters agent context (#1236).
 - **Seal** — chain rows carry the learning seal; an unsealed or tampered row is not evidence.
 
 ## Phase 2 Dispatch Loop

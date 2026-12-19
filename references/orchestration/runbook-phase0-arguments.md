@@ -30,6 +30,7 @@ Run in order; any FAIL blocks the next step.
 | `resume <workspace>` | crash/reboot recovery breakpoint brief — `skills/resume/SKILL.md` |
 | `upgrade <workspace> [--dry-run]` | migrate workspace scaffold to current skill version — `skills/upgrade/SKILL.md` |
 | `decide` `tick` `verify` `record` `health` | mechanical CLI passthrough — `scripts/kunglao.py` |
+| `chains <ws> [--claim X]` | the claim's TERMINAL chain history (operational/audit read; trajectory history never enters agent context — #1236) |
 | `monitor` `digest` `eval` | standalone CLIs (`scripts/kunglao-monitor.py` / `-digest` / `-eval`) |
 
 ## Local defaults (placeholderized — actual values are the operator's environment)

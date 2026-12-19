@@ -279,10 +279,31 @@ def _slice_factors(ws, claim, family) -> dict:
                 "deps_factor": 1.0, "negative_factor": 1.0}
 
 
+def _dag_factor(ws, claim: str) -> float:
+    """The evidence-DAG factor (#1236 E): the share of the claim's
+    linked facts whose artifact chain resolves in full (the DAG view's
+    own invariant), nudged into [1.0, 1.25] — a scheduling preference
+    for provenance-verified chains, never a suppression (floors belong
+    to the negative/death faces). Neutral 1.0 on the honest cold start
+    (no linked facts)."""
+    try:
+        from evidence_dag import claim_evidence_ratio  # noqa: PLC0415
+        reading = claim_evidence_ratio(ws, claim)
+        total = int(reading.get("total") or 0)
+        if total <= 0:
+            return 1.0
+        verified = int(reading.get("verified") or 0)
+        return 1.0 + 0.25 * (min(max(verified, 0), total) / total)
+    except Exception as exc:  # noqa: BLE001 — the selection never breaks
+        warn("rlvr.dispatch_selection.dag",
+             f"{claim}: {type(exc).__name__}: {exc}")
+        return 1.0
+
+
 def _factor_product(factors: dict) -> float:
     product = 1.0
-    for key in ("evidence_factor", "hypothesis_factor", "deps_factor",
-                "negative_factor"):
+    for key in ("evidence_factor", "dag_factor", "hypothesis_factor",
+                "deps_factor", "negative_factor"):
         product *= float(factors.get(key) or 1.0)
     return product
 
@@ -325,12 +346,15 @@ def _candidate(ws, claim, anchor, family, base, cost_doc, rows,
     theta = random.Random(
         f"dispatch-select/{base}/{claim}").betavariate(cal_alpha, cal_beta)
     factors = _slice_factors(ws, claim, family)
+    factors["dag_factor"] = _dag_factor(ws, claim)
     latest = _latest_reward(rows, claim)
     if latest is not None and latest <= 0.0:
         # THE anti-farming gate: fact mass cannot raise the selection
         # face when the claim's macro reward is non-positive — the
-        # evidence bonus is neutralized, never a farming channel.
+        # evidence bonus (slice + DAG alike) is neutralized, never a
+        # farming channel.
         factors["evidence_factor"] = 1.0
+        factors["dag_factor"] = 1.0
         factors["macro_gate"] = "reward_non_positive"
     value = theta * _factor_product(factors)
     cost = float(cost_doc["cost"])

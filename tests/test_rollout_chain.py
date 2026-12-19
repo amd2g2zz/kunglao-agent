@@ -880,11 +880,11 @@ def test_pending_write_is_one_record_per_claim_newest_wins(tmp_path):
     replaces the first atomically, carrying the superseded decision id."""
     ws = _bare_ws(tmp_path)
     first = rc.write_pending(ws, decision_id="dec-1", claim="C-001",
-                             family="aes-kdf", prior_chains=[],
+                             family="aes-kdf",
                              signature="sig-1")
     assert first["written"] is True and first["superseded"] is None
     second = rc.write_pending(ws, decision_id="dec-2", claim="C-001",
-                              family="strings-first", prior_chains=[],
+                              family="strings-first",
                               signature="sig-2")
     assert second["written"] is True
     assert second["superseded"] == "dec-1"
@@ -1013,7 +1013,7 @@ def _decision_log_row(ws: Path, claim: str = "C-001",
     """One unified-log chain_decision row carrying the plan detail the
     loop emits (decision_id=None writes the rc4-era id-less shape)."""
     plan = {"schema": "chain-decision/1", "claim": claim,
-            "family": "aes-kdf", "prior_chains": [],
+            "family": "aes-kdf",
             "signature": "sig-1", "receipt": {}}
     if decision_id is not None:
         plan["decision_id"] = decision_id

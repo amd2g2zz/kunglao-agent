@@ -56,8 +56,8 @@ def _verification_mode(mode, reward: dict | None) -> tuple[str, str]:
     if isinstance(r, (int, float)) and not isinstance(r, bool) and r <= 0:
         if _VERIFICATION_RANK.get(chosen, 0) < 1:
             return ("replay_probe",
-                    f"macro reward r={r} is non-positive — escalation to "
-                    f"a replay probe")
+                    "macro reward non-positive — escalation to a "
+                    "replay probe")
     return chosen, ""
 
 
@@ -166,30 +166,6 @@ def _playbook(family: str) -> tuple[str, str]:
         return "", ""
 
 
-def _plan_change(ws, claim: str, reward: dict | None) -> dict:
-    """A stagnant macro reward changes the PLAN: switch claim when the
-    workspace still has another dispatchable claim, else reanchor the
-    approach (never a silent repeat)."""
-    r = None
-    if isinstance(reward, dict):
-        r = reward.get("r")
-    if isinstance(r, bool) or not isinstance(r, (int, float)) or float(r) > 0:
-        return {"action": "none", "reason": ""}
-    try:
-        from rlvr import dispatch_selection  # noqa: PLC0415 — lazy
-        others = [c for c in dispatch_selection.dispatchable_claims(ws)
-                  if str(c) != claim]
-    except Exception:  # noqa: BLE001 — a read face, never a raise
-        others = []
-    if others:
-        return {"action": "switch_claim",
-                "reason": (f"macro reward r={r} is non-positive — switch "
-                           f"to another dispatchable claim")}
-    return {"action": "reanchor",
-            "reason": (f"macro reward r={r} is non-positive — reanchor the "
-                       f"plan instead of repeating the same approach")}
-
-
 def _prohibitions(family: str, dead: list[str], masses: dict) -> list[str]:
     out: list[str] = []
     for fam in dead:
@@ -291,7 +267,6 @@ def binding(ws, claim, family, *, selection=None, sampler=None, tier=1,
         "tier": int(tier),
         "budget": dict(budget or {}),
         "negative_prohibitions": _prohibitions(family, dead, masses),
-        "plan_change": _plan_change(ws, claim, reward),
     }
     if verif_reason:
         fields["verification_reason"] = verif_reason

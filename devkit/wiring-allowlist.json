@@ -21,6 +21,11 @@
       "symbol": "scripts/decide_face.py::observe_and_persist",
       "rationale": "the resident loop's _mdp_step consumes this through a LAZY in-function import (from decide_face import observe_and_persist inside the async body) - the static call graph cannot see across the lazy seam (the documented GitNexus blind spot); the caller is event_loop.py::_mdp_step, a production entrypoint chain",
       "issue": "#1236"
+    },
+    {
+      "symbol": "scripts/kunglao.py::cmd_chains",
+      "rationale": "the unified CLI's argparse subcommand handler - invoked by argparse dispatch (p_chains.set_defaults(func=cmd_chains) inside main()), which the static call graph cannot see (the set_defaults seam); the face is the operational/audit read of terminal chain history, never a worker planning input",
+      "issue": "#1236"
     }
   ]
 }
