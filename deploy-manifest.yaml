@@ -1115,7 +1115,7 @@ files:
   - src: scripts/runtime_switches.py
     dest: .claude/scripts/runtime_switches.py
     kind: scaffold
-    sha256: 98d68550f332f937adef37169d72ec998cc3707feedc4ebcc8e89a96fc0ec076
+    sha256: e2a6d384355ff8ed5084e026c6793a9ed6dd4f6eeb196711f191307fa8e15dbe
   - src: scripts/scalar_settlement.py
     dest: .claude/scripts/scalar_settlement.py
     kind: scaffold
@@ -1603,7 +1603,7 @@ files:
   - src: scripts/rlvr/q_cells.py
     dest: .claude/scripts/rlvr/q_cells.py
     kind: scaffold
-    sha256: 91f9beda19ede3d20dca127e54e4b415a9bab7e11a1a20e4c1dda4b6c34d75e4
+    sha256: 8d632c4a00bbc464990bcf762d5719c33970309881f3f98bd439bba1e03336b3
   - src: scripts/rlvr/recipe_arms.py
     dest: .claude/scripts/rlvr/recipe_arms.py
     kind: scaffold
@@ -1763,11 +1763,11 @@ files:
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
-    sha256: ecf555ffa69627be42b0b0a37556c480d4ac3d3adaa6f441631bc6eac52971ec
+    sha256: d52dc5bbed0f74004e895a64d6743cf9023632f72a477f89ee7712291503af41
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 2bbd802ddfec01db4ecede4df2dd7dd363ece5dcf6cbded8c1613a60d8657909
+    sha256: e56e2c96b66e3cb99a9a5dab1b2e38f800b529bedf7795577e2723eed861a12c
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -2043,7 +2043,7 @@ files:
   - src: references/re-library/_mapping.yaml
     dest: .claude/references/re-library/_mapping.yaml
     kind: asset
-    sha256: cbda65d5b3878a8eda21ddacba6c1fc0f1d1e6dcaa41f4df6636e94a3da1e862
+    sha256: be3ba3133d6387c81c80bc19ae04a1edfd17e15fe8ad949ead8d4e593419ece9
   - src: references/re-library/android/case-distilled/_GAP-REPORT-D1.md
     dest: .claude/references/re-library/android/case-distilled/_GAP-REPORT-D1.md
     kind: asset

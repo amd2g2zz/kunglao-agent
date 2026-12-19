@@ -968,13 +968,17 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
         child = random.Random(f"qcell/{base}/{family}")
         theta = child.betavariate(alpha, beta)
         multiplier, death_doc = _death_multiplier(death, family)
-        weights[family] = prior[family] * theta * multiplier
+        authority = _credit_authority(store, family)
+        # the prior fades out with authority; theta always carries weight
+        weights[family] = ((prior[family] ** max(0.0, 1.0 - authority))
+                           * theta * multiplier)
         cand = {
             "p_llm": prior[family],
             "alpha": alpha,
             "beta": beta,
             "theta": round(theta, 6),
             "weight": weights[family],  # decision data must retain positive support
+            "credit_authority": round(authority, 3),
         }
         if ak is not None:
             # additive field — no arm_context, no field (byte identity)
@@ -2550,20 +2554,66 @@ def _fold_face(store: QCellStore, schedule: GammaSchedule, *,
     return Fold(cells, unkeyed=unkeyed, inconsistent=inconsistent)
 
 
+def _credit_authority(store: QCellStore, family: str) -> float:
+    """Data-gated credit authority (#1241): 0 while the family's settled
+    ROUND COUNT is below KUNGLAO_CREDIT_AUTHORITY_K (the LLM prior
+    dominates the family draw), ramping linearly to 1 over
+    KUNGLAO_CREDIT_AUTHORITY_M more rounds (the credit theta takes over
+    the draw weight) — the 0.34/0.40 static sampler cap becomes a
+    data-following ratio. The count is of settled rounds, never of
+    γ-discounted mass: a constant stream must still register its
+    failures."""
+    import runtime_switches  # noqa: PLC0415 — the switch leaf
+    k = runtime_switches.get_int("KUNGLAO_CREDIT_AUTHORITY_K")
+    m = max(1, runtime_switches.get_int("KUNGLAO_CREDIT_AUTHORITY_M"))
+    n = 0
+    for r in _seal.trusted_rows(store.observations(),
+                                op="q_cells.credit_authority"):
+        if _credit_of(r) is None:
+            continue
+        # both credit feeds count: the a1 macro rows (claim selection)
+        # and the signed micro step rows (the family draw's own feed)
+        is_credit_row = (_is_a1_row(r)
+                         or str(r.get("credit_kind") or "")
+                         in MICRO_CREDIT_KINDS)
+        if not is_credit_row:
+            continue
+        if family_of_action(str(r.get("arm_key") or "")) == family:
+            n += 1
+    return max(0.0, min(1.0, (n - float(k)) / float(m)))
+
+
+#: the neutral expectation credit deviates from — the Beta(1,1)
+#: prior mean; credit is an advantage over it, never a level
+RELATIVE_ADVANTAGE_BASE = 0.5
+
+
 def selection_fold(store: QCellStore,
                    gamma: float | GammaSchedule | None = None) -> Fold:
     """THE claim-cell selection fold: ``source: a1`` rows ONLY (the
     macro reward feed). The signed reward banks as positive/negative
-    mass — ``success += max(r, 0)``, ``failure += max(-r, 0)`` — so a
-    reward of exactly zero banks NOTHING (a fact-mass-only episode can
+    mass — ``success += max(adv, 0)``, ``failure += max(-adv, 0)`` — so
+    a reward of exactly zero banks NOTHING (a fact-mass-only episode can
     never raise a claim's selection mass) and a failed episode banks
     failure mass. Scalar ladder rows, step credits and judge bonuses are
-    AUDIT rows here: they never enter this face."""
+    AUDIT rows here: they never enter this face.
+
+    #1241 credit-as-advantage (KUNGLAO_RELATIVE_ADVANTAGE, on by
+    default): each row's credit banks as its DEVIATION FROM THE NEUTRAL
+    EXPECTATION (0.5, the Beta(1,1) prior mean) — credit is an
+    advantage, never a level. A flat stream banks nothing (no signal);
+    a constant failure stream accumulates failure mass; the trend
+    asymmetry rides the γ recency weighting (the newest deviation is
+    the strongest)."""
     schedule = _resolve_schedule(gamma)
+    import runtime_switches  # noqa: PLC0415 — the switch leaf
+    base = (RELATIVE_ADVANTAGE_BASE
+            if runtime_switches.get_bool("KUNGLAO_RELATIVE_ADVANTAGE")
+            else 0.0)
 
     def _add(row, weight):
-        credit = _credit_of(row)
-        return (weight * max(credit, 0.0), weight * max(-credit, 0.0))
+        adv = float(_credit_of(row)) - base
+        return (weight * max(adv, 0.0), weight * max(-adv, 0.0))
 
     return _fold_face(store, schedule, op="q_cells.selection_fold",
                       admit=lambda r: _is_a1_row(r)

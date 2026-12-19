@@ -185,6 +185,19 @@ _ENTRIES: tuple[tuple, ...] = (
      "scripts/event_loop.py",
      "A14 worker-status silence tolerance (minutes) before the reap"
      "-window probe flags a worker"),
+    ("KUNGLAO_RELATIVE_ADVANTAGE", "bool", True, "protection", "operator",
+     "scripts/rlvr/q_cells.py",
+     "selection_fold banks credit as the deviation from the cell's own "
+     "mean (cells with >= 3 rows) - credit as a relative advantage "
+     "(#1241)"),
+    ("KUNGLAO_CREDIT_AUTHORITY_K", "int", 25, "protection", "operator",
+     "scripts/rlvr/q_cells.py",
+     "settled mass below which the LLM prior dominates the family draw "
+     "(#1241)"),
+    ("KUNGLAO_CREDIT_AUTHORITY_M", "int", 10, "protection", "operator",
+     "scripts/rlvr/q_cells.py",
+     "mass span over which credit authority ramps from the prior to the "
+     "theta (#1241)"),
     ("KUNGLAO_SDK_PLUGIN_DIR", "str", "", "ops", "operator",
      "scripts/eval_sdk_session.py", "SDK session plugin root"),
     ("KUNGLAO_SDK_BUDGET_USD", "str", "", "ops", "operator",
