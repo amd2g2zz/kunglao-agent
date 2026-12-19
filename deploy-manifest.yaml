@@ -1603,7 +1603,7 @@ files:
   - src: scripts/rlvr/q_cells.py
     dest: .claude/scripts/rlvr/q_cells.py
     kind: scaffold
-    sha256: 8d632c4a00bbc464990bcf762d5719c33970309881f3f98bd439bba1e03336b3
+    sha256: f9ea4fd53fd554bf2a28a58b45f390d32f22d617c3b0eeef3f454953d9ebc9b7
   - src: scripts/rlvr/recipe_arms.py
     dest: .claude/scripts/rlvr/recipe_arms.py
     kind: scaffold
@@ -1767,7 +1767,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: e56e2c96b66e3cb99a9a5dab1b2e38f800b529bedf7795577e2723eed861a12c
+    sha256: 091f1ebde754390d118dabcd9fca0334bb5b68f92c4031325a81efd8acbf2679
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -2747,7 +2747,7 @@ files:
   - src: SKILL.md
     dest: .claude/skills/kunglao-agent/SKILL.md
     kind: asset
-    sha256: 3e222cd238c59feaa57ff1bb9dbefbc26266031cfbaf845656f2a538f200a065
+    sha256: f322f9a8a4ec943e727e3e5ad58c7d6060e033a534cfb6334f56c7802ca44647
   - src: skills/analysis/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/analysis/SKILL.md
     kind: asset
@@ -2755,7 +2755,7 @@ files:
   - src: skills/help/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/help/SKILL.md
     kind: asset
-    sha256: dd6b5b563ce22604ff6cafa94e2e904a4c6fe06ebd7c51190110722e28fd4af8
+    sha256: 2768045bd14b4572baa5534c0b7defe845c4352bf478bb67d5ebef64f70973e6
   - src: skills/init/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/init/SKILL.md
     kind: asset
@@ -2775,7 +2775,7 @@ files:
   - src: skills/subcommands.yaml
     dest: .claude/skills/kunglao-agent/skills/subcommands.yaml
     kind: asset
-    sha256: 64ecba8beb7e4d5774ef2fd1b6290fcd1e3cb952089e519e28641473aff2ddc0
+    sha256: 9f7d45aee58e9088715eff72eec09f77ba2b2dfb1f5554af3786087d1ab0ef57
   - src: skills/upgrade/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/upgrade/SKILL.md
     kind: asset

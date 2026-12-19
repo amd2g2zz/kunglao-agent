@@ -2592,11 +2592,11 @@ def selection_fold(store: QCellStore,
                    gamma: float | GammaSchedule | None = None) -> Fold:
     """THE claim-cell selection fold: ``source: a1`` rows ONLY (the
     macro reward feed). The signed reward banks as positive/negative
-    mass — ``success += max(adv, 0)``, ``failure += max(-adv, 0)`` — so
-    a reward of exactly zero banks NOTHING (a fact-mass-only episode can
-    never raise a claim's selection mass) and a failed episode banks
-    failure mass. Scalar ladder rows, step credits and judge bonuses are
-    AUDIT rows here: they never enter this face.
+    mass — ``success += max(adv, 0)``, ``failure += max(-adv, 0)``. A
+    reward of exactly zero still banks NOTHING (the zero-neutrality
+    invariant: a fact-mass-only episode never signals, in either
+    banking); a failed episode banks failure mass. Scalar ladder rows,
+    step credits and judge bonuses are AUDIT rows.
 
     #1241 credit-as-advantage (KUNGLAO_RELATIVE_ADVANTAGE, on by
     default): each row's credit banks as its DEVIATION FROM THE NEUTRAL
@@ -2612,7 +2612,12 @@ def selection_fold(store: QCellStore,
             else 0.0)
 
     def _add(row, weight):
-        adv = float(_credit_of(row)) - base
+        credit = float(_credit_of(row))
+        if credit == 0.0:
+            # the zero-neutrality invariant (unchanged): a fact-mass-only
+            # episode banks NOTHING — never signal, never failure
+            return (0.0, 0.0)
+        adv = credit - base
         return (weight * max(adv, 0.0), weight * max(-adv, 0.0))
 
     return _fold_face(store, schedule, op="q_cells.selection_fold",

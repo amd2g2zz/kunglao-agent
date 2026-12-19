@@ -49,7 +49,7 @@
       "scripts/rl_digest.py": 841,
       "scripts/rlvr/compose.py": 1187,
       "scripts/rlvr/disposition_measure.py": 842,
-      "scripts/rlvr/q_cells.py": 3058,
+      "scripts/rlvr/q_cells.py": 3063,
       "scripts/rlvr/scalar.py": 2070,
       "scripts/rlvr/settlement_wire.py": 1193,
       "scripts/rlvr/strategy_store.py": 1292,
