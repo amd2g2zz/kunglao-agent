@@ -59,14 +59,16 @@ METHOD_SAMPLE_GOLDEN = json.loads('''
       "beta": 1.0,
       "p_llm": 0.3333333333333333,
       "theta": 0.919488,
-      "weight": 0.3064960204937628
+      "weight": 0.3064960204937628,
+      "credit_authority": 0.0
     },
     "static-decompile": {
       "alpha": 1.4457142857142857,
       "beta": 1.3542857142857143,
       "p_llm": 0.6666666666666666,
       "theta": 0.839981,
-      "weight": 0.559987556918953
+      "weight": 0.559987556918953,
+      "credit_authority": 0.0
     }
   },
   "family": "dynamic-trace",
@@ -98,14 +100,16 @@ RECONCILE_GOLDEN = json.loads('''
       "beta": 1.0,
       "p_llm": 0.3333333333333333,
       "theta": 0.919488,
-      "weight": 0.3064960204937628
+      "weight": 0.3064960204937628,
+      "credit_authority": 0.0
     },
     "static-decompile": {
       "alpha": 1.4457142857142857,
       "beta": 1.3542857142857143,
       "p_llm": 0.6666666666666666,
       "theta": 0.839981,
-      "weight": 0.559987556918953
+      "weight": 0.559987556918953,
+      "credit_authority": 0.0
     }
   },
   "conditional_sampler_weight": 0.35372398102333025,
