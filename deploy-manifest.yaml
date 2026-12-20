@@ -1799,7 +1799,7 @@ files:
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: 9377e46fd06993366ba0b26bc82ba8483f69f9d9227ef587150a52e691c9a95e
+    sha256: 51e7da12797b469459b25b73db6efb2475140e2aeb30438998bf0b83416766c3
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
@@ -2747,7 +2747,7 @@ files:
   - src: SKILL.md
     dest: .claude/skills/kunglao-agent/SKILL.md
     kind: asset
-    sha256: 3e222cd238c59feaa57ff1bb9dbefbc26266031cfbaf845656f2a538f200a065
+    sha256: f322f9a8a4ec943e727e3e5ad58c7d6060e033a534cfb6334f56c7802ca44647
   - src: skills/analysis/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/analysis/SKILL.md
     kind: asset
