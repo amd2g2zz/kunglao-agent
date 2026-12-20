@@ -174,8 +174,31 @@ def claim_cell_mass(rows, anchor, family) -> dict:
     signed reward banks as positive/negative mass (a zero reward banks
     nothing). Untried -> all zero (the wide Beta(1,1))."""
     fam = _family_token(family)
-    fold_view = q_cells.selection_fold(
-        q_cells.InMemoryStore(list(rows or ())))
+    # the #1241 consumption-face advantage: the claim's rows price as
+    # DEVIATIONS from the claim's own mean (>= 3 a1 rows) — the
+    # selection question is above/below its own baseline. The row-level
+    # fold variant (selection_fold_rows) returns per-row (credit,
+    # γ-weight) pairs; the advantage masses are computed ARITHMETICALLY
+    # from those pairs — the sealed rows are never altered (the #799
+    # tamper-evident seal rejects altered copies), the fold itself stays
+    # ABSOLUTE (the revival/death pricing reads it), and the advantage
+    # lives only in this derivation (one store, per-consumer
+    # derivations — the shared-memory degradation pattern).
+    import runtime_switches  # noqa: PLC0415 — the switch leaf
+    relative = runtime_switches.get_bool("KUNGLAO_RELATIVE_ADVANTAGE")
+    feed_rows = list(rows or ())
+    fold_view = q_cells.selection_fold(q_cells.InMemoryStore(feed_rows))
+    adv_success = adv_failure = 0.0
+    if relative:
+        pairs = q_cells.selection_fold_rows(
+            q_cells.InMemoryStore(feed_rows))
+        credits = [c for c, _w in pairs]
+        if len(credits) >= 3:
+            mean = sum(credits) / len(credits)
+            for c, w in pairs:
+                adv = c - mean
+                adv_success += w * max(adv, 0.0)
+                adv_failure += w * max(-adv, 0.0)
     success = failure = 0.0
     pending = 0
     for (sig, action), cell in fold_view.cells.items():
@@ -186,6 +209,11 @@ def claim_cell_mass(rows, anchor, family) -> dict:
         success += cell.success
         failure += cell.failure
         pending += cell.n_pending
+    # the advantage masses REPLACE the absolute masses when derived (the
+    # relative question is above/below the claim's own baseline); a
+    # too-few-rows cell keeps the absolute masses (relative to nothing)
+    if relative and len(credits) >= 3:
+        success, failure = adv_success, adv_failure
     return {"success": success, "failure": failure, "n_pending": pending}
 
 

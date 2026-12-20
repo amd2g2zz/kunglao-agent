@@ -2583,47 +2583,58 @@ def _credit_authority(store: QCellStore, family: str) -> float:
     return max(0.0, min(1.0, (n - float(k)) / float(m)))
 
 
-#: the neutral expectation credit deviates from — the Beta(1,1)
-#: prior mean; credit is an advantage over it, never a level
-RELATIVE_ADVANTAGE_BASE = 0.5
-
-
 def selection_fold(store: QCellStore,
                    gamma: float | GammaSchedule | None = None) -> Fold:
     """THE claim-cell selection fold: ``source: a1`` rows ONLY (the
-    macro reward feed). The signed reward banks as positive/negative
-    mass — ``success += max(adv, 0)``, ``failure += max(-adv, 0)``. A
-    reward of exactly zero still banks NOTHING (the zero-neutrality
-    invariant: a fact-mass-only episode never signals, in either
-    banking); a failed episode banks failure mass. Scalar ladder rows,
-    step credits and judge bonuses are AUDIT rows.
+    macro reward feed). The signed reward banks ABSOLUTE —
+    ``success += max(r, 0)``, ``failure += max(-r, 0)`` — so a reward of
+    exactly zero banks NOTHING (a fact-mass-only episode can never raise
+    a claim's selection mass) and a failed episode banks failure mass.
+    Scalar ladder rows, step credits and judge bonuses are AUDIT rows.
 
-    #1241 credit-as-advantage (KUNGLAO_RELATIVE_ADVANTAGE, on by
-    default): each row's credit banks as its DEVIATION FROM THE NEUTRAL
-    EXPECTATION (0.5, the Beta(1,1) prior mean) — credit is an
-    advantage, never a level. A flat stream banks nothing (no signal);
-    a constant failure stream accumulates failure mass; the trend
-    asymmetry rides the γ recency weighting (the newest deviation is
-    the strongest)."""
+    #1241: the relative advantage (credit as a deviation from the
+    neutral baseline) is a CONSUMPTION-FACE derivation — the claim
+    selection face (dispatch_selection.claim_cell_mass) applies it to
+    its own read; the revival/death pricing (#461 wall) and the
+    termination face read this fold ABSOLUTE. One store, per-consumer
+    derivations — never a shared relative banking."""
     schedule = _resolve_schedule(gamma)
-    import runtime_switches  # noqa: PLC0415 — the switch leaf
-    base = (RELATIVE_ADVANTAGE_BASE
-            if runtime_switches.get_bool("KUNGLAO_RELATIVE_ADVANTAGE")
-            else 0.0)
 
     def _add(row, weight):
-        credit = float(_credit_of(row))
+        credit = _credit_of(row)
         if credit == 0.0:
-            # the zero-neutrality invariant (unchanged): a fact-mass-only
-            # episode banks NOTHING — never signal, never failure
             return (0.0, 0.0)
-        adv = credit - base
-        return (weight * max(adv, 0.0), weight * max(-adv, 0.0))
+        return (weight * max(credit, 0.0), weight * max(-credit, 0.0))
 
     return _fold_face(store, schedule, op="q_cells.selection_fold",
                       admit=lambda r: _is_a1_row(r)
                       and _credit_of(r) is not None,
                       signed_add=_add)
+
+def selection_fold_rows(store: QCellStore,
+                        gamma: float | GammaSchedule | None = None
+                        ) -> list[tuple[float, float]]:
+    """The row-level variant of the selection fold (#1241): the admitted
+    a1 rows' (credit, γ-weight) pairs in append order — the ADVANTAGE
+    arithmetic (deviation-from-mean masses) consumes these pairs
+    WITHOUT altering the sealed rows (the #799 seal rejects altered
+    copies). The γ chain is the shipped selection fold's schedule."""
+    schedule = _resolve_schedule(gamma)
+
+    def _admit(r):
+        return _is_a1_row(r) and _credit_of(r) is not None
+
+    rows = [r for r in _seal.trusted_rows(store.observations(),
+                                          op="q_cells.selection_fold_rows")
+            if isinstance(r, dict) and _admit(r)]
+    weights = _decay_weights(rows, schedule)
+    out = []
+    for r, w in zip(rows, weights):
+        credit = _credit_of(r)
+        if credit is None:
+            continue
+        out.append((float(credit), float(w)))
+    return out
 
 
 def micro_fold(store: QCellStore,

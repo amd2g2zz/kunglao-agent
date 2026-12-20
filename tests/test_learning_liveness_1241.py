@@ -97,16 +97,32 @@ def _draw_means(ws: Path, family: str = FAM_A, seeds=range(64)) -> dict:
     return {cid: w / counts[cid] for cid, w in sums.items()}
 
 
+def _chosen_counts(ws: Path, seeds=range(64), family: str = FAM_A) -> dict:
+    anchor = _anchor(ws)
+    counts: dict[str, int] = {}
+    for seed in seeds:
+        chosen = ds.select_claims(ws, anchor, family, seed=seed)["chosen"]
+        if chosen:
+            counts[chosen] = counts.get(chosen, 0) + 1
+    return counts
+
+
 # ------------------------------------------- 1. relative advantage (trend)
 
 def test_relative_advantage_prefers_the_improving_claim(tmp_path):
     """Same total credit, opposite trends: the improving claim out-draws
-    the declining one — the selection question is relative."""
+    the declining one — the selection question is relative. 10 rounds
+    per claim: the deviation mass must dominate the Beta(1,1) base for
+    the displacement to be decisive at this history depth."""
     ws = _ws(tmp_path)
-    for r in (0.1, 0.2, 0.9):        # improving, total 1.2
-        _settle(ws, "C-001", r)
-    for r in (0.9, 0.2, 0.1):        # declining, total 1.2
-        _settle(ws, "C-002", r)
+    for _ in range(4):
+        _settle(ws, "C-001", 0.1)
+    for _ in range(6):
+        _settle(ws, "C-001", 0.9)
+    for _ in range(6):
+        _settle(ws, "C-002", 0.9)
+    for _ in range(4):
+        _settle(ws, "C-002", 0.1)
     draws = _draw_means(ws)
     assert draws["C-001"] > draws["C-002"], draws
 
@@ -128,15 +144,17 @@ def test_relative_advantage_off_banks_absolute(tmp_path, monkeypatch):
     assert success > 1.2, success
 
 
-def test_flat_cell_banks_nothing_under_relative_advantage(tmp_path):
-    """A flat cell (all rows = its own mean) banks NOTHING — a stable
-    claim is neutral, never a winner by level."""
+def test_improving_outdraws_the_flat_neutral_claim(tmp_path):
+    """A flat claim (all rows = its own mean) is NEUTRAL under the
+    relative advantage (deviations zero — the prior mean survives); the
+    improving claim's positive deviations out-draw it."""
     ws = _ws(tmp_path)
-    for r in (0.5, 0.5, 0.5):
+    for r in (0.5, 0.5, 0.5):        # flat: deviations zero
         _settle(ws, "C-001", r)
-    view = qc.selection_fold(qc.default_store(ws))
-    mass = sum(c.success + c.failure for c in view.cells.values())
-    assert mass == 0.0, mass
+    for r in (0.1, 0.2, 0.9):        # improving, same total 1.2
+        _settle(ws, "C-002", r)
+    counts = _chosen_counts(ws)
+    assert counts.get("C-002", 0) > counts.get("C-001", 0), counts
 
 
 # ------------------------------------- 2. data-gated credit authority

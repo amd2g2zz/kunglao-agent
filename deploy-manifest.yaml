@@ -1115,7 +1115,7 @@ files:
   - src: scripts/runtime_switches.py
     dest: .claude/scripts/runtime_switches.py
     kind: scaffold
-    sha256: e2a6d384355ff8ed5084e026c6793a9ed6dd4f6eeb196711f191307fa8e15dbe
+    sha256: 4306395f1e2ad4df76ba84d5bd9fd830f2c04f5f1f187edf9d12555d62e2e319
   - src: scripts/scalar_settlement.py
     dest: .claude/scripts/scalar_settlement.py
     kind: scaffold
@@ -1423,7 +1423,7 @@ files:
   - src: scripts/rlvr/dispatch_selection.py
     dest: .claude/scripts/rlvr/dispatch_selection.py
     kind: scaffold
-    sha256: 8121abfe0ee0acc86a8ad4a99797f5c120003dc332eb22497b2eecb9b33c3f77
+    sha256: 1d2a7e2a1c8b36be25e9559c1f7cf580142a1fa64f1925144a44dff6c90196f6
   - src: scripts/rlvr/disposition.py
     dest: .claude/scripts/rlvr/disposition.py
     kind: scaffold
@@ -1603,7 +1603,7 @@ files:
   - src: scripts/rlvr/q_cells.py
     dest: .claude/scripts/rlvr/q_cells.py
     kind: scaffold
-    sha256: f9ea4fd53fd554bf2a28a58b45f390d32f22d617c3b0eeef3f454953d9ebc9b7
+    sha256: 4c74c9d723a2e5d7bd21e09c284ace94fab0e15f10a4a395c3cf5aadc174742b
   - src: scripts/rlvr/recipe_arms.py
     dest: .claude/scripts/rlvr/recipe_arms.py
     kind: scaffold
@@ -1763,11 +1763,11 @@ files:
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
-    sha256: d52dc5bbed0f74004e895a64d6743cf9023632f72a477f89ee7712291503af41
+    sha256: 2bb6438964dd734eb8bd9b23c0d93c05477784a40b5cbc6be3e4e9ee09f68196
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 091f1ebde754390d118dabcd9fca0334bb5b68f92c4031325a81efd8acbf2679
+    sha256: c80e890b5292504d1863c00924fd451fff7607999b054b33e5f6bfa89b2888fc
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold

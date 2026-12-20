@@ -174,12 +174,11 @@ def test_one_stop_banks_one_a1_row_across_the_two_settle_legs(tmp_path):
     assert len(_a1_rows(ws)) == 1
     assert _a1_rows(ws)[0]["reward_block"]["settlement_kind"] == "PROVEN"
     cell = _cell(ws)
-    # the relative advantage (#1241) banks the credit's deviation from
-    # the neutral 0.5 — the LEDGER row keeps the absolute 1.0 (asserted
-    # above); the fold banks the advantage (1.0 - 0.5)
-    assert cell.success == pytest.approx(0.5), (
-        "one episode banks its ADVANTAGE (1.0 - 0.5 neutral baseline), "
-        "never 2.0 across the two legs")
+    # the fold banks ABSOLUTE (#1241: the advantage is a ds
+    # consumption-face derivation, not a banking transform) — one
+    # episode banks 1.0, never 2.0 across the two legs
+    assert cell.success == pytest.approx(1.0), (
+        "one episode must bank 1.0, never 2.0 across the two legs")
 
 
 def test_round_credit_pass_runs_the_a1_leg(tmp_path, monkeypatch):
@@ -250,7 +249,7 @@ def test_selection_fold_accepts_a1_rows_only(tmp_path):
     rs.settle_claim_reward(ws, "C-001", status="PROVEN")
     cell = _cell(ws)
     assert cell is not None
-    assert cell.success == pytest.approx(0.5)  # the advantage (1.0 - 0.5 neutral baseline)
+    assert cell.success == pytest.approx(1.0)
     assert cell.failure == pytest.approx(0.0)
 
 
@@ -443,7 +442,7 @@ def test_claim_selection_reports_the_ecpo_calibration(tmp_path):
     rec = dispatch_selection.select_claims(
         ws, qc.task_open_signature(ws), FAM, seed=3)
     cand = rec["candidates"]["C-001"]
-    assert cand["cell"]["success"] == pytest.approx(0.5)  # the advantage
+    assert cand["cell"]["success"] == pytest.approx(1.0)
     expected_ctx = ecpo.shrink_mean((1.0 - ecpo.A1_BAND_MIN)
                                     / (ecpo.A1_BAND_MAX
                                        - ecpo.A1_BAND_MIN),
