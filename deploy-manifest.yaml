@@ -248,6 +248,10 @@ files:
     dest: .claude/scripts/blocker_lint.py
     kind: scaffold
     sha256: d4435e73b0b58cf7771a24f6cb5dd78e2260c13105e32e163c2287418a38f265
+  - src: scripts/broad_except_lint.py
+    dest: .claude/scripts/broad_except_lint.py
+    kind: scaffold
+    sha256: 7aade076638f558ea7fbf5fc287764a4e573b55e9c7082d2d865f5404ba4ccce
   - src: scripts/cadence_advisor.py
     dest: .claude/scripts/cadence_advisor.py
     kind: scaffold
@@ -1760,14 +1764,18 @@ files:
     dest: .claude/scripts/statusline_render.mjs
     kind: scaffold
     sha256: 7f3e471d43c80982bbc81fbf43cdb4bffa68ee76fc839716ffb5e61a67a627b6
+  - src: scripts/broad_except_baseline.yaml
+    dest: .claude/scripts/broad_except_baseline.yaml
+    kind: scaffold
+    sha256: e029c175c423fdf2a3024f305b0da94f908ddd1a6c3081019dd43ba1aff88cac
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
-    sha256: 2bb6438964dd734eb8bd9b23c0d93c05477784a40b5cbc6be3e4e9ee09f68196
+    sha256: 9ea2ded081cb3fe2e0c352927acd13ecc3c16ed2a1eff1f249734f902e87c97e
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 47377c2b979c96387c1b40c1084ec6500f2f448453364b721396d56bb05e6202
+    sha256: 11a0e472429c924846f50f18765f910138f4b8f1cb5d51614aabc7191e5d4874
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -1779,7 +1787,7 @@ files:
   - src: scripts/silent_except_baseline.yaml
     dest: .claude/scripts/silent_except_baseline.yaml
     kind: scaffold
-    sha256: 86ba1e919dc6edc77f881607301a0fddc943ad2d9b72b781d1c083b9f266e46a
+    sha256: c07a50bb6c42e13458c31426aef2ffe41a061f206a80d620ea881aceee882877
   - src: scripts/tool_tiers.yaml
     dest: .claude/scripts/tool_tiers.yaml
     kind: scaffold

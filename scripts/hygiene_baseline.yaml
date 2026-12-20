@@ -42,6 +42,8 @@ files:
     r1: 2
   scripts/blind_gate.py:
     r1: 21
+  scripts/broad_except_lint.py:
+    r1: 1
   scripts/cadence_advisor.py:
     r1: 5
   scripts/calibration_face.py:

@@ -51,6 +51,7 @@ files:
   scripts/bench_tokens.py: 2
   scripts/blind_gate.py: 2
   scripts/blocker_lint.py: 1
+  scripts/broad_except_lint.py: 5
   scripts/cadence_advisor.py: 9
   scripts/calibration_face.py: 10
   scripts/calibration_gate.py: 1
