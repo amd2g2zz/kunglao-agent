@@ -1022,7 +1022,7 @@ files:
   tests/test_eval_corpus_lint_816.py:
     r1: 1
   tests/test_eval_harness.py:
-    r1: 16
+    r1: 4
   tests/test_eval_loop_closure_523.py:
     r1: 2
   tests/test_eval_loop_runner_334.py:
