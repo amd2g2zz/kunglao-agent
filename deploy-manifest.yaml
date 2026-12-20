@@ -1635,7 +1635,7 @@ files:
   - src: scripts/rlvr/rollout_timer_host.py
     dest: .claude/scripts/rlvr/rollout_timer_host.py
     kind: scaffold
-    sha256: 486ac5f2672b62a50a4603076efc7a5b01bddcae1ab42bead89f16a571d5ad23
+    sha256: beb178332e3f10496128183765f09f43d59b40beff4762e7ce2bc8822e928106
   - src: scripts/rlvr/route_arms.py
     dest: .claude/scripts/rlvr/route_arms.py
     kind: scaffold
@@ -1767,7 +1767,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: c80e890b5292504d1863c00924fd451fff7607999b054b33e5f6bfa89b2888fc
+    sha256: 47377c2b979c96387c1b40c1084ec6500f2f448453364b721396d56bb05e6202
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -2747,7 +2747,7 @@ files:
   - src: SKILL.md
     dest: .claude/skills/kunglao-agent/SKILL.md
     kind: asset
-    sha256: 3e222cd238c59feaa57ff1bb9dbefbc26266031cfbaf845656f2a538f200a065
+    sha256: f322f9a8a4ec943e727e3e5ad58c7d6060e033a534cfb6334f56c7802ca44647
   - src: skills/analysis/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/analysis/SKILL.md
     kind: asset

@@ -431,8 +431,9 @@ def _attribution_snapshot(ws: Path, claim: str, deadline_ts: str) -> dict:
                 cause = "budget_too_small"
             tails[wid] = (matches[-1].read_text(
                 encoding="utf-8").splitlines()[-5:])
-    except OSError:
-        pass
+    except OSError as exc:
+        warn("rollout_timer_host.attribution",
+             f"{type(exc).__name__}: {exc} - attribution tails degraded")
     try:
         facts_dir = Path(ws) / "facts"
         facts_open = sorted(p.name for p in facts_dir.glob("*.md"))[:20]
