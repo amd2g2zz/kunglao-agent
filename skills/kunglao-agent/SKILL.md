@@ -112,7 +112,7 @@ The loop's decision product is ONE rollout chain plan — never a bare action. `
 
 - **One open chain** — a new chain decision is legal only when no chain is open and a dispatchable claim exists. Re-dispatch planning: when `plan_reviser.py --check` exit 3 (`suggest_revision`) fires, produce a revision via `--apply` ("no change" still records one). Re-dispatch planning: when `plan_reviser.py --check` exit 3 (`suggest_revision`) fires, produce a revision via `--apply` ("no change" still records one).
 - **Completion** — terminal + at least one executed step + settled (a settled `round_credit` row, or a censored terminal). The Stop gate (`rlvr/production_terminal._require_chain_contract`) refuses a session whose recorded `chain_decision` produced no complete chain.
-- **Next-chain conditioning** — the next family is a Thompson draw conditioned on settled credit (the posterior channel: settlement → credit cells → sampling); no candidate support → registered method-family vocabulary under Beta(1,1), `prior_source: cold_registry`. Trajectory history never enters agent context (#1236).
+- **Next-chain conditioning** — the next family is a Thompson draw conditioned on settled credit (the posterior channel: settlement → credit cells → sampling); no candidate support → registered method-family vocabulary under Beta(1,1), `prior_source: cold_registry`. Trajectory history never enters agent context.
 - **Seal** — chain rows carry the learning seal; an unsealed or tampered row is not evidence.
 
 ## Phase 2 Dispatch Loop

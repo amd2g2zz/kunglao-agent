@@ -93,6 +93,7 @@ LISTENER_GONE_KIND = "loop.listener-gone"
 #: emit-call argument positions — named constants keep event kinds out
 #: of that position, the same posture the taxonomy rows themselves use)
 REAP_WINDOW_KIND = "worker.reap-window"
+MONITOR_STALE_KIND = "monitor.stale"
 HANDLER_TIMEOUT_KIND = "handler.timeout"
 SPINE_DEAD_KIND = "loop.spine-dead"
 
@@ -861,7 +862,7 @@ def self_check(ws: Path | str) -> int:
     if not listening(ws):
         return 0
     if loop_stalled(ws):
-        _emit_quiet(ws, "monitor.stale", {"source": "loop self-check: "
+        _emit_quiet(ws, MONITOR_STALE_KIND, {"source": "loop self-check: "
                                                    "frozen ledger signature "
                                                    "(alive-but-stuck)"})
         return 1
@@ -2045,7 +2046,7 @@ def _poll_faces(ws: Path | str) -> None:
     stalled = ledger_stall(ws) > 0
     was = _STALLED_WS.get(str(ws), False)
     if stalled and not was:
-        emit(ws, "monitor.stale", {"source": "poll-beat"})
+        emit(ws, MONITOR_STALE_KIND, {"source": "poll-beat"})
     _STALLED_WS[str(ws)] = stalled
     self_check(ws)
 
