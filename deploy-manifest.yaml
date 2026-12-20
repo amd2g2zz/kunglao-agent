@@ -251,7 +251,7 @@ files:
   - src: scripts/broad_except_lint.py
     dest: .claude/scripts/broad_except_lint.py
     kind: scaffold
-    sha256: 7aade076638f558ea7fbf5fc287764a4e573b55e9c7082d2d865f5404ba4ccce
+    sha256: 62a6dc470518b35df647d4be9be645463752d877c8161e040bc0e06b859caeca
   - src: scripts/cadence_advisor.py
     dest: .claude/scripts/cadence_advisor.py
     kind: scaffold
@@ -2463,7 +2463,7 @@ files:
   - src: tools/_INDEX.ext.yaml
     dest: .claude/tools/_INDEX.ext.yaml
     kind: asset
-    sha256: d21b6f7d0433f4c1bafc8b12b0fcab3479fbf351367505cd201b8d4f7db41c92
+    sha256: 7677fa282ad080a5803bc04a71af2cfc20137e2bf060a735d9692e8cdb35b1ed
   - src: tools/_INDEX.md
     dest: .claude/tools/_INDEX.md
     kind: asset
