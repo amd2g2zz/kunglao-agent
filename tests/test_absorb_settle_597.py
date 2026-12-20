@@ -48,6 +48,8 @@ for p in (SCRIPTS, SCRIPTS.parent / "tests"):
         sys.path.insert(0, str(p))
 
 from e2e import checkpoints, llm_faces, model  # noqa: E402
+from rlvr import refutation_fold  # noqa: E402
+from rlvr import strategy_store  # noqa: E402
 from rlvr import transition_ledger as ir  # noqa: E402
 from test_e2e_runner import (ANCHORS, DERIVE_PY, FakeClock,  # noqa: E402
                              ScriptedRunner, TASK_YAML)
@@ -163,22 +165,30 @@ def _landed_word(ctx: checkpoints.RunContext, claim: str) -> str:
 def test_kill_with_verified_on_disk_settles_the_verdict(ctx):
     ctx.runner.land_note = True
     checkpoints._run_verifier_act(ctx, "C-002", set(), {"acts": []})
-    rows = _rows(ctx.ws)
-    assert len(rows) == 1
-    row = rows[0]
-    assert row["action_type"] == "verify"
-    assert row["o"]["status"] == "TIMEOUT"          # kill marker retained
-    assert row["o"]["absorbed_from_disk"] is True   # absorb marker present
-    assert row["r_settle"] == 1.0                   # credit per the mapping
+    # the frozen chain banks no transition row — the absorbed verdict
+    # settles through the keyed store instead (censored: a kill-banked
+    # verdict never propagates as clean cross-workspace evidence)
+    assert _rows(ctx.ws) == []
+    banked = [r for r in strategy_store.load_rows(ctx.ws)
+              if r.get("arm_key") == refutation_fold.STORE_ARM]
+    assert len(banked) == 1
+    row = banked[0]
+    assert row["status"] == "verify"
+    assert row["credit"] == 1.0                   # credit per the mapping
+    assert row["censored"] is True                # absorb marker present
+    assert _landed_word(ctx, "C-002") == "verified"
 
 
 def test_kill_with_confirmed_on_disk_settles_confirmed(ctx):
     ctx.runner.land_note = True
     ctx.runner.verdict = "confirmed"
     checkpoints._run_verifier_act(ctx, "C-002", set(), {"acts": []})
-    row = _rows(ctx.ws)[0]
-    assert row["r_settle"] == 1.0
-    assert row["o"]["absorbed_from_disk"] is True
+    banked = [r for r in strategy_store.load_rows(ctx.ws)
+              if r.get("arm_key") == refutation_fold.STORE_ARM]
+    assert len(banked) == 1
+    assert banked[0]["credit"] == 1.0
+    assert banked[0]["censored"] is True
+    assert _landed_word(ctx, "C-002") == "confirmed"
 
 
 # ----------------------------------------- 2. kill without a verdict ----

@@ -165,11 +165,11 @@ def test_round_two_prompt_differs_from_round_one(differential):
         == "replay_probe"
     assert signal_prompt["prompt_fields"]["verification_reason"]
     assert control_prompt["prompt_fields"]["verification_mode"] == "static"
-    # the stagnant macro reward changes the plan itself
-    assert signal_prompt["prompt_fields"]["plan_change"]["action"] \
-        == "reanchor"
-    assert control_prompt["prompt_fields"]["plan_change"]["action"] \
-        == "none"
+    # the trajectory channel is CLOSED (#1236): reward-derived plan
+    # instructions never reach the worker's prompt fields — the reward
+    # routes the verification MODE only; provenance keeps the audit
+    assert "plan_change" not in signal_prompt["prompt_fields"]
+    assert "plan_change" not in control_prompt["prompt_fields"]
     # the provenance links signal rows -> selection -> prompt fields
     prov = signal_prompt["provenance"]
     assert prov["signal_inputs"]["macro"]["r"] == pytest.approx(0.0)

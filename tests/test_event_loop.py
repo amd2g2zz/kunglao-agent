@@ -19,8 +19,8 @@ Pinned contracts:
     Thompson policy step per turn, terminal (converged / exhausted /
     budget / refs-empty) is the only stop condition; the same seed and
     the same state replay the same action sequence (mechanical
-    reproducibility); a zero-credit sequence shifts the posterior so
-    sampling lands on the unstick arms;
+    reproducibility); a zero-credit sequence discredits run_chain (the
+    stall routes to the planner's replan face — #1236);
   - the tick-arming gate acceptance reads event_loop.armed (armed ->
     the launch may proceed; unarmed -> the loud SKIP row, same
     fail-loud refusal discipline).
@@ -74,15 +74,19 @@ def test_taxonomy_declares_required_fields():
 def test_taxonomy_covers_the_loop_faces():
     for kind in ("run.launched", "run.completed", "run.exhausted",
                  "run.failed", "dispatch.launched", "dispatch.completed",
-                 "dispatch.rejected", "worker.completed", "worker.stuck",
+                 "dispatch.rejected", "worker.completed",
                  "worker.reap-window", "settle.appended", "settle.refused",
                  "settle.reconciled", "settle.amended", "credit.banked",
                  "credit.censored", "credit.clawback", "oracle.verdict",
                  "oracle.cadence", "mint.claim", "mint.oracle",
-                 "monitor.stale", "monitor.step-failure",
-                 "monitor.stuck-worker", "gate.refused", "gate.passed",
+                 "monitor.stale",
+                 "gate.refused", "gate.passed",
                  "loop.listener-registered", "loop.listener-gone"):
         assert kind in event_loop.EVENTS, f"{kind!r} missing from EVENTS"
+    # the vaporware kinds are gone (#1236 A): no emitter, no kind
+    for gone in ("worker.stuck", "monitor.step-failure",
+                 "monitor.stuck-worker"):
+        assert gone not in event_loop.EVENTS, f"{gone!r} still declared"
 
 
 def test_emit_refuses_unknown_kind(tmp_path):
@@ -360,16 +364,21 @@ def test_worker_terminal_then_policy_step_self_starts_dispatch(tmp_path):
     assert "run_chain" in policy.legal(snap)
 
 
-def test_zero_credit_sequence_shifts_sampling_to_unstick(tmp_path):
+def test_zero_credit_sequence_shifts_sampling_to_wait(tmp_path):
+    """Zero-credit failures discredit run_chain; a stall routes to the
+    planner's replan face (monitor.stale), never to a policy arm
+    (#1236: the phantom unstick arms are gone)."""
     policy = event_loop.ThompsonPolicy(seed=5)
     for _ in range(8):
         policy.observe("run_chain", -1.0)  # mechanically-settled failures
     state = {"dispatchable": 0, "workers_active": 1, "stall": 8}
     picks = [policy.sample(state) for _ in range(400)]
-    unstick = sum(1 for a in picks if a in event_loop.UNSTICK_ARMS)
-    assert unstick / 400 > 0.5, (
-        "a zero-credit sequence must drive sampling toward the unstick arms")
+    assert all(a == "wait" for a in picks), (
+        "a zero-credit sequence must drive sampling away from run_chain")
     assert policy.posterior_mean("run_chain") < 0.2
+    # the posterior records the failures (the learning is real, the
+    # correction is the planner's)
+    assert policy.observations == 8
 
 
 def test_same_seed_same_state_replays_same_actions():
@@ -451,22 +460,18 @@ def test_chain_decision_binds_the_next_claim_and_family(tmp_path, monkeypatch):
     assert plan is not None and plan["schema"] == "chain-decision/1"
     assert plan["claim"] == "C-002"  # the terminal claim never surfaces
     assert plan["family"] in ("static-decompile", "dynamic-trace")
-    assert plan["prior_chains"] == []
 
 
-def test_chain_decision_reads_prior_chains(tmp_path, monkeypatch):
+def test_chain_decision_carries_no_trajectory_history(tmp_path):
+    """#1236 channel ruling: trajectory history (prior chains and their
+    credits) never enters the plan/agent context — the only history
+    channel is credit -> posterior -> sampling."""
     ws = _decision_ws(tmp_path)
-    from rlvr import rollout_chain as rc
-    rc.open(ws, claim="C-001", method_family="static-decompile",
-            action="dispatch", params=None, dispatch_id="d-0", agent="w")
-    cid = rc.chains(ws)[0]["chain_id"]
-    assert rc.close(ws, cid, "failed")
     st = event_loop.LoopState(ws)
     st.dispatchable = 1
     plan = event_loop.chain_decision(ws, st)
-    assert plan["prior_chains"] == [{
-        "chain_id": cid, "family": "static-decompile",
-        "status": "failed", "credit_units": None}]
+    assert plan is not None
+    assert "prior_chains" not in plan
 
 
 def test_chain_decision_none_without_a_claim(tmp_path):
@@ -553,7 +558,6 @@ def test_chain_decision_persisted_before_the_dispatch_step(tmp_path):
     assert doc["schema"] == "chain-decision-pending/1"
     assert doc["claim"] == "C-002"
     assert doc["family"] in ("static-decompile", "dynamic-trace")
-    assert doc["prior_chains"] == []
     assert doc["decision_id"].startswith("cd-")
     assert doc["consumed_by"] is None
     from rlvr import q_cells
@@ -755,8 +759,7 @@ DECIDE_SCRIPT = ROOT / "scripts" / "event_loop.py"
 #: the decide face's exit-code contract (documented in --help): 0 = a
 #: chain plan, 10-13 = the sampled policy arm, 14 = a bare run_chain
 #: sample without a plan, 20 = terminal, 2 = refusal.
-DECIDE_RC_POLICY = {"probe": 10, "reanchor": 11, "env_repair": 12,
-                    "wait": 13, "run_chain": 14}
+DECIDE_RC_POLICY = {"wait": 13, "run_chain": 14}
 
 
 def _run_decide(ws, *args, timeout: int = 180):
@@ -909,23 +912,20 @@ def test_decide_policy_action_line_is_byte_identical_across_same_seed_runs(
 
 
 def test_decide_policy_arm_exit_codes_are_distinct_per_arm(tmp_path):
-    """rc distinguishes the sampled policy arms: probe / reanchor /
-    env_repair / wait carry one distinct exit code each, and the code
-    always names the arm printed on stdout."""
+    """rc distinguishes the sampled policy arms: wait carries its own
+    exit code and the code always names the arm printed on stdout (the
+    phantom unstick arms are gone — #1236)."""
     # Arrange
     ws = _ws(tmp_path, claims=0)
     _worker_status(ws, "C-001")
     _credit_rows(ws, [0.0, 0.0])
     snap = _decide_state(ws).snapshot()
-    wanted = {"probe", "reanchor", "env_repair", "wait"}
     seeds: dict[str, int] = {}
     for seed in range(64):
         arm = event_loop.ThompsonPolicy(seed=seed).sample(snap)
-        if arm in wanted and arm not in seeds:
+        if arm not in seeds:
             seeds[arm] = seed
-        if set(seeds) == wanted:
-            break
-    assert set(seeds) == wanted, "every unstick arm must be reachable"
+    assert seeds, "the legal arm space must be samplable"
 
     # Act / Assert
     for arm, seed in sorted(seeds.items()):
@@ -1388,3 +1388,35 @@ def test_a16a_smoke_four_zero_face(tmp_path):
                          "monitor_stale_consumed", "mechanism_artifacts"}
     assert face["mechanism_artifacts"] is False  # dark: no pass ran here
 
+
+
+def test_same_process_emit_takes_the_fast_path(tmp_path):
+    """#1236 D: inside the resident loop a producer emit lands on the
+    live queue IMMEDIATELY (no feeder round-trip); the file row still
+    carries durability + the cross-process channel."""
+    ws = _ws(tmp_path)
+    queue: asyncio.Queue = asyncio.Queue()
+    event_loop._LOOP_QUEUE = queue
+    try:
+        event_loop.emit(ws, "worker.reap-window", {"window": "w-1"})
+        row = queue.get_nowait()
+        assert row["kind"] == "worker.reap-window"
+        assert row["eid"]  # the per-row identity for the dedup key
+        assert event_loop._read(ws)["events"][-1]["kind"] == \
+            "worker.reap-window"
+    finally:
+        event_loop._LOOP_QUEUE = None
+
+
+def test_eid_keeps_distinct_same_second_rows(tmp_path):
+    """Two DISTINCT same-kind rows in the same second must both consume —
+    the eid in the dedup key separates them (the second-resolution
+    (ts, kind) key would drop the second)."""
+    ws = _ws(tmp_path)
+    event_loop.emit(ws, "worker.reap-window", {"window": "w-1"})
+    event_loop.emit(ws, "worker.reap-window", {"window": "w-2"})
+    rows = event_loop._read(ws)["events"]
+    assert len(rows) == 2
+    assert rows[0]["eid"] != rows[1]["eid"]
+    keys = [(str(r["ts"]), str(r["kind"]), str(r["eid"])) for r in rows]
+    assert len(set(keys)) == 2

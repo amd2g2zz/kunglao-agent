@@ -72,8 +72,7 @@ import event_loop  # noqa: E402 — the loop body this face drives
 #: to execute — re-decide); 20 = the loop is terminal (stop); 2 = the
 #: face refused (not an initialized workspace).
 DECIDE_RC_CHAIN_PLAN = 0
-DECIDE_RC_POLICY = {"probe": 10, "reanchor": 11, "env_repair": 12,
-                    "wait": 13, "run_chain": 14}
+DECIDE_RC_POLICY = {"wait": 13, "run_chain": 14}
 DECIDE_RC_TERMINAL = 20
 DECIDE_RC_REFUSED = 2
 
@@ -456,6 +455,30 @@ def _event_key(event: dict) -> str:
                           event.get("detail")], sort_keys=True,
                          ensure_ascii=False, default=str)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
+
+
+def loop_policy(ws: Path, seed: int | None) -> event_loop.ThompsonPolicy:
+    """The resident loop's policy face (#1236 F): the SAME persisted
+    posterior the decide face maintains (``runs/thompson-policy.json``)
+    — cross-run learning for the loop path too. Fail-open: an
+    absent/corrupt state file reads as the fresh Beta(1,1) prior. The
+    decide face's ``seen_events`` dedup bookkeeping rides the policy
+    untouched — the loop never consumes pending decide rows. Concurrency
+    note: the save is atomic-rename but lock-free — deployment keeps the
+    resident loop and the decide CLI mutually exclusive (one session);
+    concurrent writers are last-writer-wins."""
+    policy, seen = _load_policy(ws, seed)
+    policy._decide_seen = seen
+    return policy
+
+
+def observe_and_persist(ws: Path, policy: event_loop.ThompsonPolicy,
+                        obs: tuple[str, float]) -> None:
+    """Observe one settlement credit and persist the posterior — the
+    loop's ``_mdp_step`` face (#1236 F), sync-only (A15). Fail-open
+    loud: the saver never blocks the decision."""
+    policy.observe(*obs)
+    _save_policy(ws, policy, getattr(policy, "_decide_seen", []))
 
 
 def _observe_pending_policy(ws: Path, state, policy,

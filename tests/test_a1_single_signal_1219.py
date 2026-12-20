@@ -174,6 +174,9 @@ def test_one_stop_banks_one_a1_row_across_the_two_settle_legs(tmp_path):
     assert len(_a1_rows(ws)) == 1
     assert _a1_rows(ws)[0]["reward_block"]["settlement_kind"] == "PROVEN"
     cell = _cell(ws)
+    # the fold banks ABSOLUTE (#1241: the advantage is a ds
+    # consumption-face derivation, not a banking transform) — one
+    # episode banks 1.0, never 2.0 across the two legs
     assert cell.success == pytest.approx(1.0), (
         "one episode must bank 1.0, never 2.0 across the two legs")
 

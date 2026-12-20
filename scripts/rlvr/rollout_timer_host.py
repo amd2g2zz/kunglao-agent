@@ -19,6 +19,9 @@ wires the policy into the workspace lifecycle:
     loop's ``_fire_due_timer`` runs: fire, cancel, learn the timeout
     coefficient. It NEVER starts a rollout — the only steps are
     persist, cancel, learn.
+  - ``deadline_sweep_face``  the overdue-deadline sweep the SubagentStop
+    hook rides (#1238): settles every past-due deadline even while the
+    decision loop is dead — deadline-as-a-fact, not a callback.
 
 The wake file is the loop's arming input (plus restart-rearm state); the
 durable timer/budget rows in the telemetry ledger are the truth, and
@@ -291,12 +294,14 @@ def _close_outcome(state: dict, receipt: dict,
     return "aborted"
 
 
-def round_close_face(ws, receipt) -> dict | None:
+def round_close_face(ws, receipt, *, now: datetime | None = None) -> dict | None:
     """The round-closure face: cancel the finished rollout's timer and
     learn its outcome. ``receipt`` is the settle face's receipt (the
     claim/outcome/duration keys); a receipt without a claim, or a claim
     whose latest committed dispatch never armed a timer, is a silent
-    no-op. Returns the receipt dict or ``None``."""
+    no-op. The deadline fact is DERIVED at read (#1238): a rollout past
+    its deadline censors here even when no fire face ever ran. Returns
+    the receipt dict or ``None``."""
     if not isinstance(receipt, dict) \
             or not str(receipt.get("claim") or "").strip():
         return None
@@ -306,10 +311,10 @@ def round_close_face(ws, receipt) -> dict | None:
         rid = _resolve_rollout_id(workspace, claim)
         if not rid:
             return None
-        state = rollout_timer.timer_state(workspace, rid)
+        when = now or datetime.now(timezone.utc)
+        state = rollout_timer.timer_state(workspace, rid, now=when)
         if state is None:
             return None
-        when = datetime.now(timezone.utc)
         censored = bool(state.get("fired_ts"))
         canceled = rollout_timer.cancel(
             workspace, rid, now=when,
@@ -322,7 +327,8 @@ def round_close_face(ws, receipt) -> dict | None:
             # timer that flipped to fired is CENSORED (cancel only,
             # never learn), and the policy table's own fired-deadline
             # predicates refuse the update as the backstop
-            current = rollout_timer.timer_state(workspace, rid) or {}
+            current = rollout_timer.timer_state(workspace, rid, now=when) \
+                or {}
             if current.get("fired_ts"):
                 censored = True
         if not censored:
@@ -386,6 +392,57 @@ def discard_rollout_timer(ws, rollout_id: str, *,
         return None
 
 
+def _attribution_snapshot(ws: Path, claim: str, deadline_ts: str) -> dict:
+    """The mechanical timeout-attribution block (#1238): what the
+    claim's in-flight workers last reported and the open-facts
+    inventory. ``env_anomaly`` = a known active worker's status file is
+    absent (the environment never let it report); ``budget_too_small``
+    = workers were reporting and the learned budget simply ran out;
+    ``unattributed`` = no worker row resolvable for the claim (the
+    registry was rewritten/empty) — never a silent guess. Direction
+    quality is deliberately NOT judged here — the snapshot carries what
+    a review face needs."""
+    cause = "unattributed"
+    tails: dict[str, list[str]] = {}
+    try:
+        state_path = Path(ws) / "analysis_state.txt"
+        text = (state_path.read_text(encoding="utf-8")
+                if state_path.is_file() else "")
+        for line in text.splitlines():
+            if "worker_id=" not in line or f"claim_id={claim}" not in line:
+                continue
+            wid = ""
+            for part in line.split("|"):
+                part = part.strip()
+                if part.startswith("worker_id="):
+                    wid = part.split("=", 1)[1].strip()
+                    break
+            if not wid:
+                continue
+            # suffixed variants are legitimate reporting shapes
+            # (settlement_feed accepts worker-status-{agent}*.md)
+            matches = sorted((Path(ws) / "runs").glob(
+                f"worker-status-{wid}*.md"))
+            if not matches:
+                cause = "env_anomaly"
+                tails[wid] = ["<absent>"]
+                continue
+            if cause == "unattributed":
+                cause = "budget_too_small"
+            tails[wid] = (matches[-1].read_text(
+                encoding="utf-8").splitlines()[-5:])
+    except OSError as exc:
+        warn("rollout_timer_host.attribution",
+             f"{type(exc).__name__}: {exc} - attribution tails degraded")
+    try:
+        facts_dir = Path(ws) / "facts"
+        facts_open = sorted(p.name for p in facts_dir.glob("*.md"))[:20]
+    except OSError:
+        facts_open = []
+    return {"cause": cause, "worker_status_tails": tails,
+            "facts_open": facts_open, "snapshot_anchor": deadline_ts}
+
+
 def deadline_fire_face(ws, rollout_id: str, *,
                        now: datetime | None = None) -> dict | None:
     """The in-loop deadline-settlement face ``_fire_due_timer`` runs:
@@ -393,14 +450,22 @@ def deadline_fire_face(ws, rollout_id: str, *,
     due, already canceled, unknown rollout) is ONE warn + ``None`` — the
     face never force-fires. Replay-safe end to end: fire, cancel and
     learn are each idempotent, so a crash between the faces replays
-    clean on the next deadline beat."""
+    clean on the next deadline beat. The receipt carries the #1238
+    attribution snapshot (mechanical cause + worker tails + open facts)."""
     try:
         rid = str(rollout_id or "").strip()
         if not rid:
             return None
         workspace = Path(ws)
         when = now or datetime.now(timezone.utc)
-        fired = rollout_timer.fire(workspace, rid, now=when)
+        state = rollout_timer.timer_state(workspace, rid, now=when)
+        attribution = None
+        if state is not None:
+            attribution = _attribution_snapshot(
+                workspace, str(state.get("claim") or ""),
+                str(state.get("deadline_ts") or ""))
+        fired = rollout_timer.fire(workspace, rid, now=when,
+                                   attribution=attribution)
         if not fired.get("fired"):
             warn("rollout_timer_host.deadline",
                  f"{rid}: deadline fire refused "
@@ -421,8 +486,31 @@ def deadline_fire_face(ws, rollout_id: str, *,
             "fired": True,
             "canceled": bool(canceled.get("canceled")),
             "learned": bool(learned and learned.get("updated")),
+            "attribution": attribution,
         }
     except Exception as exc:  # noqa: BLE001 — telemetry, never the fire
         warn("rollout_timer_host.deadline",
              f"{type(exc).__name__}: {exc}")
         return None
+
+
+def deadline_sweep_face(ws) -> list[dict]:
+    """The overdue-deadline sweep (#1238): settle every armed rollout
+    whose published deadline is past due — the SubagentStop hook rides
+    this so a deadline settles even while the decision loop is dead
+    (deadline-as-a-fact: the outcome is a function of row + clock, not
+    of a callback firing). Fail-open per entry: one bad entry never
+    sinks the sweep."""
+    out: list[dict] = []
+    for rid, entry in sorted(_load_wake_map(Path(ws)).items()):
+        try:
+            deadline = datetime.fromisoformat(
+                str(entry.get("deadline_ts")).replace("Z", "+00:00"))
+            if datetime.now(timezone.utc) < deadline:
+                continue
+        except (OSError, TypeError, ValueError):
+            continue  # a naive/corrupt deadline never sinks the sweep
+        receipt = deadline_fire_face(ws, rid)
+        if receipt is not None:
+            out.append(receipt)
+    return out

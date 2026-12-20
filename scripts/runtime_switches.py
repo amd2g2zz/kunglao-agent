@@ -185,13 +185,19 @@ _ENTRIES: tuple[tuple, ...] = (
      "scripts/event_loop.py",
      "A14 worker-status silence tolerance (minutes) before the reap"
      "-window probe flags a worker"),
-    ("KUNGLAO_EXPLORE_FLOOR", "bool", True, "protection", "operator",
-     "scripts/event_loop.py",
-     "the authorized-stall exploration floor: after a monitor.stale the "
-     "policy guarantees draws of the least-tried legal arm (the "
-     "suppression recovery trigger; silence must not default OFF or a "
-     "suppressed family would have no re-sampling channel at all), "
-     "exact 0 disables"),
+    ("KUNGLAO_RELATIVE_ADVANTAGE", "bool", True, "protection", "operator",
+     "scripts/rlvr/dispatch_selection.py",
+     "claim_cell_mass prices the claim's rows as deviations from the "
+     "claim's own mean (>= 3 rows) - credit as a relative advantage "
+     "(#1241)"),
+    ("KUNGLAO_CREDIT_AUTHORITY_K", "int", 25, "protection", "operator",
+     "scripts/rlvr/q_cells.py",
+     "settled rounds below which the LLM prior dominates the family "
+     "draw (#1241)"),
+    ("KUNGLAO_CREDIT_AUTHORITY_M", "int", 10, "protection", "operator",
+     "scripts/rlvr/q_cells.py",
+     "rounds span over which credit authority ramps from the prior to "
+     "the theta (#1241)"),
     ("KUNGLAO_SDK_PLUGIN_DIR", "str", "", "ops", "operator",
      "scripts/eval_sdk_session.py", "SDK session plugin root"),
     ("KUNGLAO_SDK_BUDGET_USD", "str", "", "ops", "operator",

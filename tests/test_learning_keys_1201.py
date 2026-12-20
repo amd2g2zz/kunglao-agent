@@ -249,4 +249,6 @@ def test_selection_and_bank_share_the_recipe_key_space(tmp_path):
     mass = dispatch_selection.claim_cell_mass(
         q_cells.JSONLQStore(ws).observations(),
         q_cells.task_open_signature(ws), FAM)
-    assert mass["success"] >= 1.0
+    # the relative advantage banks the credit's deviation from the
+    # neutral 0.5 (Beta(1,1) prior mean) — a single 1.0 settle banks 0.5
+    assert mass["success"] >= 0.5

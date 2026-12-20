@@ -169,6 +169,25 @@ def build(ws) -> dict:
             "questions": questions}
 
 
+def claim_evidence_ratio(ws, claim: str) -> dict:
+    """One claim's provenance-verified evidence mass (#1236 E): of the
+    facts the DAG links to ``claim``, the share whose ARTIFACT edge
+    resolves in full (the view's own invariant — the chain is only as
+    strong as its weakest link). The scheduling face's environment
+    reading; ``total == 0`` is the honest cold start (no invented
+    mass)."""
+    dag = build(ws)
+    verified = total = 0
+    for fact in dag["facts"].values():
+        claims = fact.get("claims") or []
+        if claim not in claims:
+            continue
+        total += 1
+        if fact.get("artifacts"):
+            verified += 1
+    return {"verified": verified, "total": total}
+
+
 def unreachable(dag: dict) -> list[str]:
     """The one invariant, as violations: every fact reachable from its
     artifacts and to its claim/question."""

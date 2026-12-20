@@ -968,13 +968,17 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
         child = random.Random(f"qcell/{base}/{family}")
         theta = child.betavariate(alpha, beta)
         multiplier, death_doc = _death_multiplier(death, family)
-        weights[family] = prior[family] * theta * multiplier
+        authority = _credit_authority(store, family)
+        # the prior fades out with authority; theta always carries weight
+        weights[family] = ((prior[family] ** max(0.0, 1.0 - authority))
+                           * theta * multiplier)
         cand = {
             "p_llm": prior[family],
             "alpha": alpha,
             "beta": beta,
             "theta": round(theta, 6),
             "weight": weights[family],  # decision data must retain positive support
+            "credit_authority": round(authority, 3),
         }
         if ak is not None:
             # additive field — no arm_context, no field (byte identity)
@@ -1890,11 +1894,21 @@ def observe_settlement(ws, dispatch_id: str, credit,
                                  cost_source=cost_src)
         _feed.emit_bank_events(
             ws, out.get("row") if out.get("appended") else None)
+        # the #1236 env reference rides the RECEIPT (never the reward
+        # math): the claim's provenance-verified evidence mass at
+        # settlement — a reference reading for the ruling faces
+        try:
+            from evidence_dag import claim_evidence_ratio  # noqa: PLC0415
+            env_reading = claim_evidence_ratio(
+                ws, str(match.get("claim") or ""))
+        except Exception:  # noqa: BLE001 — a reference, never the bank
+            env_reading = None
         return {"appended": out["appended"], "matched": True,
                 "reason": None if out["appended"] else "write-failed",
                 "dispatch_id": did,
                 "credit_kind": kind,
                 "beta_updated": bool(out["appended"] and kind == "solve"),
+                "env": env_reading,
                 "signature_hash": match.get("signature_hash"),
                 "method_family": match.get("method_family"),
                 "arm_key": match.get("arm_key"),
@@ -2540,25 +2554,87 @@ def _fold_face(store: QCellStore, schedule: GammaSchedule, *,
     return Fold(cells, unkeyed=unkeyed, inconsistent=inconsistent)
 
 
+def _credit_authority(store: QCellStore, family: str) -> float:
+    """Data-gated credit authority (#1241): 0 while the family's settled
+    ROUND COUNT is below KUNGLAO_CREDIT_AUTHORITY_K (the LLM prior
+    dominates the family draw), ramping linearly to 1 over
+    KUNGLAO_CREDIT_AUTHORITY_M more rounds (the credit theta takes over
+    the draw weight) — the 0.34/0.40 static sampler cap becomes a
+    data-following ratio. The count is of settled rounds, never of
+    γ-discounted mass: a constant stream must still register its
+    failures."""
+    import runtime_switches  # noqa: PLC0415 — the switch leaf
+    k = runtime_switches.get_int("KUNGLAO_CREDIT_AUTHORITY_K")
+    m = max(1, runtime_switches.get_int("KUNGLAO_CREDIT_AUTHORITY_M"))
+    n = 0
+    for r in _seal.trusted_rows(store.observations(),
+                                op="q_cells.credit_authority"):
+        if _credit_of(r) is None:
+            continue
+        # both credit feeds count: the a1 macro rows (claim selection)
+        # and the signed micro step rows (the family draw's own feed)
+        is_credit_row = (_is_a1_row(r)
+                         or str(r.get("credit_kind") or "")
+                         in MICRO_CREDIT_KINDS)
+        if not is_credit_row:
+            continue
+        if family_of_action(str(r.get("arm_key") or "")) == family:
+            n += 1
+    return max(0.0, min(1.0, (n - float(k)) / float(m)))
+
+
 def selection_fold(store: QCellStore,
                    gamma: float | GammaSchedule | None = None) -> Fold:
     """THE claim-cell selection fold: ``source: a1`` rows ONLY (the
-    macro reward feed). The signed reward banks as positive/negative
-    mass — ``success += max(r, 0)``, ``failure += max(-r, 0)`` — so a
-    reward of exactly zero banks NOTHING (a fact-mass-only episode can
-    never raise a claim's selection mass) and a failed episode banks
-    failure mass. Scalar ladder rows, step credits and judge bonuses are
-    AUDIT rows here: they never enter this face."""
+    macro reward feed). The signed reward banks ABSOLUTE —
+    ``success += max(r, 0)``, ``failure += max(-r, 0)`` — so a reward of
+    exactly zero banks NOTHING (a fact-mass-only episode can never raise
+    a claim's selection mass) and a failed episode banks failure mass.
+    Scalar ladder rows, step credits and judge bonuses are AUDIT rows.
+
+    #1241: the relative advantage (credit as a deviation from the
+    neutral baseline) is a CONSUMPTION-FACE derivation — the claim
+    selection face (dispatch_selection.claim_cell_mass) applies it to
+    its own read; the revival/death pricing (#461 wall) and the
+    termination face read this fold ABSOLUTE. One store, per-consumer
+    derivations — never a shared relative banking."""
     schedule = _resolve_schedule(gamma)
 
     def _add(row, weight):
         credit = _credit_of(row)
+        if credit == 0.0:
+            return (0.0, 0.0)
         return (weight * max(credit, 0.0), weight * max(-credit, 0.0))
 
     return _fold_face(store, schedule, op="q_cells.selection_fold",
                       admit=lambda r: _is_a1_row(r)
                       and _credit_of(r) is not None,
                       signed_add=_add)
+
+def selection_fold_rows(store: QCellStore,
+                        gamma: float | GammaSchedule | None = None
+                        ) -> list[tuple[float, float]]:
+    """The row-level variant of the selection fold (#1241): the admitted
+    a1 rows' (credit, γ-weight) pairs in append order — the ADVANTAGE
+    arithmetic (deviation-from-mean masses) consumes these pairs
+    WITHOUT altering the sealed rows (the #799 seal rejects altered
+    copies). The γ chain is the shipped selection fold's schedule."""
+    schedule = _resolve_schedule(gamma)
+
+    def _admit(r):
+        return _is_a1_row(r) and _credit_of(r) is not None
+
+    rows = [r for r in _seal.trusted_rows(store.observations(),
+                                          op="q_cells.selection_fold_rows")
+            if isinstance(r, dict) and _admit(r)]
+    weights = _decay_weights(rows, schedule)
+    out = []
+    for r, w in zip(rows, weights):
+        credit = _credit_of(r)
+        if credit is None:
+            continue
+        out.append((float(credit), float(w)))
+    return out
 
 
 def micro_fold(store: QCellStore,

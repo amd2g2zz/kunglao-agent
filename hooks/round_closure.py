@@ -174,6 +174,16 @@ def process_event(payload: dict) -> int:
     ws = _resolve_workspace(payload)
     if ws is None:
         return 0
+    try:
+        # the #1238 deadline sweep: settle every overdue rollout deadline
+        # BEFORE the closure faces read censor state — a deadline is a
+        # fact of (row, clock), so it lands even while the decision loop
+        # is dead. Fail-open: one sweep trouble is ONE warn.
+        from rlvr.rollout_timer_host import deadline_sweep_face
+        deadline_sweep_face(ws)
+    except Exception as exc:  # noqa: BLE001 — telemetry, never the closure
+        warn("round_closure.deadline_sweep",
+             f"{type(exc).__name__}: {exc}")
     agent_id = str(payload.get("agent_id") or "")
     receipt = _kernel_faces(ws, session_id=str(payload.get("session_id")
                                                    or ""),
@@ -541,6 +551,10 @@ def emit_loop_events(ws: Path, receipt, session_id: str) -> None:
             _el._emit_quiet(ws, "settle.appended", {"row": row})
         if str(session_id or "").strip():
             _el._emit_quiet(ws, "worker.completed", {"worker": session_id})
+            # the #1236 B dispatch lifecycle producer: the rollout's
+            # terminal rides the loop-visible kind (task = the claim)
+            task = str((receipt or {}).get("claim") or "") or session_id
+            _el._emit_quiet(ws, "dispatch.completed", {"task": task})
     except Exception as exc:  # noqa: BLE001 — the emit never blocks the stop
         warn("round_closure_event_loop_emit", f"{type(exc).__name__}: {exc}")
 

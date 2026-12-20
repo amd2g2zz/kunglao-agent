@@ -284,7 +284,7 @@ class TestPlannerBody:
             {"kind": "monitor.stale", "ts": "t", "detail": {}})
         planner_handler.handle_monitor_stale(ctx)
         for name in ("alpha", "beta", "observe", "sample", "policy",
-                     "rng", "executors", "arm_explore_floor"):
+                     "rng", "executors"):
             assert not hasattr(ctx, name), name
         assert (dict(policy.alpha), dict(policy.beta)) == before
 
@@ -372,45 +372,6 @@ class TestLoopFaces:
         policy.beta["wait"] += 5.0  # wait discredited by settled evidence
         assert policy.sample(state2.snapshot()) == "run_chain", \
             "minted arms get draws"
-
-    def test_explore_floor_arms_on_the_stall_event(self, tmp_path):
-        """The authorized stall (monitor.stale) arms the sampler floor
-        (switch on, the default): the owed draw lands on the
-        least-tried legal arm; the posterior never moves."""
-        ws = _bind(_ws(tmp_path, claims=1))
-        state = event_loop.LoopState(ws)
-        policy = event_loop.ThompsonPolicy(seed=2)
-        # drive the posterior so 'run_chain' is least-tried
-        policy.beta["probe"] += 4.0  # probe heavily tried, run_chain not
-        emitter = event_loop.EventEmitter(ws)
-
-        asyncio.run(event_loop._mdp_step(
-            ws, {"kind": "monitor.stale", "detail": {"source": "t"},
-                 "ts": "t"}, state, policy, emitter,
-            event_loop._resolve_action_executors(event_loop.ACTIONS)))
-
-        assert policy.sample(state.snapshot()) in event_loop.ACTION_SPACE
-        assert policy.floor_draws >= 0
-        # the floor draw guaranteed the least-tried legal arm: stall>0
-        # makes the unstick arms legal and 'run_chain' the least-tried
-        assert policy.alpha["run_chain"] == 1.0 and \
-            policy.beta["run_chain"] == 1.0
-
-    def test_explore_floor_switch_off_disables(self, tmp_path,
-                                               monkeypatch):
-        ws = _bind(_ws(tmp_path, claims=1))
-        state = event_loop.LoopState(ws)
-        policy = event_loop.ThompsonPolicy(seed=2)
-        emitter = event_loop.EventEmitter(ws)
-        monkeypatch.setenv("KUNGLAO_EXPLORE_FLOOR", "0")
-
-        asyncio.run(event_loop._mdp_step(
-            ws, {"kind": "monitor.stale", "detail": {"source": "t"},
-                 "ts": "t"}, state, policy, emitter,
-            event_loop._resolve_action_executors(event_loop.ACTIONS)))
-
-        assert policy.floor_draws == 0
-
 
 # ------------------------------------------------------------- the A-grid
 
@@ -703,27 +664,3 @@ class TestRecoverableSuppression:
             == marl.NEGATIVE_WEAK_SHARE
         # undated legacy rows under no context keep the full posture
         assert marl.suppression_strength(ws, FAM) == 1.0
-
-    def test_n3_floor_guarantees_the_least_tried_arm(self):
-        policy = event_loop.ThompsonPolicy(seed=7)
-        state = {"dispatchable": 2, "workers_active": 0, "stall": 1}
-        policy.beta["run_chain"] += 5.0   # run_chain heavily tried
-        policy.beta["reanchor"] += 2.0   # reanchor in the middle
-
-        policy.arm_explore_floor(1)
-
-        assert policy.sample(state) == "probe", \
-            "the owed draw lands on the least-tried legal arm"
-        assert policy.alpha["probe"] == 1.0 and policy.beta["probe"] == 1.0, \
-            "the floor biases the draw, never the posterior"
-        # the floor expires after its owed draws (the Thompson argmax
-        # takes over — same seed replays deterministically)
-        assert policy.floor_draws == 0
-
-    def test_n3_floor_draws_are_additive_and_bounded(self):
-        policy = event_loop.ThompsonPolicy(seed=7)
-        policy.arm_explore_floor(2)
-        policy.arm_explore_floor(3)
-        assert policy.floor_draws == 5
-        policy.arm_explore_floor(99)
-        assert policy.floor_draws == len(event_loop.ACTION_SPACE)

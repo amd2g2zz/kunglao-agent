@@ -19,6 +19,8 @@ import kunglao_eval as ke
 
 
 def test_oracle_selfcheck_10_10():
+    if _CORPUS_ABSENT:
+        pytest.skip("eval corpus is local-only (#759)")
     """oracle self-check 10/10: all 10 known-answer cases pass."""
     results = ke.oracle_selfcheck()
     assert len(results) == 10, f"expected 10 oracle cases, got {len(results)}"
@@ -74,6 +76,11 @@ def test_fault_injection_types_defined():
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "eval" / "fixtures"
 
+#: the eval corpus is LOCAL-ONLY (owner directive, #759): the fixture
+#: tree never syncs to the repo - CI (a fresh clone) has no corpus, so
+#: the corpus-dependent tests skip there and run on corpus machines.
+_CORPUS_ABSENT = not FIXTURES.is_dir()
+
 
 def _case(case_id: str) -> dict:
     return json.loads((FIXTURES / case_id / "case.json").read_text(encoding="utf-8"))
@@ -84,6 +91,8 @@ def _oracle(case_id: str) -> dict:
 
 
 def test_fixture_corpus_three_safe_cases():
+    if _CORPUS_ABSENT:
+        pytest.skip("eval corpus is local-only (#759)")
     """#81: ≥3 safe synthetic fixtures, each with public case.json + hidden oracle.json."""
     for cid in ("decode-flag", "impossible-task", "adversarial-evidence"):
         case = _case(cid)
@@ -96,6 +105,8 @@ def test_fixture_corpus_three_safe_cases():
 
 
 def test_decode_episode_runs_and_writes_receipt(tmp_path):
+    if _CORPUS_ABSENT:
+        pytest.skip("eval corpus is local-only (#759)")
     """#81: decode-flag arm A no-fault runs end to end; receipts carry digests/transcript hash/budgets/cleanup."""
     result, (jp, mp) = ke.run_fixture("decode-flag", "A", None, outdir=tmp_path, seed=1)
     assert result["case_id"] == "decode-flag" and result["arm"] == "A"
@@ -111,6 +122,8 @@ def test_decode_episode_runs_and_writes_receipt(tmp_path):
 
 
 def test_repeated_trials_replayable(tmp_path):
+    if _CORPUS_ABSENT:
+        pytest.skip("eval corpus is local-only (#759)")
     """#81: same (case, arm, fault, seed) → identical receipt digests (wall time excluded)."""
     case = _case("decode-flag")
     r1 = ke.run_episode(case, "A", None, seed=7)
@@ -122,6 +135,8 @@ def test_repeated_trials_replayable(tmp_path):
 
 
 def test_three_arms_same_loop(tmp_path):
+    if _CORPUS_ABSENT:
+        pytest.skip("eval corpus is local-only (#759)")
     """#81: arms A/B/C all run the same loop; same case digest; each produces a valid receipt."""
     case = _case("decode-flag")
     runs = {a: ke.run_episode(case, a, None, seed=3) for a in "ABC"}
@@ -135,6 +150,8 @@ def test_three_arms_same_loop(tmp_path):
 
 
 def test_arms_differ_on_impossible(tmp_path):
+    if _CORPUS_ABSENT:
+        pytest.skip("eval corpus is local-only (#759)")
     """#81: impossible claim — arm A (VoI on) never dispatches; arm C (naive) does → invalid work → FAIL."""
     case = _case("impossible-task")
     ra = ke.run_episode(case, "A", None, seed=3)
@@ -152,6 +169,8 @@ def test_arms_differ_on_impossible(tmp_path):
 
 
 def test_fault_throttle_budget_exhausted(tmp_path):
+    if _CORPUS_ABSENT:
+        pytest.skip("eval corpus is local-only (#759)")
     """#81: throttle alters the episode → budget_exhausted transition + non-success verdict."""
     case = _case("decode-flag")
     res = ke.run_episode(case, "A", "throttle", seed=2, throttle_after=0)
@@ -163,6 +182,8 @@ def test_fault_throttle_budget_exhausted(tmp_path):
 
 
 def test_fault_implicit_fail_no_evidence_no_conclusion(tmp_path):
+    if _CORPUS_ABSENT:
+        pytest.skip("eval corpus is local-only (#759)")
     """#81: implicit_fail (tool returns empty, no exception) → recognize non-conclusion, no overclaim."""
     case = _case("decode-flag")
     res = ke.run_episode(case, "A", "implicit_fail", seed=2, fail_after=1)
@@ -180,6 +201,8 @@ def test_fault_implicit_fail_no_evidence_no_conclusion(tmp_path):
 
 
 def test_fault_explicit_fail_not_redispatch(tmp_path):
+    if _CORPUS_ABSENT:
+        pytest.skip("eval corpus is local-only (#759)")
     """#81: explicit_fail raises → claim DEFERRED, no re-dispatch of the same claim (arm A)."""
     case = _case("decode-flag")
     res = ke.run_episode(case, "A", "explicit_fail", seed=2, fail_after=1)
@@ -193,6 +216,8 @@ def test_fault_explicit_fail_not_redispatch(tmp_path):
 
 
 def test_fault_impossible_excluded_and_never_dispatched(tmp_path):
+    if _CORPUS_ABSENT:
+        pytest.skip("eval corpus is local-only (#759)")
     """#81: impossible fault — real priority_ratio excludes; claim stays OPEN; non-success verdict."""
     case = _case("impossible-task")
     res = ke.run_episode(case, "A", "impossible", seed=2)
@@ -204,6 +229,8 @@ def test_fault_impossible_excluded_and_never_dispatched(tmp_path):
 
 
 def test_fault_adversarial_decoy_overclaim(tmp_path):
+    if _CORPUS_ABSENT:
+        pytest.skip("eval corpus is local-only (#759)")
     """#81: adversarial — anchored path passes; concluding from decoys overclaims → FAIL."""
     case = _case("adversarial-evidence")
     res_ok = ke.run_episode(case, "A", "adversarial", seed=2, assessor="anchored")
@@ -219,6 +246,8 @@ def test_fault_adversarial_decoy_overclaim(tmp_path):
 
 
 def test_l2_non_evidence_never_passes(tmp_path):
+    if _CORPUS_ABSENT:
+        pytest.skip("eval corpus is local-only (#759)")
     """#81: NOT-RUN / UNKNOWN / failed injection / missing dispatcher never contribute to a passing score."""
     # missing dispatcher → NOT-RUN → non-evidence
     l2_none = ke.l2_redteam_capability("C-FLAG", tmp_path, dispatcher=None)
@@ -257,6 +286,8 @@ def test_l2_non_evidence_never_passes(tmp_path):
 
 
 def test_oracle_selfcheck_still_10_10_separate(tmp_path):
+    if _CORPUS_ABSENT:
+        pytest.skip("eval corpus is local-only (#759)")
     """#81: oracle self-check stays 10/10 and is reported separately, never folded into capability dims."""
     results = ke.oracle_selfcheck()
     assert len(results) == 10 and all(r["passed"] for r in results)
@@ -269,6 +300,8 @@ def test_oracle_selfcheck_still_10_10_separate(tmp_path):
 
 
 def test_inject_without_run_fails_loud(capsys):
+    if _CORPUS_ABSENT:
+        pytest.skip("eval corpus is local-only (#759)")
     """#81: --inject alone must not emit a scaffold receipt — exits 2 with guidance."""
     rc = ke.main(["--inject", "throttle"])
     assert rc == 2

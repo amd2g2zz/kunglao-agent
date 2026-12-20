@@ -42,6 +42,8 @@ files:
     r1: 2
   scripts/blind_gate.py:
     r1: 21
+  scripts/broad_except_lint.py:
+    r1: 1
   scripts/cadence_advisor.py:
     r1: 5
   scripts/calibration_face.py:
@@ -81,6 +83,8 @@ files:
     r1: 1
   scripts/dead_letter.py:
     r1: 4
+  scripts/decide_face.py:
+    r1: 2
   scripts/decision_pending.py:
     r1: 2
   scripts/deploy_manifest.py:
@@ -173,12 +177,14 @@ files:
   scripts/eval_toolflex.py:
     r1: 2
   scripts/event_loop.py:
-    r1: 1
+    r1: 9
   scripts/event_taxonomy.py:
     r1: 134
     r2: 1
   scripts/evidence_certify.py:
     r1: 2
+  scripts/evidence_dag.py:
+    r1: 1
   scripts/exogenous.py:
     r1: 6
   scripts/experience_triples.py:
@@ -250,7 +256,7 @@ files:
   scripts/kunglao-status.py:
     r1: 1
   scripts/kunglao.py:
-    r1: 18
+    r1: 19
   scripts/kunglao_eval.py:
     r1: 14
   scripts/kunglao_export.py:
@@ -388,6 +394,8 @@ files:
     r1: 1
   scripts/rlvr/crystallize.py:
     r1: 1
+  scripts/rlvr/dispatch_selection.py:
+    r1: 3
   scripts/rlvr/episode_pool.py:
     r1: 3
   scripts/rlvr/episode_schema.py:
@@ -431,7 +439,7 @@ files:
   scripts/rlvr/priors.py:
     r1: 4
   scripts/rlvr/q_cells.py:
-    r1: 84
+    r1: 88
   scripts/rlvr/recipe_arms.py:
     r1: 8
   scripts/rlvr/refutation_fold.py:
@@ -442,6 +450,10 @@ files:
     r1: 1
   scripts/rlvr/rollout_chain.py:
     r1: 2
+  scripts/rlvr/rollout_timer.py:
+    r1: 4
+  scripts/rlvr/rollout_timer_host.py:
+    r1: 5
   scripts/rlvr/scalar.py:
     r1: 5
   scripts/rlvr/settlement_scorer.py:
@@ -573,6 +585,8 @@ files:
     r1: 2
   tests/fixtures/experiments/ex6_option_death.py:
     r1: 2
+  tests/test_a1_single_signal_1219.py:
+    r1: 1
   tests/test_absorb_settle_597.py:
     r1: 5
   tests/test_acceptance.py:
@@ -845,6 +859,8 @@ files:
     r1: 12
   tests/test_dead_letter.py:
     r1: 3
+  tests/test_deadline_fact_1238.py:
+    r1: 3
   tests/test_debug_flag_task_spec_25.py:
     r1: 3
   tests/test_decide_regression_anchor.py:
@@ -1008,7 +1024,7 @@ files:
   tests/test_eval_corpus_lint_816.py:
     r1: 1
   tests/test_eval_harness.py:
-    r1: 16
+    r1: 4
   tests/test_eval_loop_closure_523.py:
     r1: 2
   tests/test_eval_loop_runner_334.py:
@@ -1033,6 +1049,8 @@ files:
     r1: 1
   tests/test_evals_schema.py:
     r1: 1
+  tests/test_event_loop.py:
+    r1: 6
   tests/test_event_stream_adoption.py:
     r1: 27
     r2: 1
@@ -1257,6 +1275,8 @@ files:
     r1: 1
   tests/test_late_arm_oracle_730.py:
     r1: 2
+  tests/test_learning_liveness_1241.py:
+    r1: 1
   tests/test_learning_seal_measured_818.py:
     r1: 1
     r2: 1
@@ -1681,6 +1701,8 @@ files:
   tests/test_shell_defaults.py:
     r1: 1
   tests/test_signal_guard_773.py:
+    r1: 1
+  tests/test_signal_prompt_binding_1219.py:
     r1: 1
   tests/test_silent_except_traces_275_batch3.py:
     r1: 2

@@ -79,7 +79,7 @@ def _router_subcommands() -> set[str]:
     group members, not top-level UX — the lookbehind keeps the loose
     `sub.add_parser` prefix from matching `seal_sub.add_parser`)."""
     found = set(ADD_PARSER_RE.findall(ROUTER.read_text(encoding="utf-8")))
-    assert len(found) == 9, f"router subcommand anchor drifted: {sorted(found)}"
+    assert len(found) == 10, f"router subcommand anchor drifted: {sorted(found)}"
     return found
 
 
@@ -100,13 +100,14 @@ def _cli_registry() -> dict:
 # ---------------------------------------------------------------------------
 
 def test_router_has_ten_subcommands() -> None:
-    """Anchor: the router exposes the 9-subcommand surface #416 names
-    plus the operator seal group (nested verb: `kunglao seal provision`
-    — the learning-key provisioning face)."""
+    """Anchor: the router exposes the #416 surface plus `chains`
+    (the operational chain-history read, #1238 H-B) and the operator
+    seal group (nested verb: `kunglao seal provision` — the
+    learning-key provisioning face)."""
     assert _router_subcommands() == {
         "decide", "verify", "record", "health",
         "resume", "check-stale", "upgrade", "analysis",
-        "seal",
+        "chains", "seal",
     }
 
 
@@ -225,7 +226,8 @@ def test_router_entry_point_check_stale_help() -> None:
 def test_subcommands_yaml_cli_section_covers_router() -> None:
     """subcommands.yaml gains a `cli:` sibling of the #456 `subcommands:` map
     (the pinned 5-slash-command registry is untouched — render surfaces of the
-    slash face lint separately). The CLI map covers exactly the router's 9."""
+    slash face lint separately). The CLI map covers exactly the router's
+    surface (`chains` rides the #1238 H-B operational read)."""
     cli = _cli_registry()
     assert set(cli) == _router_subcommands()
     for name, rec in cli.items():

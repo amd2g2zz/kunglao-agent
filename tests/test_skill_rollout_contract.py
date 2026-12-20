@@ -28,10 +28,6 @@ SKILL_ANALYSIS = ROOT / "skills" / "analysis" / "SKILL.md"
 #: draw falls back to the registered vocabulary (scripts/event_loop.py).
 COLD_REGISTRY = "cold_registry"
 
-#: the prior-chain evidence field every chain-decision row carries.
-PRIOR_CHAINS = "prior_chains"
-
-
 def check(text_main: str, text_analysis: str) -> list[str]:
     """Chain-vocabulary terms the instruction surface is missing.
 
@@ -40,7 +36,7 @@ def check(text_main: str, text_analysis: str) -> list[str]:
     names — callers decide what to assert.
     """
     missing: list[str] = []
-    for term in (CHAIN_DECISION_SCHEMA, PRIOR_CHAINS, COLD_REGISTRY):
+    for term in (CHAIN_DECISION_SCHEMA, COLD_REGISTRY):
         if term not in text_main:
             missing.append(term)
     for member in ACTION_SPACE:
@@ -61,17 +57,3 @@ def test_instruction_surface_names_chain_vocabulary() -> None:
     missing = check(text_main, text_analysis)
     # Assert
     assert not missing, f"instruction surface missing chain terms: {missing}"
-
-
-def test_stripped_prior_chains_fails_check_naming_the_term() -> None:
-    """The checker has teeth: stripping `prior_chains` from a compliant
-    surface reddens naming exactly that term (a checker that passed a
-    drifted surface would make the pin above vacuous)."""
-    # Arrange: the shipped surface with prior_chains blanked out
-    text_main = (SKILL_MAIN.read_text(encoding="utf-8")
-                  .replace(PRIOR_CHAINS, ""))
-    # Act
-    missing = check(text_main, SKILL_ANALYSIS.read_text(encoding="utf-8"))
-    # Assert
-    assert missing == [PRIOR_CHAINS], (
-        f"checker must name the stripped term and only it: {missing}")

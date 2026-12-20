@@ -539,7 +539,6 @@ def _reused_plan(pending: dict, receipt: dict, schema: str) -> dict:
         "decision_id": str(pending.get("decision_id") or ""),
         "claim": str(pending.get("claim") or ""),
         "family": str(pending.get("family") or ""),
-        "prior_chains": list(pending.get("prior_chains") or []),
         "signature": str(pending.get("signature") or ""),
         "state_fp": pending.get("state_fp"),
         "receipt": receipt,

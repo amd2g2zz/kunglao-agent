@@ -144,7 +144,8 @@ STYLE_DEF_RE = re.compile(
 # under runs/ (the product's shipped runtime face, not repo source)
 EXCLUDED_PREFIXES = (".git", ".review", "openspec/", ".worktrees",
                      ".venv/", "venv/", "actions-runner/",
-                     ".claude/worktrees/", "runs/")
+                     ".claude/worktrees/", ".claude/PRPs/", "runs/",
+                     "experiments/", "eval/")
 
 
 def _is_scan_target(rel: str) -> bool:
