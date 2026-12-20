@@ -13,17 +13,17 @@ Three behaviours are pinned here, written before the implementation:
   3. TIMER COVERAGE — every registered worker dispatch arms a one-shot
      rollout-timer row, including non-claim-transition dispatches
      (redteam / remediation / probe); the worker terminal path cancels it;
-     the published id is accepted by ``rollout_timer_wake.py --wake``.
+     the published deadline is accepted by the loop's in-process fire
+     face (``rollout_timer_host.deadline_fire_face``).
      Claim-transition dispatches keep their single timer (no double-arm).
 
-Integration tier: tmp-path file fixtures; the wake face runs as a
-subprocess because that CLI IS the production wake entrypoint.
+Integration tier: tmp-path file fixtures; the deadline settles in-process
+through the same face the loop's ``_fire_due_timer`` runs.
 """
 from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -309,21 +309,21 @@ def test_terminal_cancels_the_registration_timer(tmp_path):
     assert rid not in _wake_map(ws)
 
 
-def test_the_wake_cli_accepts_the_registration_id(tmp_path):
+def test_the_fire_face_accepts_the_registration_id(tmp_path):
     ws = _ws(tmp_path)
     timer_host.arm_for_registration(
         ws, worker_id="kunglao-redteam", claim="C-001", dispatched_at=1000,
         dispatch_rollout_id="d-not-committed", base_estimate_min=10.0,
         now=NOW_DT)
     row = _timer_rows(ws)[0]
-    proc = subprocess.run(
-        [sys.executable, str(SCRIPTS / "rollout_timer_wake.py"), str(ws),
-         "--wake", row["rollout_id"], "--now", row["deadline_ts"]],
-        capture_output=True, text=True)
-    assert proc.returncode == 0, proc.stderr
-    receipt = json.loads(proc.stdout)
+    deadline = datetime.strptime(
+        row["deadline_ts"], rollout_timer._TS_FORMAT).replace(
+        tzinfo=timezone.utc)
+    receipt = timer_host.deadline_fire_face(
+        ws, row["rollout_id"], now=deadline)
+    assert receipt is not None
     assert receipt["rollout_id"] == row["rollout_id"]
-    assert receipt["stop"]["stop_reason"] == "deadline"
+    assert receipt["fired"] is True
     assert receipt["canceled"] is True
 
 

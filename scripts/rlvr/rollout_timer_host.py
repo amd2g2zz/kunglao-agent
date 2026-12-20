@@ -7,22 +7,22 @@ wires the policy into the workspace lifecycle:
 
   - ``arm_for_dispatch``     the dispatch-commit face: arm the rollout's
     one-shot deadline timer (rollout_id = the dispatch ledger id) with
-    the claim's kind + difficulty family, and publish the wake contract
-    to ``runs/rollout-timer-wake.json`` for the orchestrator's one-shot
-    CronCreate face.
+    the claim's kind + difficulty family, and publish the deadline to
+    ``runs/rollout-timer-wake.json`` — the loop's in-loop arming face
+    (``_arm_timer_from_file`` -> ``call_later``) reads it; the same file
+    is the hook->loop channel and the restart-rearm state.
   - ``round_close_face``     the round-closure face: cancel the finished
     rollout's timer and learn its outcome from the run's actuals. A
     deadline-fired rollout is CENSORED — cancel only, never learn (the
     deadline stop is excluded from strategic learning).
-  - ``deadline_wake_face``   the one-shot cron wake face: fire, record
-    the settlement-facing deadline stop, cancel, learn the timeout, and
-    publish the graceful-stop contract. It NEVER starts a rollout — the
-    only steps are persist, settle, cancel, learn, arm-next.
+  - ``deadline_fire_face``   the in-loop deadline-settlement face the
+    loop's ``_fire_due_timer`` runs: fire, cancel, learn the timeout
+    coefficient. It NEVER starts a rollout — the only steps are
+    persist, cancel, learn.
 
-The single-slot wake file is the PUBLISH face (the orchestrator reads it
-to create/delete the cron); the durable timer/budget rows in the
-telemetry ledger are the truth, and every state transition is readable
-back through ``timer_state``.
+The wake file is the loop's arming input (plus restart-rearm state); the
+durable timer/budget rows in the telemetry ledger are the truth, and
+every state transition is readable back through ``timer_state``.
 
 Fail-open posture: every face converts its failures into ONE canonical
 warn and a ``None`` receipt — timer telemetry must never break the
@@ -38,10 +38,11 @@ from kunglao_log import warn
 
 from rlvr import rollout_timer
 
-#: the orchestrator's wake-contract publish face — a MAP keyed by
-#: rollout_id (``{rollout_id: contract}``), so concurrently-armed
-#: rollouts never clobber each other's contract and a rollout's clear
-#: removes ONLY its own entry (the last entry out unlinks the file)
+#: the loop's deadline-arming publish face — a MAP keyed by
+#: rollout_id (``{rollout_id: {rollout_id, deadline_ts, claim, kind,
+#: difficulty}}``), so concurrently-armed rollouts never clobber each
+#: other's entry and a clear removes ONLY its own entry (the last entry
+#: out unlinks the file)
 WAKE_STATE_REL = Path("runs") / "rollout-timer-wake.json"
 
 #: the kind token for dispatches that declare no method family
@@ -73,7 +74,7 @@ def difficulty_family(ws) -> str:
 
 def _load_wake_map(ws: Path) -> dict:
     """The tolerant read of the wake map (absent/dirty -> rebuild empty;
-    a stale entry whose contract names a different rollout_id is
+    a stale entry whose rollout_id field names a different rollout is
     dropped — the key IS the identity)."""
     p = ws / WAKE_STATE_REL
     if not p.is_file():
@@ -110,13 +111,13 @@ def _save_wake_map(ws: Path, wake_map: dict) -> None:
 
 
 def _publish_wake(ws: Path, payload: dict | None, rollout_id: str) -> None:
-    """Publish (or clear) THIS rollout's wake contract entry.
+    """Publish (or clear) THIS rollout's deadline entry.
 
     The map is keyed by rollout_id, so a publish overwrites only its
     own key and a clear pops only its own key — no cross-rollout
     clobber is possible WITHIN ONE PROCESS (the journal serializes the
     arm and discard callers). The load-modify-save is not serialized
-    across processes; if an external cron wake interleaves, the ledger
+    across processes; if a replayed fire interleaves, the ledger
     stays the durable truth and the stale fire refuses."""
     wake_map = _load_wake_map(ws)
     if payload is None:
@@ -151,7 +152,8 @@ def arm_for_dispatch(ws, claim: str, dispatch_id: str, *,
             now=now or datetime.now(timezone.utc),
             base_estimate_min=base_estimate_min)
         _publish_wake(workspace, {
-            **result["wake"],
+            "rollout_id": rid,
+            "deadline_ts": result["row"]["deadline_ts"],
             "claim": who,
             "kind": kind,
             "difficulty": result["row"]["difficulty"],
@@ -315,7 +317,7 @@ def round_close_face(ws, receipt) -> dict | None:
             else "rollout finished")
         learned: dict | None = None
         if not censored:
-            # close the decide-then-learn window: the cron wake may have
+            # close the decide-then-learn window: the deadline may have
             # fired between the state read above and this point — a
             # timer that flipped to fired is CENSORED (cancel only,
             # never learn), and the policy table's own fired-deadline
@@ -384,12 +386,14 @@ def discard_rollout_timer(ws, rollout_id: str, *,
         return None
 
 
-def deadline_wake_face(ws, rollout_id: str, *,
+def deadline_fire_face(ws, rollout_id: str, *,
                        now: datetime | None = None) -> dict | None:
-    """The one-shot cron wake face: fire, record the settlement-facing
-    deadline stop, cancel, learn the timeout, publish the graceful-stop
-    contract. A refused fire (not yet due, already canceled, unknown
-    rollout) is ONE warn + ``None`` — the cron wake never force-fires."""
+    """The in-loop deadline-settlement face ``_fire_due_timer`` runs:
+    fire, cancel, learn the timeout coefficient. A refused fire (not yet
+    due, already canceled, unknown rollout) is ONE warn + ``None`` — the
+    face never force-fires. Replay-safe end to end: fire, cancel and
+    learn are each idempotent, so a crash between the faces replays
+    clean on the next deadline beat."""
     try:
         rid = str(rollout_id or "").strip()
         if not rid:
@@ -398,14 +402,11 @@ def deadline_wake_face(ws, rollout_id: str, *,
         when = now or datetime.now(timezone.utc)
         fired = rollout_timer.fire(workspace, rid, now=when)
         if not fired.get("fired"):
-            warn("rollout_timer_host.wake",
-                 f"{rid}: deadline wake refused "
+            warn("rollout_timer_host.deadline",
+                 f"{rid}: deadline fire refused "
                  f"({fired.get('reason') or 'not fired'})")
             return None
         row = fired["row"]
-        stop = rollout_timer.deadline_stop_record(row, now=when)
-        # the GRACEFUL_STEPS order: settle (the stop record), then
-        # cancel_timer, then update_coefficient
         canceled = rollout_timer.cancel(workspace, rid, now=when,
                                         reason="deadline wrap-up")
         budget = float(row.get("budget_min") or 0.0)
@@ -414,26 +415,14 @@ def deadline_wake_face(ws, rollout_id: str, *,
             learned = rollout_timer.learn(
                 workspace, rid, actual_min=budget, completed=False,
                 outcome="timeout")
-        contract = fired.get("contract") or {}
-        _publish_wake(workspace, {**contract, "claim": stop.get("claim"),
-                                  "stop": stop}, rid)
-        # the scheduler-events producer seam: the deadline FIRED — one
-        # append into the wake stream (runs/scheduler/events.jsonl),
-        # derived from the row already in hand. Exactly-once via the
-        # stream scan (the gate, not the fire's idempotent flag): the
-        # first fire lands the row, and an IDEMPOTENT REPLAY that finds
-        # no row (the loss window — a crash between the durable fire
-        # and the append) LANDS IT NOW, so the wake path never misses a
-        # deadline; a replay that finds its row is quiet. A broken
-        # stream must never sink the wake receipt — own cage.
+        _publish_wake(workspace, None, rid)
         return {
             "rollout_id": rid,
-            "stop": stop,
+            "fired": True,
             "canceled": bool(canceled.get("canceled")),
             "learned": bool(learned and learned.get("updated")),
-            "contract": contract,
         }
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the wake
-        warn("rollout_timer_host.wake",
+    except Exception as exc:  # noqa: BLE001 — telemetry, never the fire
+        warn("rollout_timer_host.deadline",
              f"{type(exc).__name__}: {exc}")
         return None

@@ -622,20 +622,22 @@ class AssertionMixin:
         events = [e.get("kind") for e in event_loop.iter_pending(wake_ws)]
         wake_ok = (due_before is not None and due_after is None and fired
                    and "worker.reap-window" in events)
-        # the production dispatch wake contract (captured per round)
+        # the production dispatch deadline (captured per round): the
+        # loop-relevant payload only — the cron-era contract fields are
+        # gone (#1235)
         contract = {}
         for r in self.rounds:
             wake_map = r.get("wake") or {}
             for value in wake_map.values():
-                if isinstance(value, dict) and value.get("once") is True:
+                if isinstance(value, dict) and value.get("deadline_ts"):
                     contract = value
                     break
             if contract:
                 break
-        contract_ok = bool(contract) and contract.get("once") is True \
-            and contract.get("may_start_rollout") is False \
-            and len(str(contract.get("cron") or "").split()) == 5 \
-            and bool(contract.get("steps"))
+        contract_ok = bool(contract) and bool(contract.get("deadline_ts")) \
+            and bool(contract.get("rollout_id")) \
+            and "cron" not in contract and "prompt" not in contract \
+            and "may_start_rollout" not in contract
         # byte-identical replay of the deterministic decision core
         replay_ok, digest_a, digest_b = self._decision_replay()
         passed = expiry_ok and renew_ok and wake_ok and contract_ok \
