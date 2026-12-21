@@ -1887,7 +1887,7 @@ def _capability_probe_gate(ws: Path, claim_id: str, prompt_text: str,
         required = sorted({cap for _fam, caps in matched for cap in caps})
         try:
             facts = cp.facts(ws, required)
-        except (OSError, ValueError, TypeError, KeyError) as exc:  # outage tiering: fail-open
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:  # outage tiering: fail-open
             _emit_trace(ws, "capability_probe_fail_open", claim_id,
                         f"reason=facts_read_failed; "
                         f"exc={type(exc).__name__}: {exc}", trace_id=trace_id)

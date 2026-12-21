@@ -123,7 +123,7 @@ def handle_monitor_stale(ctx) -> dict:
     route = correction_route(ws)
     if route["route"] == "retry":
         import kunglao_log
-        kunglao_log.emit(ws, actor="planner_handler",
+        kunglao_log.emit(ws, actor="hook:planner_handler",
                          action="correction_route",
                          claim=route["claim"] or None,
                          detail=f"hold: {route['cause']} — the open chain "

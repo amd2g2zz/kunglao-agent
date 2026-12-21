@@ -776,7 +776,7 @@ def _apply_worker_brief(tool_input: dict, paths: dict, claim,
         if not block:
             return tool_input
         return {**tool_input, "prompt": f"{prompt}\n\n{block}"}
-    except (ImportError, OSError, ValueError) as exc:  # render fault: one warn, dispatch intact
+    except (ImportError, OSError, ValueError, RuntimeError) as exc:  # render fault: one warn, dispatch intact
         warn("worker_brief.inject", f"{type(exc).__name__}: {exc}")
         return tool_input
 

@@ -27,7 +27,7 @@ files:
   - src: hooks/dispatch_gate.py
     dest: .claude/hooks/dispatch_gate.py
     kind: hook
-    sha256: 8fe2af70d5cf099f7b105675ec3e53341c6c4f3abe4a8ef6fac2bb7b1f0f1add
+    sha256: 378f8a53e5acc5f827f49da28047a7b2f5528499ff80e686fd3092e7a47928a1
   - src: hooks/env_check_gate.py
     dest: .claude/hooks/env_check_gate.py
     kind: hook
@@ -103,7 +103,7 @@ files:
   - src: hooks/worker_budget_sinks.py
     dest: .claude/hooks/worker_budget_sinks.py
     kind: hook
-    sha256: dbea59b35553e391929b3cf4584e2855fc939d5e04f348e07aec453eeaceff80
+    sha256: 055ea3bc6ee00c87bf71e4c12795aeee66cd00e6ec16e92b216c6cf64abd5bf3
   - src: hooks/worker_pulse.py
     dest: .claude/hooks/worker_pulse.py
     kind: hook
@@ -555,7 +555,7 @@ files:
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
-    sha256: 1d1a7e42d969e940f4a7c252e4ed917f6a5d70a941be4e033cf1999f9612382f
+    sha256: 47e74613cae78822d0e1df5de449f92406f0ea33f37c26a0e74297a64237da2f
   - src: scripts/evidence_certify.py
     dest: .claude/scripts/evidence_certify.py
     kind: scaffold
@@ -935,7 +935,7 @@ files:
   - src: scripts/planner_handler.py
     dest: .claude/scripts/planner_handler.py
     kind: scaffold
-    sha256: 05d31a6d1e42f9cfd127ebb342e4906137896fa10c8e3e03765502b6ef0e2f60
+    sha256: 5af02a36ee5baae1b49aa6033b8264faeb5769d936b3dc0cf859b4c1effd1e3e
   - src: scripts/planning_actions.py
     dest: .claude/scripts/planning_actions.py
     kind: scaffold
