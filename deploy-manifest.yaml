@@ -99,11 +99,11 @@ files:
   - src: hooks/worker_budget_gates.py
     dest: .claude/hooks/worker_budget_gates.py
     kind: hook
-    sha256: f2566122d28c31edfb6cfcf4c840d26b59fa3051f2ec93b3f516dbb7ca04e751
+    sha256: c7d7f9adf49f09ff699d34e46df1fbc936111faffc8241cc597835a6bccdc08f
   - src: hooks/worker_budget_sinks.py
     dest: .claude/hooks/worker_budget_sinks.py
     kind: hook
-    sha256: 055ea3bc6ee00c87bf71e4c12795aeee66cd00e6ec16e92b216c6cf64abd5bf3
+    sha256: 1cdbcdf6624a316659adb038405990247c447ed3f74ce1d321f0f7bc909f709b
   - src: hooks/worker_pulse.py
     dest: .claude/hooks/worker_pulse.py
     kind: hook

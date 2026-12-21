@@ -301,7 +301,7 @@ def check_workers_lt_3(paths: dict) -> tuple[bool, str]:
         return True, ''
     try:
         n, _stuck = load_hooks_lib().scan_active_workers(Path(ws))
-    except (ImportError, OSError, ValueError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
+    except (ImportError, OSError, ValueError, RuntimeError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
         warn('gate_error:active_workers_scan', f'{type(exc).__name__}: {exc}')
         # A gate that cannot see must not wave the dispatch through: the
         # scan error REJECTS, carrying the cause (blocks dispatches until
@@ -2176,7 +2176,7 @@ def check_rotation_experiment(paths: dict, cid, prompt: str) -> tuple:
             'trigger-isolation matrix (per-process / per-session / '
             'per-request / timer), rotation-input source trace.'
         ))
-    except (OSError, ValueError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
+    except (OSError, ValueError, KeyError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
         warn('gate_error:rotation_check', f'{type(exc).__name__}: {exc}')
         return (False, f'reject: rotation gate error '
                        f'({type(exc).__name__}: {exc}) — gate error is '
