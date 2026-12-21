@@ -49,7 +49,7 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except ImportError:  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -77,7 +77,7 @@ ensure_on_path(SKILL_DIR / "hooks")
 
 try:
     import runtime_switches as _runtime_switches
-except Exception:  # noqa: BLE001 — partial-deploy lifeline, never block
+except ImportError:  # partial-deploy lifeline, never block
     _runtime_switches = None
 
 RC_ALLOW = 0
@@ -257,7 +257,8 @@ def _read_payload() -> dict:
     try:
         buf = getattr(sys.stdin, "buffer", None)
         raw = buf.read() if buf is not None else sys.stdin.read()
-    except Exception:  # noqa: BLE001 — unreadable stdin is unadjudicable
+    except (OSError, ValueError) as exc:  # unreadable stdin is unadjudicable
+        warn("write_guard_stdin", f"{type(exc).__name__}: {exc}")
         return {}
     if not raw.strip():
         return {}
@@ -283,12 +284,15 @@ def resolve_workspace(payload: dict) -> Path | None:
     try:
         from _path_hygiene import load_hooks_lib  # #770 canonical twin bind
         _rw = load_hooks_lib().resolve_workspace
-    except Exception:  # noqa: BLE001 — degrade to the local walk below
+    except (ImportError, AttributeError) as exc:  # degrade to the local walk below
+        warn("write_guard_resolver_bind", f"{type(exc).__name__}: {exc}")
         _rw = None
     if _rw is not None:
         try:
             ws = _rw(payload)
-        except Exception:  # noqa: BLE001 — never trust an imported resolver blindly
+        # never trust an imported resolver blindly
+        except (OSError, ValueError, AttributeError) as exc:
+            warn("write_guard_resolver", f"{type(exc).__name__}: {exc}")
             ws = None
         if ws is not None:
             return Path(ws)
@@ -361,8 +365,12 @@ def _fm_claim_id(text: str) -> str:
         return ""
     try:
         import yaml as _y
+    except ImportError:
+        return ""
+    try:
         doc = _y.safe_load(text[span[0]:span[1]]) or {}
-    except Exception:  # noqa: BLE001 — malformed frontmatter is unstamped
+    except _y.YAMLError as exc:  # malformed frontmatter is unstamped
+        warn("write_guard_fm_claim_id", f"{type(exc).__name__}: {exc}")
         return ""
     if not isinstance(doc, dict):
         return ""
@@ -443,8 +451,10 @@ def resolve_creator_dispatch(ws: Path, text: str) -> str | None:
         ensure_scripts_path()
         from rlvr import launch_stash as _ir
         return _ir.current_dispatch_id(ws, claim)
-    except Exception:  # noqa: BLE001 — fail-open: an unstamped fact is a
-        # named degradation at settle, never a crash at write
+    except (ImportError, OSError, ValueError, KeyError) as exc:
+        # fail-open: an unstamped fact is a named degradation at settle,
+        # never a crash at write
+        warn("write_guard_creator_dispatch", f"{type(exc).__name__}: {exc}")
         return None
 
 
@@ -597,7 +607,7 @@ def adjudicate(ws: Path, shadow: Path, carrier: str, rel: Path) -> list[str]:
                 msgs, start=1)]
             _dbg(f"adjudicate[{carrier}] supersedes leg: {len(msgs)} "
                  f"violation(s)")
-        except Exception as exc:  # noqa: BLE001 — checker crash = fail closed
+        except (ImportError, OSError, ValueError, KeyError) as exc:  # checker crash = fail closed
             violations.append(
                 f"supersedes[?] adjudication crashed "
                 f"({type(exc).__name__}: {exc}) [self-health: demoted, #801]")
@@ -618,7 +628,7 @@ def adjudicate(ws: Path, shadow: Path, carrier: str, rel: Path) -> list[str]:
                                enumerate(msgs, start=1)]
                 _dbg(f"adjudicate[{carrier}] blocker leg: {len(msgs)} "
                      f"violation(s)")
-            except Exception as exc:  # noqa: BLE001 — crash = fail closed
+            except (ImportError, OSError, ValueError, KeyError) as exc:  # crash = fail closed
                 violations.append(
                     f"blocker[?] adjudication crashed "
                     f"({type(exc).__name__}: {exc}) [self-health: demoted, #801]")
@@ -647,7 +657,7 @@ def adjudicate(ws: Path, shadow: Path, carrier: str, rel: Path) -> list[str]:
                     "or not — is refused on the tool face.")
                 _dbg("adjudicate[register] register-writer leg: "
                      "non-canonical post-image")
-        except Exception as exc:  # noqa: BLE001 — checker crash = fail closed
+        except (ImportError, OSError, ValueError, KeyError) as exc:  # checker crash = fail closed
             violations.append(
                 f"register-writer: adjudication crashed "
                 f"({type(exc).__name__}: {exc}) [self-health: demoted, #801]")
@@ -675,12 +685,12 @@ def adjudicate(ws: Path, shadow: Path, carrier: str, rel: Path) -> list[str]:
                                      action="proven_waiver_used",
                                      claim=str(wv.get("claim_id", "")),
                                      detail=str(wv.get("justify", ""))[:2000])
-                except Exception as exc:  # noqa: BLE001 — logging must not break the gate
+                except (ImportError, OSError) as exc:  # logging must not break the gate
                     warn("adjudicate", f"{type(exc).__name__}: {exc}")
             _dbg(f"adjudicate[{carrier}] proven-gate leg: "
                  f"{len(res['violations'])} violation(s), "
                  f"{len(res['waivers'])} waiver(s)")
-        except Exception as exc:  # noqa: BLE001 — gate crash = fail closed
+        except (ImportError, OSError, ValueError, KeyError) as exc:  # gate crash = fail closed
             violations.append(
                 f"proven-gate: adjudication crashed "
                 f"({type(exc).__name__}: {exc}) [self-health: demoted, #801]")
@@ -700,7 +710,7 @@ def adjudicate(ws: Path, shadow: Path, carrier: str, rel: Path) -> list[str]:
                            for i, msg in enumerate(msgs, start=1)]
             _dbg(f"adjudicate[{carrier}] runtime-fact leg: {len(msgs)} "
                  f"violation(s)")
-        except Exception as exc:  # noqa: BLE001 — checker crash = fail closed
+        except (ImportError, OSError, ValueError, KeyError) as exc:  # checker crash = fail closed
             violations.append(
                 f"runtime-fact[?] adjudication crashed "
                 f"({type(exc).__name__}: {exc}) [self-health: demoted, #801]")
@@ -713,10 +723,20 @@ def adjudicate(ws: Path, shadow: Path, carrier: str, rel: Path) -> list[str]:
         try:
             import yaml as _yaml
             _wp = ws / "runs" / "write-guard-waivers.yaml"
-            _wdata = (_yaml.safe_load(_wp.read_text(encoding="utf-8")) or {}) \
-                if _wp.is_file() else {}
-            waiver = _wdata.get(rel.name) if isinstance(_wdata, dict) else None
-        except Exception:  # noqa: BLE001 — waiver store unreadable → no waiver
+            _wdata = {}
+            if _wp.is_file():
+                try:
+                    _wdata = _yaml.safe_load(
+                        _wp.read_text(encoding="utf-8")) or {}
+                except _yaml.YAMLError as exc:
+                    # waiver store unreadable → no waiver
+                    warn("write_guard_waiver_read",
+                         f"{type(exc).__name__}: {exc}")
+                    _wdata = None
+            waiver = _wdata.get(rel.name) if isinstance(_wdata, dict) \
+                else None
+        except (ImportError, OSError) as exc:  # waiver store unreadable → no waiver
+            warn("write_guard_waiver_read", f"{type(exc).__name__}: {exc}")
             waiver = None
         if waiver:
             kept = [v for v in violations if not v.startswith("lint[")]
@@ -731,7 +751,7 @@ def adjudicate(ws: Path, shadow: Path, carrier: str, rel: Path) -> list[str]:
                                      detail=(f"{used} lint violation(s) "
                                              f"waived: "
                                              f"{str(waiver.get('reason', ''))[:300]}"))
-                except Exception as exc:  # noqa: BLE001 — logging never breaks gate
+                except (ImportError, OSError) as exc:  # logging never breaks gate
                     warn("adjudicate_2", f"{type(exc).__name__}: {exc}")
     _dbg(f"adjudicate[{carrier}] total: {len(violations)} violation(s)")
     return violations
@@ -764,7 +784,7 @@ def sealed_surface_block(ws: Path, rel: Path) -> str | None:
         return None
     try:
         from rlvr.learning_seal import armed as _armed
-    except Exception as exc:  # noqa: BLE001 — self-health: demote loudly
+    except (ImportError, OSError) as exc:  # self-health: demote loudly
         gate_policy.warn_sidecar(
             ws, "write_guard", "self_health",
             f"sealed-surface gate unimportable ({type(exc).__name__}: "
@@ -795,7 +815,7 @@ def _emit_block(ws: Path | None, payload: dict, artifact: str, detail: str) -> N
         kunglao_log.emit(ws, actor="hook", action="write_blocked",
                          tool=str(payload.get("tool_name") or ""),
                          artifact=artifact, exit=RC_BLOCK, detail=detail[:2000])
-    except Exception as exc:  # noqa: BLE001 — logging must never break the gate
+    except (ImportError, OSError) as exc:  # logging must never break the gate
         warn("event_emit", f"cannot emit event: {exc}")
 
 
@@ -978,7 +998,8 @@ def main() -> int:
             cnt = Counter(m.split(":", 1)[0] for _s, _c, m in real_errors
                           if ":" in m)
             other = [f"{k}x{n}" for k, n in sorted(cnt.items()) if k != rel.name]
-        except Exception:  # noqa: BLE001 — audit info must never crash the gate
+        except (ImportError, OSError, ValueError) as exc:  # audit info must never crash the gate
+            warn("write_guard_audit_surface", f"{type(exc).__name__}: {exc}")
             other = []
         audit = ("workspace audit (#820): blocked only by own violations; "
                  "other-file violations do not block unrelated writes"
@@ -1012,7 +1033,7 @@ def main() -> int:
                         payload, target, current_text, stamped)}},
                     ensure_ascii=False))
                 _dbg("created_by_dispatch stamp emitted")
-        except Exception as exc:  # noqa: BLE001 — stamping never blocks
+        except (OSError, ValueError) as exc:  # stamping never blocks
             warn("write_guard.stamp",
                  f"{type(exc).__name__}: {exc} — fact stays unstamped")
     if carrier == CARRIER_REGISTER:
@@ -1029,7 +1050,8 @@ def main() -> int:
             n = emit_settlements(ws, text, old_text)
             if n:
                 _dbg(f"settlement leg: {n} claim_settled row(s)")
-        except Exception as exc:  # noqa: BLE001 — never moves the ALLOW
+        except (ImportError, OSError, ValueError, KeyError) as exc:  # never moves the ALLOW
+            warn("write_guard_settlements", f"{type(exc).__name__}: {exc}")
             _dbg(f"settlement leg crashed (fail-open): {type(exc).__name__}")
         # the per-tick audit join: every claims-register write that WILL
         # land leaves ONE register_mutated row (the summary row references
@@ -1040,7 +1062,7 @@ def main() -> int:
             kunglao_log.emit(ws, "hook:write_guard",
                              action="register_mutated",
                              artifact="claim-register.yaml")
-        except Exception as exc:  # noqa: BLE001 — never moves the ALLOW
+        except (ImportError, OSError) as exc:  # never moves the ALLOW
             warn("register_mutated", f"{type(exc).__name__}: {exc}")
     _dbg("exit ALLOW rc=0 — adjudication clean")
     return RC_ALLOW

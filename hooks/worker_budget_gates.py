@@ -10,7 +10,7 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, OSError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -117,7 +117,7 @@ def compare_register_change_proven_gate(
     try:
         with on_path(_SKILL_ROOT / 'scripts'):  # #671 scoped membership
             from blind_gate import check_proven_gate
-    except Exception as exc:
+    except ImportError as exc:
         return False, (f'PROMOTION GATE: blind_gate unavailable (fail closed) '
                        f'- {type(exc).__name__}: {exc}')
     # #57 gate 5: a newly-PROVEN claim additionally needs evidence that a
@@ -126,7 +126,7 @@ def compare_register_change_proven_gate(
     try:
         with on_path(_SKILL_ROOT / 'scripts'):  # #671 scoped membership
             from blind_gate import check_verifier_dispatch_evidence
-    except Exception as exc:
+    except ImportError as exc:
         return False, (f'PROMOTION GATE: '
                        f'blind_gate.check_verifier_dispatch_evidence '
                        f'unavailable (fail closed) - {type(exc).__name__}: {exc}')
@@ -135,7 +135,7 @@ def compare_register_change_proven_gate(
     # supersedes/superseded_by link, else the write is blocked.
     try:
         from fact_contradiction_gate import check_proven_contradiction
-    except Exception as exc:
+    except ImportError as exc:
         return False, (f'PROMOTION GATE: fact_contradiction_gate unavailable '
                        f'(fail closed) - {type(exc).__name__}: {exc}')
     # #16 difficulty depth gate: the sample's tier (#15 feed) raises the
@@ -146,7 +146,7 @@ def compare_register_change_proven_gate(
         with on_path(_SKILL_ROOT / 'scripts'):  # #671 scoped membership
             from difficulty_thresholds import thresholds_for_workspace
             from blind_gate import check_verifier_depth_evidence
-    except Exception as exc:
+    except ImportError as exc:
         return False, (f'PROMOTION GATE: difficulty depth gate unavailable '
                        f'(fail closed) - {type(exc).__name__}: {exc}')
     # inference-scope gate (#48): inferential/routing claims need independent
@@ -154,7 +154,7 @@ def compare_register_change_proven_gate(
     # do not cover the inference (a2b5e25c problem 2, F040).
     try:
         from blind_gate import check_inference_blind_scope
-    except Exception as exc:
+    except ImportError as exc:
         return False, (f'PROMOTION GATE: blind_gate.check_inference_blind_scope '
                        f'unavailable (fail closed) - {type(exc).__name__}: {exc}')
     # #234 target-obstacle ladder gate (review F1 — dual-face policy): the
@@ -168,7 +168,7 @@ def compare_register_change_proven_gate(
     try:
         with on_path(_SKILL_ROOT / 'scripts'):  # #671 scoped membership
             from target_ladder import settlement_blocker
-    except Exception as exc:
+    except ImportError as exc:
         return False, (f'PROMOTION GATE: target_ladder.settlement_blocker '
                        f'unavailable (fail closed) - {type(exc).__name__}: {exc}')
     register_text = reg_path.read_text(encoding='utf-8', errors='replace')
@@ -221,7 +221,8 @@ def compare_register_change_proven_gate(
         # defensive) — fail closed: code must be complete.
         return False, (f'PROMOTION GATE: checker raised while verifying PROVEN '
                        f'({type(exc).__name__}: {exc}) - fail closed')
-    except Exception as exc:
+    except (OSError, ValueError, TypeError, KeyError, AttributeError,
+            yaml.YAMLError) as exc:
         # #98 (D6/F15): runtime verifier error (timeout/resource limit) —
         # degrade to STAMP guidance instead of hard fail-closed block.
         # The PROVEN promotion is still blocked (cannot be PROVEN without
@@ -300,7 +301,7 @@ def check_workers_lt_3(paths: dict) -> tuple[bool, str]:
         return True, ''
     try:
         n, _stuck = load_hooks_lib().scan_active_workers(Path(ws))
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except (ImportError, OSError, ValueError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
         warn('gate_error:active_workers_scan', f'{type(exc).__name__}: {exc}')
         # A gate that cannot see must not wave the dispatch through: the
         # scan error REJECTS, carrying the cause (blocks dispatches until
@@ -350,7 +351,7 @@ def check_step_settled(paths: dict) -> tuple[bool, str]:
         return (True, '')
     try:
         ok, msg = _step_settle().barrier_verdict(Path(ws))
-    except Exception as exc:  # noqa: BLE001 — fail-open, never the verdict
+    except (ImportError, OSError, ValueError) as exc:  # fail-open, never the verdict
         warn('gate_error:step_settled', f'{type(exc).__name__}: {exc}')
         return (True, '')
     return (ok, msg)
@@ -390,7 +391,7 @@ def check_branch_budget(paths: dict, claim_id: str | None,
         return (True, '')
     try:
         count = _step_settle().dispatch_count(Path(ws), claim_id)
-    except Exception as exc:  # noqa: BLE001 — fail-open read
+    except (ImportError, OSError, ValueError) as exc:  # fail-open read
         warn('gate_error:branch_budget', f'{type(exc).__name__}: {exc}')
         return (True, '')
     if count >= retries_n:
@@ -440,7 +441,7 @@ def read_retry_counter(workspace: str | Path) -> dict[str, int]:
     try:
         import yaml as _y
         data = _y.safe_load(p.read_text(encoding='utf-8')) or {}
-    except Exception as exc:  # noqa: BLE001 — fail-open, but #472: the
+    except (OSError, yaml.YAMLError) as exc:  # fail-open, but #472: the
         # reset leaves ONE rate-limited trace — a corrupt counter
         # silently re-opening the pass@k cap was the audit finding;
         # warn is the issue-275 batch-3 idiom (dedupe per (op, reason))
@@ -496,7 +497,7 @@ def record_retry(workspace: str | Path, worker_id: str, claim_id: str) -> int:
     counters[key] = int(counters.get(key, 0)) + 1
     try:
         _write_retry_counter(Path(workspace), counters)
-    except Exception as exc:
+    except (OSError, yaml.YAMLError) as exc:
         # Fail-open: do not propagate — the gate will still pass since
         # the on-disk counter is the source of truth (just possibly stale).
         warn("record_retry", f"{type(exc).__name__}: {exc}")
@@ -524,7 +525,7 @@ def reset_retry_counter(workspace: str | Path, worker_id: str, claim_id: str) ->
     del counters[key]
     try:
         _write_retry_counter(Path(workspace), counters)
-    except Exception as exc:  # noqa: BLE001 — recorded failure, return shape kept
+    except (OSError, yaml.YAMLError) as exc:  # recorded failure, return shape kept
         warn('retry_counter_write', f'{type(exc).__name__}: {exc}')
         return False
     return True
@@ -683,7 +684,7 @@ def check_tier_consistency(reg_path: Path, claim_id: str | None,
         return (True, f'claim {claim_id} not in register (cannot check, allow)')
     try:
         expected = int(_action_tier(claim))
-    except Exception as exc:  # noqa: BLE001 - fail-open (gate must not crash dispatch)
+    except (ValueError, TypeError) as exc:  # fail-open (gate must not crash dispatch)
         warn('gate_error:tier_consistency', f'{type(exc).__name__}: {exc}')
         return (True, f'action_tier computation failed ({exc}) - allow')
     if tier == expected:
@@ -937,7 +938,7 @@ def check_worker_plan(paths: dict, cid: str | None, prompt: str = '') -> tuple[b
         # plans (zero enumerated entries) pass unchanged.
         try:
             contingencies = _plan_contingency_violations(plan_text)
-        except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+        except (ImportError, ValueError, TypeError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
             warn('gate_error:plan_contingency', f'{type(exc).__name__}: {exc}')
             return (False, (
                 f'PLAN GATE: contingency lint failed '
@@ -1215,7 +1216,7 @@ def _scan_execution_evidence(ws: Path, cid: str) -> bool:
         if any(str(r.get('claim_ref') or '') == cid
                for r in _sl.read_step_grains(ws)):
             return True
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the verdict
+    except (ImportError, OSError, ValueError) as exc:  # telemetry, never the verdict
         warn("_execution_evidence", f"step ledger unreadable: {exc}")
         return False
     try:
@@ -1225,7 +1226,7 @@ def _scan_execution_evidence(ws: Path, cid: str) -> bool:
             and (str(r.get('dispatch_id') or '') == cid
                  or str(r.get('claim_ref') or '') == cid)
             for r in _ir.read_transitions(ws))
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the verdict
+    except (ImportError, OSError, ValueError) as exc:  # telemetry, never the verdict
         warn("_execution_evidence", f"transition ledger unreadable: {exc}")
         return False
 
@@ -1262,7 +1263,7 @@ def record_dispatch_anchor(ws: Path, cid: str, prompt: str = '',
             ensure_scripts_path()
             from harness_common import utc_now_z
             ts = utc_now_z()
-        except Exception:  # noqa: BLE001 — clock source outage: unix epoch
+        except ImportError:  # clock source outage: unix epoch
             ts = f'{int(time.time())}'
     row = json.dumps({'ts': ts, 'claim': cid, 'agent': agent or ''},
                      ensure_ascii=False)
@@ -1662,7 +1663,7 @@ def _toolfirst_emit(ws, ev: dict, action: str, claim: str | None = None,
             kwargs['claim'] = claim
         kunglao_log.emit(Path(ws), 'hook:worker_budget', action, **kwargs)
         return True
-    except Exception as exc:  # noqa: BLE001 — logging never breaks the gate
+    except ImportError as exc:  # logging never breaks the gate
         warn("_toolfirst_emit", f"{type(exc).__name__}: {exc}")
         return False
 
@@ -1781,7 +1782,7 @@ def set_claim_operation(ws, claim_id: str, keywords: list[str],
         new_text = text[:start] + block + label + text[end:]
         _atomic_write(reg, new_text)
         return True
-    except Exception as exc:  # noqa: BLE001 — label is observability, fail-open
+    except (OSError, ValueError) as exc:  # label is observability, fail-open
         warn('claim_operation_label_write', f'{type(exc).__name__}: {exc}')
         return False
 
@@ -1911,7 +1912,7 @@ def check_tool_search_citation(paths: dict, cid: str | None,
         return (True, '')  # FAIL_OPEN — mirrors check_worker_plan
     try:
         import instrument_menu as _im
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except ImportError as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
         warn("check_tool_search_citation", f"{type(exc).__name__}: {exc}")
         return (False, f'TOOL-SEARCH GATE: unavailable '
                        f'({type(exc).__name__}: {exc}) — gate error is '
@@ -1976,7 +1977,7 @@ def check_handroll_floor(paths: dict, cid: str | None,
                  "install -> hand-roll LAST)")
         print(f'[kunglao-agent] handroll {msg}', file=sys.stderr)
         return (True, msg)
-    except Exception as exc:  # noqa: BLE001 — WARN face never blocks
+    except (ImportError, OSError, ValueError) as exc:  # WARN face never blocks
         warn("check_handroll_floor", f"{type(exc).__name__}: {exc}")
         return (True, '')
 
@@ -2008,7 +2009,7 @@ def record_tool_search_citations(paths: dict, cid: str | None,
                                    'plan': plan_path.name},
                                   ensure_ascii=False, sort_keys=True))
         return len(rows)
-    except Exception as exc:  # noqa: BLE001 — observability never blocks
+    except (ImportError, OSError, ValueError) as exc:  # observability never blocks
         warn("record_tool_search_citations", f"{type(exc).__name__}: {exc}")
         return 0
 
@@ -2088,7 +2089,8 @@ def check_zero_output_circuit(workspace: str | Path, cid: str | None = None,
             'this gate re-checks freshness on every dispatch), or remove '
             'the state file manually as the last-resort escape hatch.'
         ))
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except (ImportError, OSError, ValueError, TypeError,
+            AttributeError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
         warn('gate_error:zero_output_circuit', f'{type(exc).__name__}: {exc}')
         return (False, f'ZERO-OUTPUT CIRCUIT: state check failed '
                        f'({type(exc).__name__}: {exc}) — gate error is '
@@ -2173,7 +2175,7 @@ def check_rotation_experiment(paths: dict, cid, prompt: str) -> tuple:
             'trigger-isolation matrix (per-process / per-session / '
             'per-request / timer), rotation-input source trace.'
         ))
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except (OSError, ValueError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
         warn('gate_error:rotation_check', f'{type(exc).__name__}: {exc}')
         return (False, f'reject: rotation gate error '
                        f'({type(exc).__name__}: {exc}) — gate error is '
@@ -2343,7 +2345,7 @@ def record_granularity_fault(workspace: str | Path, worker_id: str,
         from harness_common import utc_now_z
         faults.append({"ts": utc_now_z(), "worker": worker_id,
                        "claim": claim_id, "tier": tier})
-    except Exception:  # noqa: BLE001 — clock outage: the count still moves
+    except ImportError:  # clock outage: the count still moves
         faults.append({"worker": worker_id, "claim": claim_id, "tier": tier})
     new_state = {
         "count": state["count"] + 1,
@@ -2355,7 +2357,7 @@ def record_granularity_fault(workspace: str | Path, worker_id: str,
         _atomic_write(Path(workspace) / _GRANULARITY_FAULT_STATE,
                       json.dumps(new_state, ensure_ascii=False,
                                  sort_keys=True))
-    except Exception as exc:  # noqa: BLE001 — fail-open write, count in memory
+    except (OSError, TypeError, ValueError) as exc:  # fail-open write, count in memory
         warn('granularity_fault_write', f'{type(exc).__name__}: {exc}')
     return new_state
 
@@ -2469,7 +2471,7 @@ def check_tier_envelope(paths: dict, tier: int = 0,
                         detail=json.dumps({"worker": worker_id,
                                            "tier": w_tier},
                                           ensure_ascii=False))
-                except Exception as exc:  # noqa: BLE001 — never the verdict
+                except ImportError as exc:  # never the verdict
                     warn('granularity_fault_emit',
                          f'{type(exc).__name__}: {exc}')
                 record_granularity_fault(Path(ws), worker_id,

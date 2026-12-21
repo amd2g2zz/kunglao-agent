@@ -67,7 +67,7 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except ImportError:  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -79,6 +79,8 @@ import secrets
 import sys
 import time
 from datetime import date, datetime, timezone
+
+import yaml
 from pathlib import Path
 
 from _path_hygiene import load_module_by_path, scripts_on_path  # #671 sys.path hygiene authority
@@ -104,7 +106,7 @@ try:
     EXIT_NOTES_FAKE = int(_ExitCode.NOTES_FAKE)
     EXIT_SUMMARY_FAKE = int(_ExitCode.SUMMARY_FAKE)
     EXIT_UNDELIVERED = int(_ExitCode.UNDELIVERED)
-except Exception:  # noqa: BLE001 — fail-open literal fallback (partial deploy)
+except (ImportError, AttributeError, ValueError):  # fail-open literal fallback (partial deploy)
     EXIT_NOTES_DUE = 5
     EXIT_NOTES_FAKE = 6
     EXIT_SUMMARY_FAKE = 7
@@ -384,7 +386,9 @@ def _kunglao_active(ws: Path) -> bool:
         with scripts_on_path():
             import hook_activation as ha
         return ha.is_active_strict(ws, "completion_gate")
-    except Exception:  # noqa: BLE001 — never block on an activation-check error
+    # never block on an activation-check error
+    except (ImportError, OSError, ValueError, KeyError) as exc:
+        warn("completion_gate_activation", f"{type(exc).__name__}: {exc}")
         return False
 
 
@@ -405,7 +409,7 @@ def _delivery_module():
         with scripts_on_path():
             from rlvr import terminal_delivery
         return terminal_delivery
-    except Exception as exc:  # noqa: BLE001 — the judge path stays alive
+    except (ImportError, OSError) as exc:  # the judge path stays alive
         warn("terminal_delivery_face", f"{type(exc).__name__}: {exc}")
         return None
 
@@ -424,7 +428,7 @@ def _undelivered_interlock(ws: Path) -> int | None:
         try:
             face = module.undelivered(ws)
             expired, paused = module.activation_flags(ws)
-        except Exception as exc:  # noqa: BLE001 — defer to the judge faces
+        except (OSError, ValueError, KeyError) as exc:  # defer to the judge faces
             warn("undelivered_face", f"{type(exc).__name__}: {exc}")
     active = _kunglao_active(ws)
     if paused or not (face.get("owed") and (active or expired)):
@@ -436,7 +440,7 @@ def _undelivered_interlock(ws: Path) -> int | None:
     if module is not None:
         try:
             delivered = module.deliver(ws, trigger="stop:undelivered")
-        except Exception as exc:  # noqa: BLE001 — the refusal stays loud
+        except (OSError, ValueError, KeyError) as exc:  # the refusal stays loud
             warn("terminal_delivery", f"{type(exc).__name__}: {exc}")
     ids = ", ".join(str(c) for c in face.get("claims") or [])
     reason = (
@@ -470,10 +474,9 @@ def process_event(payload: dict) -> int:
         ws_early = _resolve_workspace(payload)
         if ws_early is not None:
             try:
-                import yaml as _yaml
-                oracle_early = _yaml.safe_load(
+                oracle_early = yaml.safe_load(
                     (ws_early / ORACLE_FILE).read_text(encoding="utf-8"))
-            except Exception:  # noqa: BLE001 — unreadable oracle → generic block
+            except (yaml.YAMLError, OSError, ValueError):  # unreadable oracle → generic block
                 oracle_early = None
             if isinstance(oracle_early, dict):
                 adj = (oracle_early.get("adjudication") or {}).get(
@@ -537,7 +540,6 @@ def process_event(payload: dict) -> int:
         print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
         return 3
     try:
-        import yaml
         oracle = yaml.safe_load((ws / ORACLE_FILE).read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
         # #717: an UNREADABLE oracle in an activated workspace BLOCKS (exit 3),
@@ -578,7 +580,8 @@ def process_event(payload: dict) -> int:
         # stop's verify is the fail-closed face.
         try:
             _first_stop_seal(ws, oracle)
-        except Exception as exc:  # noqa: BLE001 — sealing never moves the verdict
+        except (AttributeError, OSError, TypeError,
+                ValueError) as exc:  # sealing never moves the verdict
             warn("sanction_seal", f"{type(exc).__name__}: {exc}")
         settlement_checks_passed = True
         # #762 K1b: at the would-be-PASS point ONLY (#664 pattern — item-level
@@ -590,7 +593,9 @@ def process_event(payload: dict) -> int:
         # swallowed — a telemetry file must never deadlock a session.
         try:
             owed = cg.notes_due(ws)
-        except Exception:  # noqa: BLE001 — FAIL_OPEN: never deadlock on the queue
+        except (OSError, AttributeError, ValueError,
+                KeyError) as exc:  # FAIL_OPEN: never deadlock on the queue
+            warn("completion_gate_notes_due", f"{type(exc).__name__}: {exc}")
             owed = []
             settlement_checks_passed = False
         if owed:
@@ -602,7 +607,10 @@ def process_event(payload: dict) -> int:
             return EXIT_NOTES_DUE
         try:
             rc = cg.settlements_pending_stop_block(ws)
-        except Exception:  # noqa: BLE001 — FAIL_OPEN: never deadlock
+        except (OSError, AttributeError, ValueError,
+                KeyError) as exc:  # FAIL_OPEN: never deadlock
+            warn("completion_gate_settlements_pending",
+                 f"{type(exc).__name__}: {exc}")
             rc = -1
         if rc < 0:
             settlement_checks_passed = False
@@ -616,7 +624,10 @@ def process_event(payload: dict) -> int:
             with scripts_on_path():
                 import notes_discriminator as nd
             verdict = nd.check(ws / "notes", ws / "facts")
-        except Exception:  # noqa: BLE001 — FAIL_OPEN: never deadlock on notes
+        except (ImportError, OSError, AttributeError, ValueError,
+                KeyError) as exc:  # FAIL_OPEN: never deadlock on notes
+            warn("completion_gate_notes_discriminator",
+                 f"{type(exc).__name__}: {exc}")
             verdict = None
             settlement_checks_passed = False
         if verdict is not None and not verdict.get("ok", True):
@@ -634,7 +645,10 @@ def process_event(payload: dict) -> int:
             with scripts_on_path():
                 import summary_discriminator as sd
             verdict = sd.check(ws / "summary.md", ws / "facts")
-        except Exception:  # noqa: BLE001 — FAIL_OPEN: never deadlock on summary
+        except (ImportError, OSError, AttributeError, ValueError,
+                KeyError) as exc:  # FAIL_OPEN: never deadlock on summary
+            warn("completion_gate_summary_discriminator",
+                 f"{type(exc).__name__}: {exc}")
             verdict = None
             settlement_checks_passed = False
         if verdict is not None and not verdict.get("ok", True):
@@ -659,21 +673,33 @@ def process_event(payload: dict) -> int:
                     import kunglao_log as _kl
                     _kl.emit(ws, actor="hook:completion_gate",
                              action="epistemic_coverage", detail=note)
-                except Exception as exc:  # noqa: BLE001 — emit never blocks
+                except (ImportError, OSError) as exc:  # emit never blocks
                     warn("process_event", f"{type(exc).__name__}: {exc}")
-        except Exception as exc:  # noqa: BLE001 — coverage bookkeeping must never deadlock
+        except (ImportError, OSError, ValueError,
+                KeyError) as exc:  # coverage bookkeeping must never deadlock
             warn("process_event_2", f"{type(exc).__name__}: {exc}")
         # Only this post-check boundary is terminal evidence. A
         # sanctioned second Stop and fail-open exits never enter this face.
         try:
             with scripts_on_path():
                 from rlvr import production_terminal
+                _mission_errors = (production_terminal.MissionSettleFrozen,
+                                   production_terminal.MissionNotTerminal)
+        except ImportError as exc:
+            warn("production_terminal", f"{type(exc).__name__}: {exc}")
+            print(json.dumps({"decision": "block", "reason":
+                "TERMINAL_SETTLEMENT_RETRY: settlement incomplete; retry Stop "
+                f"after repair ({type(exc).__name__})"}))
+            return 2
+        try:
             if settlement_checks_passed:
                 terminal_result = production_terminal.settle_stop(ws)
                 if terminal_result.get("status") == "retry":
                     raise RuntimeError(terminal_result.get("reason") or
                                        "terminal settlement incomplete")
-        except Exception as exc:  # noqa: BLE001 — durable retry, never certify failure as success
+        except (OSError, ValueError, KeyError, RuntimeError,
+                *_mission_errors) as exc:
+            # durable retry, never certify failure as success
             warn("production_terminal", f"{type(exc).__name__}: {exc}")
             print(json.dumps({"decision": "block", "reason":
                 "TERMINAL_SETTLEMENT_RETRY: settlement incomplete; retry Stop "
@@ -724,10 +750,9 @@ def _cli(args: list[str]) -> int:
         ws, decision = Path(args[1]), str(args[2]).strip()
         oracle_path = ws / ORACLE_FILE
         try:
-            import yaml
             oracle = yaml.safe_load(
                 oracle_path.read_text(encoding="utf-8"))
-        except Exception as exc:  # noqa: BLE001 — refuse with the cause
+        except (yaml.YAMLError, OSError, ValueError) as exc:  # refuse with the cause
             print(f"mint FAIL: cannot read {oracle_path} "
                   f"({type(exc).__name__}: {exc})", file=sys.stderr)
             return 2
@@ -766,7 +791,7 @@ def _cli(args: list[str]) -> int:
                              action="operator_sanction_deferral",
                              detail=(f"mint-sanction sealed decision="
                                      f"{decision!r} (HUMAN-ONLY face)"))
-        except Exception as exc:  # noqa: BLE001 — logging never breaks mint
+        except (ImportError, OSError) as exc:  # logging never breaks mint
             warn("mint_sanction_event", f"{type(exc).__name__}: {exc}")
         print(f"mint OK: {_sanction_record_path(ws)}")
         return 0

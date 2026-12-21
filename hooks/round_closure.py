@@ -49,7 +49,7 @@ try:
     from _path_hygiene import ensure_scripts_path as _esp406
     _esp406()
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except ImportError:  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -131,7 +131,7 @@ def _worker_outcome(ws, pending) -> str:
             if last in _FAILURE_OUTCOMES:
                 return last
             break   # the newest token decides, even when done
-    except Exception as exc:
+    except (ImportError, OSError, ValueError) as exc:
         warn("round_closure_worker_outcome",
              f"{type(exc).__name__}: {exc} — settling as completed")
     return "completed"
@@ -161,7 +161,7 @@ def _dispatch_face_span(ws: Path, pending: dict | None,
                 claim=pending.get("claim"), outcome=act_outcome,
                 agent=agent_id or None,
                 attempt_id=pending.get("attempt_id"))
-    except Exception as exc:  # noqa: BLE001 — face, never the stop
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # face, never the stop
         warn("round_closure_face_span", f"{type(exc).__name__}: {exc}")
 
 
@@ -181,7 +181,7 @@ def process_event(payload: dict) -> int:
         # is dead. Fail-open: one sweep trouble is ONE warn.
         from rlvr.rollout_timer_host import deadline_sweep_face
         deadline_sweep_face(ws)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the closure
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # telemetry, never the closure
         warn("round_closure.deadline_sweep",
              f"{type(exc).__name__}: {exc}")
     agent_id = str(payload.get("agent_id") or "")
@@ -228,7 +228,7 @@ def process_event(payload: dict) -> int:
             kunglao_log.emit_lifecycle(
                 ws, CLOSURE_ACTOR, "completed", **telemetry,
                 detail=json.dumps(detail, ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — recorder, never blocks
+    except (ImportError, OSError, ValueError) as exc:  # recorder, never blocks
         warn("round_closure", f"{type(exc).__name__}: {exc}")
     return 0
 
@@ -270,7 +270,7 @@ def _decision_receipt_claims(ws: Path, stop_token: str = "") -> set[str]:
                 for item in detail.get("pending_settlements") or []:
                     if isinstance(item, dict) and item.get("claim"):
                         carried.add(str(item["claim"]))
-    except Exception as exc:  # noqa: BLE001 — receipt read, never the stop
+    except (OSError, ValueError) as exc:  # receipt read, never the stop
         warn("round_closure_decision_receipt",
              f"{type(exc).__name__}: {exc}")
     return carried
@@ -311,7 +311,8 @@ def _settlement_decision_face(ws: Path, stop_token: str = "") -> dict:
                 {"claim": str(p.get("claim") or ""),
                  "path": str(p.get("path") or "")} for p in pending],
         }
-    except (Exception, SystemExit) as exc:  # noqa: BLE001 — cage, never the stop
+    except (ImportError, OSError, ValueError, KeyError,
+            SystemExit) as exc:  # cage, never the stop
         warn("round_closure_settlement_decision",
              f"{type(exc).__name__}: {exc}")
         return {}
@@ -422,7 +423,7 @@ def _blind_settlement_face(ws: Path, wire, pending,
                  "reason": r.get("reason")} for r in settled]
         out.update(decision)
         return out
-    except Exception as exc:  # noqa: BLE001 — the blind face never blocks
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # the blind face never blocks
         warn("round_closure_blind_face", f"{type(exc).__name__}: {exc}")
         return out
 
@@ -468,7 +469,7 @@ def _chain_step_face(ws: Path, dispatch_hint: str | None,
                 ws, claim=str(receipt.get("claim") or ""),
                 step_id=str(receipt.get("step_id") or ""),
                 dispatch_hint=dispatch_hint)
-    except Exception as exc:  # noqa: BLE001 — never the stop path
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # never the stop path
         warn("round_closure_chain_step", f"{type(exc).__name__}: {exc}")
 
 
@@ -520,7 +521,7 @@ def _terminal_bus_faces(ws: Path) -> None:
         with scripts_on_path():
             import update_index as _ui
             _ui.flush_missing(ws)
-    except Exception as exc:  # noqa: BLE001 — face, never blocks the stop
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # face, never blocks the stop
         warn("round_closure_fact_index_flush", f"{type(exc).__name__}: {exc}")
 
 
@@ -555,7 +556,7 @@ def emit_loop_events(ws: Path, receipt, session_id: str) -> None:
             # terminal rides the loop-visible kind (task = the claim)
             task = str((receipt or {}).get("claim") or "") or session_id
             _el._emit_quiet(ws, "dispatch.completed", {"task": task})
-    except Exception as exc:  # noqa: BLE001 — the emit never blocks the stop
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # the emit never blocks the stop
         warn("round_closure_event_loop_emit", f"{type(exc).__name__}: {exc}")
 
 
@@ -603,7 +604,7 @@ def _step_settle_faces(ws: Path, session_id: str, agent_id: str,
         blind_receipt = _blind_settlement_face(
             ws, settlement_wire, pending, act_outcome=act_outcome,
             stop_token=stop_token) or {}
-    except Exception as exc:  # noqa: BLE001 — settle face, never blocks
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # settle face, never blocks
         warn("round_closure_settle", f"{type(exc).__name__}: {exc}")
     return receipt, blind_receipt
 
@@ -689,7 +690,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
             battery="closure")
         if _bat:
             warn(battery_registry.LAUNCH_WARN_OP, _bat)
-    except Exception as _exc:  # noqa: BLE001 — cage, never the stop path
+    except (ImportError, OSError, ValueError, KeyError) as _exc:  # cage, never the stop path
         warn("battery_registry_launch",
              f"{type(_exc).__name__}: {_exc}")
     receipt = None
@@ -698,7 +699,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
         with scripts_on_path():
             receipt, blind_receipt = _step_settle_faces(
                 ws, session_id, agent_id, stop_token)
-    except Exception as exc:  # noqa: BLE001 — settle face, never blocks
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # settle face, never blocks
         warn("round_closure_settle", f"{type(exc).__name__}: {exc}")
     if blind_receipt:
         receipt = dict(receipt or {}, blind_settlement=blind_receipt)
@@ -711,7 +712,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
         with scripts_on_path():
             from rlvr import rollout_timer_host
             rollout_timer_host.round_close_face(ws, receipt)
-    except Exception as exc:  # noqa: BLE001 — face, never blocks the stop
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # face, never blocks the stop
         warn("round_closure_rollout_timer", f"{type(exc).__name__}: {exc}")
     # the scheduler-events producer seam: the settle fact is already in
     # hand — one append into the wake stream so the event-driven wake
@@ -738,7 +739,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
         with scripts_on_path():
             import policy_state
             policy_state.run_face(ws)
-    except Exception as exc:  # noqa: BLE001 — projection face, never blocks
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # projection face, never blocks
         warn("round_closure_policy_state", f"{type(exc).__name__}: {exc}")
     try:
         with scripts_on_path():
@@ -746,7 +747,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
             from rlvr import compose
             obj = compose.compose(ws, tick=priority_ratio.round_index(ws))
             compose.write_strategy(ws, obj)
-    except Exception as exc:  # noqa: BLE001 — kernel face, never blocks
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # kernel face, never blocks
         warn("round_closure_compose", f"{type(exc).__name__}: {exc}")
     # The RL digest line — ONE user-visible line per new
     # decision (rate-limited + rendered by scripts/rl_digest.py). It runs
@@ -771,7 +772,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
             import verification_ladder
             verification_ladder.round_close(ws)
             verification_ladder.drain_t2_queue(ws)
-    except Exception as exc:  # noqa: BLE001 — kernel face, never blocks
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # kernel face, never blocks
         warn("round_closure_t2", f"{type(exc).__name__}: {exc}")
     _distill_trigger_face(ws)
     # the per-tick audit join row (host=round_closure): the closure host's
@@ -783,7 +784,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
         with scripts_on_path():
             from tick_summary import emit_tick_summary
             emit_tick_summary(ws, host="round_closure")
-    except Exception as exc:  # noqa: BLE001 — audit row, never the stop
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # audit row, never the stop
         warn("round_closure_tick_summary", f"{type(exc).__name__}: {exc}")
 
     return receipt if isinstance(receipt, dict) else None

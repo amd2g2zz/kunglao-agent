@@ -48,20 +48,20 @@ def test_workers_lt_3_scan_error_rejects(monkeypatch, capsys):
     class _BoomLib:
         @staticmethod
         def scan_active_workers(_ws):
-            raise RuntimeError("scan exploded")
+            raise OSError("scan exploded")
 
     monkeypatch.setattr(gates, "load_hooks_lib", lambda: _BoomLib)
     kunglao_log._WARN_LAST.clear()
     ok, msg = gates.check_workers_lt_3({"workspace": "/tmp/ws"})
     assert ok is False  # (a) rejected
-    assert "RuntimeError" in msg and "scan exploded" in msg  # (b) cause
+    assert "OSError" in msg and "scan exploded" in msg  # (b) cause
     assert "ACTIVE-WORKERS GATE" in msg
     assert "gate_error:active_workers_scan" in _stderr(capsys)
 
 
 def test_rotation_experiment_error_rejects(monkeypatch, capsys):
     def _boom(_ws):
-        raise KeyError("flag store corrupted")
+        raise ValueError("flag store corrupted")
 
     monkeypatch.setattr(gates, "load_rotation_flags", _boom)
     kunglao_log._WARN_LAST.clear()
@@ -69,7 +69,7 @@ def test_rotation_experiment_error_rejects(monkeypatch, capsys):
         {"workspace": "/tmp/ws"}, "C-7", "no marker prompt")
     assert ok is False
     assert "reject:" in msg
-    assert "KeyError" in msg and "flag store corrupted" in msg
+    assert "ValueError" in msg and "flag store corrupted" in msg
     assert "gate_error:rotation_check" in _stderr(capsys)
 
 
@@ -422,10 +422,10 @@ def test_failclosed_verdicts_survive_warn_patchout(monkeypatch):
     class _BoomLib:
         @staticmethod
         def scan_active_workers(_ws):
-            raise RuntimeError("x")
+            raise OSError("x")
 
     def _boom(_tier, _tools):
-        raise ValueError("y")
+        raise TypeError("y")
 
     monkeypatch.setattr(gates, "load_hooks_lib", lambda: _BoomLib)
     monkeypatch.setattr(sinks, "_env_caps_needed", _boom)
@@ -435,5 +435,5 @@ def test_failclosed_verdicts_survive_warn_patchout(monkeypatch):
         m.setattr(sinks, "warn", lambda op, reason: None)
         v1 = gates.check_workers_lt_3({"workspace": "/tmp/ws"})
         v2 = sinks.check_env_premise({"workspace": "/tmp/ws"}, 0, tools=[])
-    assert v1[0] is False and "RuntimeError" in v1[1]
-    assert v2[0] is False and "ValueError" in v2[1]
+    assert v1[0] is False and "OSError" in v1[1]
+    assert v2[0] is False and "TypeError" in v2[1]

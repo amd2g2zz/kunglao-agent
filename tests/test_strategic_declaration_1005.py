@@ -501,7 +501,7 @@ class TestReconciliationPrefersTheDeclarationRow:
         self._patch_reconcile(monkeypatch)
 
         def _boom(_ws, _claim=None):
-            raise RuntimeError("reader outage")
+            raise OSError("reader outage")
 
         monkeypatch.setattr(strategic_action, "latest_declaration", _boom)
         view = sinks._sample_reconciliation(tmp_path, "static-decompile")

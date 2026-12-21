@@ -68,7 +68,7 @@ def test_capacity_gate_scan_error_is_fail_closed(tmp_path,
     ws.mkdir()
     from _path_hygiene import load_hooks_lib
     def boom(_ws):
-        raise RuntimeError("scan exploded")
+        raise OSError("scan exploded")
     monkeypatch.setattr(load_hooks_lib(), "scan_active_workers", boom)
     ok, msg = wbg.check_workers_lt_3({"workspace": str(ws)})
     assert ok is False

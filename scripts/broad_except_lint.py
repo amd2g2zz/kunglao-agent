@@ -12,8 +12,9 @@ exception types the handler actually handles. The fail-open-loud posture
 Detector rule (exact, mechanical, AST-only — no regex):
 
   Counting unit: one `except Exception` / bare `except:` HANDLER per
-  file (ast.ExceptHandler whose type is ast.Name('Exception'), an
-  attribute over Exception, or absent — the bare catch).
+  enclosing symbol per file (ast.ExceptHandler whose type is
+  ast.Name('Exception'), an attribute over Exception, or absent — the
+  bare catch). Handlers at module level count under ``<module>``.
 
 Deliberate boundaries (documented, not accidental):
 
@@ -30,6 +31,13 @@ above the ledger fails; an entry whose count reaches zero must be
 deleted; a partially reduced entry must be tightened in the same change;
 an entry whose file is gone is stale and fails; new debt without an
 entry fails.
+
+Allowlist: the last-resort guard-the-guard cages whose CONTRACT is to
+catch anything a gate face can raise and refuse/demote LOUDLY (the
+2026-09-28 FAIL_CLOSED ruling) or CLI crash reporters — each entry
+carries the enclosing symbol and the rationale. An allowlisted symbol
+leaves the ledger entirely; narrowing one is still welcome (delete the
+entry when the handler narrows).
 
 Usage:
   python scripts/broad_except_lint.py
@@ -50,10 +58,44 @@ BASELINE_REL = Path("scripts") / "broad_except_baseline.yaml"
 #: the scan roots (#1242's surveyed surface; tests/ pins shapes freely)
 SCAN_ROOTS = ("scripts", "hooks", "devkit")
 
-#: files whose broad catches are ALLOWLISTED (the legitimate last-resort
-#: crash reporters) - each entry needs the symbol + rationale + issue
-ALLOWLIST = {
-    "scripts/kunglao.py": ("main",),
+#: last-resort cages, per enclosing symbol, with the contract rationale.
+#: Narrowing one is still the goal — delete the entry when it happens.
+ALLOWLIST: dict[str, dict[str, str]] = {
+    "scripts/kunglao.py": {
+        "cmd_check_stale":
+            "CLI crash reporter: the operator-facing stale check reports "
+            "and exits loudly instead of trace-backing the whole menu",
+        "_gate_stale_workspace":
+            "same CLI crash-reporter posture, shared helper face",
+    },
+    "hooks/round_closure.py": {
+        "_distill_trigger_face":
+            "the SubagentStop hook must not die because the distill "
+            "trigger face crashed — refuse loud, keep the closure",
+        "_terminal_bus_faces":
+            "terminal-bus emit cages: closure telemetry must never kill "
+            "the agent turn",
+        "_kernel_faces":
+            "settle-credit/digest kernel cages: a kernel crash degrades "
+            "the closure loud instead of blocking the turn",
+        "main":
+            "hook entry-point crash reporter",
+    },
+    "hooks/write_guard.py": {
+        "_ws_has_live_workers":
+            "FAIL_CLOSED (owner ruling 2026-09-28): liveness cannot be "
+            "determined → refuse, never wave through",
+        "main":
+            "hook entry-point crash reporter",
+    },
+    "hooks/completion_gate.py": {
+        "process_event":
+            "FAIL_CLOSED gate faces (secondstop anchor / sanction verify "
+            "/ judge): a gate crash must refuse loud, never break the "
+            "turn-end wire",
+        "main":
+            "hook entry-point crash reporter",
+    },
 }
 
 
@@ -69,21 +111,39 @@ def _is_broad_handler(handler: ast.ExceptHandler) -> bool:
     return False
 
 
-def _handler_count_per_file(path: Path) -> dict[str, int]:
+class _SymbolHandlerCounter(ast.NodeVisitor):
+    """Counts broad handlers per ENCLOSING symbol (functions/methods;
+    module level under ``<module>``)."""
+
+    def __init__(self) -> None:
+        self.stack: list[str] = []
+        self.counts: dict[str, int] = {}
+
+    def _function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        self.stack.append(node.name)
+        self.generic_visit(node)
+        self.stack.pop()
+
+    visit_FunctionDef = _function
+    visit_AsyncFunctionDef = _function
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
+        if _is_broad_handler(node):
+            symbol = self.stack[-1] if self.stack else "<module>"
+            self.counts[symbol] = self.counts.get(symbol, 0) + 1
+        self.generic_visit(node)
+
+
+def _handler_counts_per_file(path: Path) -> dict[str, int]:
     source = path.read_text(encoding="utf-8", errors="replace")
     tree = ast.parse(source)
-    counts: dict[str, int] = {}
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.ExceptHandler):
-            continue
-        if not _is_broad_handler(node):
-            continue
-        counts[path.as_posix()] = counts.get(path.as_posix(), 0) + 1
-    return counts
+    counter = _SymbolHandlerCounter()
+    counter.visit(tree)
+    return counter.counts
 
 
 def scan_counts(root: Path = ROOT) -> tuple[dict[str, int], dict[str, int]]:
-    """(current counts per file, allowlisted counts per file)."""
+    """(current ledgered counts per file, allowlisted counts per file)."""
     current: dict[str, int] = {}
     allowed: dict[str, int] = {}
     for scan in SCAN_ROOTS:
@@ -95,19 +155,17 @@ def scan_counts(root: Path = ROOT) -> tuple[dict[str, int], dict[str, int]]:
                 continue
             rel = p.relative_to(root).as_posix()
             try:
-                counts = _handler_count_per_file(p)
+                counts = _handler_counts_per_file(p)
             except SyntaxError:
                 continue
             if not counts:
                 continue
-            allow_names = ALLOWLIST.get(rel, ())
-            cur = current.setdefault(rel, 0)
-            for name, n in counts.items():
-                if name in allow_names:
+            allow = ALLOWLIST.get(rel, {})
+            for symbol, n in counts.items():
+                if symbol in allow:
                     allowed[rel] = allowed.get(rel, 0) + n
                 else:
-                    cur += n
-            current[rel] = cur
+                    current[rel] = current.get(rel, 0) + n
     return current, allowed
 
 
@@ -131,7 +189,8 @@ def emit_baseline(root: Path, current: dict[str, int]) -> None:
                       "counts of except-Exception handlers; the ledger "
                       "only shrinks - no growth, zero-count entries "
                       "deleted, partial reductions tightened in the "
-                      "same change",
+                      "same change; allowlisted symbols (the lint's "
+                      "ALLOWLIST, rationale-carried) leave the ledger",
             "files": dict(sorted(current.items()))}
     bp.write_text(yaml.safe_dump(body, sort_keys=False,
                                  allow_unicode=True), encoding="utf-8")
