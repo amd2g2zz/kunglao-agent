@@ -1913,7 +1913,7 @@ def _record_zero_output_fingerprint(paths: dict, payload: dict,
             try:
                 result = zero_output_fingerprint.record_action(
                     Path(ws), tool, cid)
-            except (OSError, ValueError) as exc:  # per-tool isolation
+            except (OSError, ValueError, RuntimeError) as exc:  # per-tool isolation
                 _zof_warn(
                     ws, f'{type(exc).__name__}: {exc} (at tool={tool}); '
                     f'{len(landed)}/{len(invoked)} tools recorded, tools '
@@ -1929,7 +1929,7 @@ def _record_zero_output_fingerprint(paths: dict, payload: dict,
                     f'this completion')
                 return
             landed.append(tool)
-    except (ImportError, OSError, ValueError) as exc:  # liveness first, fault visible
+    except (ImportError, OSError, ValueError, RuntimeError) as exc:  # liveness first, fault visible
         _zof_warn(ws, f'{type(exc).__name__}: {exc}')
 
 

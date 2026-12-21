@@ -222,7 +222,7 @@ def compare_register_change_proven_gate(
         return False, (f'PROMOTION GATE: checker raised while verifying PROVEN '
                        f'({type(exc).__name__}: {exc}) - fail closed')
     except (OSError, ValueError, TypeError, KeyError, AttributeError,
-            yaml.YAMLError) as exc:
+            RuntimeError, yaml.YAMLError) as exc:
         # #98 (D6/F15): runtime verifier error (timeout/resource limit) —
         # degrade to STAMP guidance instead of hard fail-closed block.
         # The PROVEN promotion is still blocked (cannot be PROVEN without
@@ -1663,7 +1663,8 @@ def _toolfirst_emit(ws, ev: dict, action: str, claim: str | None = None,
             kwargs['claim'] = claim
         kunglao_log.emit(Path(ws), 'hook:worker_budget', action, **kwargs)
         return True
-    except ImportError as exc:  # logging never breaks the gate
+    except (ImportError, OSError, ValueError, RuntimeError) as exc:
+        # logging never breaks the gate (the fail-open contract)
         warn("_toolfirst_emit", f"{type(exc).__name__}: {exc}")
         return False
 

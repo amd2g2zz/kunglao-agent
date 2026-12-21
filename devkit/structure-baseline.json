@@ -9,7 +9,7 @@
       "hooks/dispatch_gate.py": 2756,
       "hooks/lib_kunglao.py": 1234,
       "hooks/round_closure.py": 812,
-      "hooks/worker_budget_gates.py": 2486,
+      "hooks/worker_budget_gates.py": 2487,
       "hooks/worker_budget_sinks.py": 2232,
       "hooks/write_guard.py": 1072,
       "scripts/claims_store.py": 1167,
