@@ -114,8 +114,52 @@ def handle_chain_terminal(ctx) -> dict:
 
 def handle_monitor_stale(ctx) -> dict:
     """HANDLERS row for ``monitor.stale``: the loop declared an
-    alive-but-stuck stall — same planner body, stall-flavored trigger."""
+    alive-but-stuck stall — the mechanical correction route decides:
+    an environment anomaly on the in-flight dispatch holds the replan
+    (the open chain relays on its own once the environment recovers);
+    any other cause routes to the planner's full replan (the resample
+    leg)."""
+    ws = current_workspace()
+    route = correction_route(ws)
+    if route["route"] == "retry":
+        import kunglao_log
+        kunglao_log.emit(ws, actor="planner_handler",
+                         action="correction_route",
+                         claim=route["claim"] or None,
+                         detail=f"hold: {route['cause']} — the open chain "
+                                f"relays without a replan")
+        return {"route": "retry", "cause": route["cause"],
+                "claim": route["claim"]}
     return _respond(ctx)
+
+
+def correction_route(ws: Path) -> dict:
+    """The mechanical stuck/stale routing: the timeout-attribution
+    snapshot's cause decides. ``env_anomaly`` = a known active worker's
+    status file is absent — the environment never let it report, so the
+    in-flight chain needs the environment back, not a new plan (retry:
+    hold the replan, the relay continues the chain). Any other cause —
+    ``budget_too_small``, ``unattributed``, or no open chain to
+    attribute — is a genuine direction stall and routes to the full
+    replan. Mechanical end to end: no LLM judgment, no new arm, no
+    credit movement (env dynamics route on the state plane, never the
+    reward channel)."""
+    from rlvr import rollout_relay  # noqa: PLC0415 — lazy (cycle)
+    from rlvr.rollout_timer_host import _attribution_snapshot
+    relay = None
+    try:
+        relay = rollout_relay.relay_plan(ws)
+    except (OSError, ValueError) as exc:
+        _warn(f"relay read degraded: {type(exc).__name__}: {exc}")
+    claim = str((relay or {}).get("claim") or "").strip()
+    if not claim:
+        return {"route": "replan", "claim": "",
+                "cause": "no-inflight-claim"}
+    from harness_common import utc_now_z
+    snap = _attribution_snapshot(ws, claim, utc_now_z())
+    cause = str(snap.get("cause") or "unattributed")
+    return {"route": "retry" if cause == "env_anomaly" else "replan",
+            "claim": claim, "cause": cause}
 
 
 def handle_planner_alarm(ctx) -> dict:

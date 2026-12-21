@@ -96,6 +96,28 @@ ALLOWLIST: dict[str, dict[str, str]] = {
         "main":
             "hook entry-point crash reporter",
     },
+    "scripts/kunglao_record.py": {
+        "claim_migrator":
+            "the blind/contradiction/inference GATE verifiers may raise "
+            "anything on malformed facts; a verifier crash degrades to "
+            "STAMP loud via gate_msg (guardrails SS1b), never aborts the "
+            "migration — the guard-the-guard posture",
+    },
+    "scripts/statusline_snapshot.py": {
+        "run":
+            "the statusline CLI's per-probe cage: a probe crash must never "
+            "kill the live status line (fail-open loud, one warn)",
+    },
+    "scripts/e2e/checkpoints.py": {
+        "run_pipeline":
+            "#472 step cage: ANY raising step is converted to a FAIL "
+            "CheckpointResult with evidence + one audit row, so the "
+            "report (the harness's product) is never lost",
+        "_harvest_scripts":
+            "the script-harvest engine runs over arbitrary workspace "
+            "artifacts; its crash must never break finalize (fail-open "
+            "loud)",
+    },
 }
 
 

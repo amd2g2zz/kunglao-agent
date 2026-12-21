@@ -79,13 +79,17 @@ def test_taxonomy_covers_the_loop_faces():
                  "settle.reconciled", "settle.amended", "credit.banked",
                  "credit.censored", "credit.clawback", "oracle.verdict",
                  "oracle.cadence", "mint.claim", "mint.oracle",
-                 "monitor.stale",
+                 "monitor.stale", "monitor.step-failure",
+                 "verdict.delivered",
                  "gate.refused", "gate.passed",
                  "loop.listener-registered", "loop.listener-gone"):
         assert kind in event_loop.EVENTS, f"{kind!r} missing from EVENTS"
+    # monitor.step-failure earned its kind: the producer landed with the
+    # rising-edge scan (the declaration-only vaporware shape is gone)
+    assert event_loop.EVENTS["monitor.step-failure"]["producer"].startswith(
+        "scripts/event_loop.py")
     # the vaporware kinds are gone (#1236 A): no emitter, no kind
-    for gone in ("worker.stuck", "monitor.step-failure",
-                 "monitor.stuck-worker"):
+    for gone in ("worker.stuck", "monitor.stuck-worker"):
         assert gone not in event_loop.EVENTS, f"{gone!r} still declared"
 
 

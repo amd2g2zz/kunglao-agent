@@ -972,7 +972,7 @@ files:
   tests/test_e2e_resume_rl_rounds_1005.py:
     r1: 1
   tests/test_e2e_runner.py:
-    r1: 30
+    r1: 28
     r2: 5
   tests/test_economics_801.py:
     r1: 2

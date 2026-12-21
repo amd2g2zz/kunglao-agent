@@ -94,6 +94,8 @@ LISTENER_GONE_KIND = "loop.listener-gone"
 #: of that position, the same posture the taxonomy rows themselves use)
 REAP_WINDOW_KIND = "worker.reap-window"
 MONITOR_STALE_KIND = "monitor.stale"
+MONITOR_STEP_FAILURE_KIND = "monitor.step-failure"
+VERDICT_DELIVERED_KIND = "verdict.delivered"
 HANDLER_TIMEOUT_KIND = "handler.timeout"
 SPINE_DEAD_KIND = "loop.spine-dead"
 
@@ -261,6 +263,18 @@ EVENTS: dict[str, dict] = {
         "producer": "scripts/event_loop.py (_poll_faces, rising edge)",
         "description": "a liveness source went stale (the monitor's own verdict)",
     },
+    "monitor.step-failure": {
+        "severity": "warn", "payload_schema": ["source"],
+        "producer": "scripts/event_loop.py (_poll_faces, rising edge)",
+        "description": "consecutive failing step credits banked on the "
+                       "micro feed (the step-level stall alarm)",
+    },
+    "verdict.delivered": {
+        "severity": "info", "payload_schema": ["claim", "verdict"],
+        "producer": "scripts/settle_round_credit.py (amendment landed)",
+        "description": "a settlement increment passed the environment-"
+                       "update gate and flipped the claim's verdict",
+    },
     # -- handler supervision (P2/P3: the two-level dispatch contract) --------
     "handler.timeout": {
         "severity": "warn", "payload_schema": ["event_kind", "handler",
@@ -406,6 +420,13 @@ declare_handler("chain.terminal", "planner_handler:handle_chain_terminal",
                 _PLANNER_MODULE, level="offloaded",
                 budget_s=_PLANNER_BUDGET_S)
 declare_handler("monitor.stale", "planner_handler:handle_monitor_stale",
+                _PLANNER_MODULE, level="offloaded",
+                budget_s=_PLANNER_BUDGET_S)
+# the step-failure producer rides the SAME correction face: a
+# stuck/stalling worker routes through the mechanical retry-or-resample
+# decision exactly like a stale monitor
+declare_handler(MONITOR_STEP_FAILURE_KIND,
+                "planner_handler:handle_monitor_stale",
                 _PLANNER_MODULE, level="offloaded",
                 budget_s=_PLANNER_BUDGET_S)
 for _alarm_kind in ("loop.spine-dead", "loop.repeat-signature",
@@ -1186,6 +1207,103 @@ def ledger_stall(ws: Path) -> int:
         else:
             break
     return n
+
+
+#: consecutive failing step credits that arm the step-level stall alarm
+_STEP_FAILURE_STREAK = 3
+
+
+def _step_failure_streak(ws: Path) -> int:
+    """Consecutive failing STEP credits, counted from the newest
+    ``signed_step`` row backwards over the experience ledger (the same
+    bounded read the stall face uses; rows of other kinds are skipped,
+    never counted — the micro bank is the only step-credit feed)."""
+    n = 0
+    for row in reversed(_experience_rows(ws)):
+        if row.get("credit_kind") != "signed_step":
+            continue
+        credit = row.get("credit")
+        if isinstance(credit, (int, float)) \
+                and not isinstance(credit, bool) and credit < 0:
+            n += 1
+        else:
+            break
+    return n
+
+
+#: the decisive verdict vocabularies the environment-update gate rules on
+_VERDICT_PASS = frozenset({"PROVEN", "VERIFIED"})
+_VERDICT_FAIL = frozenset({"NEGATIVE", "REFUTED"})
+
+
+def _gate_warn(op: str, msg: str) -> None:
+    """The gate's loud-warn face (never raises into the ruling)."""
+    import kunglao_log
+    kunglao_log.warn(op, msg)
+
+
+def environment_update_gate(ws: Path, claim: str, verdict: str) -> dict:
+    """The looper's environment-update ruling: mechanical admissibility
+    of ONE settlement increment before it flips the claim's posterior.
+    Hard checks: the claim exists in the register, and the incoming
+    verdict is decisive (a non-decisive word is not an adjudicable
+    event). Fact citation is EVIDENCE STRENGTH, not a gate — the
+    amendment leg's own design reads verified-but-uncited facts as trace,
+    so the reason records evidence-backed vs UNBACKED for the audit
+    trail. Returns ``{"admit": bool, "reason": str}``; never raises — a
+    crashed gate refuses the increment loud (an unadjudicated flip waits
+    for a working gate; the amendment pass re-fires it)."""
+    try:
+        from lint_facts import _load_fact  # noqa: PLC0415 — lazy (host)
+        from register_proven_gate import _fact_claim_refs
+        from settle_round_credit import _register_claims
+    except ImportError as exc:
+        _gate_warn("event_loop.env_gate",
+                   f"gate degraded (import): {type(exc).__name__}: {exc}")
+        return {"admit": False,
+                "reason": f"gate degraded: {type(exc).__name__}: {exc}"}
+    try:
+        cid = str(claim or "").strip()
+        if not cid:
+            return {"admit": False, "reason": "claim: empty"}
+        word = str(verdict or "").strip().upper()
+        incoming = ("pass" if word in _VERDICT_PASS
+                    else "fail" if word in _VERDICT_FAIL else None)
+        if incoming is None:
+            return {"admit": False,
+                    "reason": f"verdict: {word!r} is not decisive"}
+        row = next((r for r in _register_claims(Path(ws))
+                    if str(r.get("id") or "") == cid), None)
+        if row is None:
+            return {"admit": False, "reason": f"claim: {cid} absent"}
+        citing = 0
+        facts_dir = Path(ws) / "facts"
+        if facts_dir.is_dir():
+            for p in sorted(facts_dir.glob("*.md")):
+                if p.name.startswith("_"):
+                    continue
+                try:
+                    fm = _load_fact(p)
+                except (OSError, ValueError) as exc:
+                    _gate_warn("event_loop.gate_fact",
+                               f"{p.name}: unreadable ({type(exc).__name__}: "
+                               f"{exc})")
+                    continue
+                if cid in _fact_claim_refs(fm or {}):
+                    citing += 1
+        # citation is EVIDENCE STRENGTH, not a gate: the amendment leg's
+        # own design reads verified-but-uncited facts as trace (the
+        # existing contract), so a bare increment still admits — the
+        # reason carries whether evidence backed it for the audit trail
+        qualifier = ("evidence-backed" if citing else "UNBACKED")
+        return {"admit": True,
+                "reason": f"{cid}: -> {word} "
+                          f"({qualifier}, {citing} citing fact(s))"}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        _gate_warn("event_loop.env_gate",
+                   f"gate degraded: {type(exc).__name__}: {exc}")
+        return {"admit": False,
+                "reason": f"gate degraded: {type(exc).__name__}: {exc}"}
 
 
 def ledger_cost(ws: Path) -> float:
@@ -2027,6 +2145,10 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
 #: value change (#1236 A)
 _STALLED_WS: dict[str, bool] = {}
 
+#: the rising-edge step-failure bookkeeping (same shape, same discipline:
+#: one emit per 0->failing transition, never per beat)
+_STEP_FAILED_WS: dict[str, bool] = {}
+
 
 def _poll_faces(ws: Path | str) -> None:
     """The P1 poll phase (runs when the 1s queue wait expires): due timer
@@ -2048,6 +2170,14 @@ def _poll_faces(ws: Path | str) -> None:
     if stalled and not was:
         emit(ws, MONITOR_STALE_KIND, {"source": "poll-beat"})
     _STALLED_WS[str(ws)] = stalled
+    # the monitor.step-failure producer: N consecutive failing step
+    # credits on the micro bank — same rising-edge discipline as the
+    # stall face above; the correction consumer routes it like a stall
+    failed = _step_failure_streak(Path(ws)) >= _STEP_FAILURE_STREAK
+    was_failed = _STEP_FAILED_WS.get(str(ws), False)
+    if failed and not was_failed:
+        emit(ws, MONITOR_STEP_FAILURE_KIND, {"source": "poll-beat"})
+    _STEP_FAILED_WS[str(ws)] = failed
     self_check(ws)
 
 
