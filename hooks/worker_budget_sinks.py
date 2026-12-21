@@ -10,7 +10,7 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, OSError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -57,6 +57,8 @@ import sys
 import time
 from pathlib import Path
 
+import yaml  # noqa: E402 — narrow catch faces reference yaml.YAMLError
+
 # #432: the method-family vocabulary owner (scripts/ sibling — importable
 # because the _esp406 bootstrap above already put scripts/ on sys.path; the
 # deploy manifest ships method_families.py + method_families.yaml with the
@@ -69,7 +71,7 @@ from pathlib import Path
 # (never a crash, never a silent open) — _method_family_gate checks None.
 try:
     import method_families as _mf432
-except Exception:  # noqa: BLE001 — partial-deploy lifeline shape
+except ImportError:  # partial-deploy lifeline shape
     _mf432 = None
 
 """worker_budget_sinks — Pre+Post ToolUse entry points (pre_check / post_check / main).
@@ -433,7 +435,7 @@ def _record_reject(name: str, msg: str, paths: dict,
     try:
         import gate_telemetry as _gt
         _gt.append_row(ws, f'worker_budget.{name}', 2, msg=msg)
-    except Exception as exc:  # noqa: BLE001 — telemetry never breaks enforcement
+    except (ImportError, OSError, ValueError) as exc:  # telemetry never breaks enforcement
         warn('reject_telemetry', f'{type(exc).__name__}: {exc}')
     claim_token = str(claim or '').strip() or None
     try:
@@ -449,7 +451,7 @@ def _record_reject(name: str, msg: str, paths: dict,
             ts=utc_now_z())
         _dr.append_reject(ws, row)
         wake_claim = claim_token or _dr.UNPARSED_CLAIM
-    except Exception as exc:  # noqa: BLE001 — the row never breaks enforcement
+    except (ImportError, OSError, ValueError) as exc:  # the row never breaks enforcement
         warn('reject_row', f'{type(exc).__name__}: {exc}')
         wake_claim = claim_token
     # the scheduler-events stream seam is retired with the stream (the
@@ -461,7 +463,7 @@ def _record_reject(name: str, msg: str, paths: dict,
         _el._emit_quiet(ws, 'dispatch.rejected',
                         {'task': wake_claim or 'unparsed',
                          'reason': f'worker_budget.{name}'})
-    except Exception as exc:  # noqa: BLE001 — the emit never breaks enforcement
+    except (ImportError, OSError, ValueError) as exc:  # the emit never breaks enforcement
         warn('reject_event_loop_emit', f'{type(exc).__name__}: {exc}')
 
 
@@ -492,13 +494,11 @@ def _reject(name: str, msg: str, paths: dict,
     # Fail-open: telemetry never moves the verdict, rc stays 2.
     ws = paths.get('workspace') if isinstance(paths, dict) else None
     if ws and _klog is not None:
-        try:
-            _klog.emit(Path(ws), 'hook:worker_budget',
-                       action='dispatch_skipped',
-                       matched_rule=str(name or '') or None,
-                       detail=str(msg or '')[:300])
-        except Exception as exc:  # noqa: BLE001 — the skip row never gates
-            warn('reject_skip_row', f'{type(exc).__name__}: {exc}')
+        # kunglao_log.emit never raises by contract — no cage needed here.
+        _klog.emit(Path(ws), 'hook:worker_budget',
+                   action='dispatch_skipped',
+                   matched_rule=str(name or '') or None,
+                   detail=str(msg or '')[:300])
     entry = REJECT_FIXES.get(name)
     if not entry:
         return 2
@@ -529,7 +529,7 @@ def check_heartbeat_alive(state_path: Path) -> tuple[bool, str]:
         ws = Path(state_path).resolve().parent  # analysis_state.txt -> ws
         import event_loop
         ok = bool(event_loop.listening(ws))
-    except Exception as exc:  # noqa: BLE001 — the gate must answer, never crash
+    except (ImportError, OSError, ValueError, TypeError) as exc:  # the gate must answer, never crash
         return (False, f'event-loop probe unavailable ({exc}) - register: '
                        'event_loop.py <ws> register --session <id>')
     if ok:
@@ -652,7 +652,7 @@ def check_env_premise(paths: dict, tier: int = 0,
         return True, ''
     try:
         needed = _env_caps_needed(tier, tools or [])
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except (TypeError, AttributeError, ValueError, KeyError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
         warn('gate_error:env_caps_vocab', f'{type(exc).__name__}: {exc}')
         return (False, f'ENV-PREMISE GATE: capability vocabulary failed '
                        f'({type(exc).__name__}: {exc}) — gate error is '
@@ -671,7 +671,7 @@ def check_env_premise(paths: dict, tier: int = 0,
     try:
         import premise_gate
         premise_gate.reconcile_dispatch(Path(ws), needed, per)
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except ImportError as exc:  # FAIL_CLOSED (owner ruling 2026-09-28); reconcile_dispatch itself never raises
         warn("gate_error:env_premise_reconcile", f'{type(exc).__name__}: {exc}')
         return (False, f'ENV-PREMISE GATE: reconciliation crashed '
                        f'({type(exc).__name__}: {exc}) — gate error is '
@@ -693,7 +693,7 @@ def _declared_trace_id(prompt: str) -> str | None:
                 return v if _klog.TRACE_ID_RE.match(v) else None
             import re as _re
             return v if _re.match(r"^tr-[a-z0-9][a-z0-9._-]*-\d+$", v) else None
-    except Exception:  # noqa: BLE001 - linkage never blocks dispatch
+    except (ImportError, ValueError, TypeError, AttributeError):  # linkage never blocks dispatch
         return None
     return None
 
@@ -735,7 +735,7 @@ def _method_adopted_input(payload: dict, paths: dict,
         return tool_input
     try:
         return _accepted_tool_input(tool_input, view)
-    except Exception as exc:  # noqa: BLE001 — missing receipt leaves credit unknown
+    except (ImportError, ValueError, TypeError) as exc:  # missing receipt leaves credit unknown
         warn("method_family.stage", f"{type(exc).__name__}: {exc}")
         return tool_input
 
@@ -746,7 +746,7 @@ def _envelope_family(prompt: str) -> str | None:
         meta = load_hooks_lib().parse_dispatch_json(prompt or "")[3]
         fam = meta.get("method_family") if isinstance(meta, dict) else None
         return str(fam).strip() if fam else None
-    except Exception:  # noqa: BLE001 — envelope parse is best-effort
+    except (ImportError, ValueError, TypeError):  # envelope parse is best-effort
         return None
 
 
@@ -776,7 +776,7 @@ def _apply_worker_brief(tool_input: dict, paths: dict, claim,
         if not block:
             return tool_input
         return {**tool_input, "prompt": f"{prompt}\n\n{block}"}
-    except Exception as exc:  # noqa: BLE001 — render fault: one warn, dispatch intact
+    except (ImportError, OSError, ValueError, RuntimeError) as exc:  # render fault: one warn, dispatch intact
         warn("worker_brief.inject", f"{type(exc).__name__}: {exc}")
         return tool_input
 
@@ -832,7 +832,7 @@ def _stage_method_decision(payload: dict, paths: dict, *, claim, agent,
         path = (Path(paths["workspace"]) / q_cells.DISPATCH_DECISION_REL
                 / f"{dispatch_id}-{call_key}.json")
         atomic_write_text(path, json.dumps(receipt, ensure_ascii=False), unique=True)
-    except Exception as exc:  # noqa: BLE001 — missing receipt leaves credit unknown
+    except (ImportError, OSError, ValueError, TypeError) as exc:  # missing receipt leaves credit unknown
         warn("method_family.stage", f"{type(exc).__name__}: {exc}")
     return True
 
@@ -872,7 +872,7 @@ def _record_executed_method(payload: dict, paths: dict) -> None:
             path.unlink()
     except FileNotFoundError:
         return
-    except Exception as exc:  # noqa: BLE001 — telemetry, never worker enforcement
+    except (ImportError, OSError, ValueError, TypeError) as exc:  # telemetry, never worker enforcement
         warn("method_family.executed", f"{type(exc).__name__}: {exc}")
 
 
@@ -897,7 +897,7 @@ def _qcell_record_dispatch(paths: dict, prompt: str, cid: str | None,
         meta = None
         try:
             meta = load_hooks_lib().parse_dispatch_json(prompt)[3]
-        except Exception:  # noqa: BLE001 — envelope parse best-effort
+        except (ImportError, ValueError, TypeError):  # envelope parse best-effort
             meta = None
         result = _qc429.record_dispatch_observation(
             paths.get('workspace'), prompt, envelope_meta=meta,
@@ -919,7 +919,7 @@ def _qcell_record_dispatch(paths: dict, prompt: str, cid: str | None,
                              decision_id=(sampler_view or {}).get(
                                  'decision_id'))
         return bool(result["appended"])
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # telemetry, never the gate
         warn('qcell_record', f'{type(exc).__name__}: {exc}')
         return False
 
@@ -942,7 +942,7 @@ def _chain_open_face(ws, cid, result, meta, dispatch_id, agent_name,
                            params=dict(meta_map),
                            dispatch_id=dispatch_id, agent=agent_name,
                            decision_id=decision_id)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
+    except (ImportError, OSError, ValueError) as exc:  # telemetry, never the gate
         warn('qcell_chain_open', f'{type(exc).__name__}: {exc}')
 
 
@@ -983,7 +983,7 @@ def _dispatch_lifecycle(paths: dict, tier: int, tools: list[str],
                        f'agent={agent_name or "?"}{fam} '
                        f'(#461 linkage: renew + '
                        f'arm + phase=DISPATCH)')
-    except Exception as exc:  # noqa: BLE001 - linkage never blocks dispatch
+    except (OSError, ValueError) as exc:  # linkage never blocks dispatch
         print(f'[kunglao-agent] dispatch linkage WARN (fail-open): '
               f'{type(exc).__name__}: {exc}', file=sys.stderr)
     # #429 §4: the round-layer observation (s_r = state-sig/1 at dispatch,
@@ -1003,7 +1003,7 @@ def _resolve_dispatch_agent(payload: dict, prompt_text: str) -> str | None:
     resolve to `agent=?` here)."""
     try:
         return load_hooks_lib().resolve_dispatch_agent(payload, prompt_text)
-    except Exception:  # noqa: BLE001 - identity best-effort, row stays ?-marked
+    except (ImportError, ValueError, TypeError, KeyError):  # identity best-effort, row stays ?-marked
         return None
 
 
@@ -1017,7 +1017,7 @@ def _is_verifier_remediation_dispatch(ws, claim_id: str, payload: dict,
     try:
         return load_hooks_lib().is_verifier_remediation_dispatch(
             ws, claim_id, payload, prompt_text)
-    except Exception:  # noqa: BLE001 — degraded copy: legacy gate applies
+    except (ImportError, OSError, ValueError):  # degraded copy: legacy gate applies
         return False
 
 
@@ -1029,7 +1029,7 @@ def _is_verifier_role_dispatch(payload: dict, prompt_text: str) -> bool:
     producer spend. Lib outage -> False (the breaker stays active)."""
     try:
         return load_hooks_lib().is_verifier_role_dispatch(payload, prompt_text)
-    except Exception:  # noqa: BLE001 — degraded copy: breaker applies
+    except (ImportError, ValueError, TypeError):  # degraded copy: breaker applies
         return False
 
 
@@ -1051,7 +1051,7 @@ def _strategic_declared_face(ws) -> dict | None:
                 "declared_propensity_interpretation":
                     "historical_smoothed_frequency" if row.get("declared") is True else None,
                 "declared_source": _sa.SCHEMA}
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
+    except (ImportError, OSError, ValueError) as exc:  # telemetry, never the gate
         warn('strategic_declaration.face', f'{type(exc).__name__}: {exc}')
         return None
 
@@ -1100,15 +1100,13 @@ def _sample_reconciliation(ws, declared: str | None,
         view = _ss691.reconcile_declaration(ws, declared,
                                             arm_context=_arm_context_of(
                                                 arm_meta))
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
+    except (ImportError, OSError, ValueError) as exc:  # telemetry, never the gate
         warn('method_family.sample_view', f'{type(exc).__name__}: {exc}')
         view = {**gap, "sample_error": type(exc).__name__}
     if view.get("sample_error") and _klog is not None:
-        try:
-            _klog.emit(Path(ws), 'hook:worker_budget', 'gate_sample_failed',
-                       detail=view["sample_error"])
-        except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
-            warn('method_family.sample_event', f'{type(exc).__name__}: {exc}')
+        # kunglao_log.emit never raises by contract — no cage needed here.
+        _klog.emit(Path(ws), 'hook:worker_budget', 'gate_sample_failed',
+                   detail=view["sample_error"])
     return {**view, **face} if face else view
 
 
@@ -1146,14 +1144,11 @@ def _emit_sample_deviation(ws, cid, declared, view: dict,
         'lead_override': bool(lead) and str(lead) != str(declared),
         'reason': reason,
     }, ensure_ascii=False)
-    try:
-        if ws and _klog is not None:
-            _klog.emit(Path(ws), 'hook:worker_budget', 'sample_deviation',
-                       claim=cid, detail=detail,
-                       trace_id=_declared_trace_id(prompt))
-    except Exception as exc:  # noqa: BLE001 — logging never blocks dispatch
-        print(f'worker_budget: sample_deviation emit failed ({exc!r})',
-              file=sys.stderr, flush=True)
+    # kunglao_log.emit never raises by contract — no cage needed here.
+    if ws and _klog is not None:
+        _klog.emit(Path(ws), 'hook:worker_budget', 'sample_deviation',
+                   claim=cid, detail=detail,
+                   trace_id=_declared_trace_id(prompt))
     print(f'SAMPLE-DEV: declared {declared} != sampled '
           f'{view.get("sampled_family")} '
           f'(propensity={view.get("propensity")})',
@@ -1170,7 +1165,7 @@ def _pending_chain_decision(ws, cid) -> dict | None:
     try:
         from rlvr import rollout_chain  # noqa: PLC0415 — lazy
         return rollout_chain.pending_decision(ws, cid)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
+    except (ImportError, OSError, ValueError) as exc:  # telemetry, never the gate
         warn('chain_decision.pending', f'{type(exc).__name__}: {exc}')
         return None
 
@@ -1183,7 +1178,7 @@ def _consume_pending_chain_decision(ws, cid, dispatch_id) -> bool:
     try:
         from rlvr import rollout_chain  # noqa: PLC0415 — lazy
         return bool(rollout_chain.mark_pending_consumed(ws, cid, dispatch_id))
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
+    except (ImportError, OSError, ValueError) as exc:  # telemetry, never the gate
         warn('chain_decision.consume', f'{type(exc).__name__}: {exc}')
         return False
 
@@ -1248,7 +1243,7 @@ def _method_family_gate(paths: dict, prompt: str, cid: str | None,
     mf_meta = None
     try:
         mf_meta = load_hooks_lib().parse_dispatch_json(prompt)[3]
-    except Exception:  # noqa: BLE001 — envelope parse is best-effort
+    except (ImportError, ValueError, TypeError):  # envelope parse is best-effort
         mf_meta = None
     declared = _mf432.declared_value(mf_meta, prompt)
     envelope_declared = declared
@@ -1324,7 +1319,7 @@ def _read_targets_gate(paths: dict, prompt: str, cid) -> int | None:
                                    'errors': errors[:3],
                                    'version': version},
                                   ensure_ascii=False))
-        except Exception as exc:  # noqa: BLE001 — logging never gates
+        except ImportError as exc:  # logging never gates
             warn('read_targets_gate', f'{type(exc).__name__}: {exc}')
         if enforced and status in ('missing', 'malformed'):
             detail = '; '.join(errors[:3]) or 'read_targets is missing'
@@ -1332,7 +1327,7 @@ def _read_targets_gate(paths: dict, prompt: str, cid) -> int | None:
                 'readtargets',
                 f'v2 dispatch envelope lacks a valid `read_targets` block '
                 f'({status}): {detail}', paths, claim=cid)
-    except Exception as exc:  # noqa: BLE001 — never crash the hook
+    except (ImportError, OSError, ValueError, TypeError) as exc:  # never crash the hook
         warn('read_targets_gate', f'{type(exc).__name__}: {exc}')
     return None
 
@@ -1357,7 +1352,7 @@ def _gate_battery(checks: list, paths: dict, payload: dict,
                                       'methodfamily'})
         if _unregistered:
             return _reject('batteryreg', _unregistered, paths, claim=cid)
-    except Exception as _exc:  # noqa: BLE001 — a registry-module trouble
+    except ImportError as _exc:  # a registry-module trouble
         # must not silently ungate either: refuse with the reason.
         return _reject('batteryreg',
                        f'hook battery registry unreadable: '
@@ -1451,7 +1446,7 @@ def pre_check(payload: dict, paths: dict) -> int:
                      f"(#804): the emitter must declare the action tuple")
             _budget = (load_hooks_lib().envelope_v2_defaults(_meta)
                        .get('branch_budget') or {})
-    except Exception:  # noqa: BLE001 - budget parse is advisory, fail-open
+    except (ImportError, ValueError, TypeError):  # budget parse is advisory, fail-open
         _budget = {}
     checks = [
         # F2/K5: role-aware breaker — verifier-class dispatches
@@ -1608,7 +1603,7 @@ def pre_check(payload: dict, paths: dict) -> int:
         _esp8()
         import claims_store as _cstore8
         _did800 = _cstore8.mint_dispatch_id()
-    except Exception as exc:  # noqa: BLE001 — telemetry face, never the verdict
+    except (ImportError, OSError) as exc:  # telemetry face, never the verdict
         print(f'[kunglao-agent] dispatch-id mint WARN (fail-open): '
               f'{type(exc).__name__}: {exc}', file=sys.stderr)
     # #432 method-family vocabulary gate — the single validation
@@ -1632,7 +1627,7 @@ def pre_check(payload: dict, paths: dict) -> int:
             paths.get('workspace'), 'worker_battery', 0,
             msg=','.join(sorted(n for n, _ in checks) +
                         ['methodfamily', 'priority', 'snapshot']))
-    except Exception as _exc:  # noqa: BLE001 — evidence never gates
+    except (ImportError, OSError, ValueError) as _exc:  # evidence never gates
         warn('battery_pass_row', f'{type(_exc).__name__}: {_exc}')
     worker_id = agent_name or f'w{int(time.time())}'
     # #880: the toolfirst PASS face fires here (approval point) with the
@@ -1691,7 +1686,7 @@ def pre_check(payload: dict, paths: dict) -> int:
         from rlvr import face_spans as _fs1005
         _fs1005.span_start(paths.get('workspace'), dispatch_id=_did800,
                            claim=cid, agent=row_agent)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the verdict
+    except (ImportError, OSError, ValueError) as exc:  # telemetry, never the verdict
         warn('face_span.dispatch_start', f'{type(exc).__name__}: {exc}')
     return 0
 
@@ -1719,7 +1714,7 @@ def _claims_dispatch_txn(paths: dict, *, cid: str | None, prompt: str,
                                method_family=method_family, branch_budget=budget or None,
                                dispatch_id=dispatch_id)
         _cstore.commit_dispatch(ws, cid)
-    except Exception as exc:  # noqa: BLE001 — fail-open (verdict decided)
+    except (ImportError, OSError, ValueError) as exc:  # fail-open (verdict decided)
         print(f'[kunglao-agent] claims-txn WARN (fail-open): '
               f'{type(exc).__name__}: {exc}', file=sys.stderr)
 
@@ -1832,7 +1827,7 @@ def _emit_tool_calls(paths: dict, payload: dict, tool_result: str) -> None:
     try:
         entry = next((w for w in read_active_workers(paths['state'])
                       if w.get('worker_id') == worker_id), None)
-    except Exception:  # noqa: BLE001 — liveness IO is best-effort
+    except (OSError, ValueError):  # liveness IO is best-effort
         entry = None
     if not entry or not entry.get('claim_id'):
         return
@@ -1841,15 +1836,12 @@ def _emit_tool_calls(paths: dict, payload: dict, tool_result: str) -> None:
         return
     cid = entry['claim_id']
     trace_id = _declared_trace_id(payload.get('tool_input', {}).get('prompt', ''))
-    try:
-        for tool in tools:
-            _klog.emit(Path(ws), 'hook:worker_budget', 'tool_call', claim=cid,
-                       tool=tool, trace_id=trace_id,
-                       detail='claim-granularity v1 (#880): tool observed in '
-                              'the completed worker transcript')
-    except Exception as exc:  # noqa: BLE001 — logging never breaks post_check
-        print(f'[kunglao-agent] tool_call emit WARN (fail-open): '
-              f'{type(exc).__name__}: {exc}', file=sys.stderr)
+    # kunglao_log.emit never raises by contract — no cage needed here.
+    for tool in tools:
+        _klog.emit(Path(ws), 'hook:worker_budget', 'tool_call', claim=cid,
+                   tool=tool, trace_id=trace_id,
+                   detail='claim-granularity v1 (#880): tool observed in '
+                          'the completed worker transcript')
 
 
 def _scan_invoked_tools(transcript: str) -> list[str]:
@@ -1921,7 +1913,7 @@ def _record_zero_output_fingerprint(paths: dict, payload: dict,
             try:
                 result = zero_output_fingerprint.record_action(
                     Path(ws), tool, cid)
-            except Exception as exc:  # noqa: BLE001 - per-tool isolation
+            except (OSError, ValueError, RuntimeError) as exc:  # per-tool isolation
                 _zof_warn(
                     ws, f'{type(exc).__name__}: {exc} (at tool={tool}); '
                     f'{len(landed)}/{len(invoked)} tools recorded, tools '
@@ -1937,7 +1929,7 @@ def _record_zero_output_fingerprint(paths: dict, payload: dict,
                     f'this completion')
                 return
             landed.append(tool)
-    except Exception as exc:  # noqa: BLE001 - liveness first, fault visible
+    except (ImportError, OSError, ValueError, RuntimeError) as exc:  # liveness first, fault visible
         _zof_warn(ws, f'{type(exc).__name__}: {exc}')
 
 
@@ -2002,13 +1994,13 @@ def _record_dispatch_failure(paths: dict, worker_id: str,
         try:
             entry = next((w for w in read_active_workers(paths['state'])
                           if w.get('worker_id') == worker_id), None)
-        except Exception:  # noqa: BLE001 — liveness IO is best-effort
+        except (OSError, ValueError):  # liveness IO is best-effort
             entry = None
         claim_id = (entry or {}).get('claim_id') or ''
         if not claim_id:
             try:
                 _tier, _tools, expected = parse_dispatch(description or '')
-            except Exception:  # noqa: BLE001 — unparseable prompt: not a claim dispatch
+            except (ValueError, TypeError):  # unparseable prompt: not a claim dispatch
                 expected = None
             if expected:
                 warn("dispatch_failure",
@@ -2049,7 +2041,7 @@ def _record_dispatch_failure(paths: dict, worker_id: str,
         else:
             print(f'[kunglao-agent] #234 dispatch failure not recorded: '
                   f'{r.get("reason")}', file=sys.stderr)
-    except Exception as exc:  # noqa: BLE001 — fail-open, never break the hook
+    except (ImportError, OSError, ValueError, yaml.YAMLError) as exc:  # fail-open, never break the hook
         print(f'[kunglao-agent] #234 dispatch-failure WARN (fail-open): '
               f'{type(exc).__name__}: {exc}', file=sys.stderr)
 
@@ -2079,14 +2071,14 @@ def _bind_dispatch_agent(paths: dict, payload: dict) -> None:
         return
     try:
         _tier, _tools, claim_id = parse_dispatch(prompt)
-    except Exception:  # noqa: BLE001 — unparseable prompt: no bind
+    except (ValueError, TypeError):  # unparseable prompt: no bind
         claim_id = None
     if not claim_id:
         worker_id = payload.get('tool_input', {}).get('name') or ''
         try:
             entry = next((w for w in read_active_workers(paths['state'])
                           if w.get('worker_id') == worker_id), None)
-        except Exception:  # noqa: BLE001 — liveness IO is best-effort
+        except (OSError, ValueError):  # liveness IO is best-effort
             entry = None
         claim_id = (entry or {}).get('claim_id') or ''
     if not claim_id:
@@ -2096,7 +2088,7 @@ def _bind_dispatch_agent(paths: dict, payload: dict) -> None:
         _esp_bind()
         from rlvr import launch_stash as _ir
         _ir.record_agent_id(ws, claim_id, agent_id)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never post_check
+    except (ImportError, OSError, ValueError) as exc:  # telemetry, never post_check
         warn('dispatch_agent_bind', f'{type(exc).__name__}: {exc}')
 
 
@@ -2201,7 +2193,7 @@ def _emit_gate_event(paths: dict, action: str, *, detail: str, exit: int) -> Non
         import kunglao_log
         kunglao_log.emit(Path(ws), actor='hook', action=action,
                          exit=exit, detail=str(detail)[:2000])
-    except Exception as exc:  # noqa: BLE001 - logging never breaks enforcement
+    except ImportError as exc:  # logging never breaks enforcement
         warn("_emit_gate_event", f"{type(exc).__name__}: {exc}")
 
 

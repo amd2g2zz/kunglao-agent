@@ -202,6 +202,7 @@ EMIT_ACTIONS = [
     "constitution_injected",  # issue 434 SessionStart constitution injection (once per session)
     "context_manifest",  # issue 293 dispatch-assembly context inventory (cards/plan/siblings/providers)
     "converge",
+    "correction_route",  # the mechanical stuck/stale route: env_anomaly holds the replan, else full replan
     "credit_unattributable",  # a terminal claim whose dispatch was attempted but never committed: its credit can never be banked (claim + reason + trace sources in the detail)
     "death_verdict_rejected",
     "decide_fail_open",   # #569 kunglao-decide._conservative_blocked exception face
@@ -383,6 +384,7 @@ EMIT_ACTIONS = [
     "user_signal",           # #868 UserPromptSubmit capture face
     "user_signal_processed", # #868 four-route processing result
     "uv_sync",            # #755 A7 install-venv sync face (WARN-only)
+    "verdict_delivered",  # the looper's environment-update gate: a settlement verdict reached the flip face (claim + verdict in the detail)
     "verifier_calibration_broken",  # per-verifier BROKEN face: a verifier one-sided across the whole sample
     "verify",
     "verify_status_change",  # #718 verify_status_watch disk-vs-stream reconciliation

@@ -72,7 +72,9 @@ def _register_claims(ws: Path) -> list[dict]:
             (ws / "claim-register.yaml").read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):
         return []
-    return [c for c in (doc or {}).get("claims") or []
+    if not isinstance(doc, dict):
+        return []
+    return [c for c in doc.get("claims") or []
             if isinstance(c, dict) and c.get("id")]
 
 
@@ -400,6 +402,74 @@ def _amend_pair_entries(ws: Path, entries: list[tuple[str, str, bool, bool]],
         return landed, refused, landed_claims
 
 
+def _emit_verdict_delivered(ws: Path, entries, landed_claims) -> None:
+    """The loop's ``verdict.delivered`` event per LANDED amendment
+    (entries still in flight but refused write nothing and emit
+    nothing). Telemetry only, fail-open loud: an emit failure never
+    touches the settlement result."""
+    try:
+        from event_loop import VERDICT_DELIVERED_KIND, _emit_quiet
+    except ImportError as exc:
+        warn("settlement.verdict_emit", f"{type(exc).__name__}: {exc}")
+        return
+    landed = set(landed_claims or ())
+    for _cid, claim, _effective, target in entries:
+        if claim not in landed:
+            continue
+        _emit_quiet(ws, VERDICT_DELIVERED_KIND,
+                    {"claim": claim,
+                     "verdict": "VERIFIED" if target else "NEGATIVE"},
+                    log_actor="settle_round_credit",
+                    log_action="verdict_delivered")
+
+
+def _environment_update_admits(ws: Path, claim: str, target) -> bool:
+    """The looper's environment-update gate (the gatekeeper duty): a
+    settlement flip only enters the transaction when the evidence-DAG
+    gate ADMITS the increment. The gate is fail-open-loud itself; this
+    seam only guards against the import/attribute edge and treats a
+    crash as a REFUSAL so a broken gate never silently flips belief."""
+    try:
+        from event_loop import environment_update_gate
+        verdict = "VERIFIED" if target else "NEGATIVE"
+        ruling = environment_update_gate(ws, claim, verdict)
+        if not ruling.get("admit"):
+            # never silent: a refused/unbacked gate leaves an audit trail
+            # so a broken gate that blocks every flip is diagnosable
+            warn("settlement.env_update_refused",
+                 f"{claim}: {ruling.get('reason') or 'refused'}")
+        return bool(ruling.get("admit"))
+    except (ImportError, OSError, ValueError, TypeError, KeyError,
+            AttributeError) as exc:
+        warn("settlement.env_update_gate", f"{type(exc).__name__}: {exc}")
+        return False
+
+
+def _pair_entries(ws: Path, eff, status_map, known_cases) -> list:
+    """The admitted amendment entries: pairs whose decisive target differs
+    from the fold's effective outcome, a known case, and the looper's
+    environment-update gate admits."""
+    entries = []
+    for (cid, claim), (orig, amended) in eff.items():
+        effective = orig if amended is None else amended
+        target = status_map.get(claim)
+        if target is None or target == effective or cid not in known_cases:
+            continue
+        entry = _admitted_pair_entry(ws, cid, claim, effective, target)
+        if entry is not None:
+            entries.append(entry)
+    return entries
+
+
+def _admitted_pair_entry(ws: Path, cid: str, claim: str,
+                         effective, target):
+    """The pair entry, or None when the looper's environment-update gate
+    refuses the increment (no flip this pass)."""
+    if not _environment_update_admits(ws, claim, target):
+        return None
+    return (cid, claim, effective, target)
+
+
 def reconcile_case_settlements(ws: Path,
                                skip: set[str] | None = None) -> dict:
     """The pair-amendment face: when a claim's CURRENT decisive register
@@ -434,14 +504,7 @@ def reconcile_case_settlements(ws: Path,
                        _cases_by_pq(ws, armed_only=False).values()
                        for c in ids}
         eff = _effective_pair_outcomes(ws)
-        entries = []
-        for (cid, claim), (orig, amended) in eff.items():
-            effective = orig if amended is None else amended
-            target = status_map.get(claim)
-            if target is None or target == effective or cid not in (
-                    known_cases):
-                continue
-            entries.append((cid, claim, effective, target))
+        entries = _pair_entries(ws, eff, status_map, known_cases)
         # every claim whose amendment has landed — the revoke-retry
         # population, independent of this pass's entries (a converged
         # fold must still sweep, or a failed revoke never retries).
@@ -463,6 +526,9 @@ def reconcile_case_settlements(ws: Path,
                 out["case_amendments_error"] = (
                     f"{refused} amendment row(s) refused — the belief is "
                     f"untouched, the flip re-fires next pass")
+            # delivered event per LANDED amendment (no-op entries emit
+            # nothing — the fold's own convergence is the dedupe)
+            _emit_verdict_delivered(ws, entries, freshly_landed)
         # the revoke-retry sweep: re-attempt while derived rows still
         # match, then re-discover — whatever still matches is what the
         # telemetry sees (the accurate failure test, rewrite included)

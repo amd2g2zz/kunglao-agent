@@ -227,7 +227,7 @@ class TestWorkerBudgetRejectWritesTheRow:
         ws = _stuck_ws(tmp_path)
 
         def _boom(*a, **k):
-            raise RuntimeError("ledger disk gone")
+            raise OSError("ledger disk gone")
 
         monkeypatch.setattr(dispatch_reject, "append_reject", _boom)
         rc = sinks._reject("probe_gate", "probe message",

@@ -69,7 +69,7 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, SyntaxError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -206,7 +206,8 @@ def _failure_blocked_ids(ws: Path) -> set:
         with scripts_on_path():  # #671 scoped membership
             import failure_analysis_gate as fag
         return {b["claim_id"] for b in fag.scan_workspace(ws) if b.get("state") == "BLOCKED"}
-    except Exception:
+    except (ImportError, OSError, yaml.YAMLError, AttributeError, TypeError,
+            KeyError, ValueError):
         return set()
 
 
@@ -238,7 +239,7 @@ def _parse_dispatch(text: str) -> tuple[str | None, str | None]:
     gate doesn't have to know about import order / sys.path tricks."""
     try:
         _shared_parse = load_hooks_lib().parse_dispatch
-    except Exception as exc:  # pragma: no cover — defensive
+    except (OSError, ImportError, SyntaxError) as exc:  # pragma: no cover — defensive
         # No local v0 regex fallback: a lib_kunglao outage must surface
         # as an explicit failure — a silent degrade would resurrect the
         # double-representation the protocol owners exist to prevent.
@@ -250,7 +251,7 @@ def _parse_dispatch(text: str) -> tuple[str | None, str | None]:
     try:
         if load_hooks_lib().parse_dispatch_json(text)[2] is not None:
             return (claim_id, "v1")
-    except Exception as exc:
+    except (OSError, ImportError, SyntaxError, ValueError, TypeError) as exc:
         warn("_parse_dispatch", f"{type(exc).__name__}: {exc}")
     return (claim_id, "v0")
 
@@ -270,7 +271,7 @@ def _declared_irreversible(text: str) -> bool:
     best-effort tripwire, never load-bearing."""
     try:
         parse_dispatch_json = load_hooks_lib().parse_dispatch_json
-    except Exception:
+    except (OSError, ImportError, SyntaxError):
         return False
     _, _, claim_id, meta = parse_dispatch_json(text)
     if claim_id is None or not isinstance(meta, dict):
@@ -527,7 +528,7 @@ def _emit_trace(ws: Path, action: str, claim_id: str, detail: str,
             from kunglao_log import emit
         emit(ws, "hook:dispatch_gate", action, claim=claim_id, detail=detail,
              exit=exit_code, matched_rule=matched_rule, trace_id=trace_id)
-    except Exception as exc:  # noqa: BLE001 — a trace must never block dispatch
+    except (ImportError, SyntaxError) as exc:  # a trace must never block dispatch
         print(f"dispatch_gate: trace emit failed ({action}: {exc!r})",
               file=sys.stderr, flush=True)
 
@@ -550,7 +551,8 @@ def _resolve_dispatch_trace(ws: Path, prompt_text: str) -> tuple[str | None, boo
         meta = load_hooks_lib().parse_dispatch_json(prompt_text or "")[3]
         if isinstance(meta, dict):
             declared = meta.get("trace_id")
-    except Exception:  # noqa: BLE001 — metadata best-effort only
+    except (OSError, ImportError, SyntaxError, ValueError, TypeError):
+        # metadata best-effort only
         declared = None
     try:
         with scripts_on_path():
@@ -563,7 +565,7 @@ def _resolve_dispatch_trace(ws: Path, prompt_text: str) -> tuple[str | None, boo
                  f"trace_id {declared!r} invalid "
                  f"(want tr-<mission>-<seq>, #879); allocated {tid}")
         return tid, created
-    except Exception:  # noqa: BLE001 — trace must never block dispatch
+    except (ImportError, SyntaxError):  # trace must never block dispatch
         return (declared if isinstance(declared, str) else None), False
 
 
@@ -578,7 +580,8 @@ def _micro_retro_block(ws: Path, claim_id: str) -> str | None:
         with scripts_on_path():  # #671 scoped membership
             from backtrack_loop import micro_lessons_context
         return micro_lessons_context(ws, claim_id)
-    except Exception:  # noqa: BLE001 — a retro must never block dispatch
+    except (ImportError, OSError, yaml.YAMLError, AttributeError, TypeError,
+            KeyError, ValueError):  # a retro must never block dispatch
         return None
 
 
@@ -606,7 +609,7 @@ def _rollout_template_face(ws: Path, claim_id: str, prompt_text: str,
     """
     try:
         block = load_hooks_lib().dispatch_prompt_template(prompt_text)
-    except Exception:  # noqa: BLE001 — parse trouble: no declared block
+    except (OSError, ImportError, SyntaxError):  # parse trouble: no declared block
         return None
     if block is None:
         return None
@@ -627,7 +630,8 @@ def _rollout_template_face(ws: Path, claim_id: str, prompt_text: str,
             "to dispatch without a template; the dispatch will NOT "
             "carry the declared template segments.",
             issue="rollout-templates-a", ws=ws)
-    except Exception as exc:  # noqa: BLE001 — machinery, not contract
+    except (ImportError, SyntaxError, OSError, yaml.YAMLError) as exc:
+        # machinery, not contract
         return _gate_error_reject(
             ws, "prompt_template", claim_id, exc,
             "repair the rlvr.prompt_templates face wiring "
@@ -664,7 +668,7 @@ def _top1_enforcement(ws: Path, claim_id: str, prompt_text: str,
     try:
         with on_path(SKILL_DIR / "hooks"):  # #671 scoped membership
             from worker_budget import check_priority
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except (ImportError, SyntaxError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
         # was #569 AUDIT fail-open-with-trace; flipped fail-closed.
         return _gate_error_reject(
             ws, "top1", claim_id, exc,
@@ -674,7 +678,8 @@ def _top1_enforcement(ws: Path, claim_id: str, prompt_text: str,
         _ok, msg, deviated = check_priority(
             ws / "claim-register.yaml", ws / "claim_deps.yaml",
             claim_id, ws)
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except (OSError, yaml.YAMLError, AttributeError, ValueError, TypeError,
+            KeyError, RuntimeError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
         # was #569 AUDIT fail-open-with-trace; flipped fail-closed.
         return _gate_error_reject(
             ws, "top1", claim_id, exc,
@@ -748,14 +753,14 @@ def _mcp_prefix_gate(prompt_text: str) -> int | None:
         _libk = load_hooks_lib()
         check_mcp_prefix = _libk.check_mcp_prefix
         _shared_parse = _libk.parse_dispatch
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except (OSError, ImportError, SyntaxError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
         return _gate_error_reject(
             None, "mcp_prefix", None, exc,
             "repair the lib_kunglao.check_mcp_prefix wiring so the "
             "security gate can see.")
     try:
         tier, tools, _claim_id = _shared_parse(prompt_text or "")
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except (ValueError, TypeError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
         # an unparseable payload is a gate that cannot see — reject, not
         # silently open
         return _gate_error_reject(
@@ -797,7 +802,7 @@ def _emit_capability_dormant(ws: Path, claim_id: str) -> None:
         reg = yaml.safe_load(
             (ws / "claim-register.yaml").read_text(encoding="utf-8")) or {}
         claims = reg.get("claims") or []
-    except Exception:  # noqa: BLE001 — unreadable register -> guess nothing
+    except (OSError, yaml.YAMLError, AttributeError):  # unreadable register -> guess nothing
         return
     if not claims or any(
             isinstance(c, dict) and c.get("obstacle_for")
@@ -865,7 +870,7 @@ def _capability_guard(ws: Path, claim_id: str, prompt_text: str,
     try:
         with scripts_on_path():  # #671 scoped membership
             import priority_ratio as pr
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except (ImportError, SyntaxError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
         return _gate_error_reject(
             ws, "capability", claim_id, exc,
             "repair the priority_ratio wiring so the capability gate can "
@@ -873,7 +878,8 @@ def _capability_guard(ws: Path, claim_id: str, prompt_text: str,
     tools: list[str] = []
     try:
         tools = load_hooks_lib().parse_dispatch(prompt_text or "")[1]
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except (OSError, ImportError, SyntaxError, ValueError, TypeError) as exc:
+        # FAIL_CLOSED (owner ruling 2026-09-28)
         # the gate cannot see the declared tool families — reject, not
         # silently open
         return _gate_error_reject(
@@ -890,11 +896,13 @@ def _capability_guard(ws: Path, claim_id: str, prompt_text: str,
         parent = (target or {}).get("obstacle_for")
         if parent:
             claim_ids.add(str(parent))
-    except Exception as exc:  # noqa: BLE001 — register unreadable -> card scope is the claim
+    except (OSError, yaml.YAMLError, AttributeError) as exc:
+        # register unreadable -> card scope is the claim
         warn("_capability_guard", f"{type(exc).__name__}: {exc}")
     try:
         evidence = pr.EvidenceView.from_workspace(ws)
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except (OSError, yaml.YAMLError, ValueError, TypeError, KeyError) as exc:
+        # FAIL_CLOSED (owner ruling 2026-09-28)
         return _gate_error_reject(
             ws, "capability", claim_id, exc,
             "repair the capability-card artifact scan "
@@ -959,7 +967,8 @@ def _is_verifier_remediation_dispatch(ws: Path, claim_id: str,
     try:
         return load_hooks_lib().is_verifier_remediation_dispatch(
             ws, claim_id, payload, prompt_text)
-    except Exception:  # noqa: BLE001 — degraded copy: legacy gate applies
+    except (OSError, ImportError, SyntaxError, ValueError, TypeError):
+        # degraded copy: legacy gate applies
         return False
 
 
@@ -998,7 +1007,7 @@ def _plan_drift_auto(ws: Path, claim_id: str, prompt_text: str,
     try:
         with scripts_on_path():  # #671 scoped membership
             from contracts import PLAN_DRIFT_AUTO_RCS
-    except Exception:  # noqa: BLE001 — registry unavailable: degraded copy
+    except (ImportError, SyntaxError):  # registry unavailable: degraded copy
         # of the documented trio (hook crash-safety, NOT a second authority;
         # contracts.py owns the value — #102).
         PLAN_DRIFT_AUTO_RCS = frozenset({0, 2, 3})  # noqa: F841 — fallback binding
@@ -1010,14 +1019,14 @@ def _plan_drift_auto(ws: Path, claim_id: str, prompt_text: str,
     except (_sp.TimeoutExpired, FileNotFoundError, OSError):
         # NON-FATAL: timeout / spawn failure / missing interpreter -> open
         return None
-    except Exception:  # noqa: BLE001 — last-resort fail-open
+    except ValueError:  # undecodable child output (text=True) -> open
         return None
     rc = proc.returncode
     if rc == 2:
         # drift-severe -> BLOCKED. Print so the operator tail can see it.
         try:
             tail = (proc.stdout or "").strip().splitlines()[-1] if proc.stdout else ""
-        except Exception:
+        except IndexError:
             tail = ""
         # issue-1005 S8: the plan-first family stamps the reason face the
         # rc=2 tail's row carries (this sink exits 2 without the shared
@@ -1041,12 +1050,9 @@ def _plan_drift_auto(ws: Path, claim_id: str, prompt_text: str,
     # degradation is OBSERVABLE on both channels — stderr for the operator
     # tail, plan_drift_crashed trace row (exit=rc + stderr tail) for the
     # post-mortem. Never a silent fall-through again.
-    try:
-        err_lines = [ln.strip() for ln in (proc.stderr or "").splitlines()
-                     if ln.strip()]
-        err_tail = err_lines[-1] if err_lines else ""
-    except Exception:  # noqa: BLE001 — the observation must not be the crash
-        err_tail = ""
+    err_lines = [ln.strip() for ln in (proc.stderr or "").splitlines()
+                 if ln.strip()]
+    err_tail = err_lines[-1] if err_lines else ""
     print(f"dispatch_gate: plan-drift auto CRASHED (rc={rc}) ({claim_id}): "
           f"detector degraded, dispatch proceeding (fail-open). "
           f"last stderr: {err_tail[:200]}",
@@ -1095,7 +1101,8 @@ def _write_plan_receipt(ws: Path, claim_id: str | None) -> None:
                "candidates": candidates}
         with path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-    except Exception as exc:  # noqa: BLE001 — never blocks dispatch
+    except (ImportError, SyntaxError, OSError, ValueError, TypeError,
+            KeyError) as exc:  # never blocks dispatch
         print(f"dispatch_gate: plan-receipt write failed ({exc!r})",
               file=sys.stderr, flush=True)
 
@@ -1137,7 +1144,8 @@ def _log_strategy_dispatch(ws: Path, claim_id: str, prompt_text: str) -> None:
         target = next((c for c in (reg.get("claims") or [])
                        if c.get("id") == claim_id), None)
         snapshot = int((target or {}).get("promotion_attempts") or 0)
-    except Exception:  # noqa: BLE001 — unreadable register: snapshot 0, row kept
+    except (OSError, yaml.YAMLError, AttributeError, ValueError, TypeError):
+        # unreadable register: snapshot 0, row kept
         snapshot = 0
     row = {
         "schema": STRATEGY_LOG_SCHEMA,
@@ -1156,7 +1164,8 @@ def _log_strategy_dispatch(ws: Path, claim_id: str, prompt_text: str) -> None:
         # the read faces window to the most recent STRATEGY_LOG_MAX rows
         # (single source rlvr.triples; see the constant block above)
         _cl.append(ws, "telemetry", row)
-    except Exception as exc:  # noqa: BLE001 — print-on-error, never blocks
+    except (ImportError, SyntaxError, OSError, ValueError, TypeError) as exc:
+        # print-on-error, never blocks
         print(f"dispatch_gate: strategy-log write failed ({exc!r})",
               file=sys.stderr, flush=True)
 
@@ -1205,7 +1214,8 @@ def _log_strategic_declaration(ws: Path, claim_id: str, prompt_text: str,
             claim=claim_id, route=route, propensity=propensity,
             declared=route is not None, trace_id=trace_id, ts=utc_now_z())
         _sa.append_declaration(ws, row)
-    except Exception as exc:  # noqa: BLE001 — never blocks dispatch
+    except (ImportError, SyntaxError, OSError, ValueError, TypeError,
+            KeyError) as exc:  # never blocks dispatch
         print(f"dispatch_gate: strategic-action write failed ({exc!r})",
               file=sys.stderr, flush=True)
 
@@ -1254,7 +1264,8 @@ def _log_dispatch_reject(ws: Path, claim_id: str) -> None:
             trace_id=_ATTEMPT.get("trace"),
             ts=utc_now_z())
         _dr.append_reject(ws, row)
-    except Exception as exc:  # noqa: BLE001 — never blocks the reject
+    except (ImportError, SyntaxError, OSError, ValueError, TypeError,
+            KeyError) as exc:  # never blocks the reject
         print(f"dispatch_gate: dispatch-reject write failed ({exc!r})",
               file=sys.stderr, flush=True)
     # the per-tick audit join needs the skip EVENT at the moment it
@@ -1269,7 +1280,7 @@ def _log_dispatch_reject(ws: Path, claim_id: str) -> None:
                    claim=str(claim_id or "") or None,
                    matched_rule=_LAST_REJECT.get("name") or None,
                    detail=str(_LAST_REJECT.get("msg") or "")[:300])
-    except Exception as exc:  # noqa: BLE001 — the skip row never gates
+    except (ImportError, SyntaxError) as exc:  # the skip row never gates
         print(f"dispatch_gate: dispatch_skipped emit failed ({exc!r})",
               file=sys.stderr, flush=True)
     # the scheduler-events producer seam: the SAME fact, one append into
@@ -1340,7 +1351,8 @@ def _parse_intent_declaration(prompt_text: str) -> dict:
         parsed = load_hooks_lib().parse_dispatch_json(text)
         if isinstance(parsed[3], dict):
             meta = parsed[3]
-    except Exception:  # noqa: BLE001 — structured face best-effort
+    except (OSError, ImportError, SyntaxError, ValueError, TypeError):
+        # structured face best-effort
         meta = {}
 
     def _declared(key: str, pattern: re.Pattern) -> str:
@@ -1401,7 +1413,8 @@ def _record_dispatch_intent(ws: Path, claim_id: str, prompt_text: str,
             _emit_trace(ws, "intent_unparsed", claim_id,
                         f"reason={res.get('reason')} (no named uncertainty "
                         f"in dispatch prompt)")
-    except Exception as exc:  # noqa: BLE001 — an intent must never block dispatch
+    except (ImportError, SyntaxError, OSError, ValueError, TypeError) as exc:
+        # an intent must never block dispatch
         _emit_trace(ws, "intent_unparsed", claim_id,
                     f"intent parse/record failed ({exc!r})")
 
@@ -1488,7 +1501,8 @@ def _resolve_dispatch_agent(payload: dict, prompt_text: str) -> str | None:
     corroboration never landed)."""
     try:
         return load_hooks_lib().resolve_dispatch_agent(payload, prompt_text)
-    except Exception:  # noqa: BLE001 — lib outage: identity unknown
+    except (OSError, ImportError, SyntaxError, ValueError, TypeError):
+        # lib outage: identity unknown
         return None
 
 
@@ -1512,7 +1526,7 @@ def _write_floor_observation(declared_tools: list[str],
     # covered by its harness-level Bash/Write surface).
     try:
         from lib_kunglao import VERIFIER_REMEDIATION_AGENTS as _vra_local
-    except Exception:  # noqa: BLE001 — lib outage keeps the observation
+    except (ImportError, SyntaxError):  # lib outage keeps the observation
         _vra_local = ()
     if any(m in (agent_name or "") for m in _vra_local):
         return None
@@ -1538,7 +1552,8 @@ def _tools_rack_warn(payload: dict, prompt_text: str) -> None:
     try:
         _, declared_tools, _claim = load_hooks_lib().parse_dispatch(
             prompt_text or "")
-    except Exception:  # noqa: BLE001 — WARN face: fail open, never block
+    except (OSError, ImportError, SyntaxError, ValueError, TypeError):
+        # WARN face: fail open, never block
         return
     if not declared_tools:
         return
@@ -1695,7 +1710,7 @@ try:
     from _path_hygiene import ensure_scripts_path as _esp_arms649
     _esp_arms649()
     from arms_policy import MIN_COMPARISON_ARMS as MIN_ADMITTED_CANDIDATES
-except Exception:  # noqa: BLE001 - partial deploy keeps the frozen floor
+except (ImportError, SyntaxError):  # partial deploy keeps the frozen floor
     MIN_ADMITTED_CANDIDATES = 3
 
 
@@ -1706,7 +1721,7 @@ def _claim_question_map(ws: Path) -> dict[str, str]:
     try:
         reg = yaml.safe_load(
             (ws / "claim-register.yaml").read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001 — unreadable register -> no PQ map
+    except (OSError, yaml.YAMLError):  # unreadable register -> no PQ map
         return {}
     out: dict[str, str] = {}
     for c in (reg.get("claims") or []):
@@ -1725,14 +1740,14 @@ def _workspace_pq_ids(ws: Path) -> set[str]:
     try:
         spec = yaml.safe_load(
             (ws / "task_spec.yaml").read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001 — no/unreadable task_spec -> no PQs
+    except (OSError, yaml.YAMLError):  # no/unreadable task_spec -> no PQs
         return set()
     try:
         with scripts_on_path():  # #671 scoped membership
             from convergence_check import _parse_primary_questions
         pqs, _err = _parse_primary_questions(
             spec if isinstance(spec, dict) else {})
-    except Exception:  # noqa: BLE001 — parser outage -> no PQs, gate silent
+    except (ImportError, SyntaxError):  # parser outage -> no PQs, gate silent
         return set()
     return {str(qid) for qid, _need in (pqs or [])}
 
@@ -1755,7 +1770,8 @@ def _strategy_log_rows(ws: Path) -> list[dict]:
             from rlvr import consolidated_ledger as _cl
             from rlvr import triples as _tr
         rows = _cl.read(ws, "telemetry", schema_prefix="strategy-log")
-    except Exception:  # noqa: BLE001 — unreadable face -> no history
+    except (ImportError, SyntaxError, OSError, ValueError, TypeError):
+        # unreadable face -> no history
         return []
     return rows[-_tr.STRATEGY_LOG_MAX:]
 
@@ -1819,7 +1835,8 @@ def _emit_probe_price(ws: Path, claim_id: str,
                         f"repeat={priced['repeat']}; "
                         f"price={priced['price']:.6f}",
                         trace_id=trace_id)
-    except Exception as exc:  # noqa: BLE001 — pricing must never gate
+    except (ImportError, SyntaxError, OSError, yaml.YAMLError, ValueError,
+            TypeError, KeyError) as exc:  # pricing must never gate
         _emit_trace(ws, "probe_price_fail_open", claim_id,
                     f"reason={type(exc).__name__}: {exc}",
                     trace_id=trace_id)
@@ -1854,18 +1871,9 @@ def _capability_probe_gate(ws: Path, claim_id: str, prompt_text: str,
     brick dispatch."""
     if verifier_remediation:
         return None
-    if payload is not None:
-        try:
-            if _is_verifier_remediation_dispatch(
-                    ws, claim_id, payload, prompt_text):
-                return None
-        except Exception as exc:  # noqa: BLE001 — the exemption never blocks
-            # one rate-limited trace, never silence: a broken resolver must
-            # be VISIBLE while the honest path still proceeds (fail-open;
-            # production's authoritative main() flag still governs)
-            from kunglao_log import warn
-            warn("capability_probe_d2_resolve",
-                 f"{type(exc).__name__}: {exc}")
+    if payload is not None and _is_verifier_remediation_dispatch(
+            ws, claim_id, payload, prompt_text):
+        return None
     try:
         with scripts_on_path():  # #671 scoped membership
             import capability_probe as cp
@@ -1879,7 +1887,7 @@ def _capability_probe_gate(ws: Path, claim_id: str, prompt_text: str,
         required = sorted({cap for _fam, caps in matched for cap in caps})
         try:
             facts = cp.facts(ws, required)
-        except Exception as exc:  # noqa: BLE001 — outage tiering: fail-open
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:  # outage tiering: fail-open
             _emit_trace(ws, "capability_probe_fail_open", claim_id,
                         f"reason=facts_read_failed; "
                         f"exc={type(exc).__name__}: {exc}", trace_id=trace_id)
@@ -1921,11 +1929,13 @@ def _capability_probe_gate(ws: Path, claim_id: str, prompt_text: str,
             f"runs/.capability-probe-cache.json (TTL "
             f"{cp.PROBE_TTL_SECONDS}s).",
             issue="812", ws=ws, gate_class="execution_surface")
-    except Exception as exc:  # noqa: BLE001 — the gate must never brick dispatch
+    except (ImportError, SyntaxError, OSError, ValueError, TypeError,
+            KeyError, AttributeError, yaml.YAMLError) as exc:
+        # the gate must never brick dispatch
         try:
             from kunglao_log import warn
             warn("capability_probe_gate", f"{type(exc).__name__}: {exc}")
-        except Exception:  # noqa: BLE001 — logging failure keeps the fallthrough
+        except (ImportError, SyntaxError):  # logging failure keeps the fallthrough
             print(f"dispatch_gate: capability-probe gate error ({exc!r})",
                   file=sys.stderr, flush=True)
         return None
@@ -1976,7 +1986,8 @@ def _supply_admission(ws: Path, claim_id: str, payload: dict,
         with scripts_on_path():  # scoped membership
             import hypothesis_store as hs
         hyps = hs.HypothesisStore(hyp_dir).list_all()
-    except Exception as exc:  # noqa: BLE001 — outage tiering: carrier down
+    except (ImportError, SyntaxError, OSError, ValueError, TypeError,
+            AttributeError) as exc:  # outage tiering: carrier down
         print(
             f"dispatch_gate: WARN hypothesis-supply fail-open — "
             f"hypothesis carrier unreadable ({type(exc).__name__}), supply "
@@ -1991,7 +2002,7 @@ def _supply_admission(ws: Path, claim_id: str, payload: dict,
         reg = (yaml.safe_load(
             (ws / "claim-register.yaml").read_text(encoding="utf-8"))
             or {})
-    except Exception:  # noqa: BLE001 — unreadable register: claim unknown
+    except (OSError, yaml.YAMLError):  # unreadable register: claim unknown
         return None  # not this face's contract (other faces own it)
     row = next((c for c in (reg.get("claims") or [])
                 if isinstance(c, dict)
@@ -2071,7 +2082,8 @@ def _lane_capability_gate(ws: Path, claim_id: str, prompt_text: str,
     outage tiering: a broken monitor must not brick a mission)."""
     try:
         tools = load_hooks_lib().parse_dispatch(prompt_text or "")[1]
-    except Exception:  # noqa: BLE001 — payload contract is the rack gate's face
+    except (OSError, ImportError, SyntaxError, ValueError, TypeError):
+        # payload contract is the rack gate's face
         return None
     if not tools:
         return None
@@ -2089,7 +2101,8 @@ def _lane_capability_gate(ws: Path, claim_id: str, prompt_text: str,
         if not required:
             return None
         caps = exogenous.state_at(ws, None)
-    except Exception as exc:  # noqa: BLE001 — state face outage: fail-open
+    except (ImportError, SyntaxError, OSError, ValueError, TypeError,
+            KeyError) as exc:  # state face outage: fail-open
         print(f"dispatch_gate: WARN lane-capability fail-open — env-state "
               f"unreadable ({type(exc).__name__}: {exc})", file=sys.stderr,
               flush=True)
@@ -2173,12 +2186,13 @@ def _hypothesis_admission(ws: Path, claim_id: str, payload: dict,
             reg_claims = (yaml.safe_load(
                 (ws / "claim-register.yaml").read_text(encoding="utf-8"))
                 or {}).get("claims") or []
-        except Exception:  # noqa: BLE001 — unreadable register -> no arms
+        except (OSError, yaml.YAMLError, AttributeError):  # unreadable register -> no arms
             reg_claims = []
         arms = hb.open_family_arms_for_question(
             reg_claims, hs.HypothesisStore(ws / "hypotheses").list_all(),
             qid, claim_question)
-    except Exception as exc:  # noqa: BLE001 — #103 tiering: store outage
+    except (ImportError, SyntaxError, OSError, ValueError, TypeError,
+            AttributeError, KeyError) as exc:  # #103 tiering: store outage
         # must not block. WARN + trace, dispatch proceeds unadmitted.
         print(
             f"dispatch_gate: WARN hypothesis-admission fail-open (#109) — "
@@ -2314,7 +2328,8 @@ def _waiting_target_id(ws: Path, agent_name: str | None) -> str | None:
     bare = name.rsplit(":", 1)[-1]
     try:
         waiting = load_hooks_lib().scan_waiting_workers(ws)
-    except Exception:  # noqa: BLE001 — a scan failure must not block dispatch
+    except (OSError, ImportError, SyntaxError, ValueError, TypeError,
+            KeyError):  # a scan failure must not block dispatch
         return None
     for stem in waiting:
         worker_id = stem.removeprefix("worker-status-")
@@ -2355,7 +2370,8 @@ def _delivery_verified(ws: Path, worker_id: str | None) -> tuple[bool, str]:
             vs = str((fm or {}).get("verify_status") or "").lower()
             if st not in {"PROVEN", "VERIFIED"} and vs != "passes":
                 unverified.append(rel)
-        except Exception:  # noqa: BLE001 — an unreadable fact is not evidence
+        except (OSError, yaml.YAMLError, AttributeError):
+            # an unreadable fact is not evidence
             continue
     if unverified:
         return False, (f"unverified delivery: {', '.join(unverified)} "
@@ -2398,7 +2414,7 @@ def _write_wait_signal(ws: Path, agent_name: str | None,
             "claim": claim_id,
             "ts": utc_now_z(),
         }, ensure_ascii=False), encoding="utf-8")
-    except Exception as exc:  # noqa: BLE001 — a signal must never block dispatch
+    except (ImportError, OSError) as exc:  # a signal must never block dispatch
         print(f"dispatch_gate: wait-signal write failed ({exc!r})",
               file=sys.stderr, flush=True)
 
@@ -2437,7 +2453,7 @@ def main() -> int:
             from rlvr import dispatch_reject as _dr1005
             _log_dispatch_reject(
                 _row_ws, _ATTEMPT.get("cid") or _dr1005.UNPARSED_CLAIM)
-        except Exception as _exc:  # noqa: BLE001 — the row never blocks
+        except (ImportError, SyntaxError) as _exc:  # the row never blocks
             print(f"dispatch_gate: dispatch-reject write failed "
                   f"({_exc!r})", file=sys.stderr, flush=True)
     if _ATTEMPT.get("ws") is not None and _ATTEMPT.get("cid"):
@@ -2459,10 +2475,11 @@ def main() -> int:
                     import event_loop as _el
                     _el._emit_quiet(_ATTEMPT["ws"], "dispatch.launched",
                                     {"task": _ATTEMPT["cid"]})
-                except Exception as exc:  # noqa: BLE001 — telemetry only
+                except (ImportError, SyntaxError) as exc:  # telemetry only
                     warn("dispatch_gate_launch_emit",
                          f"{type(exc).__name__}: {exc}")
-        except Exception as exc:  # noqa: BLE001 — undo trouble never changes the verdict
+        except (ImportError, SyntaxError, OSError, ValueError, TypeError,
+                KeyError) as exc:  # undo trouble never changes the verdict
             warn("claims_store_abort", f"{type(exc).__name__}: {exc}")
     return rc
 
@@ -2491,7 +2508,7 @@ def _main_inner() -> int:
         # feed a per-workspace retry loop anyway.
         try:
             prompt_text = _extract_prompt_text(payload)
-        except Exception:  # noqa: BLE001 — malformed payload -> no-op
+        except (AttributeError, TypeError):  # malformed payload -> no-op
             return 0
         claim_id, _proto = _parse_dispatch(prompt_text)
         if claim_id is None:
@@ -2712,7 +2729,7 @@ def _main_inner() -> int:
         with scripts_on_path():  # #671 scoped membership
             from signals_stream import append as _signal_append
         _signal_append(ws, "dispatch", claim=claim_id)
-    except Exception as exc:  # noqa: BLE001 — a signal never blocks dispatch
+    except (ImportError, SyntaxError) as exc:  # a signal never blocks dispatch
         print(f"dispatch_gate: signal-stream append failed ({exc!r})",
               file=sys.stderr, flush=True)
     # dispatch churn counter: the ALLOW tail is the one face every real
@@ -2724,7 +2741,8 @@ def _main_inner() -> int:
             with scripts_on_path():  # scoped membership
                 import dead_letter as _dl
             _dl.record_dispatch_count(Path(ws), claim_id)
-        except Exception as exc:  # noqa: BLE001 — a counter never blocks
+        except (ImportError, SyntaxError, OSError, yaml.YAMLError,
+                AttributeError) as exc:  # a counter never blocks
             print(f"dispatch_gate: dispatch-count increment failed "
                   f"({exc!r})", file=sys.stderr, flush=True)
     # UNWAIT: this dispatch targets a worker parked in the wait loop — write

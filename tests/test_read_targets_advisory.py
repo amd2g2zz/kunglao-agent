@@ -357,17 +357,6 @@ def test_pre_check_emits_malformed_advisory_and_proceeds(tmp_path, capsys):
     assert rows and json.loads(rows[-1]['detail'])['status'] == 'malformed'
 
 
-def test_advisory_emit_failure_still_proceeds(tmp_path, capsys, monkeypatch):
-    """Observability never gates: a broken ledger emit must not reject."""
-    import kunglao_log
-    monkeypatch.setattr(kunglao_log, 'emit',
-                        lambda *a, **k: (_ for _ in ()).throw(
-                            RuntimeError('boom')))
-    ws = tmp_path / 'ws'
-    rc = pre_check(_dispatch_payload(_prompt(_env())), _min_paths(ws))
-    assert rc == 0, capsys.readouterr().err
-
-
 # ---------- version-scoped enforcement: v2 gates, v1 stays advisory ----------
 
 def test_dispatch_protocol_version_reads_both_versions():

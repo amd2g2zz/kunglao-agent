@@ -79,7 +79,6 @@ sys.path.insert(0, str(SCRIPTS))
 
 import rlvr.consolidated_ledger as cl  # noqa: E402
 import rlvr.marl as marl  # noqa: E402
-import rlvr.posteriors as dts  # noqa: E402
 import rlvr.strategy_store as ss  # noqa: E402
 import feature_mining as fm  # noqa: E402
 import rlvr.feature_prior as fp  # noqa: E402
@@ -165,10 +164,6 @@ class TestApiCompatibility:
             (ss.__name__, "append_workspace_credit_row"): ["ws"],
             (ss.__name__, "load_rows"): ["ws"],
             (ss.__name__, "warm_pools"): ["ws", "families"],
-            (dts.__name__, "record"):
-                ["ws", "state", "arm", "outcome"],
-            (dts.__name__, "read"): ["ws"],
-            (dts.__name__, "fold"): ["ws"],
             (sg.__name__, "check_degeneracy"): ["credits"],
             (sg.__name__, "recent_credits"): ["ws"],
             (sg.__name__, "freeze_if_degenerate"): ["ws", "credits"],
@@ -188,7 +183,7 @@ class TestApiCompatibility:
         }
         checked = 0
         for (mod, name), params in expect.items():
-            func = getattr({ss.__name__: ss, dts.__name__: dts,
+            func = getattr({ss.__name__: ss,
                             sg.__name__: sg, fp.__name__: fp,
                             fm.__name__: fm,
                             marl.__name__: marl}[mod], name)
@@ -250,19 +245,6 @@ class TestApiCompatibility:
         # the ws-local legacy rel is NOT written by production anymore
         assert not (ws / "runs" / "posterior-store.jsonl").exists()
 
-    def test_dts_row_lands_in_family_file(self, tmp_path, monkeypatch):
-        monkeypatch.delenv(STORE_ENV, raising=False)
-        ws = _ws(tmp_path)
-        out = dts.record(ws, "sig", "graph", 1)
-        assert out["appended"] is True
-        rows = _family_rows(ws)
-        assert len(rows) == 1
-        assert rows[0]["schema"] == POSTERIOR_STAMP == dts.SCHEMA
-        assert rows[0]["state"] == "sig"
-        assert rows[0]["arm"] == "graph"
-        assert rows[0]["outcome"] == 1
-        assert not (ws / "runs" / "posterior-store.jsonl").exists()
-
     def test_marl_row_lands_in_family_file(self, tmp_path, monkeypatch):
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
@@ -312,7 +294,6 @@ class TestSingleGuardLock:
                             credit=1.0)
         ss.append_workspace_credit_row(ws, method_family="graph",
                                        status="ROUND_CREDIT", credit=0.5)
-        dts.record(ws, "sig", "graph", 0)
         marl.record_negative(ws, method_family="frida")
         # the consolidated append's lock is the ONE guard, under the
         # workspace's store root
@@ -793,25 +774,6 @@ class TestPopulationContract:
                     _family_rows(ws) + [_donor_bank_row(1.0)])
         pools = ss.warm_pools(ws, ["graph"])
         assert pools["graph"].rows == 1
-
-    def test_dts_rows_stay_workspace_isolated(self, tmp_path,
-                                              monkeypatch):
-        """DTS rows carry their owning workspace; two workspaces (two
-        workspace-local files) never fold each other's posteriors. (The
-        bit-exact pins in test_rlvr_posteriors_428 pin the same
-        property through values.)"""
-        monkeypatch.delenv(STORE_ENV, raising=False)
-        ws_a = _ws(tmp_path, "ws-a")
-        ws_b = _ws(tmp_path, "ws-b")
-        dts.record(ws_a, "shared", "shared", 1, gamma=0.5, ts=TS_CONST)
-        dts.record(ws_a, "shared", "shared", 1, gamma=0.5, ts=TS_CONST)
-        dts.record(ws_b, "shared", "shared", 0, gamma=0.5, ts=TS_CONST)
-        assert [r["outcome"] for r in dts.read(ws_a)] == [1, 1]
-        assert [r["outcome"] for r in dts.read(ws_b)] == [0]
-        view_a = dts.fold(ws_a)
-        # γ=0.5, two passes: α = 0.5·1+1 = 1.5 → 0.5·1.5+1 = 1.75 —
-        # ws B's failing obs must NOT be folded in here
-        assert view_a.cell("shared", "shared")["alpha"] == 1.75
 
 
 TS_CONST = "2026-11-09T00:00:00Z"

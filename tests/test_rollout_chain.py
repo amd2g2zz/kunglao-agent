@@ -490,7 +490,7 @@ class TestDispatchWire:
         ws = _bare_ws(tmp_path)
 
         def _boom(*a, **k):
-            raise RuntimeError("chain face down")
+            raise OSError("chain face down")
 
         monkeypatch.setattr(rc, "open", _boom)
 

@@ -1,7 +1,8 @@
 schema: broad-except-baseline/1
 policy: 'the broad-catch ratchet ledger (#1242): per-file counts of except-Exception
   handlers; the ledger only shrinks - no growth, zero-count entries deleted, partial
-  reductions tightened in the same change'
+  reductions tightened in the same change; allowlisted symbols (the lint''s ALLOWLIST,
+  rationale-carried) leave the ledger'
 files:
   devkit/chain_acceptance.py: 1
   devkit/doc_sync.py: 2
@@ -19,9 +20,7 @@ files:
   hooks/bash_fact_guard.py: 6
   hooks/battery_registry.py: 1
   hooks/compact_continuity.py: 6
-  hooks/completion_gate.py: 21
   hooks/cost_input_capture.py: 9
-  hooks/dispatch_gate.py: 61
   hooks/env_check_gate.py: 3
   hooks/evidence_pin_guard.py: 2
   hooks/gate_policy.py: 4
@@ -29,7 +28,6 @@ files:
   hooks/lib_kunglao.py: 6
   hooks/orchestrator_tool_guard.py: 2
   hooks/recall_inject.py: 9
-  hooks/round_closure.py: 24
   hooks/rt_read_barrier.py: 3
   hooks/session_start.py: 7
   hooks/skill_cue_gate.py: 4
@@ -38,11 +36,8 @@ files:
   hooks/user_signal_capture.py: 2
   hooks/violation_capture.py: 3
   hooks/worker_budget_core.py: 15
-  hooks/worker_budget_gates.py: 29
-  hooks/worker_budget_sinks.py: 48
   hooks/worker_pulse.py: 5
   hooks/workguard_gate.py: 4
-  hooks/write_guard.py: 23
   scripts/_boot.py: 2
   scripts/_scriptlib.py: 1
   scripts/acceptance_check.py: 6
@@ -75,7 +70,6 @@ files:
   scripts/difficulty_thresholds.py: 2
   scripts/digest_build.py: 7
   scripts/dispatch_context.py: 13
-  scripts/e2e/checkpoints.py: 31
   scripts/e2e/llm_faces.py: 2
   scripts/e2e/model.py: 1
   scripts/e2e/runtime.py: 1
@@ -112,10 +106,8 @@ files:
   scripts/kunglao-decide.py: 3
   scripts/kunglao-init.py: 19
   scripts/kunglao-monitor.py: 7
-  scripts/kunglao.py: 3
   scripts/kunglao_eval.py: 3
   scripts/kunglao_log.py: 5
-  scripts/kunglao_record.py: 21
   scripts/kunglao_resume.py: 5
   scripts/kunglao_upgrade.py: 17
   scripts/kunglao_verify.py: 5
@@ -217,7 +209,6 @@ files:
   scripts/signals_stream.py: 3
   scripts/slot_monitor.py: 2
   scripts/status_narration.py: 2
-  scripts/statusline_snapshot.py: 25
   scripts/structural_check.py: 1
   scripts/target_ladder.py: 1
   scripts/tc_journal.py: 3

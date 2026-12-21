@@ -171,14 +171,16 @@ _hook_candidates: list | None = None
 
 try:  # #381: the registry is the declaration source of truth for hooks
     from wire_up_settings import WIRE_UP_HOOK_FILES
-except Exception:  # pragma: no cover — registry drift must not kill the writer
+except ImportError as exc:  # pragma: no cover — registry drift must not kill the writer
+    warn("registry_import", f"wire_up_settings: {type(exc).__name__}: {exc}")
     WIRE_UP_HOOK_FILES = frozenset()
 
 try:
     # Deployed probe checks the KONG liveness-chain subset (mirrors
     # hooks_selfcheck._KONG_CHAIN_FILES; import-time derive validates drift).
     from hooks_selfcheck import KONG_HOOK_FILES as _DEPLOYED_HOOK_FILES
-except Exception:  # pragma: no cover
+except ImportError as exc:  # pragma: no cover
+    warn("registry_import", f"hooks_selfcheck: {type(exc).__name__}: {exc}")
     _DEPLOYED_HOOK_FILES = ["heartbeat_touch.py", "worker_budget.py",
                             "dispatch_gate.py", "worker_pulse.py"]
 
@@ -393,8 +395,9 @@ def probe_unattributed_rate(ws: Path, entry: dict) -> dict:
     try:
         import kunglao_log
         rate = float(kunglao_log.unattributed_rate(ws).get("rate") or 0.0)
-    except Exception:  # noqa: BLE001 — a probe never kills the tick
-        return _detail(entry, True, "unattributed rate unavailable (fail-open)")
+    except (ImportError, OSError, ValueError, TypeError) as exc:
+        return _detail(entry, True, "unattributed rate unavailable "
+                       f"(fail-open): {type(exc).__name__}: {exc}")
     threshold = entry["threshold"] or UNATTRIBUTED_RATE_WARN
     if rate > threshold:
         return _detail(entry, False,
@@ -409,8 +412,9 @@ def probe_backtrack_lag(ws: Path, entry: dict) -> dict:
     try:
         from backtrack_loop import lag
         l = lag(ws)
-    except Exception:  # noqa: BLE001 — a probe never kills the tick
-        return _detail(entry, True, "backtrack lag unavailable (fail-open)")
+    except (ImportError, TypeError, ValueError) as exc:
+        return _detail(entry, True, "backtrack lag unavailable "
+                       f"(fail-open): {type(exc).__name__}: {exc}")
     threshold = entry["threshold"] or BACKTRACK_LAG_WARN
     if l > threshold:
         return _detail(entry, False,
@@ -427,7 +431,7 @@ def probe_mechanism_health(ws: Path, entry: dict) -> dict:
     try:
         from mechanism_scheduler import mechanisms_health
         bad = mechanisms_health(ws)
-    except Exception as exc:  # noqa: BLE001 — a probe never kills the tick
+    except (ImportError, KeyError, OSError, TypeError, ValueError) as exc:
         return _detail(entry, True,
                        f"mechanism health unavailable (fail-open): {exc}")
     if bad:
@@ -686,7 +690,8 @@ def _health_oracle(ws: Path) -> bool:
     try:
         from oracle_anchors import oracle_registered
         return bool(oracle_registered(ws))
-    except Exception:  # noqa: BLE001 — a probe never kills the tick
+    except (ImportError, OSError, TypeError, ValueError, yaml.YAMLError) as exc:
+        _note("health_oracle", f"{type(exc).__name__}: {exc}")
         return False
 
 
@@ -696,7 +701,8 @@ def _health_retro(ws: Path) -> bool:
     try:
         from backtrack_loop import lag
         return lag(ws) < BACKTRACK_LAG_WARN
-    except Exception:  # noqa: BLE001 — a probe never kills the tick
+    except (ImportError, TypeError, ValueError) as exc:
+        _note("health_retro", f"{type(exc).__name__}: {exc}")
         return True
 
 
@@ -706,7 +712,8 @@ def _health_dormant(ws: Path) -> bool:
     try:
         from detector_liveness import liveness_report
         return not liveness_report(ws).get("dormant")
-    except Exception:  # noqa: BLE001 — a probe never kills the tick
+    except (AttributeError, ImportError, OSError, TypeError, ValueError) as exc:
+        _note("health_dormant", f"{type(exc).__name__}: {exc}")
         return True
 
 
@@ -814,7 +821,8 @@ def _now_chip(ws: Path) -> dict:
                 op = steps[-1].strip()[:NOW_OP_MAX_CHARS]
         if claim is None:
             claim = _last_dispatch_claim(ws)
-    except Exception as exc:  # noqa: BLE001 — 快照永不打断 tick
+    except (AttributeError, ImportError, KeyError, OSError, TypeError,
+            ValueError) as exc:  # 快照永不打断 tick
         warn("now_chip_scan", f"{type(exc).__name__}: {exc}")
     return {"claim": claim, "op": op}
 
@@ -846,7 +854,8 @@ def _difficulty(ws: Path) -> str | None:
     try:
         import mission_ledger
         return mission_ledger.read_difficulty_tier(ws)
-    except Exception:  # noqa: BLE001 — 快照永不打断 tick
+    except (ImportError, OSError, TypeError, ValueError, yaml.YAMLError) as exc:
+        _note("difficulty", f"{type(exc).__name__}: {exc}")
         return None
 
 
@@ -871,7 +880,8 @@ def _difficulty_face(ws: Path) -> dict | None:
     try:
         import mission_ledger
         tier = mission_ledger.read_difficulty_tier(ws)
-    except Exception:  # noqa: BLE001 — a face never breaks the snapshot
+    except (ImportError, OSError, TypeError, ValueError, yaml.YAMLError) as exc:
+        _note("difficulty_tier", f"{type(exc).__name__}: {exc}")
         tier = None
     if tier:
         return {"tier": str(tier), "score": None, "source": "calibrated"}
@@ -885,7 +895,8 @@ def _difficulty_face(ws: Path) -> dict | None:
                     "score": (round(float(score), 4)
                               if score is not None else None),
                     "source": "raw-signals"}
-    except Exception as exc:  # noqa: BLE001 — a face never breaks the snapshot
+    except (AttributeError, ImportError, KeyError, OSError, TypeError,
+            ValueError, yaml.YAMLError) as exc:  # a face never breaks the snapshot
         warn("difficulty_raw", f"{type(exc).__name__}: {exc}")
     return None
 
@@ -925,7 +936,8 @@ def _perf_face(ws: Path) -> dict:
                 or (f.get("overall") or {}).get("rate")
             out["win_rate"] = (round(float(rate), 4)
                                if rate is not None else None)
-    except Exception as exc:  # noqa: BLE001 — a face never breaks the snapshot
+    except (AttributeError, ImportError, KeyError, OSError, TypeError,
+            ValueError) as exc:  # a face never breaks the snapshot
         warn("winrate_face", f"{type(exc).__name__}: {exc}")
     try:
         # issue-135 prediction hit-rate (PRODUCE-only display face; ranker
@@ -941,7 +953,8 @@ def _perf_face(ws: Path) -> dict:
                 hr = (f.get("overall") or {}).get("hit_rate")
             out["hit_rate"] = (round(float(hr), 4)
                                if hr is not None else None)
-    except Exception as exc:  # noqa: BLE001 — a face never breaks the snapshot
+    except (AttributeError, ImportError, KeyError, OSError, TypeError,
+            ValueError) as exc:  # a face never breaks the snapshot
         warn("hit_rate_face", f"{type(exc).__name__}: {exc}")
     try:
         from _hooks_path import load_hooks_lib
@@ -967,7 +980,8 @@ def _perf_face(ws: Path) -> dict:
                           "last_activity_age_s": (round(
                               (now_dt - last).total_seconds(), 1)
                               if last is not None else None)}
-    except Exception as exc:  # noqa: BLE001 — a face never breaks the snapshot
+    except (AttributeError, ImportError, KeyError, OSError, TypeError,
+            ValueError) as exc:  # a face never breaks the snapshot
         warn("workers_face", f"{type(exc).__name__}: {exc}")
     return out
 
@@ -991,7 +1005,8 @@ def _loop_listening(ws: Path) -> bool:
     try:
         import event_loop
         return bool(event_loop.listening(ws))
-    except Exception:  # noqa: BLE001 — a face never breaks the snapshot
+    except (ImportError, OSError, TypeError, ValueError) as exc:
+        _note("loop_listening", f"{type(exc).__name__}: {exc}")
         return False
 
 
@@ -1097,7 +1112,8 @@ def _policy_face(ws: Path) -> dict | None:
     try:
         import policy_state
         doc = policy_state.read(ws)
-    except Exception:  # noqa: BLE001 — a face never breaks the snapshot
+    except (ImportError, OSError, TypeError, ValueError) as exc:
+        _note("policy_face_read", f"{type(exc).__name__}: {exc}")
         return None
     if not isinstance(doc, dict):
         return None
@@ -1144,7 +1160,8 @@ def build_snapshot(ws: Path, now: datetime.datetime | None = None) -> dict:
     try:
         from backtrack_loop import cockpit_backtrack
         backtrack = cockpit_backtrack(ws)
-    except Exception:  # noqa: BLE001 — 快照永不打断 tick
+    except (ImportError, OSError, TypeError, ValueError) as exc:
+        _note("backtrack_face", f"{type(exc).__name__}: {exc}")
         backtrack = {"backtrack_lag": 0, "unattributed_rate": 0.0,
                      "pending_proposals": 0}
 
@@ -1154,7 +1171,9 @@ def build_snapshot(ws: Path, now: datetime.datetime | None = None) -> dict:
     try:
         from mechanism_scheduler import mechanisms_view
         mech_rows = mechanisms_view(ws)
-    except Exception:  # noqa: BLE001 — 快照永不打断 tick
+    except (ImportError, KeyError, OSError, TypeError, ValueError,
+            yaml.YAMLError) as exc:
+        _note("mechanisms_face", f"{type(exc).__name__}: {exc}")
         mech_rows = []
 
     elapsed = {"ticks": pq["elapsed_ticks"], "started_ts": pq["started_ts"]}
@@ -1207,7 +1226,8 @@ def build_snapshot(ws: Path, now: datetime.datetime | None = None) -> dict:
         vd = {"D": vd_face["D"], "slope": vd_face["slope"],
               "top": vd_face["top"],
               "hot": vd_face["D"] > _vd_mod.DEBT_GATE}
-    except Exception as exc:  # noqa: BLE001 — 快照永不打断 tick
+    except (AttributeError, ImportError, KeyError, OSError, TypeError,
+            ValueError) as exc:  # 快照永不打断 tick
         warn("verification_debt_face", f"{type(exc).__name__}: {exc}")
         vd = {"D": 0.0, "slope": None, "top": None, "hot": False}
     # Issue 134: the rho/Platt calibration face (curve + ECE + current gap
@@ -1216,7 +1236,7 @@ def build_snapshot(ws: Path, now: datetime.datetime | None = None) -> dict:
     # by contract; the try keeps the snapshot's own never-breaks guarantee.
     try:
         calibration = _calibration_face(ws)
-    except Exception as exc:  # noqa: BLE001 — 快照永不打断 tick
+    except (KeyError, OSError, TypeError, ValueError) as exc:  # 快照永不打断 tick
         warn("calibration_face", f"{type(exc).__name__}: {exc}")
         calibration = {"schema": "rho-calibration/1", "status": "NO_DATA",
                        "n_samples": 0, "n_pairs": 0, "n": 0, "bins": [],
@@ -1226,17 +1246,13 @@ def build_snapshot(ws: Path, now: datetime.datetime | None = None) -> dict:
     # readers probe the field set (None = the face is hidden).
     try:
         policy = _policy_face(ws)
-    except Exception as exc:  # noqa: BLE001 — 快照永不打断 tick
+    except (TypeError, ValueError) as exc:  # 快照永不打断 tick
         warn("policy_face", f"{type(exc).__name__}: {exc}")
         policy = None
     # The rl-v2 loop feed: the loop-side materialized file
     # rides the snapshot verbatim (single source; absent = the hidden
     # face).
-    try:
-        loop = _loop_face(ws)
-    except Exception as exc:  # noqa: BLE001 — 快照永不打断 tick
-        warn("loop_face", f"{type(exc).__name__}: {exc}")
-        loop = None
+    loop = _loop_face(ws)  # _loop_face never raises (its read is caged)
 
     return {
         "schema": SCHEMA_VERSION,
@@ -1352,7 +1368,7 @@ def write_snapshot(ws: Path, now: datetime.datetime | None = None) -> Path:
                                   "tick": snap["tick"],
                                   "codes": snap["probe_codes"]},
                                  ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — logging never breaks the write
+    except (ImportError, OSError, TypeError, ValueError) as exc:  # logging never breaks the write
         warn("snapshot_emit", f"{type(exc).__name__}: {exc}")
     return out
 

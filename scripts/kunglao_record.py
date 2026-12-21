@@ -225,7 +225,7 @@ def record_event(ws: Path, event: dict) -> int:
                               or payload.get("claim") or "") or None,
                     fact_id=str(payload.get("fact_id") or "") or None,
                     event_id=eid)
-            except Exception as exc:  # noqa: BLE001 — signal never breaks RECORD
+            except (ImportError, OSError, TypeError, ValueError) as exc:  # signal never breaks RECORD
                 warn("signal_stream_append", f"{type(exc).__name__}: {exc}")
         return seq
 
@@ -318,7 +318,7 @@ def _commit_claim_status(ws: Path, reg_path: Path, claim_id: str,
             "from": old_status, "to": effective_status,
             "actor": actor, "evidence": "", "outcome": "applied",
             "reason": ""})
-    except Exception as exc:  # noqa: BLE001 — provenance never unwrites
+    except (ImportError, OSError, ValueError) as exc:  # provenance never unwrites
         warn("claim_migrator_provenance", f"{type(exc).__name__}: {exc}")
     return True
 
@@ -344,6 +344,7 @@ def claim_migrator(ws: Path, claim_id: str, new_status: str, actor: str) -> tupl
     (False, BLOCKED receipt) and the register keeps its original status.
     """
     reg_path = ws / "claim-register.yaml"
+    import yaml  # noqa: PLC0415 — lazy (a hard repo dep)
     if not reg_path.exists():
         return (False, f"no claim-register.yaml under {ws}")
     register = reg_path.read_text(encoding="utf-8", errors="replace")
@@ -366,7 +367,7 @@ def claim_migrator(ws: Path, claim_id: str, new_status: str, actor: str) -> tupl
             from write_gate import (defer_reason_violations,
                                     extract_claim_defer_reason,
                                     parse_decision_rights)
-        except Exception as exc:
+        except ImportError as exc:
             return (False, f"BLOCKED: {claim_id} DEFERRED write requires "
                            f"write-side gate R3; checker unavailable "
                            f"({type(exc).__name__}): {exc} — register not "
@@ -398,14 +399,15 @@ def claim_migrator(ws: Path, claim_id: str, new_status: str, actor: str) -> tupl
     if new_status == "PROVEN":
         try:
             from target_ladder import settlement_blocker as _obstacle_gate
-        except Exception as exc:  # ImportError family: gate module broken
+        except ImportError as exc:  # gate module broken
             return (False, f"BLOCKED: {claim_id} PROVEN write requires the "
                            f"target-obstacle ladder gate; checker "
                            f"unavailable ({type(exc).__name__}): {exc} — "
                            f"register not modified (fail closed)")
         try:
             blocker = _obstacle_gate(ws, claim_id, register_text=register)
-        except Exception as exc:  # noqa: BLE001 — runtime checker error
+        except (AttributeError, KeyError, OSError, TypeError, ValueError,
+                yaml.YAMLError) as exc:  # runtime checker error
             return (False, f"BLOCKED: {claim_id} target-obstacle ladder "
                            f"gate raised ({type(exc).__name__}: {exc}) — "
                            f"register not modified (fail closed)")
@@ -423,7 +425,7 @@ def claim_migrator(ws: Path, claim_id: str, new_status: str, actor: str) -> tupl
         # ---- BLIND gate ----
         try:
             from blind_gate import check_proven_gate, STAMP
-        except Exception as exc:
+        except ImportError as exc:
             # Infrastructure failure: code incomplete -> FAIL_CLOSED
             return (False, _required_gate_receipt("blind_gate", exc, claim_id))
         try:
@@ -441,7 +443,7 @@ def claim_migrator(ws: Path, claim_id: str, new_status: str, actor: str) -> tupl
         # ---- contradiction gate (#47) ----
         try:
             from fact_contradiction_gate import check_proven_contradiction, STAMP
-        except Exception as exc:
+        except ImportError as exc:
             return (False, _required_gate_receipt(
                 "fact_contradiction_gate", exc, claim_id))
         try:
@@ -457,7 +459,7 @@ def claim_migrator(ws: Path, claim_id: str, new_status: str, actor: str) -> tupl
         # ---- inference-scope gate (#48) ----
         try:
             from blind_gate import check_inference_blind_scope, STAMP
-        except Exception as exc:
+        except ImportError as exc:
             return (False, _required_gate_receipt(
                 "blind_gate:check_inference_blind_scope", exc, claim_id))
         try:
@@ -483,7 +485,7 @@ def claim_migrator(ws: Path, claim_id: str, new_status: str, actor: str) -> tupl
         # path (regression contract, test_fix_98_deadlock S9).
         try:
             from provenance_gate import check_provenance_gate
-        except Exception as exc:
+        except ImportError as exc:
             return (False, _required_gate_receipt("provenance_gate", exc, claim_id))
         try:
             from blind_gate import find_fact_file
@@ -500,7 +502,8 @@ def claim_migrator(ws: Path, claim_id: str, new_status: str, actor: str) -> tupl
                     # the provenance does not resolve.
                     return (False, f"PROVENANCE GATE: {p_reason} — "
                                    f"refusing {claim_id} promotion")
-        except Exception as exc:
+        except (AttributeError, KeyError, OSError, TypeError, ValueError,
+                yaml.YAMLError) as exc:
             effective_status = STAMP
             gate_msg += (f" [PROVENANCE GATE: verifier runtime error "
                          f"({type(exc).__name__}: {exc}); degraded to STAMP "
@@ -524,13 +527,14 @@ def claim_migrator(ws: Path, claim_id: str, new_status: str, actor: str) -> tupl
             # degrades to STAMP.
             try:
                 from replay_equivalence import check_claim_admission
-            except Exception as exc:
+            except ImportError as exc:
                 return (False, _required_gate_receipt(
                     "replay_equivalence:check_claim_admission", exc,
                     claim_id))
             try:
                 r_ok, r_reason = check_claim_admission(ws, register, claim_id)
-            except Exception as exc:
+            except (AttributeError, KeyError, OSError, TypeError, ValueError,
+                    yaml.YAMLError) as exc:
                 effective_status = STAMP
                 gate_msg += (f" [REPLAY EQUIVALENCE GATE: checker error "
                              f"({type(exc).__name__}: {exc}); degraded to "
@@ -542,7 +546,7 @@ def claim_migrator(ws: Path, claim_id: str, new_status: str, actor: str) -> tupl
                                    f"modified (fail closed)")
             try:
                 from blind_gate import check_verifier_dispatch_evidence
-            except Exception as exc:
+            except ImportError as exc:
                 return (False, _required_gate_receipt(
                     "blind_gate:check_verifier_dispatch_evidence", exc,
                     claim_id))
@@ -561,7 +565,7 @@ def claim_migrator(ws: Path, claim_id: str, new_status: str, actor: str) -> tupl
             try:
                 from difficulty_thresholds import thresholds_for_workspace
                 thresholds = thresholds_for_workspace(ws)
-            except Exception as exc:
+            except ImportError as exc:
                 return (False, _required_gate_receipt(
                     "difficulty_thresholds:thresholds_for_workspace", exc,
                     claim_id))
@@ -570,7 +574,7 @@ def claim_migrator(ws: Path, claim_id: str, new_status: str, actor: str) -> tupl
             if required > 1:
                 try:
                     from blind_gate import check_verifier_depth_evidence
-                except Exception as exc:
+                except ImportError as exc:
                     return (False, _required_gate_receipt(
                         "blind_gate:check_verifier_depth_evidence", exc,
                         claim_id))
@@ -597,7 +601,7 @@ def claim_migrator(ws: Path, claim_id: str, new_status: str, actor: str) -> tupl
         from kunglao_log import emit
         emit(ws, actor=actor, action="claim_migrate", claim=claim_id,
              artifact="claim-register.yaml", detail=effective_status)
-    except Exception as exc:
+    except (ImportError, OSError, ValueError) as exc:
         warn("claim_migrator", f"{type(exc).__name__}: {exc}")
     # ---- issue 252: the family ledger syncs FROM this settlement ----
     # The register write above is the authority; the family ledger is
@@ -614,7 +618,7 @@ def claim_migrator(ws: Path, claim_id: str, new_status: str, actor: str) -> tupl
             emit(ws, actor=actor, action="family_sync_failed",
                  claim=claim_id, artifact="claim-register.yaml",
                  detail=f"{type(exc).__name__}: {exc}")
-        except Exception as emit_exc:  # noqa: BLE001 — observability never raises
+        except (ImportError, OSError, ValueError) as emit_exc:  # observability never raises
             print(f"kunglao-record: family_sync_failed emit also unavailable "
                   f"({type(emit_exc).__name__}: {emit_exc})",
                   file=sys.stderr, flush=True)
