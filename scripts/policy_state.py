@@ -145,7 +145,8 @@ def _chain_view(ws: Path, claim: str | None, *,
         from rlvr import rollout_chain  # noqa: PLC0415 — lazy sibling
         opens = [c for c in rollout_chain.chains(Path(ws), status="open")
                  if str(c.get("claim") or "") == str(claim)]
-    except Exception as exc:  # noqa: BLE001 — fail-open projection
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("policy_state.chain", f"{type(exc).__name__}: {exc}")
         return None
     if not opens:
@@ -216,7 +217,8 @@ def _workers_view(ws: Path) -> dict:
                      if s.get("status") not in lib.TERMINAL_WORKER_STATUSES
                      and s.get("status") != lib.WAITING_WORKER_STATUS)
         return {"active": int(active), "total": int(len(states))}
-    except Exception as exc:  # noqa: BLE001 — fail-open projection
+    except (ImportError, OSError, RuntimeError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
         warn("policy_state.workers", f"{type(exc).__name__}: {exc}")
         return {"active": 0, "total": 0}
 
@@ -238,7 +240,7 @@ def _health_view(ws: Path, claim: str | None) -> dict:
                       "max": int(face.get("retry_max")
                                  or dispatch_reject.REJECT_RETRY_MAX),
                       "reason": str(slot.get("reason") or "")}
-    except Exception as exc:  # noqa: BLE001 — fail-open projection
+    except (AttributeError, ImportError) as exc:
         warn("policy_state.reject", f"{type(exc).__name__}: {exc}")
     frozen = False
     try:
@@ -246,7 +248,8 @@ def _health_view(ws: Path, claim: str | None) -> dict:
         verdict = signal_guard.check_degeneracy(
             signal_guard.recent_credits(Path(ws)))
         frozen = bool(verdict.get("degenerate"))
-    except Exception as exc:  # noqa: BLE001 — fail-open projection
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("policy_state.frozen", f"{type(exc).__name__}: {exc}")
     censored: list[str] = []
     try:
@@ -261,7 +264,8 @@ def _health_view(ws: Path, claim: str | None) -> dict:
             if cid and cid not in censored:
                 censored.append(cid)
         censored.sort()
-    except Exception as exc:  # noqa: BLE001 — fail-open projection
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("policy_state.censored", f"{type(exc).__name__}: {exc}")
     return {"reject": reject, "frozen": frozen, "censored": censored}
 
@@ -416,7 +420,8 @@ def run_face(ws: Path, *, now: datetime | None = None) -> bool:
                                "admitted_n": len(doc["admitted"]),
                                "candidates_n": len(doc["candidates"])},
                               ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — logging never breaks the write
+    except (ImportError, OSError, RuntimeError, TypeError,
+            ValueError) as exc:
         warn("policy_state.emit", f"{type(exc).__name__}: {exc}")
     return True
 

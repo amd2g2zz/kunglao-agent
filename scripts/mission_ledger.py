@@ -30,6 +30,7 @@ from harness_common import utc_now_z as _utc_now  # #863 Family F: single source
 from harness_common import utc_now  # #14 IN_PROGRESS freshness clock (claim_expiry-aligned)
 from status_defs import PARTIAL_STATUSES as _PARTIAL_STATUSES  # #14 single source (#34)
 from status_defs import IN_PROGRESS_STATUSES as _IN_PROGRESS_STATUSES
+from kunglao_log import warn  # canonical warn: ONE implementation
 
 
 # ---- #14 sub-PQ progress granularity ---------------------------------------
@@ -353,7 +354,9 @@ def _round_index_safe(ws) -> int:
     try:
         from priority_ratio import round_index
         return int(round_index(ws))
-    except Exception:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("mission_ledger.round_index", f"{type(exc).__name__}: {exc}")
         return 0
 
 
@@ -363,7 +366,9 @@ def _cost_tokens_safe(ws) -> float:
     try:
         from tuition_curve import cost_state
         return float(cost_state(Path(ws))["spent"])
-    except Exception:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("mission_ledger.cost_tokens", f"{type(exc).__name__}: {exc}")
         return 0.0
 
 
@@ -403,12 +408,17 @@ def factor_vector(ws, v_norm: float, pqs: list[dict]) -> dict:
             if isinstance(h, dict) and "signals_rows" in h:
                 hist_prev = int(h["signals_rows"])
                 break
-    except Exception:  # noqa: BLE001 — telemetry, never settlement
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            yaml.YAMLError, RecursionError) as exc:
+        warn("mission_ledger.signals_cursor",
+             f"{type(exc).__name__}: {exc}")
         hist_prev = 0
     armed: list[tuple[str, str]] = []
     try:
         armed = _oracle_case_links(ws)
-    except Exception:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("mission_ledger.oracle_links", f"{type(exc).__name__}: {exc}")
         armed = []
     oracle_pass = 0
     if armed:
@@ -624,7 +634,9 @@ def history_due(ws) -> bool:
         last = datetime.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
         age = datetime.datetime.now(datetime.timezone.utc) - last
         return age >= datetime.timedelta(minutes=_MISSION_SETTLE_MIN)
-    except Exception:  # noqa: BLE001 — the gate must never fail its host
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        warn("mission_ledger.history_due", f"{type(exc).__name__}: {exc}")
         return False
 
 
@@ -669,9 +681,10 @@ def emit_snapshot(ws, epoch: int | None = None, arm: str | None = None,
         kunglao_log.emit(ws, "mission_ledger", "mission_snapshot",
                          detail=detail, arm=arm, epoch=epoch,
                          hypothesis_ref=hypothesis_ref)
-    except Exception as exc:  # noqa: BLE001 — snapshot 永不打断主流程
-        import sys
-        print(f"[mission_ledger] snapshot degraded: {exc}", file=sys.stderr)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, yaml.YAMLError,
+            RecursionError) as exc:
+        warn("mission_ledger.snapshot", f"{type(exc).__name__}: {exc}")
 
 
 def repin(ws, add=(), remove=(), note: str | None = None) -> dict:

@@ -435,7 +435,7 @@ files:
   - src: scripts/env_check.py
     dest: .claude/scripts/env_check.py
     kind: scaffold
-    sha256: 20a9496d26cdd2ee029505a64e6ad9bf04eaa83813908214653b1638029e743f
+    sha256: 54ed25f319614b9eba29c70b5953d15a48fb100dde586e2d51d6094f8ee51082
   - src: scripts/env_manifest.py
     dest: .claude/scripts/env_manifest.py
     kind: scaffold
@@ -703,7 +703,7 @@ files:
   - src: scripts/intake_promise.py
     dest: .claude/scripts/intake_promise.py
     kind: scaffold
-    sha256: 6cbd3a376ada4a0a0eaf2b9af5e4bc6cbe71fd11fd08c1d757607e152a5db3f4
+    sha256: 694cab243c5d6486a92d2bbcdaa00079235cf5eeb95601c1138f6d7884d23fb9
   - src: scripts/intelligent_scheduling.py
     dest: .claude/scripts/intelligent_scheduling.py
     kind: scaffold
@@ -855,7 +855,7 @@ files:
   - src: scripts/mission_ledger.py
     dest: .claude/scripts/mission_ledger.py
     kind: scaffold
-    sha256: 2237f067a2c51ea42cc5f0d448ae43fe9514544a8f09488c8e4ac4aeac4388c9
+    sha256: b60792ed5bc035fa392e0e1db9c9854e1955bb7a3f15d24a5cd8707943c92729
   - src: scripts/mission_stall.py
     dest: .claude/scripts/mission_stall.py
     kind: scaffold
@@ -951,7 +951,7 @@ files:
   - src: scripts/policy_state.py
     dest: .claude/scripts/policy_state.py
     kind: scaffold
-    sha256: ca414a8c0104576c62e4e7902813e4cf2c8e983c4b545a886063c636778fa2e8
+    sha256: eea4568539c940ce8eb208e9bf7c1e33e761b9881c1534d0f1374e15ffe23f35
   - src: scripts/posteriors_case.py
     dest: .claude/scripts/posteriors_case.py
     kind: scaffold
@@ -971,7 +971,7 @@ files:
   - src: scripts/premise_gate.py
     dest: .claude/scripts/premise_gate.py
     kind: scaffold
-    sha256: 41bb4b554b0bd7286efb352f855b75d5c7105de146c6bfb582dd9c2feed73c0b
+    sha256: 69e09ca741027196cdce58eb5f33af1646bc317ecbba1d4128f406fc917b972e
   - src: scripts/priority_ratio.py
     dest: .claude/scripts/priority_ratio.py
     kind: scaffold
@@ -1439,7 +1439,7 @@ files:
   - src: scripts/rlvr/disposition_producer.py
     dest: .claude/scripts/rlvr/disposition_producer.py
     kind: scaffold
-    sha256: 20670e0c249e60e6f9950fd67392e4006c447debdaf679a589a16175256fd6e2
+    sha256: 3031008b179442f65bddfbe5e1577d8a593a3b4280f0e9b4562bc41dc203340c
   - src: scripts/rlvr/disposition_reward.py
     dest: .claude/scripts/rlvr/disposition_reward.py
     kind: scaffold
@@ -1767,7 +1767,7 @@ files:
   - src: scripts/broad_except_baseline.yaml
     dest: .claude/scripts/broad_except_baseline.yaml
     kind: scaffold
-    sha256: ebe5e842bba6c1552f58290f1da9e82868f6b7266607274b4612b46ec60b66d4
+    sha256: 152bf3b50208b47470d2acca98fc0a5ea0c01bb56797b8422c0d121d5c5ce331
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
