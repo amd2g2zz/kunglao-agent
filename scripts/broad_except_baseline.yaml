@@ -69,7 +69,6 @@ files:
   scripts/gate_telemetry.py: 1
   scripts/guardian_kpi.py: 2
   scripts/hypothesis_bridge.py: 2
-  scripts/hypothesis_seeder.py: 5
   scripts/incremental_telemetry.py: 1
   scripts/init_channel_default.py: 3
   scripts/init_recon_gate.py: 2
@@ -77,16 +76,12 @@ files:
   scripts/intake_draft.py: 3
   scripts/kunglao-decide.py: 3
   scripts/kunglao_eval.py: 3
-  scripts/kunglao_log.py: 5
-  scripts/kunglao_resume.py: 5
-  scripts/kunglao_verify.py: 5
   scripts/kunglao_wait.py: 2
   scripts/lessons_telemetry.py: 1
   scripts/lint_facts.py: 2
   scripts/mcp_probe.py: 1
   scripts/migrate_facts.py: 2
   scripts/mint_oracle_case.py: 4
-  scripts/mission_stall.py: 5
   scripts/notes_writer.py: 1
   scripts/online_distill.py: 1
   scripts/oracle_cadence.py: 4
@@ -110,7 +105,6 @@ files:
   scripts/rlvr/commit_semantics.py: 1
   scripts/rlvr/consolidated_ledger.py: 2
   scripts/rlvr/credit_keys.py: 2
-  scripts/rlvr/crystallize.py: 5
   scripts/rlvr/dispatch_reject.py: 3
   scripts/rlvr/dispatch_selection.py: 2
   scripts/rlvr/distill_rollout.py: 1

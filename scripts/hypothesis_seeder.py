@@ -128,7 +128,7 @@ def _emit(ws: Path, hyp_id: str, qid: str) -> None:
         from kunglao_log import emit
         emit(ws, actor="hypothesis_seeder", action="hypothesis_seed",
              detail=f"{hyp_id} pq:{qid}")
-    except Exception as exc:  # noqa: BLE001 — logging must never break seeding
+    except (ImportError, RuntimeError) as exc:
         warn("_emit", f"{type(exc).__name__}: {exc}")
 
 
@@ -242,7 +242,7 @@ def seed_apkid_candidates(ws: Path) -> int:
                     from kunglao_log import emit
                     emit(ws, actor="hypothesis_seeder", action="apkid_candidates",
                          detail=f"{hyp.id} +{len(new_candidates)}")
-                except Exception as exc:  # noqa: BLE001
+                except (ImportError, RuntimeError) as exc:
                     warn("seed_apkid_candidates", f"{type(exc).__name__}: {exc}")
     return appended
 
@@ -350,7 +350,7 @@ def seed_taint_candidates(ws: Path) -> int:
                     emit(ws, actor="hypothesis_seeder",
                          action="taint_candidates",
                          detail="%s +%d" % (hyp.id, len(new_candidates)))
-                except Exception as exc:  # noqa: BLE001 - logging never breaks seeding
+                except (ImportError, RuntimeError) as exc:
                     warn("seed_taint_candidates", f"{type(exc).__name__}: {exc}")
     return appended
 
@@ -459,7 +459,7 @@ def _emit_case(ws: Path, hyp_id: str, n: int) -> None:
         from kunglao_log import emit
         emit(ws, actor="hypothesis_seeder", action="case_priors_seeded",
              detail=f"{hyp_id} +{n} case prior(s)")
-    except Exception as exc:  # noqa: BLE001 — logging must never break seeding
+    except (ImportError, RuntimeError) as exc:
         warn("_emit_case", f"{type(exc).__name__}: {exc}")
 
 
@@ -507,7 +507,11 @@ def seed_case_candidates(ws: Path, limit: int = CASE_HINT_LIMIT) -> int:
             store._write(carrier)
             _emit_case(ws, carrier.id, len(new_candidates))
         return len(new_candidates)
-    except Exception:  # noqa: BLE001 — priors never break cold start (D7)
+    # fail-open (D7): narrowed to what the body can raise — imports,
+    # store/retrieval IO, and shape errors on bank rows
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("seed_case_candidates", f"{type(exc).__name__}: {exc}")
         return 0
 
 

@@ -53,7 +53,8 @@ def resolve_method(ws, claim: str) -> dict | None:
     try:
         from rlvr import q_cells  # noqa: PLC0415 — lazy
         return q_cells.dispatch_method(ws, str(claim or ""))
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open, loud
         warn("crystallize.resolve_method",
              f"{type(exc).__name__}: {exc}")
         return None
@@ -130,12 +131,16 @@ def crystallize_claim_terminal(ws, claim: str, status: str) -> dict:
                                         "claim": str(claim)},
                                        log_actor="event_loop",
                                        log_action="info")
-            except Exception as exc:  # noqa: BLE001 — telemetry, loud
+            except (ImportError, OSError, ValueError, KeyError, TypeError,
+                    AttributeError, RuntimeError) as exc:
+                # telemetry, loud
                 warn("crystallize.negative_emit",
                      f"{type(exc).__name__}: {exc}")
         return dict(out, negative=bool(rec.get("appended")),
                     reason=None if rec.get("appended") else "write-failed")
-    except Exception as exc:  # noqa: BLE001 — never the settlement
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        # never the settlement
         warn("crystallize.claim_terminal",
              f"{type(exc).__name__}: {exc}")
         return dict(out, reason="face-fault")
@@ -187,7 +192,8 @@ def crystallize_settlement(ws, *, claim: str, step_id: str,
                 for f in kc.get("faces") or [])
             if flipped:
                 certified = False
-        except Exception as exc:  # noqa: BLE001 — one face never the write
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:  # one face never the write
             warn("crystallize.certified_check",
                  f"{type(exc).__name__}: {exc}")
             certified = False
@@ -201,7 +207,9 @@ def crystallize_settlement(ws, *, claim: str, step_id: str,
         return dict(out, broadcast=bool(rec.get("appended")),
                     reason=None if rec.get("appended")
                     else "write-failed")
-    except Exception as exc:  # noqa: BLE001 — never the settlement
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        # never the settlement
         warn("crystallize.settlement", f"{type(exc).__name__}: {exc}")
         return dict(out, reason=f"error:{type(exc).__name__}")
 
