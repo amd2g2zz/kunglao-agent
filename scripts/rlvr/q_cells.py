@@ -290,7 +290,8 @@ def default_store(ws) -> QCellStore:
         return JSONLQStore(ws)
     except ImportError:
         return JSONLQStore(ws)
-    except Exception as exc:  # noqa: BLE001 — degrade, loudly
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — degrade, loudly
         warn("q_cells.default_store",
              f"posterior bank unusable ({type(exc).__name__}: {exc}) "
              f"— JSONL fallback")
@@ -833,7 +834,9 @@ def _feature_pools(features, feature_table,
             return {}
         return _fp.pools_for_candidates(feature_table, features,
                                         prior.keys())
-    except Exception:  # noqa: BLE001 — fail-open by design
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — fail-open by design
+        warn("q_cells.feature_pools", f"{type(exc).__name__}: {exc}")
         return {}
 
 
@@ -1901,7 +1904,9 @@ def observe_settlement(ws, dispatch_id: str, credit,
             from evidence_dag import claim_evidence_ratio  # noqa: PLC0415
             env_reading = claim_evidence_ratio(
                 ws, str(match.get("claim") or ""))
-        except Exception:  # noqa: BLE001 — a reference, never the bank
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # noqa: BLE001 — a reference, never the bank
+            warn("q_cells.env_reading", f"{type(exc).__name__}: {exc}")
             env_reading = None
         return {"appended": out["appended"], "matched": True,
                 "reason": None if out["appended"] else "write-failed",
@@ -1916,7 +1921,8 @@ def observe_settlement(ws, dispatch_id: str, credit,
                 "recipe_id": match.get("recipe_id"),
                 "recipe_propensity": match.get("recipe_propensity"),
                 "recipe_source": match.get("recipe_source")}
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the producer
         warn("q_cells.observe_settlement", f"{type(exc).__name__}: {exc}")
         return {"appended": False, "matched": False,
                 "reason": f"error:{type(exc).__name__}",
@@ -2074,7 +2080,8 @@ def banked_mass(ws, dispatch_id: str) -> tuple[float, float, int] | None:
             t = tiebroken_credit(c, row.get("phi_delta"))
             s += t
             f += 1.0 - t
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the settle
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the settle
         warn("q_cells.banked_mass", f"{type(exc).__name__}: {exc}")
         return None
     return round(s, 6), round(f, 6), n
@@ -2140,7 +2147,8 @@ def amend_settlement(ws, dispatch_id: str, target_credit,
                     "credit_kind": kind, "beta_updated": False}
         return _bank_matched(ws, did, match, d_s, kind=kind,
                              failure_delta=d_f, reason=reason)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the producer
         warn("q_cells.amend_settlement", f"{type(exc).__name__}: {exc}")
         return {"appended": False, "matched": False,
                 "reason": f"error:{type(exc).__name__}",
@@ -2226,7 +2234,8 @@ def observe_step_credit(ws, dispatch_id: str, credit, *,
         if step_ref:
             out["step_ref"] = str(step_ref)
         return out
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the producer
         warn("q_cells.observe_step_credit", f"{type(exc).__name__}: {exc}")
         return {"appended": False, "matched": False,
                 "reason": f"error:{type(exc).__name__}",
@@ -2251,7 +2260,8 @@ def _observe_calibration(ws, dispatch_id, credit, kind, failure_delta,
                     "credit_kind": kind, "beta_updated": False}
         return _bank_matched(ws, did, match, credit, kind=kind,
                              failure_delta=failure_delta, reason=reason)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the producer
         warn("q_cells.observe_calibration", f"{type(exc).__name__}: {exc}")
         return {"appended": False, "matched": False,
                 "reason": f"error:{type(exc).__name__}",
@@ -2321,7 +2331,8 @@ def observe_judge_bonus(ws, dispatch_id: str, credit, *,
                     "credit_kind": kind, "beta_updated": False}
         out = _bank_matched(ws, did, match, credit, kind=kind, reason=reason)
         return out
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the producer
         warn("q_cells.observe_judge_bonus",
              f"{type(exc).__name__}: {exc}")
         return {"appended": False, "matched": False,
@@ -2405,7 +2416,8 @@ def observe_reward(ws, identity, reward_block, *, rubric_version: int,
                 "row": out["row"],
                 "event_emitted": emitted,
                 "reward": block}
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the settle
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the settle
         warn("q_cells.observe_reward", f"{type(exc).__name__}: {exc}")
         return {"appended": False, "matched": False,
                 "reason": f"error:{type(exc).__name__}",
@@ -2456,7 +2468,8 @@ def observe_signed_step_credit(ws, dispatch_id: str, credit, *,
             bool(_feed.emit_bank_events(ws, bank.get("row")))
             if bank.get("appended") else False)
         return bank
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the producer
         warn("q_cells.observe_signed_step", f"{type(exc).__name__}: {exc}")
         return {"appended": False, "matched": False,
                 "reason": f"error:{type(exc).__name__}",
@@ -2500,7 +2513,8 @@ def signed_step_mass(ws, dispatch_id: str
             else:
                 pos += credit
                 neg += _failure_delta_of(row)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the settle
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the settle
         warn("q_cells.signed_step_mass", f"{type(exc).__name__}: {exc}")
         return None
     return round(pos, 6), round(neg, 6), n
@@ -2704,7 +2718,8 @@ def step_credit_totals(ws, dispatch_id: str) -> tuple[float, int]:
                 continue          # information option — zero mass, no operand
             total += credit
             count += 1
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the settle
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the settle
         warn("q_cells.step_credit_totals", f"{type(exc).__name__}: {exc}")
         return 0.0, 0
     return round(total, 6), count
@@ -2733,7 +2748,9 @@ def task_open_signature(ws: str | Path) -> str:
     try:
         from rlvr import key_freeze  # noqa: PLC0415 — lazy (import-clean)
         frozen = key_freeze.task_signature(ws)
-    except Exception:  # noqa: BLE001 — fail-open by design
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — fail-open by design
+        warn("q_cells.task_signature", f"{type(exc).__name__}: {exc}")
         frozen = None
     if frozen:
         return str(frozen)
@@ -2829,7 +2846,8 @@ def record_dispatch_observation(ws, prompt: str, *,
         return {"appended": out["appended"], "reason": None,
                 "family": family, "signature_hash": sig,
                 "recipe": view}
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the producer
         warn("q_cells.record_dispatch",
              f"{type(exc).__name__}: {exc}")
         return {"appended": False, "reason": f"error:{type(exc).__name__}",
@@ -2859,7 +2877,9 @@ def _current_sig(ws) -> str:
     workspace; a bare/unreadable ws keeps a canonical cold signature)."""
     try:
         return ssig.signature_hash(ssig.snapshot(ws))
-    except Exception:  # noqa: BLE001 — approximation degrades to a key
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — approximation degrades to a key
+        warn("q_cells.current_sig", f"{type(exc).__name__}: {exc}")
         return ""
 
 

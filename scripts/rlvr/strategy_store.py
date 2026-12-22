@@ -54,6 +54,8 @@ import json
 import math
 from pathlib import Path
 
+import yaml
+
 from kunglao_log import warn  # canonical warn: ONE implementation
 
 from rlvr import consolidated_ledger as _cl
@@ -158,7 +160,6 @@ def holdout_unit_ids() -> set[str]:
     a broken filter read can never block settlement, and the lint face
     (eval_split_lint) remains the enforcement wall."""
     try:
-        import yaml  # noqa: PLC0415
         p = Path(__file__).resolve().parents[2] / "eval" / "v1" \
             / "split.yaml"
         doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
@@ -166,7 +167,8 @@ def holdout_unit_ids() -> set[str]:
         ids = list(hold.get("interpolation") or []) \
             + list(hold.get("extrapolation") or [])
         return {str(u).lower() for u in ids if u}
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, yaml.YAMLError) as exc:  # fail-open, loud
         warn("strategy_store.holdout_ids",
              f"split.yaml unreadable ({type(exc).__name__}: {exc}) — "
              f"holdout filter empty; eval_split_lint stays the wall")
@@ -186,7 +188,8 @@ def feature_key_of(ws) -> str:
             return "none"
         return hashlib.sha256(
             "|".join(toks).encode("utf-8")).hexdigest()[:12]
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — fail-open, loud
         warn("strategy_store.feature_key",
              f"{type(exc).__name__}: {exc} (feature_key=none)")
         return "none"
@@ -226,7 +229,8 @@ def append_row(ws, row: dict) -> dict:
         ok = _cl.append(ws, "knowledge", _seal.sign_row(row))
         return {"appended": bool(ok),
                 "reason": None if ok else "write-failed"}
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the producer
         warn("strategy_store.append_row", f"{type(exc).__name__}: {exc}")
         return {"appended": False, "reason": f"error:{type(exc).__name__}"}
 
@@ -359,7 +363,8 @@ def append_workspace_credit_row(ws=None, *, method_family: str,
         ok = _cl.append(ws, "knowledge", _seal.sign_row(row))
         return {"appended": bool(ok),
                 "reason": None if ok else "write-failed"}
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the producer
         warn("strategy_store.workspace_credit",
              f"{type(exc).__name__}: {exc}")
         return {"appended": False, "reason": f"error:{type(exc).__name__}"}
@@ -391,7 +396,8 @@ def load_rows(ws) -> list[dict]:
         rows = [r for r in _cl.read(ws, "knowledge",
                                     schema_prefix="posterior-store")
                 if isinstance(r, dict)]
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — fail-open, loud
         warn("strategy_store.load_rows", f"{type(exc).__name__}: {exc}")
         return []
     rows = [r for r in rows if not r.get("credit_kind")]
@@ -518,7 +524,8 @@ def _registered_only(counts: dict[str, int]) -> dict[str, int]:
     try:
         import method_families  # noqa: PLC0415 — registry sibling
         registered = method_families.registered_tokens()
-    except Exception as exc:  # noqa: BLE001 — registry best-effort
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — registry best-effort
         warn("strategy_store.prior",
              f"registry unreadable ({type(exc).__name__}: {exc}) — "
              f"prior unfiltered; the gate remains the enforcement face")
@@ -545,7 +552,8 @@ def _hypothesis_claims(ws) -> dict[str, str]:
         from hypothesis_store import HypothesisStore  # noqa: PLC0415
         store = HypothesisStore(Path(ws) / "hypotheses")
         return {h.id: h.claim_id for h in store.list_all()}
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — fail-open, loud
         warn("strategy_store.hypothesis_claims",
              f"{type(exc).__name__}: {exc} — no case→claim join")
         return {}
@@ -630,7 +638,8 @@ def _pre_intake_candidate_support(store, registered) -> tuple:
                          ("store", store._store_prior)):
         try:
             proposed = read()
-        except Exception as exc:  # noqa: BLE001 — outage is not support
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # noqa: BLE001 — outage is not support
             warn("strategy_store.support", f"{source} unreadable: {exc}")
             continue
         eligible = {
@@ -677,7 +686,8 @@ def _expansion_candidate_support(ws, registered) -> dict[str, list[str]]:
     # overlay and its receipt; duplicate receipts do not duplicate mass.
     try:
         receipts = expansion.read_receipts(ws)
-    except Exception as exc:  # noqa: BLE001 — corrupt evidence adds no support
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — corrupt evidence adds no support
         warn("strategy_store.support", f"expansion unreadable: {type(exc).__name__}: {exc}")
         receipts = []
     expansion_families: dict[str, list[str]] = {}
@@ -713,7 +723,8 @@ def _current_candidate_support(store) -> tuple:
     ws = store.ws
     try:
         registered = method_families.registered_tokens(ws)
-    except Exception as exc:  # noqa: BLE001 — never invent support
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — never invent support
         warn("strategy_store.support", f"registry unreadable: {type(exc).__name__}: {exc}")
         return {}, "none", {}
     weights: dict[str, float] = {}
@@ -722,7 +733,8 @@ def _current_candidate_support(store) -> tuple:
         return _pre_intake_candidate_support(store, registered)
     try:
         seeded = priors.intake_prior_weights(ws)
-    except Exception as exc:  # noqa: BLE001 — invalid intake is not support
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — invalid intake is not support
         warn("strategy_store.support", f"intake unreadable: {type(exc).__name__}: {exc}")
         seeded = {}
     for family, weight in sorted(seeded.items()):
@@ -741,12 +753,14 @@ def _current_candidate_support(store) -> tuple:
             ["expansion", *sorted(set(expansion_families[family]))])
     try:
         history = store._proposal_prior()
-    except Exception as exc:  # noqa: BLE001 — history adjusts, never authorizes
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — history adjusts, never authorizes
         warn("strategy_store.support", f"history unreadable: {type(exc).__name__}: {exc}")
         history = {}
     try:
         case_weights = store._case_prior()
-    except Exception as exc:  # noqa: BLE001 — corrupt learning adds no weight
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — corrupt learning adds no weight
         warn("strategy_store.support", f"case prior unreadable: {type(exc).__name__}: {exc}")
         case_weights = {}
     for family in weights:
@@ -937,7 +951,8 @@ class PosteriorStrategyStore:
         fallback draw stays traceable to its rows."""
         try:
             counts = self._store_family_counts()
-        except Exception as exc:  # noqa: BLE001 — fail-open at the seam
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # noqa: BLE001 — fail-open at the seam
             warn("strategy_store.store_prior",
                  f"{type(exc).__name__}: {exc}")
             return {}
@@ -974,7 +989,8 @@ class PosteriorStrategyStore:
                 else self._proposal_prior().keys()
             pools = warm_pools(self.ws, fams)
             return {"warm_pools": pools} if pools else {}
-        except Exception as exc:  # noqa: BLE001 — fail-open at the seam
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # noqa: BLE001 — fail-open at the seam
             warn("strategy_store.warm_pools",
                  f"{type(exc).__name__}: {exc}")
             return {}
@@ -995,7 +1011,8 @@ class PosteriorStrategyStore:
             from rlvr import marl as _marl  # noqa: PLC0415 — lazy
             pools = _marl.negative_pools(self.ws, fams, context=context)
             return {"negative_pools": pools} if pools else {}
-        except Exception as exc:  # noqa: BLE001 — fail-open at the seam
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # noqa: BLE001 — fail-open at the seam
             warn("strategy_store.negative_pools",
                  f"{type(exc).__name__}: {exc}")
             return {}
@@ -1016,7 +1033,9 @@ class PosteriorStrategyStore:
                 else self._proposal_prior().keys()
             verdicts = _term.verdicts(self.ws, fams)
             return {"death": verdicts} if verdicts else {}
-        except Exception:  # noqa: BLE001 — fail-open at the seam
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # noqa: BLE001 — fail-open at the seam
+            warn("strategy_store.termination_kwargs", f"{type(exc).__name__}: {exc}")
             return {}
 
     def _feature_prior_kwargs(self) -> dict:
@@ -1035,7 +1054,9 @@ class PosteriorStrategyStore:
                 return {}
             return {"features": features,
                     "feature_table": _fp.family_table_rows(self.ws)}
-        except Exception:  # noqa: BLE001 — fail-open at the seam
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # noqa: BLE001 — fail-open at the seam
+            warn("strategy_store.feature_prior_kwargs", f"{type(exc).__name__}: {exc}")
             return {}
 
     def decayed_weight(self, row_id: str) -> float:
@@ -1171,7 +1192,8 @@ def _round_lead(ws) -> str | None:
     try:
         from rlvr import compose as _compose  # noqa: PLC0415 — lazy
         doc = _compose.read_strategy(ws)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the gate
         warn("strategy_store.round_lead", f"{type(exc).__name__}: {exc}")
         return None
     dispatch = doc.get("dispatch") if isinstance(doc, dict) else None
@@ -1264,7 +1286,8 @@ def reconcile_declaration(ws, declared: str | None,
             return gap
         return {**method_decision(receipt, declared),
                 "round_lead": _round_lead(ws)}
-    except Exception as exc:  # noqa: BLE001 — retain the authorization boundary
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — retain the authorization boundary
         warn("strategy_store.reconcile_declaration",
              f"{type(exc).__name__}: {exc}")
         gap["sample_error"] = type(exc).__name__
@@ -1282,7 +1305,8 @@ def load_store(ws) -> "PosteriorStrategyStore":
     warn-and-reraise on a failed construction)."""
     try:
         return PosteriorStrategyStore(ws)
-    except Exception as exc:  # noqa: BLE001 — re-raise LOUDLY (fail-closed)
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — re-raise LOUDLY (fail-closed)
         warn("strategy_store", f"store construction failed: "
                                f"{type(exc).__name__}: {exc}")
         raise

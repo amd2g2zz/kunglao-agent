@@ -45,7 +45,6 @@ files:
   scripts/anomaly_detector.py: 2
   scripts/apkid_scanner.py: 1
   scripts/ask_for_direction_gate.py: 1
-  scripts/backtrack_loop.py: 16
   scripts/bench_runner.py: 1
   scripts/cadence_advisor.py: 1
   scripts/calibration_face.py: 2
@@ -57,7 +56,6 @@ files:
   scripts/claims_view.py: 3
   scripts/completion_gate.py: 9
   scripts/context_budget.py: 1
-  scripts/convergence_check.py: 23
   scripts/convergence_health.py: 3
   scripts/dead_letter.py: 1
   scripts/decide_face.py: 5
@@ -104,12 +102,10 @@ files:
   scripts/intake_promise.py: 6
   scripts/intelligent_scheduling.py: 7
   scripts/kunglao-decide.py: 3
-  scripts/kunglao-init.py: 19
   scripts/kunglao-monitor.py: 7
   scripts/kunglao_eval.py: 3
   scripts/kunglao_log.py: 5
   scripts/kunglao_resume.py: 5
-  scripts/kunglao_upgrade.py: 17
   scripts/kunglao_verify.py: 5
   scripts/kunglao_wait.py: 2
   scripts/lessons_telemetry.py: 1
@@ -175,7 +171,6 @@ files:
   scripts/rlvr/pool_scheduler.py: 1
   scripts/rlvr/pricing.py: 8
   scripts/rlvr/production_terminal.py: 1
-  scripts/rlvr/q_cells.py: 16
   scripts/rlvr/recipe_arms.py: 3
   scripts/rlvr/refutation_fold.py: 3
   scripts/rlvr/reward.py: 6
@@ -198,7 +193,6 @@ files:
   scripts/rlvr/state.py: 8
   scripts/rlvr/step_credit.py: 5
   scripts/rlvr/step_settle.py: 8
-  scripts/rlvr/strategy_store.py: 21
   scripts/rlvr/terminal_delivery.py: 7
   scripts/rlvr/termination.py: 5
   scripts/rlvr/triples.py: 1

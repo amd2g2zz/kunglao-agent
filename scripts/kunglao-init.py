@@ -325,7 +325,7 @@ def archive_previous_init_report(target: Path) -> Path | None:
     try:
         print(f"kunglao-init: archived previous init report -> {archive}",
               file=sys.stderr)
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         warn("archive_previous_init_report", f"{type(exc).__name__}: {exc}")
     keep = _parse_init_report_keep()
     try:
@@ -360,7 +360,8 @@ def write_init_report(ws: Path, phases: list[dict], overall: str,
     try:
         from template_version import read_skill_version
         skill_version = read_skill_version()
-    except Exception:
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        warn("write_init_report.version", f"{type(exc).__name__}: {exc}")
         skill_version = "unknown"
     doc = {
         "ts": utc_now(),
@@ -385,7 +386,7 @@ def write_init_report(ws: Path, phases: list[dict], overall: str,
     # the spec scenario pins this: "rotation never breaks init".
     try:
         archive_previous_init_report(target)
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         warn("write_init_report", f"{type(exc).__name__}: {exc}")
     try:
         atomic_write(target, json.dumps(doc, sort_keys=True,
@@ -2414,7 +2415,8 @@ def scaffold(ws: Path) -> list[Path]:
         _ml_init(ws)
     except FileExistsError as exc:
         warn("scaffold", f"{type(exc).__name__}: {exc}")
-    except Exception as exc:  # noqa: BLE001 — baseline is WARN-tier
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — baseline is WARN-tier
         print(f"kunglao-init: WARN mission-ledger baseline skipped ({exc})",
               file=sys.stderr)
     write_workspace_manifest(ws)  # #538 item 2: resume diff source
@@ -2529,7 +2531,8 @@ def deploy_statusline(ws: Path) -> dict:
     """
     try:
         res = hook_activation.register_statusline(ws)
-    except Exception as exc:  # noqa: BLE001 — cosmetic, never fails init
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — cosmetic, never fails init
         print(f"kunglao-init: WARN statusline registration failed ({exc})",
               file=sys.stderr)
         return {"ok": False, "error": str(exc)}
@@ -2875,7 +2878,8 @@ def _provision_learning_seal(ws: Path) -> int:
     key path and a short sha256 id only."""
     try:
         from rlvr.learning_seal import provision
-    except Exception as exc:  # noqa: BLE001 — a broken skill install is
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — a broken skill install is
         # an environment fault: refuse loudly, never scaffold unarmed.
         print(f"kunglao-init: REFUSE — learning-seal module "
               f"unimportable ({type(exc).__name__}: {exc}); the learning "
@@ -2896,7 +2900,8 @@ def _provision_learning_seal(ws: Path) -> int:
             kunglao_log.emit(ws, actor="init", action="dispatch",
                              detail="learning seal provisioned/armed "
                                     f"({st.get('note') or 'key created'})")
-        except Exception as exc:  # noqa: BLE001 — telemetry never deadlocks init
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry never deadlocks init
             kunglao_log.warn("init.seal_emit",
                              f"{type(exc).__name__}: {exc}")
         return RC_OK
@@ -3181,7 +3186,8 @@ def initialize(ws: Path, hooks_json: Path | None,
             print(f"kunglao-init: WARN oracle client refused: "
                   f"{_pc['client'].get('refusal')} — case arming stayed "
                   f"shut (fail-closed)", file=sys.stderr, flush=True)
-    except Exception as _pc_exc:  # noqa: BLE001 — fail-open WARN
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as _pc_exc:  # noqa: BLE001 — fail-open WARN
         _client_validated = False
         print(f"kunglao-init: WARN oracle client production failed "
               f"({_pc_exc!r}) — case arming stayed shut (fail-closed)",
@@ -3204,7 +3210,8 @@ def initialize(ws: Path, hooks_json: Path | None,
             else:
                 print(f"kunglao-init: WARN oracle-case arming declined: "
                       f"{_arm_msg}", file=sys.stderr, flush=True)
-        except Exception as _arm_exc:  # noqa: BLE001 — fail-open WARN
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as _arm_exc:  # noqa: BLE001 — fail-open WARN
             print(f"kunglao-init: WARN oracle-case arming failed "
                   f"({_arm_exc!r})", file=sys.stderr, flush=True)
 
@@ -3667,7 +3674,8 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
                           f"connect FAILED — {_p.get('detail')}; repair: "
                           f"{_rep.get('detail') or _rep.get('action')}",
                           file=sys.stderr)
-        except Exception as _exc:  # noqa: BLE001 — fail-open lifeline
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as _exc:  # noqa: BLE001 — fail-open lifeline
             print(f"kunglao-init: WARNING mcp liveness probe skipped: "
                   f"{type(_exc).__name__}: {_exc}", file=sys.stderr)
 
@@ -3687,13 +3695,15 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
                 f"{_r['probe']}={_r['outcome']}" for _r in _battery["probes"])
             print(f"kunglao-init: intake-battery written: "
                   f"evidence/intake-battery.json ({_outcomes})")
-        except Exception as exc:  # noqa: BLE001 — instrument, never gates
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # noqa: BLE001 — instrument, never gates
             print(f"kunglao-init: ERROR intake-battery failed: {exc}",
                   file=sys.stderr)
             try:
                 kunglao_log.emit(ws, actor="init", action="env_incident",
                                  detail=f"intake-battery: {exc}")
-            except Exception as exc:  # noqa: BLE001 — telemetry never deadlocks
+            except (ImportError, OSError, ValueError, KeyError,
+                    TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry never deadlocks
                 warn("run_3", f"{type(exc).__name__}: {exc}")
 
     # #813: Phase 0 预扫描 promise — apkid/DIE 探测状态、混淆先验、java
@@ -3704,13 +3714,15 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
             _promise = intake_promise.build(report, task_spec, ws)
             _promise_path = intake_promise.apply(ws, _promise)
             print(f"kunglao-init: intake-promise written: {_promise_path}")
-        except Exception as exc:  # noqa: BLE001 — 不卡 init，但要显式可见
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # noqa: BLE001 — 不卡 init，但要显式可见
             print(f"kunglao-init: ERROR intake-promise failed: {exc}",
                   file=sys.stderr)
             try:
                 kunglao_log.emit(ws, actor="init", action="env_incident",
                                  detail=f"intake-promise: {exc}")
-            except Exception as exc:  # noqa: BLE001 — telemetry never deadlocks
+            except (ImportError, OSError, ValueError, KeyError,
+                    TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry never deadlocks
                 warn("run", f"{type(exc).__name__}: {exc}")
 
     # #407 (0.1.6 sweep): scaffold goal-operationalization.yaml — the first
@@ -3771,13 +3783,15 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
                   f"(UNCONFIRMED — draft the distillation during the "
                   f"intake dialogue, then intake_draft.py --confirm): "
                   f"{_draft_path}")
-        except Exception as exc:  # noqa: BLE001 — 不卡 init，但要显式可见
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # noqa: BLE001 — 不卡 init，但要显式可见
             print(f"kunglao-init: ERROR intake-draft scaffold failed: "
                   f"{exc}", file=sys.stderr)
             try:
                 kunglao_log.emit(ws, actor="init", action="env_incident",
                                  detail=f"intake-draft scaffold: {exc}")
-            except Exception as exc:  # noqa: BLE001 — telemetry never deadlocks
+            except (ImportError, OSError, ValueError, KeyError,
+                    TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry never deadlocks
                 warn("run_intake_draft", f"{type(exc).__name__}: {exc}")
 
     # #15: sample difficulty calibration — 证据面(扫描器输出) -> easy/medium/
@@ -3789,13 +3803,15 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
         try:
             _diff = difficulty_calibration.calibrate_workspace(ws)
             _diff_path = difficulty_calibration.mount(ws, _diff)
-        except Exception as exc:  # noqa: BLE001 — 不卡 init，但要显式可见
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # noqa: BLE001 — 不卡 init，但要显式可见
             print(f"kunglao-init: ERROR difficulty-calibration failed: {exc}",
                   file=sys.stderr)
             try:
                 kunglao_log.emit(ws, actor="init", action="env_incident",
                                  detail=f"difficulty-calibration: {exc}")
-            except Exception as exc:  # noqa: BLE001 — telemetry never deadlocks
+            except (ImportError, OSError, ValueError, KeyError,
+                    TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry never deadlocks
                 warn("run_2", f"{type(exc).__name__}: {exc}")
         else:
             print(f"kunglao-init: difficulty-calibration written: {_diff_path} "
@@ -4070,7 +4086,9 @@ def uv_sync_workspace(root: Path | None = None, timeout: int = 600) -> dict:
             from toolchain import (UV_INSTALL_CMD as _uv_cmd,
                                    _UV_FALLBACK_PATHS as _uv_paths,
                                    _agent_do_enabled as _uv_agent_do)
-        except Exception:  # noqa: BLE001 — partial-deploy lifeline
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # noqa: BLE001 — partial-deploy lifeline
+            warn("uv_sync_workspace.toolchain", f"{type(exc).__name__}: {exc}")
             _uv_cmd = "curl -LsSf https://astral.sh/uv/install.sh | sh"
             _uv_paths = ("~/.local/bin/uv", "~/bin/uv")
             _uv_agent_do = None
