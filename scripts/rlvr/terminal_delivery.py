@@ -43,6 +43,7 @@ from pathlib import Path
 import yaml
 
 from harness_common import utc_now_z
+from kunglao_log import warn
 from _common import atomic_write_text
 from rlvr import reward
 from status_defs import TERMINAL as TERMINAL_STATUSES
@@ -113,7 +114,10 @@ def _next_action_line(ws: Path) -> str:
     try:
         from rlvr import settlement_wire
         pending = settlement_wire.pending_settlements(Path(ws))
-    except Exception:  # noqa: BLE001 — the affordance never blocks
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the affordance never blocks
+        warn("terminal_delivery.next_action",
+             f"{type(exc).__name__}: {exc} — red-team line")
         pending = []
     if pending:
         first = pending[0]
@@ -229,7 +233,8 @@ def deliver_loop_exit(ws: Path | str, trigger: str, *,
         if not face.get("due"):
             return {"status": "skipped", "reason": face.get("reason")}
         return deliver(ws, trigger=trigger)
-    except Exception as exc:  # noqa: BLE001 — the exit stays loud
+    except (OSError, RecursionError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the exit stays loud
         print(f"[terminal_delivery] {trigger} FAILED "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
         return {"status": "failed",
@@ -264,7 +269,8 @@ def _judge(ws: Path) -> dict:
     oracle.setdefault("workspace_path", str(ws))
     try:
         rc, reason = _load_judge().judge(oracle)
-    except Exception as exc:  # noqa: BLE001 — the record carries the cause
+    except (ImportError, OSError, SyntaxError, RecursionError, ValueError,
+            KeyError, TypeError, AttributeError) as exc:  # the record carries the cause
         return {"rc": None, "reason": f"judge crashed: "
                                       f"{type(exc).__name__}: {exc}"}
     return {"rc": int(rc), "reason": str(reason)}
@@ -284,7 +290,9 @@ def _oracle_cadence(ws: Path, claim: str | None) -> dict:
         os.chdir(ws)
         import oracle_cadence
         return oracle_cadence.run_cadence(ws, claim=claim)
-    except Exception as exc:  # noqa: BLE001 — the record carries the cause
+    except (ImportError, OSError, RecursionError, RuntimeError,
+            yaml.YAMLError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the record carries the cause
         return {"fired": True, "ran": False,
                 "reason": f"cadence_failed: {type(exc).__name__}: {exc}"}
     finally:
@@ -305,7 +313,8 @@ def _task_rows(ws: Path) -> list[dict]:
             out.append({"claim": cid, "status": status,
                         "task_rows": result.get("task_rows"),
                         "reason": result.get("reason")})
-        except Exception as exc:  # noqa: BLE001 — the record carries the cause
+        except (RuntimeError, OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:  # the record carries the cause
             out.append({"claim": cid, "status": status,
                         "task_rows": 0,
                         "reason": f"{type(exc).__name__}: {exc}"})
@@ -331,7 +340,8 @@ def _loud(ws: Path, doc: dict) -> None:
                 claim=cid,
                 detail=json.dumps(detail, ensure_ascii=False,
                                   sort_keys=True, default=str))
-    except Exception as exc:  # noqa: BLE001 — observability never blocks
+    except (ImportError, RuntimeError, OSError, RecursionError, ValueError,
+            KeyError, TypeError, AttributeError) as exc:  # observability never blocks
         print(f"[terminal_delivery] log FAILED ({type(exc).__name__}: {exc})",
               file=sys.stderr)
 
@@ -420,7 +430,9 @@ def deliver(ws: Path | str, *, trigger: str,
     try:
         import verdict_scorer
         verdict, err = verdict_scorer.score_workspace(ws)
-    except Exception as exc:  # noqa: BLE001 — the record carries the cause
+    except (ImportError, OSError, RecursionError, yaml.YAMLError,
+            ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the record carries the cause
         verdict, err = None, f"score_workspace crashed: " \
                              f"{type(exc).__name__}: {exc}"
     if verdict is None:

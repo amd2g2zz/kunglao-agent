@@ -226,6 +226,13 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "stderr print is the only remaining channel — the fallback "
             "must never raise",
     },
+    "scripts/acceptance_check.py": {
+        "run_categories":
+            "matrix crash-isolation boundary: any category crash is "
+            "converted into a recorded exit_code=2 summary row so "
+            "matrix-summary.json and the verdict still land — one broken "
+            "category must never crash the acceptance matrix",
+    },
 }
 
 

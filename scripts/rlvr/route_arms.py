@@ -147,7 +147,8 @@ def route_fold(ws) -> dict[str, dict[str, dict]]:
     out: dict[str, dict[str, dict]] = {}
     try:
         rows = _settled_rows(ws)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the producer
         warn("route_arms.fold", f"{type(exc).__name__}: {exc}")
         return out
     parsed = [p for p in (_route_row(r) for r in rows) if p is not None]
@@ -195,7 +196,8 @@ def _macro_reward(ws, claim: str | None) -> float | None:
         if isinstance(credit, bool) or not isinstance(credit, (int, float)):
             return None
         return float(credit)
-    except Exception as exc:  # noqa: BLE001 — read face, never a raise
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # read face, never a raise
         warn("route_arms.macro", f"{type(exc).__name__}: {exc}")
         return None
 
@@ -283,7 +285,8 @@ def sample_route(ws, family: str, *, claim: str | None = None,
     try:
         from rlvr import recipe_arms as _ra  # noqa: PLC0415 — lazy
         recipe = _ra.sample_recipe(ws, family, agent=agent)
-    except Exception as exc:  # noqa: BLE001 — the honest none gap
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the honest none gap
         warn("route_arms.recipe", f"{type(exc).__name__}: {exc}")
     recipe = recipe if isinstance(recipe, dict) else {}
     return {
@@ -328,7 +331,8 @@ def record_dispatch_route(ws, family: str, envelope_meta,
             out[col] = (round(weights.get(arm, 0.0) / total, 6)
                         if total > 0.0 else 0.0)
         return out
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the gate
         warn("route_arms.dispatch_view", f"{type(exc).__name__}: {exc}")
         return {"context_recipe": ctx, "verification_mode": verif,
                 _PROPENSITY_COLS[0]: None, _PROPENSITY_COLS[1]: None}
@@ -353,7 +357,8 @@ def dispatch_views(ws, family: str, envelope_meta, *,
         recipe = _ra.record_dispatch_recipe(
             ws, family=family, envelope_meta=meta, prompt=prompt,
             agent=agent, claim=claim)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the gate
         warn("route_arms.recipe_view", f"{type(exc).__name__}: {exc}")
     route = record_dispatch_route(ws, family, meta, claim=claim)
     return recipe, route
@@ -371,13 +376,15 @@ def sample_decision_arms(ws, claim: str, family: str,
     try:
         route = sample_route(ws, family, claim=claim, seed=seed,
                              agent=agent)
-    except Exception as exc:  # noqa: BLE001 — the decision still stands
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the decision still stands
         warn("route_arms.decision_route", f"{claim}: "
              f"{type(exc).__name__}: {exc}")
     try:
         from rlvr import skill_arms as _sa  # noqa: PLC0415 — lazy
         skill_arm = _sa.sample_skill_arm(ws, seed=seed)
-    except Exception as exc:  # noqa: BLE001 — the decision still stands
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the decision still stands
         warn("route_arms.decision_skill", f"{claim}: "
              f"{type(exc).__name__}: {exc}")
     return route, skill_arm

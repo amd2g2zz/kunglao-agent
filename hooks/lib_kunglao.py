@@ -24,7 +24,7 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, SyntaxError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -33,6 +33,8 @@ import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import yaml
 
 try:  # normal load paths (hook subprocess: script dir; pytest: pythonpath)
     from _path_hygiene import ensure_scripts_path, on_path  # #671 authority
@@ -502,10 +504,12 @@ def is_verifier_remediation_dispatch(ws, claim_id: str,
     if not any(m in agent for m in VERIFIER_REMEDIATION_AGENTS):
         return False
     try:
-        import yaml
         reg = yaml.safe_load(
             (Path(ws) / "claim-register.yaml").read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001 — register unreadable -> no pass-through
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            yaml.YAMLError, RecursionError) as exc:
+        # register unreadable -> no pass-through (the legacy gate applies)
+        warn("is_verifier_remediation_dispatch", f"{type(exc).__name__}: {exc}")
         return False
     target = next((c for c in (reg.get("claims") or [])
                    if c.get("id") == claim_id), None)
@@ -584,10 +588,12 @@ def is_stalled_remedy_dispatch(ws, claim_id, payload=None, prompt_text="",
     if int(remedy_depth or 0) >= STALLED_REMEDY_MAX_DEPTH:
         return False  # escalation: follow-through channel closed
     try:
-        import yaml
         reg = yaml.safe_load(
             (Path(ws) / "claim-register.yaml").read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001 — register unreadable -> no pass-through
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            yaml.YAMLError, RecursionError) as exc:
+        # register unreadable -> no pass-through (the legacy block applies)
+        warn("is_stalled_remedy_dispatch", f"{type(exc).__name__}: {exc}")
         return False
     target = next((c for c in (reg.get("claims") or [])
                    if isinstance(c, dict) and c.get("id") == cid), None)
@@ -675,7 +681,7 @@ def is_active(ws: Path, hook_name: str, ttl_minutes: int = 30) -> bool:
         return False
     try:
         state = json.loads(state_file.read_text(encoding="utf-8"))
-    except Exception as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         from kunglao_log import warn  # noqa: PLC0415 — the canonical face
         warn("activation_state_read",
              f"{type(exc).__name__}: {exc} — reads as NOT active")
@@ -1200,7 +1206,10 @@ def fresh_worker_for(ws, cid, fresh_minutes: int = 10) -> bool:
             mt = s.get("mtime")
             if mt is not None and (datetime.now(tz=timezone.utc) - mt) < timedelta(minutes=fresh_minutes):
                 return True
-    except Exception:  # noqa: BLE001 — unknown -> conservative (treat as live)
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # unknown/unreadable -> conservative (treat as live)
+        warn("fresh_worker_for", f"{type(exc).__name__}: {exc}")
         return True
     return False
 
@@ -1230,5 +1239,8 @@ def reopen_claim_no_worker(ws, cid, fresh_minutes: int = 10) -> bool:
                 p.write_text(_wsy.canonical_dump(doc), encoding="utf-8")
                 return True
         return False
-    except Exception:  # noqa: BLE001 — fail-open: never change the verdict
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        # fail-open: never change the gate verdict
+        warn("reopen_claim_no_worker", f"{type(exc).__name__}: {exc}")
         return False
