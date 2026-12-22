@@ -389,7 +389,7 @@ files:
   scripts/rlvr/commit_semantics.py:
     r1: 1
   scripts/rlvr/compose.py:
-    r1: 5
+    r1: 4
   scripts/rlvr/consolidated_ledger.py:
     r1: 1
   scripts/rlvr/crystallize.py:

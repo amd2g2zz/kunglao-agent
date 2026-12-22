@@ -81,13 +81,10 @@ files:
   scripts/incremental_telemetry.py: 1
   scripts/init_channel_default.py: 3
   scripts/init_recon_gate.py: 2
-  scripts/instrument_menu.py: 7
   scripts/intake_battery.py: 2
   scripts/intake_draft.py: 3
   scripts/intake_promise.py: 6
-  scripts/intelligent_scheduling.py: 7
   scripts/kunglao-decide.py: 3
-  scripts/kunglao-monitor.py: 7
   scripts/kunglao_eval.py: 3
   scripts/kunglao_log.py: 5
   scripts/kunglao_resume.py: 5
@@ -104,9 +101,7 @@ files:
   scripts/online_distill.py: 1
   scripts/oracle_cadence.py: 4
   scripts/oracle_client_producer.py: 2
-  scripts/outcome_capture.py: 7
   scripts/plan_epistemics.py: 3
-  scripts/planner_handler.py: 7
   scripts/policy_state.py: 6
   scripts/posteriors_case.py: 1
   scripts/pq_claims.py: 1
@@ -125,7 +120,6 @@ files:
   scripts/rho_verifier.py: 2
   scripts/rlvr/belief.py: 3
   scripts/rlvr/commit_semantics.py: 1
-  scripts/rlvr/compose.py: 7
   scripts/rlvr/consolidated_ledger.py: 2
   scripts/rlvr/credit_keys.py: 2
   scripts/rlvr/crystallize.py: 5

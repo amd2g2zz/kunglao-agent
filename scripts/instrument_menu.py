@@ -59,6 +59,9 @@ import re
 import shutil
 import sys
 from pathlib import Path
+
+import yaml
+
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
 # canonical warn: ONE implementation (process-wide dedupe + ledger face)
@@ -108,7 +111,8 @@ def emit_event(ws, action: str, *, claim: str | None = None,
         from kunglao_log import emit
         return bool(emit(Path(ws), actor="instrument_menu", action=action,
                          claim=claim, detail=detail))
-    except Exception as exc:  # noqa: BLE001 — logging never breaks the face
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # logging never breaks
         warn("emit_event", f"{type(exc).__name__}: {exc}")
         return False
 
@@ -125,7 +129,8 @@ def toolbox_entries(index_path: Path | None = None) -> list[dict]:
     try:
         import route_capability as rc
         tools = rc.load_index(index_path or rc.DEFAULT_INDEX)
-    except Exception as exc:  # noqa: BLE001 — fail-open
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
         warn("toolbox_entries", f"{type(exc).__name__}: {exc}")
         return []
     out = []
@@ -149,7 +154,8 @@ def available_system_clis() -> list[dict]:
         import toolchain as tc
         for items in (tc.CHECK_SETS or {}).values():
             names.update(str(i) for i in items)
-    except Exception as exc:  # noqa: BLE001 — fail-open
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("available_system_clis", f"{type(exc).__name__}: {exc}")
         return []
     out = []
@@ -176,7 +182,8 @@ def declared_deps(skill_root: Path | None = None) -> list[str]:
         import tomllib
     try:
         data = tomllib.loads(text)
-    except Exception:  # noqa: BLE001 — fall through to the tolerant parse
+    except (ValueError, TypeError, RecursionError) as exc:
+        warn("declared_deps", f"{type(exc).__name__}: {exc}")
         data = _deps_fallback_parse(text)
     deps = data.get("project", {}).get("dependencies") or []
     out = []
@@ -209,7 +216,6 @@ def domain_for_claim(ws: Path, claim_id: str) -> str | None:
     """The claim's declared domain_family tag (#241 granularity split), or
     None. Fail-open: no register / no claim / no tag -> None."""
     try:
-        import yaml
         reg = yaml.safe_load(
             (Path(ws) / "claim-register.yaml").read_text(encoding="utf-8")) \
             or {}
@@ -217,7 +223,8 @@ def domain_for_claim(ws: Path, claim_id: str) -> str | None:
             if isinstance(c, dict) and c.get("id") == claim_id:
                 tag = str(c.get("domain_family") or "").strip()
                 return tag or None
-    except Exception as exc:  # noqa: BLE001 — fail-open
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RecursionError, yaml.YAMLError) as exc:
         warn("domain_for_claim", f"{type(exc).__name__}: {exc}")
     return None
 
@@ -234,7 +241,8 @@ def _domain_keywords(domain: str | None) -> tuple[str, ...]:
         for family, _inferred, keywords in STEP_DOMAIN_TABLE:
             if family == domain:
                 return tuple(keywords)
-    except Exception as exc:  # noqa: BLE001 — fail-open
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("_domain_keywords", f"{type(exc).__name__}: {exc}")
     return ()
 
@@ -404,7 +412,8 @@ def handroll_floor_findings(scripts: dict[str, str], clis: list[str],
         try:
             from tool_value import line_tool_hits
             matched = sorted(line_tool_hits(text, names))
-        except Exception as exc:  # noqa: BLE001 — fail-open to no findings
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:
             warn("handroll_floor_findings", f"{type(exc).__name__}: {exc}")
             return findings
         if matched:

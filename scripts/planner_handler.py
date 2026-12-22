@@ -62,6 +62,8 @@ import json
 import sys
 from pathlib import Path
 
+import yaml
+
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
@@ -251,7 +253,8 @@ def selective_distillation(ws: Path) -> dict:
              "family": str(r.get("method_family")),
              "claim": str(r.get("claim") or "")}
             for r in obstacles.read(ws)]
-    except Exception as exc:  # noqa: BLE001 — one input face never the plan
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # one input face never the plan
         _warn(f"obstacles read degraded: {type(exc).__name__}: {exc}")
 
     verified = []
@@ -285,7 +288,8 @@ def selective_distillation(ws: Path) -> dict:
         escapes = [{"family": str(r.get("method_family")),
                     "restored_ts": str(r.get("ts"))}
                    for r in restores[-8:]]
-    except Exception as exc:  # noqa: BLE001 — read face degradation
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # read face degradation
         _warn(f"escape-pattern read degraded: {type(exc).__name__}: {exc}")
 
     return {"obstacles": obs_rows, "tried_failed": eligible,
@@ -427,7 +431,8 @@ def planner_review(ws: Path, trigger: dict | None = None) -> dict:
         import mint_oracle_case
         oracle_requests = mint_oracle_case.pending(ws)[
             :ORACLE_REQUESTS_MAX]
-    except Exception as exc:  # noqa: BLE001 — staging face degradation
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # staging face degradation
         _warn(f"oracle staging degraded: {type(exc).__name__}: {exc}")
 
     text = _render_plan(trigger, state, history, candidates,
@@ -529,7 +534,10 @@ def _mint_arms(ws: Path, *, step_ref: str) -> list[dict]:
     _mint_siblings(ws, claims, step_ref=step_ref, minted=minted)
     try:
         _mint_family_arms(ws, claims, step_ref=step_ref, minted=minted)
-    except Exception as exc:  # noqa: BLE001 — one mint face never the plan
+    # one mint face never the plan (the register/hypothesis reads may
+    # carry deeply-nested YAML: RecursionError rides with YAMLError)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError, yaml.YAMLError) as exc:
         _warn(f"family-arm mint degraded: {type(exc).__name__}: {exc}")
     return minted
 
@@ -681,7 +689,8 @@ def detect_stale_plans(ws: Path) -> list[dict]:
     claims = _register_claims(ws)
     try:
         warns = find_stale_plan_on_new_evidence(ws, plan, claims)
-    except Exception as exc:  # noqa: BLE001 — the detector never sinks
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the detector never sinks
         _warn(f"stale-plan detector faulted: {type(exc).__name__}: {exc}")
         return []
     return [{"plan": PLAN_REL,
@@ -701,7 +710,10 @@ def detector_pass(ws: Path, seen: dict) -> list[dict]:
                      detect_stale_plans):
         try:
             findings.extend(detector(ws))
-        except Exception as exc:  # noqa: BLE001 — one detector never
+        # one detector never sinks the pass (the register/fact reads may
+        # carry deeply-nested YAML: RecursionError rides with YAMLError)
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RecursionError, yaml.YAMLError) as exc:
             _warn(f"{detector.__name__} faulted: "
                   f"{type(exc).__name__}: {exc}")
 

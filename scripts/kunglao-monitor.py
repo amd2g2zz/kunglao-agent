@@ -59,7 +59,8 @@ def detect_drift(ws: Path) -> list[dict]:
     events: list[dict] = []
     try:
         import backtrack_gate as bg
-    except Exception:
+    except ImportError as exc:  # fail-open: the drift probe degrades to none
+        warn("detect_drift", f"{type(exc).__name__}: {exc}")
         return events
     runs = ws / "runs"
     if not runs.exists():
@@ -119,7 +120,8 @@ def heartbeat_check(ws: Path) -> tuple[str, str]:
             return ("alive", "event loop armed (live listener + refs non-empty)")
         return ("STALE", "event loop UNARMED — register: event_loop.py <ws> "
                          "register --session <id>")
-    except Exception as exc:  # noqa: BLE001 — a monitor probe never crashes the turn
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # a monitor probe never crashes the turn
         return ("STALE", f"event-loop probe unavailable ({exc}) — register: "
                          "event_loop.py <ws> register --session <id>")
 
@@ -140,7 +142,8 @@ def loop_reconcile(ws: Path) -> dict:
     try:
         from loop_state import reconcile
         state = reconcile(ws)
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, OverflowError) as exc:
         state = {"ts": utc_now(), "agent_count": 0, "active": [], "stale": [],
                  "agents": {}, "error": str(exc)}
     prev_active = set(prev.get("active") or [])
@@ -158,7 +161,8 @@ def help_watch(ws: Path) -> list[str]:
     """M5.1 help_watch: worker-status files with unanswered help_requests (active_intervention semantics)."""
     try:
         import active_intervention as ai
-    except Exception:
+    except ImportError as exc:  # fail-open: the help probe degrades to none
+        warn("help_watch", f"{type(exc).__name__}: {exc}")
         return []
     reqs = ai.find_help_requests(ws)
     if not reqs:
@@ -171,7 +175,8 @@ def stuck_watch(ws: Path) -> list[str]:
     """M5.1 stuck_watch: worker files in_progress ≥20min with no valid backtrack."""
     try:
         import backtrack_gate as bg
-    except Exception:
+    except ImportError as exc:  # fail-open: the stuck probe degrades to none
+        warn("stuck_watch", f"{type(exc).__name__}: {exc}")
         return []
     workers_dir = ws / "runs"
     if not workers_dir.exists():
@@ -200,7 +205,8 @@ def health_check(ws: Path) -> dict:
     try:
         import convergence_health as ch
         r = ch.assess(ch._read_ledger(ws), ws=ws)  # #127 liveness telemetry
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         return {"verdict": "HEALTHY", "raw": "NO_DATA",
                 "detail": f"convergence_health unavailable ({exc})"}
     raw = r.get("verdict", "NO_DATA")
@@ -281,7 +287,9 @@ def consume_monitor_events(ws: Path) -> list[dict]:
     try:
         import event_loop
         return event_loop.consume(ws, kinds="monitor.")
-    except Exception:  # noqa: BLE001 — a probe never crashes the monitor
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # a probe never crashes the monitor
+        warn("consume_monitor_events", f"{type(exc).__name__}: {exc}")
         return []
 
 
