@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
+
+import sys
+
 # The canonical warn — ONE implementation (process-wide
 # dedupe per (op, reason) + the ledger face). The stderr-only fallback is
 # the partial-deploy lifeline (scripts/ not importable here); production
@@ -10,7 +13,7 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, OSError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -24,7 +27,6 @@ holds the cross-cutting primitives the gates / sinks modules import from."""
 import json
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import yaml
@@ -107,7 +109,8 @@ try:
     from retract_claim import RETRACTED  # retracted = terminal (#331)
     from status_defs import TERMINAL  # noqa: F401 — re-exported via gates surface
     _PRIORITY_AVAILABLE = True
-except Exception:  # pragma: no cover - hook stays usable if the scorer moves
+except (ImportError, OSError) as exc:  # pragma: no cover - hook stays usable if the scorer moves
+    warn("priority_ratio_import", f"{type(exc).__name__}: {exc}")
     _PRIORITY_AVAILABLE = False
     _action_tier = None  # #680: tiercons gate skips when the scorer is gone
 
@@ -121,7 +124,8 @@ ensure_scripts_path()  # #671 idempotent membership (was bare insert)
 try:
     import tool_error_policy as _tep
     TOOL_ERROR_POLICY_LOADED = True
-except Exception:  # pragma: no cover — hook stays usable if the policy moves
+except (ImportError, OSError) as exc:  # pragma: no cover — hook stays usable if the policy moves
+    warn("tool_error_policy_import", f"{type(exc).__name__}: {exc}")
     _tep = None
     TOOL_ERROR_POLICY_LOADED = False
 
@@ -138,11 +142,13 @@ TOOL_ERRORS_FILE = 'runs/tool-errors.json'
 ensure_scripts_path()  # #671 idempotent membership (was bare insert)
 try:
     import hook_activation as _ha_link
-except Exception:  # pragma: no cover - hook stays usable if the module moves
+except (ImportError, OSError) as exc:  # pragma: no cover - hook stays usable if the module moves
+    warn("hook_activation_import", f"{type(exc).__name__}: {exc}")
     _ha_link = None
 try:
     import kunglao_log as _klog
-except Exception:  # pragma: no cover - logging must never break the hook
+except (ImportError, OSError) as exc:  # pragma: no cover - logging must never break the hook
+    warn("kunglao_log_import", f"{type(exc).__name__}: {exc}")
     _klog = None
 
 
@@ -234,7 +240,8 @@ def _stalled_remedy_exemption(ws, claim_id, payload, prompt_text):
             Path(ws), action="stalled_remedy_admitted",
             actor="hook:worker_budget", claim_id=cid,
             reason=f"issue-249 remedy dispatch admitted (depth={depth})")
-    except Exception as exc:  # noqa: BLE001 — telemetry is best-effort,
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # telemetry is best-effort,
         # never silent (the silent-except ratchet counts bare passes): the
         # depth counter just misses this row, observed on stderr.
         print(f'[kunglao-agent] remedy admit telemetry skipped: {exc!r}',
@@ -359,7 +366,8 @@ def check_priority(reg_path, deps_path, dispatched_cid, ws=None):
             blocked_ids = {b['claim_id'] for b in fag.scan_workspace(ws_path)
                            if b.get('state') == 'BLOCKED'}
             claims = [c for c in claims if c.get('id') not in blocked_ids]
-        except Exception as exc:  # pragma: no cover - the audit stays usable, fail-open
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError, yaml.YAMLError) as exc:  # pragma: no cover
             warn("check_priority", f"{type(exc).__name__}: {exc}")
         evidence = _EvidenceView.from_workspace(ws_path)
         seed_round = _round_index(ws_path)
@@ -613,7 +621,8 @@ def emit_envelope_timeout(ws: str | Path, worker_id: str,
             {**marks, key: {"ts": utc_now_z()}}, ensure_ascii=False,
             sort_keys=True))
         return True
-    except Exception as exc:  # noqa: BLE001 — logging never breaks the gate
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # logging never breaks the gate
         warn('envelope_timeout_emit', f'{type(exc).__name__}: {exc}')
         return False
 
@@ -627,7 +636,8 @@ def _tier_wall_minutes(tier) -> float | None:
     try:
         from worker_budget_gates import envelope_for
         return float(envelope_for(int(tier))['wall_s']) / 60.0
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the dispatch
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never the dispatch
         warn('registration_timer_tier', f'{type(exc).__name__}: {exc}')
         return None
 
@@ -658,7 +668,8 @@ def _arm_registration_timer(paths: dict, entry: dict,
             dispatch_rollout_id=dispatch_id,
             method_family=method_family,
             base_estimate_min=_tier_wall_minutes(entry.get('tier')))
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the dispatch
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # telemetry, never the dispatch
         print(f'[kunglao-agent] registration timer WARN (fail-open): '
               f'{type(exc).__name__}: {exc}', file=sys.stderr)
 
@@ -677,7 +688,8 @@ def _cancel_registration_timer(paths: dict, removed: dict | None) -> None:
             ws, worker_id=str(removed.get('worker_id') or ''),
             claim=str(removed.get('claim_id') or '') or None,
             dispatched_at=removed.get('dispatched_at', 0))
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the hook
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # telemetry, never the hook
         print(f'[kunglao-agent] registration timer cancel WARN '
               f'(fail-open): {type(exc).__name__}: {exc}', file=sys.stderr)
 
@@ -713,7 +725,9 @@ def _claim_statuses(reg_path: Path) -> dict[str, str] | None:
         if isinstance(claims, dict):
             claims = list(claims.values())
         return {c.get('id'): c.get('status') for c in claims if c.get('id')}
-    except Exception:
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, yaml.YAMLError) as exc:
+        warn("claim_statuses", f"{type(exc).__name__}: {exc}")
         return None
 
 

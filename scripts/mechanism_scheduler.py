@@ -59,6 +59,7 @@ from __future__ import annotations
 # canonical warn: ONE implementation (process-wide dedupe + ledger face)
 from kunglao_log import warn
 import json
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -384,7 +385,9 @@ def _gate_loop_unregistered(ws: Path, events: set) -> bool:
     try:
         import event_loop
         return not event_loop.listening(ws)
-    except Exception:  # noqa: BLE001 — fail-open to candidacy
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # fail-open to candidacy
+        warn("gate_loop_unregistered", f"{type(exc).__name__}: {exc}")
         return True
 
 
@@ -394,7 +397,9 @@ def _gate_session_dead(ws: Path, events: set) -> bool:
     try:
         import event_loop
         return not event_loop.listening(ws)
-    except Exception:  # noqa: BLE001 — a gate must never raise (fail-open)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # a gate must never raise
+        warn("gate_session_dead", f"{type(exc).__name__}: {exc}")
         return True
 
 
@@ -408,7 +413,9 @@ def _gate_policy_due(ws: Path, events: set) -> bool:
     try:
         import backtrack_loop as bl
         return bool(bl.policy_due(ws).get("due"))
-    except Exception:  # noqa: BLE001 — gate sources must never raise
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # gate sources must never raise
+        warn("gate_policy_due", f"{type(exc).__name__}: {exc}")
         return False
 
 
@@ -450,7 +457,9 @@ def _all_workers_waiting(ws: Path, *, now=None) -> bool:
         cutoff = datetime.timedelta(minutes=HEARTBEAT_STALE_MINUTES)
         fresh = [s for s in waiting if (now - s["mtime"]) <= cutoff]
         return len(fresh) > 0
-    except Exception:  # noqa: BLE001 — breaker failure must not fail the tick
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # breaker failure must not fail the tick
+        warn("all_workers_waiting", f"{type(exc).__name__}: {exc}")
         return False
 
 
@@ -480,7 +489,8 @@ def noop_breaker(ws: Path, current_hash: str,
     prev = {}
     try:
         prev = _json.loads(state_path.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 — absent/corrupt -> fresh counter
+    except (OSError, ValueError, TypeError) as exc:  # absent/corrupt -> fresh counter
+        warn("noop_breaker_read", f"{type(exc).__name__}: {exc}")
         prev = {}
     if prev.get("hash") == current_hash:
         count = int(prev.get("count", 0)) + 1
@@ -502,7 +512,7 @@ def noop_breaker(ws: Path, current_hash: str,
             payload["premise_hash"] = premise_hash
             payload["premise_changed"] = premise_changed
         state_path.write_text(_json.dumps(payload), encoding="utf-8")
-    except Exception as exc:  # noqa: BLE001 — telemetry must not break the tick
+    except (OSError, ValueError, TypeError) as exc:  # telemetry must not break the tick
         warn("noop_breaker_state_write", f"{type(exc).__name__}: {exc}")
     if count >= n and _all_workers_waiting(ws):
         return {"tripped": False, "reason": "all-workers-waiting",
@@ -597,7 +607,8 @@ def is_parked(ws: Path, *, events: set | None = None) -> bool:
         if not isinstance(prev, dict):
             return False
         return prev.get("hash") == state_fingerprint(ws)
-    except Exception as exc:  # noqa: BLE001 — a failed park never parks
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # a failed park never parks
         warn("is_parked", f"{type(exc).__name__}: {exc}")
         return False
 
@@ -619,7 +630,9 @@ def _gate_long_round(ws: Path, events: set) -> bool:
     try:
         import verification_ladder as vlad
         return bool(vlad.t1_due(Path(ws)).get("due"))
-    except Exception:  # noqa: BLE001 — a gate must never raise (fail-open)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # a gate must never raise
+        warn("gate_long_round", f"{type(exc).__name__}: {exc}")
         return False
 
 
@@ -724,7 +737,8 @@ def run_due(ws: Path, *, budget_s: float | None = None, runner=None,
             kunglao_log.emit(ws, "orchestrator", "mech_reject",
                              detail=json.dumps({"errors": errors[:8]},
                                                ensure_ascii=False))
-        except Exception as exc:  # noqa: BLE001 — logging never breaks the tick
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as exc:  # logging never breaks the tick
             warn("run_due", f"{type(exc).__name__}: {exc}")
         print("mechanism_scheduler: REGISTRY REJECTED — "
               f"{len(errors)} schema violation(s); nothing ran", file=sys.stderr)
@@ -734,15 +748,16 @@ def run_due(ws: Path, *, budget_s: float | None = None, runner=None,
 
     if runner is None:  # default execution seam = the tick's own runner
         def runner(script, ws_arg, *extra):  # noqa: F811 — local default
-            import subprocess as sp
             script_path = Path(__file__).resolve().parent / script
             try:
-                r = sp.run([sys.executable, str(script_path), str(ws), *extra],
-                           capture_output=True, text=True, timeout=60,
-                           encoding="utf-8", errors="replace")
+                r = subprocess.run([sys.executable, str(script_path),
+                                    str(ws), *extra],
+                                   capture_output=True, text=True, timeout=60,
+                                   encoding="utf-8", errors="replace")
                 return {"rc": r.returncode, "stdout": r.stdout.strip()[-300:],
                         "stderr": r.stderr.strip()[-300:]}
-            except Exception as exc:  # noqa: BLE001
+            except (OSError, subprocess.SubprocessError, ValueError,
+                    TypeError) as exc:
                 return {"rc": -1, "stdout": f"EXC {exc}", "stderr": ""}
 
     bus = read_new_events(ws)
@@ -792,7 +807,10 @@ def run_due(ws: Path, *, budget_s: float | None = None, runner=None,
         else:
             try:
                 due = GATES[gate_id](ws, event_classes)
-            except Exception:  # noqa: BLE001 — a broken gate fails open to candidacy
+            except (ImportError, OSError, ValueError, KeyError, TypeError,
+                    AttributeError, RuntimeError,
+                    yaml.YAMLError) as exc:  # a broken gate fails open to candidacy
+                warn("run_due_gate", f"{type(exc).__name__}: {exc}")
                 due = True
         if not due:
             skipped.append(name)
@@ -826,7 +844,9 @@ def run_due(ws: Path, *, budget_s: float | None = None, runner=None,
         t0 = time.monotonic()
         try:
             res = dict(runner(script, ws, *argv) or {})
-        except Exception as exc:  # noqa: BLE001 — a crashed runner is advisory
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError,
+                subprocess.SubprocessError) as exc:  # a crashed runner is advisory
             res = {"rc": -1, "stdout": "", "stderr": repr(exc)}
         res["duration_ms"] = int((time.monotonic() - t0) * 1000)
         results[name] = res
@@ -848,7 +868,8 @@ def run_due(ws: Path, *, budget_s: float | None = None, runner=None,
                               "dropped": dropped, "events": bus["classes"],
                               "elapsed_ms": elapsed_ms},
                              ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — logging never breaks the tick
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # logging never breaks the tick
         warn("run_due_2", f"{type(exc).__name__}: {exc}")
 
     mech_view = {}
@@ -876,7 +897,10 @@ def plan_view(ws: Path) -> dict:
             gate_state = bool(
                 GATES[str(trig.get("gate"))](ws, set())) \
                 if str(trig.get("gate")) in GATES else None
-        except Exception:  # noqa: BLE001 — display face, never raises
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError,
+                yaml.YAMLError) as exc:  # display face, never raises
+            warn("plan_view_gate", f"{type(exc).__name__}: {exc}")
             gate_state = None
         rows.append({
             "name": e["name"], "entry": e.get("entry"),

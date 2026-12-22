@@ -77,12 +77,15 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+import yaml
+
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from status_defs import TERMINAL  # noqa: E402 — the canonical terminal set
 import wake_contract  # noqa: E402 — the one-shot wake instrument
+from kunglao_log import warn  # noqa: E402 — canonical fail-open warn face
 
 SCHEMA = "event-loop/1"
 REG_REL = Path("runs") / ".event-loop.json"
@@ -456,7 +459,8 @@ def validate_actions(actions: dict | None = None) -> list[str]:
                 continue
             try:
                 callable(resolve_handler(fn))
-            except Exception as exc:  # noqa: BLE001 — refusal names the row
+            except (ImportError, OSError, ValueError, KeyError,
+                    TypeError, AttributeError) as exc:  # refusal names the row
                 errors.append(f"action row {action!r}: executor_fn {fn!r} "
                               f"does not resolve ({type(exc).__name__}: {exc})")
     return errors
@@ -486,7 +490,8 @@ def validate_manifest(handlers: dict | None = None,
                 continue
             try:
                 callable(resolve_handler(fn))
-            except Exception as exc:  # noqa: BLE001 — the refusal names the row
+            except (ImportError, OSError, ValueError, KeyError,
+                    TypeError, AttributeError) as exc:  # the refusal names the row
                 errors.append(f"manifest row {kind!r}: handler_fn {fn!r} "
                               f"does not resolve ({type(exc).__name__}: {exc})")
     errors.extend(validate_actions(actions))
@@ -663,11 +668,12 @@ def refs(ws: Path | str) -> dict:
         states = mod.iter_worker_states(ws)
         active, _stuck = mod.scan_active_workers(ws, states=states)
         workers = int(active)
-    except Exception:  # noqa: BLE001 — unprovable refs read as empty
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        warn("event_loop.refs_workers", f"{type(exc).__name__}: {exc}")
         workers = 0
     claims = 0
     try:
-        import yaml
         data = yaml.safe_load(
             (ws / "claim-register.yaml").read_text(encoding="utf-8")) or []
         rows = data if isinstance(data, list) else data.get("claims") or []
@@ -678,7 +684,9 @@ def refs(ws: Path | str) -> dict:
         claims = sum(1 for r in rows
                      if isinstance(r, dict)
                      and str(r.get("status", "open")).upper() not in terminal)
-    except Exception:  # noqa: BLE001 — unprovable refs read as empty
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RecursionError, yaml.YAMLError) as exc:  # unprovable refs read as empty
+        warn("event_loop.refs_claims", f"{type(exc).__name__}: {exc}")
         claims = 0
     return {"workers": workers, "claims": claims}
 
@@ -717,7 +725,8 @@ def dispatch_deadline_arm(ws: Path, rollout_id: str,
             kunglao_log.emit(ws, actor="event_loop", action="dispatch",
                              claim=rollout_id,
                              detail="deadline armed (loop-side)")
-        except Exception as exc:  # noqa: BLE001 — telemetry best-effort
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as exc:  # telemetry best-effort
             print(f"[event_loop] arm log FAILED ({exc})", file=sys.stderr)
         return p
     except OSError as exc:
@@ -773,8 +782,9 @@ def worker_reap_scan(ws: Path | str, *,
         try:
             status = parse(p_file.read_text(encoding="utf-8",
                                             errors="replace"))
-        except Exception as exc:  # loud skip: an unreadable status file is
-            # an anomaly the cockpit must see, never a silent omission
+        except (OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as exc:  # loud skip: unreadable
+            # status file is an anomaly
             warn("reap_scan",
                  f"unreadable worker status {p_file.name}: "
                  f"{type(exc).__name__}: {exc}")
@@ -848,7 +858,8 @@ def spine_liveness_assert(ws: Path | str, *,
     if zeros:
         try:
             emit(ws, SPINE_DEAD_KIND, {"zeros": zeros})
-        except Exception as exc:  # noqa: BLE001 — alarm first, raise next
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as exc:  # alarm first, raise next
             print(f"[event_loop] spine alarm emit FAILED ({exc})",
                   file=sys.stderr)
         raise RuntimeError(
@@ -870,7 +881,9 @@ def loop_stalled(ws: Path | str) -> bool:
         return bool(lib.drift_detected(Path(ws))
                     and lib.signature_rotation(Path(ws))
                     >= lib.DRIFT_ESCALATE_ROWS)
-    except Exception:  # noqa: BLE001 — unprovable stall reads as clean
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        warn("event_loop.loop_stalled", f"{type(exc).__name__}: {exc}")
         return False
 
 
@@ -972,7 +985,8 @@ def _emit_quiet(ws: Path | str, kind: str, detail: dict,
             import kunglao_log
             kunglao_log.emit(ws, actor=log_actor, action=log_action,
                              detail=json.dumps(detail, ensure_ascii=False)[:300])
-    except Exception as exc:  # noqa: BLE001 — loud, never silent
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # loud, never silent
         print(f"[event_loop] emit {kind} FAILED ({type(exc).__name__}: "
               f"{exc})", file=sys.stderr)
 
@@ -1094,7 +1108,8 @@ def default_executor(ws: Path | str, action: str, state) -> None:
         import kunglao_log
         kunglao_log.emit(ws, actor="event_loop", action="policy_action",
                          detail=line[:300])
-    except Exception as exc:  # noqa: BLE001 — loud, never silent
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # loud, never silent
         print(f"[event_loop] ledger advisory FAILED ({exc})", file=sys.stderr)
 
 
@@ -1369,7 +1384,9 @@ class LoopState:
         try:
             import runtime_switches
             limit = float(runtime_switches.get(BUDGET_LIMIT_SWITCH) or 0)
-        except Exception:  # derivations never raise; unset = no fire
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:  # derivations never raise; unset = no fire
+            warn("event_loop.budget_switch", f"{type(exc).__name__}: {exc}")
             return False
         return limit > 0 and ledger_cost(self.ws) > limit
 
@@ -1634,7 +1651,8 @@ def _chain_plan(ws, state_fp: str, claim: str, family: str,
         plan["prompt_binding"] = signal_binding.binding(ws, claim, family,
             selection=selection, sampler=receipt, route=route,
             skill_arm=skill_arm)
-    except Exception as exc:  # noqa: BLE001 — the decision still stands
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the decision still stands
         import kunglao_log
         kunglao_log.warn("event_loop.prompt_binding",
                          f"{claim}: {type(exc).__name__}: {exc}")
@@ -2077,7 +2095,8 @@ def _settle_beat_faces(ws: Path | str, state) -> None:
     except ImportError as exc:
         print(f"[event_loop] planner faces UNAVAILABLE ({exc})",
               file=sys.stderr)
-    except Exception as exc:  # noqa: BLE001 — loud, never dead loop
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RuntimeError, yaml.YAMLError) as exc:  # loud, never dead loop
         kunglao_log.warn("event_loop.planner_beat",
                          f"{type(exc).__name__}: {exc}")
 
@@ -2131,7 +2150,8 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
                     detail=f"A16 beat: ran={mech.get('ran')} "
                            f"skipped={mech.get('skipped')} "
                            f"dropped={mech.get('dropped')}")
-            except Exception as exc:  # noqa: BLE001 — the beat never blocks
+            except (ImportError, OSError, ValueError, KeyError, TypeError,
+                    AttributeError, RuntimeError) as exc:  # the beat never blocks
                 kunglao_log.emit(
                     ws, actor="event_loop", action="mech_reject",
                     detail=f"A16 mechanism pass failed: "

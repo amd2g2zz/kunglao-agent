@@ -139,6 +139,21 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "exit rc=1 = the EXIT_DISPATCH byte; any crash must land in "
             "the distinct EXIT_CRASHED byte space",
     },
+    "hooks/worker_budget_core.py": {
+        "_stalled_remedy_exemption":
+            "FAIL_CLOSED by design: the stalled-remedy exemption may only "
+            "OPEN for the detector's own prescribed remedy — a lib outage, "
+            "an unreadable detector state or a predicate error must keep "
+            "the legacy block; any infrastructure exception must fail "
+            "closed",
+    },
+    "scripts/claims_store.py": {
+        "apply":
+            "fail-closed by design: the verifier-integrity reference must "
+            "RESOLVE to a PASSED independent-verification record — a "
+            "resolver fault refuses the mint (any exception type must not "
+            "let a claim transition on unknown evidence)",
+    },
 }
 
 

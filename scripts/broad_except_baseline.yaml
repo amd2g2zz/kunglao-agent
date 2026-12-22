@@ -35,7 +35,6 @@ files:
   hooks/step_record_capture.py: 3
   hooks/user_signal_capture.py: 2
   hooks/violation_capture.py: 3
-  hooks/worker_budget_core.py: 15
   hooks/worker_pulse.py: 5
   hooks/workguard_gate.py: 4
   scripts/_boot.py: 2
@@ -52,7 +51,6 @@ files:
   scripts/capability_report.py: 1
   scripts/case_bank.py: 1
   scripts/claim_granularity.py: 1
-  scripts/claims_store.py: 14
   scripts/claims_view.py: 3
   scripts/completion_gate.py: 9
   scripts/context_budget.py: 1
@@ -79,7 +77,6 @@ files:
   scripts/eval_loop_runner.py: 10
   scripts/eval_matrix_runner.py: 1
   scripts/eval_sdk_session.py: 1
-  scripts/event_loop.py: 14
   scripts/event_taxonomy.py: 1
   scripts/evidence_certify.py: 2
   scripts/evidence_dag.py: 1
@@ -111,7 +108,6 @@ files:
   scripts/lessons_telemetry.py: 1
   scripts/lint_facts.py: 2
   scripts/mcp_probe.py: 1
-  scripts/mechanism_scheduler.py: 14
   scripts/migrate_facts.py: 2
   scripts/mint_oracle_case.py: 4
   scripts/mission_ledger.py: 6
@@ -149,7 +145,6 @@ files:
   scripts/rlvr/consolidated_ledger.py: 2
   scripts/rlvr/credit_keys.py: 2
   scripts/rlvr/crystallize.py: 5
-  scripts/rlvr/decision_context.py: 15
   scripts/rlvr/dispatch_reject.py: 3
   scripts/rlvr/dispatch_selection.py: 2
   scripts/rlvr/disposition_producer.py: 6
@@ -184,7 +179,6 @@ files:
   scripts/rlvr/scalar.py: 8
   scripts/rlvr/settlement_feed.py: 2
   scripts/rlvr/settlement_scorer.py: 1
-  scripts/rlvr/settlement_wire.py: 16
   scripts/rlvr/signal_binding.py: 2
   scripts/rlvr/signal_guard.py: 1
   scripts/rlvr/skill_arms.py: 1
