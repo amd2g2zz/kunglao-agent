@@ -773,7 +773,10 @@ def retired_case_ids(cases_dir) -> list[str]:
     for p in sorted(cases_dir.glob("*.yaml")):
         try:
             doc = yaml.safe_load(p.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001 — unreadable is not signal
+        except (yaml.YAMLError, UnicodeDecodeError, OSError,
+                RecursionError) as exc:
+            warn("retired_case_ids",
+                 f"{p.name}: {type(exc).__name__}: {exc}")
             continue
         if not isinstance(doc, dict):
             continue
@@ -878,7 +881,8 @@ def _emit_infra_dead(ws, case_id: str, reason: str, row: dict | None = None,
         emit(ws, actor="oracle_runner", action="probe_infra_dead",
              claim=claim,
              detail=json.dumps(payload, sort_keys=True, ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — observability never disturbs
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("_emit_infra_dead", f"{type(exc).__name__}: {exc}")
 
 
@@ -993,7 +997,7 @@ def check_case(case: dict, compute: Compute | None) -> dict:
     # params is a per-case error, never a whole-run crash
     try:
         params = dict(case["params"])
-    except Exception as exc:  # noqa: BLE001 — contained as a verdict of "unknown"
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
         row["error"] = f"{type(exc).__name__}: {exc}"
         return _finish(None)
     # #146 snapshot BEFORE the call (review r1-3): the forensic record holds
@@ -1198,7 +1202,8 @@ def _emit_posterior_update(ws, case_id: str, before: tuple,
                   "alpha_after": after[0], "beta_after": after[1],
                   "trigger_fingerprint": trigger},
                  sort_keys=True, ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — observability never disturbs reward
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("_emit_posterior_update", f"{type(exc).__name__}: {exc}")
 
 
@@ -1230,7 +1235,8 @@ def _emit_observation(ws, case_id: str, row: dict) -> None:
         emit(ws, actor="oracle_runner", action="observation",
              detail=json.dumps(payload, sort_keys=True, ensure_ascii=False,
                                default=repr))
-    except Exception as exc:  # noqa: BLE001 — observability never disturbs the run
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("_emit_observation", f"{type(exc).__name__}: {exc}")
 
 
@@ -1285,7 +1291,10 @@ def _load_pq_declarations(ws) -> dict[str, dict]:
     for p in sorted(cases_dir.glob("*.yaml")):
         try:
             doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-        except Exception:  # noqa: BLE001 — unreadable case is not signal
+        except (yaml.YAMLError, UnicodeDecodeError, OSError,
+                RecursionError) as exc:
+            warn("_load_pq_declarations",
+                 f"{p.name}: {type(exc).__name__}: {exc}")
             continue
         if not isinstance(doc, dict):
             continue
@@ -1403,7 +1412,8 @@ def _emit_pq_update(ws, record: dict) -> None:
         emit(ws, actor="oracle_runner", action="pq_posterior_update",
              detail=json.dumps(payload, sort_keys=True,
                                ensure_ascii=False, default=repr))
-    except Exception as exc:  # noqa: BLE001 — observability never disturbs reward
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("_emit_pq_update", f"{type(exc).__name__}: {exc}")
 
 
@@ -1520,7 +1530,10 @@ def _armed_case_count(cases_dir: Path) -> int:
     for p in sorted(cases_dir.glob("*.yaml")):
         try:
             doc = yaml.safe_load(p.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001 — unreadable is not signal
+        except (yaml.YAMLError, UnicodeDecodeError, OSError,
+                RecursionError) as exc:
+            warn("_armed_case_count",
+                 f"{p.name}: {type(exc).__name__}: {exc}")
             continue
         if isinstance(doc, dict) and str(doc.get("status") or "").strip() \
                 != RETIRED_CASE_STATUS:
@@ -1538,7 +1551,8 @@ def _emit_coverage_decreased(ws, case_id: str, before: int, after: int) -> None:
              action="acceptance_coverage_decreased",
              detail=(f"case={case_id} armed_cases={after} (was {before}) — "
                      f"acceptance coverage decreased"))
-    except Exception as exc:  # noqa: BLE001 — observability never disturbs the run
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("_emit_coverage_decreased", f"{type(exc).__name__}: {exc}")
 
 
@@ -1571,7 +1585,10 @@ def retire_case(ws, case_id: str, *, attribution_class: str,
     for p in sorted(cases_dir.glob("*.yaml")):
         try:
             candidate = yaml.safe_load(p.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001 — skip unreadable candidates
+        except (yaml.YAMLError, UnicodeDecodeError, OSError,
+                RecursionError) as exc:
+            warn("retire_case",
+                 f"{p.name}: {type(exc).__name__}: {exc}")
             continue
         if not isinstance(candidate, dict):
             continue

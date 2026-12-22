@@ -102,7 +102,9 @@ def check_settings(settings_path: Path) -> dict:
         return {"exists": False, "hooks_segment": False, "present": [], "missing": list(KONG_HOOK_FILES)}
     try:
         s = json.loads(settings_path.read_text(encoding="utf-8"))
-    except Exception as exc:
+    except (OSError, ValueError) as exc:
+        warn("hooks_selfcheck_settings_parse",
+             f"{settings_path}: {type(exc).__name__}: {exc}")
         return {"exists": True, "hooks_segment": False, "parse_error": str(exc), "present": [], "missing": list(KONG_HOOK_FILES)}
     hooks = s.get("hooks")
     if not hooks:
@@ -113,7 +115,10 @@ def check_settings(settings_path: Path) -> dict:
     try:
         import wire_up_settings as _wus
         shape_issues = _wus.registration_shape_issues(s)
-    except Exception:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("hooks_selfcheck_shape_issues",
+             f"{settings_path}: {type(exc).__name__}: {exc}")
         shape_issues = []
     cmds = []
     for ev, entries in hooks.items():
@@ -140,7 +145,10 @@ def rebuild_project_level(workspace: Path) -> dict:
             capture_output=True, text=True, timeout=30, encoding="utf-8", errors="replace",
         )
         return {"rebuilt": True, "rc": r.returncode, "stdout_tail": r.stdout.strip()[-200:]}
-    except Exception as exc:
+    except (OSError, ValueError, subprocess.TimeoutExpired,
+            subprocess.SubprocessError) as exc:
+        warn("hooks_selfcheck_rebuild_project_level",
+             f"{script}: {type(exc).__name__}: {exc}")
         return {"rebuilt": False, "error": str(exc)}
 
 
@@ -152,7 +160,10 @@ def check_statusline(settings_path: Path) -> dict:
     unparseable settings -> not ok (repair face rewrites the key)."""
     try:
         from hook_activation import STATUSLINE_RENDER_FILE, STATUSLINE_SETTINGS_KEY
-    except Exception as exc:  # noqa: BLE001 — keep-alive never crashes the tick
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("hooks_selfcheck_statusline_constants",
+             f"{type(exc).__name__}: {exc}")
         return {"present": False, "ok": True, "command": None,
                 "detail": f"statusline constants unavailable (fail-open): {exc}"}
     try:
@@ -174,7 +185,10 @@ def repair_statusline(ws: Path) -> dict:
     try:
         from hook_activation import register_statusline
         return register_statusline(ws)
-    except Exception as exc:  # noqa: BLE001 — keep-alive never crashes the tick
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        warn("hooks_selfcheck_repair_statusline",
+             f"{type(exc).__name__}: {exc}")
         return {"ok": False, "error": str(exc)}
 
 
@@ -386,7 +400,10 @@ def check_component_oracle(ws: Path) -> dict:
     try:
         from oracle_anchors import oracle_registered
         ok = bool(oracle_registered(ws))
-    except Exception as exc:  # noqa: BLE001 — a face never crashes the check
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # a face never crashes the check
+        warn("hooks_selfcheck_component_oracle",
+             f"{type(exc).__name__}: {exc}")
         return {"ok": False, "state": "unregistered",
                 "detail": f"oracle face unavailable: {exc}",
                 "remediation": {
@@ -587,7 +604,8 @@ def main(argv: list[str] | None = None) -> int:
     mcp_repairs: dict = {}
     try:
         mcp_repairs = apply_mcp_repairs(ws)
-    except Exception as exc:  # noqa: BLE001 — repair never kills the check
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # repair never kills the check
         warn("mcp_repairs", f"{type(exc).__name__}: {exc}")
         mcp_repairs = {"error": str(exc)}
 
@@ -596,7 +614,8 @@ def main(argv: list[str] | None = None) -> int:
     # discipline as the hook rebuild above).
     try:
         components, blockers = component_table(ws)
-    except Exception as exc:  # noqa: BLE001 — a component crash must not
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # a component crash must not
         # kill the tick's step 0; degrade to an unknown-components report.
         warn("component_table", f"{type(exc).__name__}: {exc}")
         components, blockers = {}, [{"component": "components",
@@ -625,7 +644,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    except Exception as exc:
+    except (OSError, TypeError, ValueError) as exc:
         warn("main", f"{type(exc).__name__}: {exc}")
 
     proj_ok = proj_check.get("hooks_segment") and not proj_check.get("missing")

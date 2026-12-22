@@ -897,7 +897,8 @@ def _tick_gate_skip_row(ws: Path, task: dict, tdir: Path, out: Path, *,
         if not ok:
             payload["reason"] = (why or "unarmed")[-300:]
         _el.emit(str(ws), "gate.passed" if ok else "gate.refused", payload)
-    except Exception as exc:  # noqa: BLE001 — loud, never silent
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # loud, never silent
         print(f"[kunglao-agent] tick-gate event emit FAILED "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
     if ok:
@@ -1214,7 +1215,8 @@ def playbook_distill_face(ws: Path, family: str | None) -> dict | None:
         return None
     try:
         summary = playbook_distill.distill(ws, fam)
-    except Exception as exc:  # noqa: BLE001 — the write face fails open
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the write face fails open
         _warn_fail_open("playbook_distill", exc)
         return None
     if summary.get("applied"):
@@ -1250,7 +1252,9 @@ def settle_factor_sample(workspace: Path) -> bool:
     try:
         import mission_ledger as ml
         return ml.settle(ws) is not None
-    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError,
+            RecursionError) as exc:  # telemetry, never settlement
         _warn_fail_open("factor_settle", exc)
         return False
 
@@ -1713,7 +1717,9 @@ def runner_settlement_face(ws: Path, *, task: dict, verdict: str,
                 "dispatch_id": did, "credit": credit,
                 "arm_key": (bank or {}).get("arm_key"),
                 "method_family": (bank or {}).get("method_family")}
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the verdict
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, yaml.YAMLError,
+            RecursionError) as exc:  # telemetry, never the verdict
         _warn_fail_open("runner_settlement", exc)
         return {"settled": False, "reason": f"error:{type(exc).__name__}",
                 "dispatch_id": None, "credit": None}
@@ -1730,7 +1736,8 @@ def _family_usage_counts(source: Path, lines: list[str]) -> dict:
     try:
         from rlvr import q_cells as _qc_elr  # noqa: PLC0415 — lazy
         obs = _qc_elr.JSONLQStore(source).observations()
-    except Exception as exc:  # noqa: BLE001 — a cold/corrupt store renders cold
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # a cold/corrupt store renders cold
         obs = []
         lines.append(f"  (experience unreadable: "
                      f"{type(exc).__name__}: {exc})")
@@ -1781,7 +1788,9 @@ def warm_context_block(source_ws: Path) -> str:
              "same store a warm loop reads):"]
     try:
         cards = load_cards(source)
-    except Exception as exc:  # noqa: BLE001 — a cold/corrupt store renders cold
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError,
+            RecursionError) as exc:  # a cold/corrupt store renders cold
         cards = []
         lines.append(f"  (cards unreadable: {type(exc).__name__}: {exc})")
     if not cards:
@@ -1789,7 +1798,8 @@ def warm_context_block(source_ws: Path) -> str:
     for card in cards:
         try:
             lines.append("  " + render_card_block(card))
-        except Exception as exc:  # noqa: BLE001 — one bad card skips itself
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            # one bad card skips itself
             lines.append(f"  (card skipped: {type(exc).__name__})")
     fams = _family_usage_counts(source, lines)
     if fams:

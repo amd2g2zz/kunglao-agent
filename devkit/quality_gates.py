@@ -95,6 +95,8 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 
+import yaml
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Contract surfaces (modules that MUST exist for the product to function)
@@ -188,7 +190,8 @@ def _gate3_engineering_quality(verbose: bool = True) -> bool:
         from structure_audit import check as _structure_check
         from symbol_census import check as _census_check
         from wiring_gate import check as _wiring_check
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         print(f"  [fail] gate 3 devkit import error: {exc!r}",
               file=sys.stderr)
         return False
@@ -200,7 +203,9 @@ def _gate3_engineering_quality(verbose: bool = True) -> bool:
     for name, fn in checks:
         try:
             rc = fn(REPO_ROOT, verbose=verbose)
-        except Exception as exc:
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, subprocess.SubprocessError,
+                yaml.YAMLError, RecursionError) as exc:
             print(f"  [fail] {name} check raised: {exc!r}", file=sys.stderr)
             rc = 1
         if rc != 0:
@@ -302,7 +307,8 @@ def _gate5_subagent_review(verbose: bool = True) -> bool:
     try:
         sys.path.insert(0, str(REPO_ROOT / "devkit"))
         from subagent_review import check as _subagent_check
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         print(f"  [fail] subagent_review import error: {exc!r}",
               file=sys.stderr)
         return False
@@ -330,7 +336,8 @@ def _gate6_agents_contract(verbose: bool = True) -> bool:
     try:
         sys.path.insert(0, str(REPO_ROOT / "devkit"))
         from agents_lint import check as _agents_check
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         print(f"  [fail] agents_lint import error: {exc!r}",
               file=sys.stderr)
         return False
@@ -366,7 +373,8 @@ def _gate7_doc_sync(verbose: bool = True) -> bool:
     try:
         sys.path.insert(0, str(REPO_ROOT / "devkit"))
         from doc_sync import check as _doc_sync_check
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         print(f"  [fail] doc_sync import error: {exc!r}",
               file=sys.stderr)
         return False
@@ -428,7 +436,8 @@ def _gate8_governance_binding(verbose: bool = True) -> bool:
     try:
         sys.path.insert(0, str(REPO_ROOT / "devkit"))
         from governance_binding import check as _gov_check
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         print(f"  [fail] governance_binding import error: {exc!r}",
               file=sys.stderr)
         return False
@@ -451,7 +460,8 @@ def _gate9_discovery_face(verbose: bool = True) -> bool:
     try:
         sys.path.insert(0, str(REPO_ROOT / "devkit"))
         from discovery_gate import check as _discovery_check
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         print(f"  [fail] discovery_gate import error: {exc!r}",
               file=sys.stderr)
         return False
@@ -500,7 +510,8 @@ def _gate11_hygiene_battery(verbose: bool = True) -> bool:
     try:
         sys.path.insert(0, str(REPO_ROOT / "devkit"))
         from hygiene_battery import run_battery
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         print(f"  [fail] hygiene_battery import error: {exc!r}",
               file=sys.stderr)
         return False
@@ -566,11 +577,12 @@ def _observation_artifact_budget(verbose: bool = True,
     budgets = {"max_new_spec": 1, "max_new_test": 5, "max_new_files": 20}
     if cfg_path.is_file():
         try:
-            import yaml  # local import: repo-wide use-site convention
             loaded = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
             budgets.update((loaded or {}).get("budget", {}))
-        except Exception:  # noqa: BLE001 — observation must never raise
-            pass
+        except (OSError, ValueError, TypeError, AttributeError,
+                yaml.YAMLError, RecursionError) as exc:
+            print(f"  [warn] gc config unreadable: "
+                  f"{type(exc).__name__}: {exc}", file=sys.stderr)
     counts = {
         "max_new_spec": len(new_specs),
         "max_new_test": len(new_tests),

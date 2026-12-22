@@ -127,7 +127,9 @@ CLAIM_ID_RE = re.compile(
 try:  # single source for the terminal vocabulary
     import status_defs as _status_defs
     _TERMINAL_STATUSES = set(_status_defs.TERMINAL)
-except Exception:  # noqa: BLE001 — standalone CLI face: identical literal set
+except (ImportError, AttributeError, TypeError) as exc:
+    warn("completion_gate_terminal_statuses",
+         f"{type(exc).__name__}: {exc}")
     _TERMINAL_STATUSES = {"PROVEN", "VERIFIED", "NEGATIVE", "REFUTED",
                           "DEFERRED", "STALE", "SUPERSEDED", "DEAD"}
 
@@ -210,9 +212,12 @@ def _note_exists_for(notes_dir: "Path", cid: str) -> bool:
                 fm = yaml.safe_load(txt.split("---", 2)[1]) or {}
                 if isinstance(fm, dict) and str(fm.get("claim_id") or "").strip() == cid:
                     return True
-            except Exception:  # noqa: BLE001 — a bad note never blocks the sweep
+            except (OSError, ValueError, KeyError, TypeError,
+                    AttributeError, RecursionError, yaml.YAMLError) as exc:
+                warn("completion_gate_notes_scan",
+                     f"{p.name}: {type(exc).__name__}: {exc}")
                 continue
-    except Exception as exc:  # noqa: BLE001 — unreadable dir -> no match
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
         warn("completion_gate_notes_scan", f"{type(exc).__name__}: {exc}")
     return False
 
@@ -264,7 +269,10 @@ def settlements_pending_stop_block(workspace) -> int:
         from hook_exit_codes import ExitCode as _ExitCode
         from rlvr import settlement_wire as _wire
         pending = _wire.pending_settlements(Path(workspace))
-    except Exception:  # noqa: BLE001 — FAIL_OPEN: never deadlock
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # FAIL_OPEN: never deadlock
+        warn("stop_settlements_pending_read",
+             f"{type(exc).__name__}: {exc}")
         return -1
     if not pending:
         return 0
@@ -363,21 +371,29 @@ def _intent_unmatched(oracle: dict, task_text: str) -> list[str]:
         return []  # D4: no task_spec → skip
     try:
         task_spec = yaml.safe_load(ts_path.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 — D4 malformed → skip
+    except (OSError, ValueError, yaml.YAMLError, RecursionError) as exc:
+        warn("intent_unmatched_task_spec",
+             f"{type(exc).__name__}: {exc}")
         return []
     if not isinstance(task_spec, dict):
         return []  # D4: not a mapping → skip
     try:
         import convergence_check as cc
         questions, pq_err = cc._parse_primary_questions(task_spec)
-    except Exception:  # noqa: BLE001 — D4 import failure → skip
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("intent_unmatched_pq_parse",
+             f"{type(exc).__name__}: {exc}")
         return []
     if pq_err or not questions:
         return []  # D4: malformed or empty PQs → skip
     try:
         import premature_termination_detect as ptd
         anchors = ptd._extract_anchors(task_text)
-    except Exception:  # noqa: BLE001 — D4 anchor module failure → skip
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("intent_unmatched_anchor_extract",
+             f"{type(exc).__name__}: {exc}")
         return []
     if not anchors:
         return []  # D4: zero anchors → skip
@@ -532,7 +548,8 @@ def judge(oracle, declaration_text=None) -> tuple[int, str]:
                 if report.get("fired_count", 0) > 0:
                     fids = ", ".join(report.get("fired_ids", []))
                     reason += f" [declaration fingerprints: {fids}]"
-            except Exception as exc:  # noqa: BLE001 — detector optional; reason stays oracle-only
+            except (ImportError, OSError, ValueError, KeyError, TypeError,
+                    AttributeError) as exc:  # detector optional; reason stays oracle-only
                 warn("judge", f"{type(exc).__name__}: {exc}")
         return (1, reason)
 
