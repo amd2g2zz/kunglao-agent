@@ -20,14 +20,12 @@ files:
   hooks/env_check_gate.py: 3
   hooks/evidence_pin_guard.py: 2
   hooks/gate_policy.py: 4
-  hooks/heartbeat_touch.py: 5
   hooks/orchestrator_tool_guard.py: 2
   hooks/rt_read_barrier.py: 3
   hooks/skill_cue_gate.py: 4
   hooks/step_record_capture.py: 3
   hooks/user_signal_capture.py: 2
   hooks/violation_capture.py: 3
-  hooks/worker_pulse.py: 5
   hooks/workguard_gate.py: 4
   scripts/_boot.py: 2
   scripts/_scriptlib.py: 1
@@ -46,7 +44,6 @@ files:
   scripts/context_budget.py: 1
   scripts/convergence_health.py: 3
   scripts/dead_letter.py: 1
-  scripts/decide_face.py: 5
   scripts/decision_view.py: 4
   scripts/decompiler_supply.py: 2
   scripts/dep_surface_gate.py: 1
@@ -135,9 +132,6 @@ files:
   scripts/rlvr/production_terminal.py: 1
   scripts/rlvr/recipe_arms.py: 3
   scripts/rlvr/refutation_fold.py: 3
-  scripts/rlvr/reward.py: 6
-  scripts/rlvr/reward_signal.py: 6
-  scripts/rlvr/rollout_relay.py: 6
   scripts/rlvr/rollout_timer.py: 1
   scripts/rlvr/rubric.py: 3
   scripts/rlvr/settlement_feed.py: 2

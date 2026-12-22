@@ -43,6 +43,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import yaml
+
 from kunglao_log import warn  # canonical warn: ONE implementation
 
 RELAY_SCHEMA = "rollout-relay/1"
@@ -127,7 +129,8 @@ def open_relay(ws, rollout_id, *, claim, family,
             rec["decision_id"] = c_dec
         _atomic_write_json(_relay_path(ws, rid), rec)
         return {"opened": True, "reason": None, "record": rec}
-    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open telemetry
         warn("rlvr.rollout_relay.open_relay", f"{type(exc).__name__}: {exc}")
         return {"opened": False,
                 "reason": f"error:{type(exc).__name__}", "record": None}
@@ -158,7 +161,8 @@ def write_handoff(ws, rollout_id, handoff: dict, *, ts=None) -> dict:
                           {"ts": ts or _now_z(), **handoff}]
         _atomic_write_json(_relay_path(ws, rid), rec)
         return {"written": True, "reason": None, "record": rec}
-    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open telemetry
         warn("rlvr.rollout_relay.write_handoff",
              f"{type(exc).__name__}: {exc}")
         return {"written": False, "reason": f"error:{type(exc).__name__}",
@@ -184,7 +188,6 @@ def _claim_status(ws, claim: str) -> str:
     """The claim's register status (uppercased; "" when the register or
     the row is absent) — the plan's terminal check reads this."""
     try:
-        import yaml  # noqa: PLC0415 — lazy (host face)
         data = yaml.safe_load((Path(ws) / "claim-register.yaml")
                               .read_text(encoding="utf-8")) or []
     except (OSError, ValueError):
@@ -210,7 +213,8 @@ def _worker_ended(ws, claim: str) -> bool:
                 if s.get("status") in lib.TERMINAL_WORKER_STATUSES:
                     return True
         return False
-    except Exception as exc:  # noqa: BLE001 — read best-effort
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # read best-effort
         warn("rlvr.rollout_relay.worker_states",
              f"{type(exc).__name__}: {exc}")
         return False
@@ -246,7 +250,9 @@ def relay_plan(ws) -> dict | None:
         if chain.get("decision_id") is not None:
             plan["decision_id"] = chain.get("decision_id")
         return plan
-    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        # fail-open telemetry
         warn("rlvr.rollout_relay.relay_plan", f"{type(exc).__name__}: {exc}")
         return None
 
@@ -275,7 +281,8 @@ def mark_settled(ws, rollout_id, *, ts=None) -> dict:
         rec["settled_ts"] = ts or _now_z()
         _atomic_write_json(_relay_path(ws, rid), rec)
         return {"marked": True, "reason": None}
-    except Exception as exc:  # noqa: BLE001 — fail-open, warn + receipt
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open, warn + receipt
         warn("rlvr.rollout_relay.mark_settled",
              f"{rollout_id}: {type(exc).__name__}: {exc}")
         return {"marked": False, "reason": f"error:{type(exc).__name__}"}
@@ -300,7 +307,8 @@ def mark_settled_for_claim(ws, claim, *, ts=None) -> dict:
             if out.get("marked") and out.get("reason") != "already-settled":
                 marked.append(str(view.get("chain_id") or ""))
         return {"marked": marked}
-    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open telemetry
         warn("rlvr.rollout_relay.mark_settled_for_claim",
              f"{type(exc).__name__}: {exc}")
         return {"marked": []}

@@ -233,6 +233,12 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "matrix-summary.json and the verdict still land — one broken "
             "category must never crash the acceptance matrix",
     },
+    "hooks/heartbeat_touch.py": {
+        "main":
+            "hook entry-point crash cage: the statusline refresh is a "
+            "display face — any crash warns and exits 0, never blocks the "
+            "tool stream",
+    },
 }
 
 

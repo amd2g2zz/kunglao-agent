@@ -56,7 +56,7 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, OSError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -65,6 +65,10 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+import yaml  # claim-register parse face: _build_pulse's dead_letter tuple
+# references yaml.YAMLError — the canonical env mirrors PyYAML (hard dep),
+# so the module-level binding is guaranteed on every wired hook process.
 
 from _path_hygiene import load_hooks_lib, scripts_on_path  # #671 authority
 
@@ -117,7 +121,8 @@ def _check_stale_workers(ws: Path) -> str:
         return ''
     try:
         parse_tokens = _worker_lib().parse_worker_status_tokens
-    except Exception:
+    except (ImportError, OSError, AttributeError) as exc:
+        warn("_check_stale_workers", f"{type(exc).__name__}: {exc}")
         return ''
     now = time.time()
     stale = []
@@ -179,7 +184,9 @@ def _kunglao_active(ws: Path) -> bool:
         with scripts_on_path():  # #671 scoped membership
             import hook_activation as ha
         return ha.is_active_strict(ws, "worker_pulse")
-    except Exception:
+    except (ImportError, OSError, RuntimeError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        warn("_kunglao_active", f"{type(exc).__name__}: {exc}")
         return False
 
 
@@ -228,7 +235,8 @@ def _delivery_reminder(ws: Path) -> str:
         lib = _worker_lib()
         parse_status = lib.parse_worker_status
         waiting_status = lib.WAITING_WORKER_STATUS
-    except Exception:
+    except (ImportError, OSError, AttributeError) as exc:
+        warn("_delivery_reminder", f"{type(exc).__name__}: {exc}")
         return ''
     delivered = []
     try:
@@ -287,7 +295,8 @@ def _build_pulse(ws: Path) -> tuple[str, str | None]:
                 _quarantined = _dl.count_dead(ws)
                 if _quarantined:
                     flags.append(f"quarantined={_quarantined}")
-        except Exception as exc:
+        except (ImportError, OSError, yaml.YAMLError, RecursionError,
+                ValueError, KeyError, TypeError, AttributeError) as exc:
             warn("_build_pulse", f"{type(exc).__name__}: {exc}")
         if flags:
             lines.append("flags: " + "; ".join(flags))
