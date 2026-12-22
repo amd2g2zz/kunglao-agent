@@ -1103,7 +1103,7 @@ files:
   - src: scripts/rollup.py
     dest: .claude/scripts/rollup.py
     kind: scaffold
-    sha256: 0049fb8b05d566bc241546d979e96601c2282f72d4851b4de648188088b07757
+    sha256: 4f17207149625914c5736abc07738c7a39a6afc1ca1764efdd4c19ab44694539
   - src: scripts/rotation_induction.py
     dest: .claude/scripts/rotation_induction.py
     kind: scaffold

@@ -493,8 +493,9 @@ def run_rollup(workspace: Path, claim_id: str, terminal_status: str,
             _ml.update(workspace)
             mission_settlement = "ok"
         except (ImportError, OSError, ValueError, KeyError, TypeError,
-                AttributeError, RecursionError, yaml.YAMLError) as exc:
+                AttributeError, RuntimeError, RecursionError, yaml.YAMLError) as exc:
             mission_settlement = f"error: {exc!r}"
+            warn("mission_settlement", f"{type(exc).__name__}: {exc}")
 
     # Step 4.5/4.6 (unified reward): emission adapters land unified rows
     # (task + self_distill), then the ONE deterministic settlement engine

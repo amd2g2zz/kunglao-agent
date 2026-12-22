@@ -480,7 +480,7 @@
       "scripts/rollup.py::_capture_confirmed_with_diff": 56,
       "scripts/rollup.py::_queue_notes_due": 54,
       "scripts/rollup.py::main": 78,
-      "scripts/rollup.py::run_rollup": 166,
+      "scripts/rollup.py::run_rollup": 167,
       "scripts/rotation_induction.py::run": 53,
       "scripts/route_capability.py::load_workspace_state": 54,
       "scripts/route_capability.py::main": 83,
