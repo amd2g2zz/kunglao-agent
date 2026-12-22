@@ -197,6 +197,22 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "gate crash marks that gate FAIL and the remaining gates still "
             "report — a harness crash must never pass silently",
     },
+    "hooks/cost_input_capture.py": {
+        "main":
+            "hook entry-point crash reporter: FAIL_OPEN — any processing "
+            "crash exits 0 with empty stdout, never blocks the PostToolUse "
+            "stream",
+    },
+    "hooks/state_anchor.py": {
+        "process_event":
+            "defense-in-depth FAIL_OPEN at the hook event gate: "
+            "build_anchor already swallows its own crashes (empty anchor = "
+            "no injection) — an escape must still degrade to no anchor, "
+            "never abort the hook",
+        "main":
+            "hook entry-point crash reporter: FAIL_OPEN — any body crash "
+            "exits 0 with empty stdout, never aborts the worker completion",
+    },
 }
 
 

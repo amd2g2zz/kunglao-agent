@@ -62,7 +62,7 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except ImportError:  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -103,7 +103,9 @@ def _load_drift_lib():
     the drift warning)."""
     try:
         return load_hooks_lib()
-    except Exception:  # noqa: BLE001 — FAIL_OPEN: drift warning is optional
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, SyntaxError) as exc:
+        warn("state_anchor_drift_lib", f"{type(exc).__name__}: {exc}")
         return None
 
 
@@ -131,7 +133,9 @@ def _kunglao_active(ws: Path) -> bool:
         with scripts_on_path():  # #671 scoped membership
             import hook_activation as ha
         return ha.is_active_strict(ws, "state_anchor")
-    except Exception:  # noqa: BLE001 — never block on an activation-check error
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("state_anchor_activation", f"{type(exc).__name__}: {exc}")
         return False
 
 
@@ -209,7 +213,8 @@ def _open_ids(ws: Path, snap_row: dict | None) -> list:
             if i not in seen:
                 ids.append(i)
                 seen.add(i)
-    except Exception as exc:  # noqa: BLE001 — register read is best-effort
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # register read is best-effort
         warn("_open_ids", f"{type(exc).__name__}: {exc}")
     return ids
 
@@ -240,7 +245,10 @@ def _open_hypothesis_pointers(ws: Path) -> list[dict[str, str]]:
         from hypothesis_store import HypothesisStore
         return [{"claim_id": h.claim_id, "hyp_id": h.id}
                 for h in HypothesisStore(hyp_dir).list_open()]
-    except Exception:  # noqa: BLE001 — FAIL_OPEN: pointers are optional
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # FAIL_OPEN: pointers are optional
+        warn("state_anchor_hypothesis_pointers",
+             f"{type(exc).__name__}: {exc}")
         return []
 
 
@@ -327,13 +335,18 @@ def build_anchor(ws) -> str:
                     n = int(lib.signature_rotation(ws))
                     drift_prefix = (f"WARNING: STATE FLAT: {n} identical turns, "
                                     f"re-read claim-register\n")
-            except Exception:  # noqa: BLE001 — drift warning is best-effort
+            except (ImportError, OSError, ValueError, KeyError, TypeError,
+                    AttributeError) as exc:  # drift warning is best-effort
+                warn("state_anchor_drift_check",
+                     f"{type(exc).__name__}: {exc}")
                 drift_prefix = ""
 
         return _compose(drift_prefix, round_n, decision, open_count,
                         partial_count, active_workers, blockers, facts_total,
                         open_ids, _open_hypothesis_pointers(ws))
-    except Exception:  # noqa: BLE001 — FAIL_OPEN: never raise into the harness
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # FAIL_OPEN: never raise into the harness
+        warn("state_anchor_build", f"{type(exc).__name__}: {exc}")
         return ""
 
 

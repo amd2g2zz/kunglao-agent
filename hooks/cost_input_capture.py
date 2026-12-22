@@ -32,7 +32,7 @@ try:
 # unreachable kunglao_log already causes; never a blocked tool stream.
     from _common import (SUBAGENT_DIRNAME,  # noqa: F401 (re-export face)
                          SUBAGENT_GLOB, sidechain_transcripts)
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, OSError, SyntaxError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -378,7 +378,8 @@ def cockpit_ratio(ws: Path, transcript_path: str | Path) -> dict | None:
         try:
             from rlvr import pricing as _pricing760
             face["pricing"] = _pricing760.probe_consumption(Path(ws))
-        except Exception as exc:  # noqa: BLE001 — telemetry fail-open
+        except (ImportError, SyntaxError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # telemetry fail-open
             warn("cockpit_ratio_pricing",
                  f"{type(exc).__name__}: {exc}")
         (Path(ws) / COCKPIT_RATIO_REL).write_text(
@@ -401,14 +402,17 @@ def cockpit_ratio(ws: Path, transcript_path: str | Path) -> dict | None:
                             f"{face['analysis_input_tokens']}; "
                             f"analysis_output="
                             f"{face['analysis_output_tokens']}")
-            except Exception as exc:  # noqa: BLE001 — telemetry fail-open
+            except (ImportError, SyntaxError, OSError, ValueError,
+                    KeyError, TypeError, AttributeError,
+                    RuntimeError) as exc:  # telemetry fail-open
                 warn("cockpit_ratio_emit",
                      f"{type(exc).__name__}: {exc}")
         return face
     except OSError as exc:
         warn("cockpit_ratio", f"{type(exc).__name__}: {exc}")
         return None
-    except Exception as exc:  # noqa: BLE001 — the face never breaks the hook
+    except (ValueError, TypeError, KeyError, AttributeError,
+            RuntimeError) as exc:  # the face never breaks the hook
         warn("cockpit_ratio", f"{type(exc).__name__}: {exc}")
         return None
 
@@ -475,7 +479,8 @@ def breaker_verdict(ws: Path, *, k: float | None = None,
             verdict["reason"] = "disabled by switch"
             return verdict
         verdict["k"] = float(k if k is not None else get_float(COST_BREAKER_K_SWITCH))
-    except Exception as exc:  # noqa: BLE001 — partial deploy: no breaker
+    except (ImportError, SyntaxError, ValueError, TypeError, KeyError,
+            AttributeError) as exc:  # partial deploy: no breaker
         warn("cost_breaker_switch", f"{type(exc).__name__}: {exc}")
         verdict["reason"] = "switch registry unavailable (fail-open)"
         return verdict
@@ -521,7 +526,8 @@ def check_cost_breaker(paths: dict) -> tuple[bool, str]:
         return True, ''
     try:
         verdict = breaker_verdict(Path(ws))
-    except Exception as exc:  # noqa: BLE001 — a guard, never a crash
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # a guard, never a crash
         warn('cost_breaker_probe', f'{type(exc).__name__}: {exc}')
         return True, ''
     if not verdict.get('tripped'):
@@ -573,7 +579,7 @@ def process_event(payload: dict) -> int:
                "source": str(payload.get("tool_name") or "unknown")}
         try:
             from rlvr import consolidated_ledger as _cl
-        except Exception:  # noqa: BLE001 — a broken facade sibling must
+        except (ImportError, SyntaxError):  # a broken facade sibling must
             # never starve cost capture: load the ledger core DIRECTLY
             # from its file via the ONE delegated by-path loader (the
             # loader-delegation contract). The scripts dir joins sys.path first (the hygiene-route
@@ -590,7 +596,8 @@ def process_event(payload: dict) -> int:
                 Path(__file__).resolve().parent.parent / "scripts"
                 / "rlvr" / "consolidated_ledger.py")
         _cl.append(ws, "settlement", row)
-    except Exception as exc:  # noqa: BLE001 — FAIL_OPEN at the record face
+    except (ImportError, SyntaxError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # FAIL_OPEN at the record face
         warn("process_event", f"{type(exc).__name__}: {exc}")
     return 0
 

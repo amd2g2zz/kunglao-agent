@@ -47,6 +47,8 @@ import math
 import sys
 from pathlib import Path
 
+import yaml
+
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -84,17 +86,20 @@ def _pq_ids(ws: Path) -> list[str]:
     absent/unreadable spec or a parser outage reads [] — no PQs, no
     fabrication."""
     try:
-        import yaml  # noqa: PLC0415 — lazy (house style)
         spec = yaml.safe_load(
             (ws / "task_spec.yaml").read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001 — fail-open, loud
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RecursionError, yaml.YAMLError) as exc:
+        warn("rlvr.pricing.pq_ids",
+             f"unreadable task_spec.yaml: {type(exc).__name__}: {exc}")
         return []
     try:
         from convergence_check import _parse_primary_questions  # noqa: PLC0415
         pqs, _err = _parse_primary_questions(
             spec if isinstance(spec, dict) else {})
         return [str(qid) for qid, _need in (pqs or [])]
-    except Exception as exc:  # noqa: BLE001 — parser outage is not fatal
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # parser outage is not fatal
         warn("rlvr.pricing.pq_ids",
              f"{type(exc).__name__}: {exc}")
         return []
@@ -104,10 +109,12 @@ def _register_claims(ws: Path) -> list[dict]:
     """The register's claim rows (tolerant read: absent/unreadable
     register -> [] — nothing is then decided, honestly)."""
     try:
-        import yaml  # noqa: PLC0415 — lazy
         doc = yaml.safe_load(
             (ws / "claim-register.yaml").read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001 — fail-open, loud
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RecursionError, yaml.YAMLError) as exc:
+        warn("rlvr.pricing.register",
+             f"unreadable claim-register.yaml: {type(exc).__name__}: {exc}")
         return []
     return [c for c in (doc.get("claims") or []) if isinstance(c, dict)]
 
@@ -119,7 +126,10 @@ def _terminal_statuses() -> set[str]:
     try:
         from status_defs import TERMINAL  # noqa: PLC0415
         return set(TERMINAL)
-    except Exception:  # noqa: BLE001 — fail-open, the wall is data
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open, the wall is data
+        warn("rlvr.pricing.terminal_statuses",
+             f"{type(exc).__name__}: {exc}")
         return {"PROVEN", "VERIFIED"}
 
 
@@ -131,7 +141,10 @@ def _committed_dispatch_claims(ws: Path) -> dict[str, int]:
     try:
         import claims_store  # noqa: PLC0415 — lazy (path constant only)
         p = ws / claims_store.DISPATCH_LEDGER_REL
-    except Exception:  # noqa: BLE001 — no claims_store, no history
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # no claims_store, no history
+        warn("rlvr.pricing.dispatch_claims",
+             f"{type(exc).__name__}: {exc}")
         return {}
     try:
         text = p.read_text(encoding="utf-8", errors="replace")
@@ -160,7 +173,8 @@ def _open_obstacles(ws: Path) -> list[dict]:
     try:
         from rlvr import obstacles as _obstacles  # noqa: PLC0415 — lazy
         rows = _obstacles.read(Path(ws))
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open, loud
         warn("rlvr.pricing.obstacles",
              f"{type(exc).__name__}: {exc}")
         return []
@@ -347,7 +361,8 @@ def emit_price(ws, priced: dict) -> bool:
         from rlvr import consolidated_ledger as _cl  # noqa: PLC0415
         row = {**priced, "ts": utc_now_z()}
         return _cl.append(Path(ws), "telemetry", row)
-    except Exception as exc:  # noqa: BLE001 — never raise into a producer
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("rlvr.pricing.emit", f"{type(exc).__name__}: {exc}")
         return False
 
@@ -362,7 +377,8 @@ def probe_consumption(ws) -> dict:
         from rlvr import consolidated_ledger as _cl  # noqa: PLC0415
         rows = _cl.read(Path(ws), "telemetry",
                         schema_prefix="probe-price")
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open, loud
         warn("rlvr.pricing.consumption",
              f"{type(exc).__name__}: {exc}")
         rows = []

@@ -68,7 +68,8 @@ def difficulty_family(ws) -> str:
         tier = str(thresholds_for_workspace(ws).get("tier") or "").strip()
         if tier:
             return tier.lower()
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the caller
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the caller
         warn("rollout_timer_host.difficulty",
              f"{type(exc).__name__}: {exc} — fail-closed to "
              f"{FALLBACK_DIFFICULTY}")
@@ -162,7 +163,8 @@ def arm_for_dispatch(ws, claim: str, dispatch_id: str, *,
             "difficulty": result["row"]["difficulty"],
         }, rid)
         return result
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the dispatch
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the dispatch
         warn("rollout_timer_host.arm",
              f"{type(exc).__name__}: {exc}")
         return None
@@ -222,7 +224,8 @@ def arm_for_registration(ws, *, worker_id, claim, dispatched_at=0,
         return {"rollout_id": rid, "skipped": False,
                 "idempotent": bool(result.get("idempotent")),
                 "row": result.get("row")}
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the dispatch
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the dispatch
         warn("rollout_timer_host.registration",
              f"{type(exc).__name__}: {exc}")
         return None
@@ -249,7 +252,8 @@ def cancel_worker_timers(ws, *, worker_id, claim=None, dispatched_at=0,
             if receipt is not None:
                 receipts.append(receipt)
         return receipts
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the stop
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the stop
         warn("rollout_timer_host.cancel_worker",
              f"{type(exc).__name__}: {exc}")
         return []
@@ -346,7 +350,8 @@ def round_close_face(ws, receipt, *, now: datetime | None = None) -> dict | None
             "learned": bool(learned and learned.get("updated")),
             "censored": censored,
         }
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the closure
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the closure
         warn("rollout_timer_host.round_close",
              f"{type(exc).__name__}: {exc}")
         return None
@@ -360,7 +365,8 @@ def _resolve_rollout_id(workspace: Path, claim: str) -> str:
         import claims_store
         row = claims_store.latest_committed_dispatch(workspace, claim)
         return str((row or {}).get("dispatch_id") or "").strip()
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the closure
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the closure
         warn("rollout_timer_host.resolve",
              f"{type(exc).__name__}: {exc}")
         return ""
@@ -386,7 +392,8 @@ def discard_rollout_timer(ws, rollout_id: str, *,
         _publish_wake(workspace, None, rid)
         return {"rollout_id": rid,
                 "canceled": bool(canceled.get("canceled"))}
-    except Exception as exc:  # noqa: BLE001 — telemetry, never recovery
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never recovery
         warn("rollout_timer_host.discard",
              f"{type(exc).__name__}: {exc}")
         return None
@@ -488,7 +495,8 @@ def deadline_fire_face(ws, rollout_id: str, *,
             "learned": bool(learned and learned.get("updated")),
             "attribution": attribution,
         }
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the fire
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the fire
         warn("rollout_timer_host.deadline",
              f"{type(exc).__name__}: {exc}")
         return None
