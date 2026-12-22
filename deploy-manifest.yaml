@@ -251,7 +251,7 @@ files:
   - src: scripts/broad_except_lint.py
     dest: .claude/scripts/broad_except_lint.py
     kind: scaffold
-    sha256: b0d6bcc83f33f29bb8da651685b6a0a088822adbdeeb6524b32d03bc91f971f7
+    sha256: c55e5433b2f3d1dba97b83d9473ea96ba805664c7855366b0389e77fb8ad0db7
   - src: scripts/cadence_advisor.py
     dest: .claude/scripts/cadence_advisor.py
     kind: scaffold
@@ -691,7 +691,7 @@ files:
   - src: scripts/instrument_menu.py
     dest: .claude/scripts/instrument_menu.py
     kind: scaffold
-    sha256: f845b1926ff528ee0436c3f62c0ff11fe636e67512f993a3b52aafeed529fb10
+    sha256: 9ef3e8dc404bc9824be21263e2331dde787f1cb0374572d3a97e7f3069fec4bf
   - src: scripts/intake_battery.py
     dest: .claude/scripts/intake_battery.py
     kind: scaffold
@@ -707,7 +707,7 @@ files:
   - src: scripts/intelligent_scheduling.py
     dest: .claude/scripts/intelligent_scheduling.py
     kind: scaffold
-    sha256: 889665ec76e37a78aacd8355339ff0993d22520061019995ddf7c1f195b387b1
+    sha256: 6f93f197b456e81be3a655212022de0b01b90d069df89da0177f63e05b10f2c4
   - src: scripts/invocation_hygiene_lint.py
     dest: .claude/scripts/invocation_hygiene_lint.py
     kind: scaffold
@@ -735,7 +735,7 @@ files:
   - src: scripts/kunglao-monitor.py
     dest: .claude/scripts/kunglao-monitor.py
     kind: scaffold
-    sha256: ba4a59bc7c2094c3de9c9e24577a0dba91674f6db3bfb593c16e4bd2d1f59b8a
+    sha256: 307fc5dd69f15fc5515d4814a6c76ade78dd37e649cd26dfceca681c55e45ed1
   - src: scripts/kunglao-record.py
     dest: .claude/scripts/kunglao-record.py
     kind: scaffold
@@ -911,7 +911,7 @@ files:
   - src: scripts/outcome_capture.py
     dest: .claude/scripts/outcome_capture.py
     kind: scaffold
-    sha256: ce6208ab998b7c00527d7f5d6dfc6ebd84139a8892cca418175c4ab6769c879b
+    sha256: 2ec535183ceb81b33df67507ed948748b91dbffa20a5a06c7639eca9f268647a
   - src: scripts/pkg_detect.py
     dest: .claude/scripts/pkg_detect.py
     kind: scaffold
@@ -935,7 +935,7 @@ files:
   - src: scripts/planner_handler.py
     dest: .claude/scripts/planner_handler.py
     kind: scaffold
-    sha256: 5af02a36ee5baae1b49aa6033b8264faeb5769d936b3dc0cf859b4c1effd1e3e
+    sha256: cabdd6e1dde7f2f89f3299b205fad443849da3c87423d7b4394e885f3c5254dc
   - src: scripts/planning_actions.py
     dest: .claude/scripts/planning_actions.py
     kind: scaffold
@@ -1391,7 +1391,7 @@ files:
   - src: scripts/rlvr/compose.py
     dest: .claude/scripts/rlvr/compose.py
     kind: scaffold
-    sha256: f7ac36b1d52304edae6e856d6b07dff10e5fa76a826a0efbeffe33ff8938a655
+    sha256: 40eae480f12ac88149be2bdb3a633bf19e834af85b1a9e18faabb357a79a5454
   - src: scripts/rlvr/consolidated_ledger.py
     dest: .claude/scripts/rlvr/consolidated_ledger.py
     kind: scaffold
@@ -1767,7 +1767,7 @@ files:
   - src: scripts/broad_except_baseline.yaml
     dest: .claude/scripts/broad_except_baseline.yaml
     kind: scaffold
-    sha256: 9019e40118b7f16c77f75d0e7a89ba9ad498c4d4d8b7531267a8451ac77392d2
+    sha256: 77fb4854235ef92a12725db0ade182788d64a62fab1bb2b1bb039af071722151
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
@@ -1775,7 +1775,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 34ed51d4739205b9537b0623c14b855f35084cffe4ba5a0da5e795cf0ee8428a
+    sha256: 8124caf75b2375e8352244194f019947c332c7c31bf54ff38fad7832bf44f7e4
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold

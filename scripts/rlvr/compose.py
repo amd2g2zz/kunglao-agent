@@ -801,7 +801,8 @@ def _cold_sections(ws: Path, snap: dict) -> dict:
     try:
         from rlvr import priors as _priors
         lead = _priors.intake_prior_lead(_priors.read_intake_prior(ws))
-    except Exception as exc:  # noqa: BLE001 — never breaks compose, loud (#275)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open, loud — never breaks compose
         warn("compose.cold_seed_lead",
              f"{type(exc).__name__}: {exc} (fail-open: full silence)")
         lead = None
@@ -822,7 +823,10 @@ def _debt_face(ws: Path) -> dict:
     try:
         from rlvr import verification_debt
         return verification_debt.debt(ws)
-    except Exception as exc:  # noqa: BLE001 — the face never breaks compose
+    # the face never breaks compose (the leaf's register/deps reads may
+    # carry deeply-nested YAML: RecursionError escapes its own guard)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError, yaml.YAMLError) as exc:
         warn("compose.debt_face",
              f"{type(exc).__name__}: {exc} (fail-open: zero debt)")
         return {"D": 0.0, "per_claim": {}, "slope": None, "top": None,
@@ -837,7 +841,8 @@ def _refutation_face(ws: Path) -> dict:
     try:
         from rlvr import refutation_fold
         return refutation_fold.fold(ws)
-    except Exception as exc:  # noqa: BLE001 — the face never breaks compose
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the face never breaks compose
         warn("compose.refutation_face",
              f"{type(exc).__name__}: {exc} (fail-open: zero fold)")
         return {"buckets": {}, "rates": {},
@@ -999,7 +1004,8 @@ def _predictions_section(ws: Path) -> dict | None:
         line = (f"open predictions: {b['count']} "
                 f"(oldest {b['max_age_hours']:.0f}h): {items}")
         return {"title": "open-predictions", "body": line}
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud per the house rule
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open, loud (the house rule)
         warn("compose.predictions", f"{type(exc).__name__}: {exc}")
         return None
 
@@ -1107,7 +1113,10 @@ def _growth_sections(ws: Path) -> list[dict]:
                     f"entropy and refuses one-candidate questions "
                     f"(idempotent by pq_id; re-proposal mints nothing)."),
             })
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    # fail-open, loud (the trigger leaf reads the register itself: its
+    # own cage absorbs YAML faults, RecursionError stays covered here)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError, yaml.YAMLError) as exc:
         warn("compose.growth_mint_claim", f"{type(exc).__name__}: {exc}")
     try:
         import mint_oracle_case as _moc
@@ -1130,7 +1139,10 @@ def _growth_sections(ws: Path) -> list[dict]:
                     f"authors. Recomputing the trigger surface mints "
                     f"nothing."),
             })
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    # fail-open, loud (the trigger leaf reads register YAML through its
+    # own guarded faces; RecursionError stays covered here)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError, yaml.YAMLError) as exc:
         warn("compose.growth_mint_oracle", f"{type(exc).__name__}: {exc}")
     return out
 
@@ -1141,10 +1153,10 @@ def write_seam(ws, obj: dict) -> dict:
     sections}`` — ``round`` carries the strategy's tick (the round axis
     the object was composed at). Byte-idempotent and self-healing: the
     write face re-emits on every compose, so a deleted or corrupt seam
-    is repaired by the next decision event. Fail-open with the module's
-    own broad cage (the W2 review MEDIUM-1: a corrupt non-UTF-8 seam or
-    a malformed on-disk card must WARN + skip, never raise out of the
-    write face — the versioned tick write must always land)."""
+    is repaired by the next decision event. Fail-open with a loud warn
+    (the W2 review MEDIUM-1: a corrupt non-UTF-8 seam or a malformed
+    on-disk card must WARN + skip, never raise out of the write face —
+    the versioned tick write must always land)."""
     ws = Path(ws)
     path = ws / SEAM_REL
     try:
@@ -1158,7 +1170,10 @@ def write_seam(ws, obj: dict) -> dict:
             return {"written": False, "path": path}
         _atomic_write_text(path, text)
         return {"written": True, "path": path}
-    except Exception as exc:  # noqa: BLE001 — the seam never breaks the write
+    # the seam never breaks the write (the card-library read may carry
+    # deeply-nested YAML: RecursionError escapes read_yaml's own guard)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError, yaml.YAMLError) as exc:
         warn("write_seam", f"{type(exc).__name__}: {exc}")
         return {"written": False, "path": path}
 

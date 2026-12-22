@@ -219,6 +219,13 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "crash prints the error loudly to stderr and returns 0 — a "
             "session must never be blocked by its own bootstrap",
     },
+    "scripts/planner_handler.py": {
+        "_warn":
+            "the module's last-resort loud-warn floor: if the canonical "
+            "kunglao_log.warn face itself is unavailable or crashes, the "
+            "stderr print is the only remaining channel — the fallback "
+            "must never raise",
+    },
 }
 
 
