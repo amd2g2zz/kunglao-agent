@@ -251,7 +251,7 @@ files:
   - src: scripts/broad_except_lint.py
     dest: .claude/scripts/broad_except_lint.py
     kind: scaffold
-    sha256: 9c41866c731712c6ac4a7610dcd4d2fb3b49e903ef15dd17766ba5bbbc89c510
+    sha256: e5183ad63cc8972c404f430d2b41c76e5b07581e7dee73cafbfb9027f5c26e69
   - src: scripts/cadence_advisor.py
     dest: .claude/scripts/cadence_advisor.py
     kind: scaffold
@@ -411,7 +411,7 @@ files:
   - src: scripts/dispatch_context.py
     dest: .claude/scripts/dispatch_context.py
     kind: scaffold
-    sha256: 46c99ea60ad32c8ffc020fd589d3eb06e5d4e42fe0bd69b2385d17a238c04cdd
+    sha256: b396058181dbb0177ec6334b98926631d10e60117e1d1127fe80b03967c36f31
   - src: scripts/distill_schema.py
     dest: .claude/scripts/distill_schema.py
     kind: scaffold
@@ -587,7 +587,7 @@ files:
   - src: scripts/failure_analysis_gate.py
     dest: .claude/scripts/failure_analysis_gate.py
     kind: scaffold
-    sha256: 8f890d3b535152011f97d849bbe09d7454f09dc956222ee1de8202b31f1d3f9a
+    sha256: 7e7f26ea8d8e4ad9a836a51521bd1873eb52637edc2cce9617f9ed4564792d63
   - src: scripts/feature_mining.py
     dest: .claude/scripts/feature_mining.py
     kind: scaffold
@@ -919,7 +919,7 @@ files:
   - src: scripts/plan_drift_detector.py
     dest: .claude/scripts/plan_drift_detector.py
     kind: scaffold
-    sha256: 1e3b0dee7247b8db85a0bae5e9f855d94226ffc210a106ec2cb28e045cca3d47
+    sha256: 6acc306870263678bd32b768e14e0723cb4574572a3c28f59a2ffe58af97537f
   - src: scripts/plan_epistemics.py
     dest: .claude/scripts/plan_epistemics.py
     kind: scaffold
@@ -1039,7 +1039,7 @@ files:
   - src: scripts/register_proven_gate.py
     dest: .claude/scripts/register_proven_gate.py
     kind: scaffold
-    sha256: 124b3a22e955a612ad2612d85bec3189eb990bd41c777e3d4f9ead0b26d1bda6
+    sha256: 27c85c519e893730d8588a837dd27f993e2d326517815b851c8d93b1986144df
   - src: scripts/release_check_selfcheck.py
     dest: .claude/scripts/release_check_selfcheck.py
     kind: scaffold
@@ -1103,7 +1103,7 @@ files:
   - src: scripts/rollup.py
     dest: .claude/scripts/rollup.py
     kind: scaffold
-    sha256: c83ea4c3794a5b217b18440a5174307e55413c9063788a1efae2ccece2e1496d
+    sha256: 4f17207149625914c5736abc07738c7a39a6afc1ca1764efdd4c19ab44694539
   - src: scripts/rotation_induction.py
     dest: .claude/scripts/rotation_induction.py
     kind: scaffold
@@ -1627,7 +1627,7 @@ files:
   - src: scripts/rlvr/rollout_chain.py
     dest: .claude/scripts/rlvr/rollout_chain.py
     kind: scaffold
-    sha256: 85893ecaea306a66b74ae1f59d33e258a496351f7eda7d39715c9264d8b542b6
+    sha256: c49fc12e6534a80dc1a936616a8a280ef6f370ee3fe2a0f198b32089acb56b08
   - src: scripts/rlvr/rollout_relay.py
     dest: .claude/scripts/rlvr/rollout_relay.py
     kind: scaffold
@@ -1767,7 +1767,7 @@ files:
   - src: scripts/broad_except_baseline.yaml
     dest: .claude/scripts/broad_except_baseline.yaml
     kind: scaffold
-    sha256: 78d85dd2643937a5369a69d20f866657955ecf3d3476754fa628d9d839ddc022
+    sha256: 4d18b19076ec48e0e67af1e12826e29115dde4c09a090fecc4c2cd92a5e877fb
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
@@ -1775,7 +1775,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 8dfa8d2b3a838187297c5d6ebd7fc29866049598f0b1e8d0db6c6b035adace90
+    sha256: 34ed51d4739205b9537b0623c14b855f35084cffe4ba5a0da5e795cf0ee8428a
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold

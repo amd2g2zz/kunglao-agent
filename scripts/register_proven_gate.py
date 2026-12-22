@@ -199,7 +199,10 @@ def facts_by_claim(ws: Path) -> dict:
     for p in sorted(facts_dir.glob("*.md")):
         try:
             fm = _load_fact(p)
-        except Exception:  # noqa: BLE001 — a broken fact never blocks the gate
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RecursionError,
+                yaml.YAMLError) as exc:  # a broken fact never blocks the gate
+            warn("facts_by_claim", f"{type(exc).__name__}: {exc}")
             continue
         if not isinstance(fm, dict):
             continue
@@ -404,7 +407,8 @@ def check_register_transitions(ws: Path, new_text: str,
         try:
             import evidence_certify
             c_ok, c_why = evidence_certify.admission(ws, cid)
-        except Exception as exc:  # noqa: BLE001 — fail closed to legacy
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:  # fail closed to legacy
             c_ok = False
             c_why = f"admission fault {type(exc).__name__}: {exc}"
             warn("check_register_transitions", f"{cid}: {c_why}")
@@ -519,7 +523,8 @@ def _emit_promotion_refusals(ws: Path, violations: list) -> None:
             cid = head if re.fullmatch(r"[A-Za-z]+-[0-9]+", head) else None
             emit(ws, "hook:write_guard", action="promotion_refused",
                  claim=cid, detail=text[:2000])
-    except Exception as exc:  # noqa: BLE001 — the row never moves the gate
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # the row never moves the gate
         warn("promotion_refused", f"{type(exc).__name__}: {exc}")
 
 
@@ -535,7 +540,9 @@ def _last_dispatch_row(ws: Path, claim_id: str) -> dict | None:
                 if r.get("action") == "dispatch"
                 and str(r.get("claim") or "") == claim_id]
         return rows[-1] if rows else None
-    except Exception:  # noqa: BLE001 — settlement must never block the write
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # settlement must never block the write
+        warn("_last_dispatch_row", f"{type(exc).__name__}: {exc}")
         return None
 
 
@@ -572,7 +579,9 @@ def _burn_lesson_lineage(ws: Path, claim_id: str) -> None:
     try:
         from lessons_telemetry import record_burn
         record_burn(None, slug, workspace=ws)
-    except Exception as exc:  # noqa: BLE001 — lessons counting never blocks the gate
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:  # lessons counting never blocks the gate
         warn("_burn_lesson_lineage", f"{type(exc).__name__}: {exc}")
 
 
@@ -604,7 +613,9 @@ def _claim_hypothesis_ref(ws: Path, claim_id: str) -> tuple[str | None,
             return None, "hypothesis_store_unreadable"
         hyps = [h for h in HypothesisStore(root).list_all()
                 if h.claim_id == claim_id]
-    except Exception:  # noqa: BLE001 — settlement must never block on this
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # settlement must never block on this
+        warn("_claim_hypothesis_ref", f"{type(exc).__name__}: {exc}")
         return None, "hypothesis_store_unreadable"
     if not hyps:
         return None, "no_hypothesis"
@@ -648,7 +659,9 @@ def emit_settlements(ws, new_text: str, old_text: str | None = None,
     from kunglao_log import allocate_trace_id
     try:
         trace_id = allocate_trace_id(ws)[0]
-    except Exception:  # noqa: BLE001 — identity is best-effort
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # identity is best-effort
+        warn("emit_settlements", f"{type(exc).__name__}: {exc}")
         trace_id = None
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     import json as _json
@@ -681,7 +694,8 @@ def emit_settlements(ws, new_text: str, old_text: str | None = None,
                  detail=_json.dumps({"from": frm, "to": to, "tools": tools,
                                      "outcome": to}, ensure_ascii=False))
             count += 1
-        except Exception as exc:  # noqa: BLE001 — logging never breaks the gate
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as exc:  # logging never breaks the gate
             warn("emit_settlements", f"{type(exc).__name__}: {exc}")
         # #882 settlement retro: index the settlement (micro-retro O(1) read
         # face + backlog lag) and replay the claim's trace subgraph locally
@@ -692,7 +706,9 @@ def emit_settlements(ws, new_text: str, old_text: str | None = None,
             record_settlement(ws, cid, to, tools=tools, outcome=to,
                               trace_id=trace_id)
             settlement_retro(ws, cid, to=to, frm=frm, trace_id=trace_id)
-        except Exception as exc:  # noqa: BLE001 — backtrack never blocks settlement
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError, RecursionError,
+                yaml.YAMLError) as exc:  # backtrack never blocks settlement
             warn("emit_settlements_2", f"{type(exc).__name__}: {exc}")
         if to in NEGATIVE_SETTLEMENTS:
             _burn_lesson_lineage(ws, cid)
@@ -704,7 +720,9 @@ def emit_settlements(ws, new_text: str, old_text: str | None = None,
         try:
             from wait_dispose import dispose_waiting_pool
             dispose_waiting_pool(ws, cid, to)
-        except Exception as exc:  # noqa: BLE001 — disposal never blocks settle
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError, RecursionError,
+                yaml.YAMLError) as exc:  # disposal never blocks settle
             warn("dispose_waiting_pool", f"{type(exc).__name__}: {exc}")
         # the promotion write-back: a PROVEN settlement syncs the citing
         # facts' frontmatter with the register IN THE SAME SETTLE (register
@@ -722,7 +740,9 @@ def emit_settlements(ws, new_text: str, old_text: str | None = None,
                          claim=cid,
                          detail=_json.dumps(sync, ensure_ascii=False,
                                             sort_keys=True))
-            except Exception as exc:  # noqa: BLE001 — sync never blocks settle
+            except (ImportError, OSError, ValueError, KeyError, TypeError,
+                    AttributeError, RuntimeError, RecursionError,
+                    yaml.YAMLError) as exc:  # sync never blocks settle
                 warn("promote_citing_facts", f"{type(exc).__name__}: {exc}")
     # issue 304 (satellite D4): guard liveness at the settlement beat —
     # a guarded fix whose check has zero fire records across the window
@@ -732,7 +752,9 @@ def emit_settlements(ws, new_text: str, old_text: str | None = None,
     try:
         from fix_guard import flag_dormant_guards
         flag_dormant_guards(ws)
-    except Exception as exc:  # noqa: BLE001 — liveness never blocks settlement
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:  # liveness never blocks settlement
         warn("emit_settlements_guard", f"{type(exc).__name__}: {exc}")
     return count
 

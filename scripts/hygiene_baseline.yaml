@@ -194,7 +194,7 @@ files:
   scripts/fact_contradiction_gate.py:
     r1: 1
   scripts/failure_analysis_gate.py:
-    r1: 42
+    r1: 41
   scripts/feature_mining.py:
     r1: 4
   scripts/feedback.py:
