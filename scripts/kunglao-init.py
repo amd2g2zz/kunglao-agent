@@ -3674,8 +3674,9 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
                           f"connect FAILED — {_p.get('detail')}; repair: "
                           f"{_rep.get('detail') or _rep.get('action')}",
                           file=sys.stderr)
-        except (ImportError, OSError, ValueError, KeyError,
-                TypeError, AttributeError) as _exc:  # noqa: BLE001 — fail-open lifeline
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError,
+                subprocess.TimeoutExpired) as _exc:  # fail-open lifeline
             print(f"kunglao-init: WARNING mcp liveness probe skipped: "
                   f"{type(_exc).__name__}: {_exc}", file=sys.stderr)
 
@@ -3696,14 +3697,14 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
             print(f"kunglao-init: intake-battery written: "
                   f"evidence/intake-battery.json ({_outcomes})")
         except (ImportError, OSError, ValueError, KeyError,
-                TypeError, AttributeError) as exc:  # noqa: BLE001 — instrument, never gates
+                TypeError, AttributeError, RuntimeError) as exc:  # instrument, never gates
             print(f"kunglao-init: ERROR intake-battery failed: {exc}",
                   file=sys.stderr)
             try:
                 kunglao_log.emit(ws, actor="init", action="env_incident",
                                  detail=f"intake-battery: {exc}")
             except (ImportError, OSError, ValueError, KeyError,
-                    TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry never deadlocks
+                    TypeError, AttributeError, RuntimeError) as exc:  # telemetry never deadlocks
                 warn("run_3", f"{type(exc).__name__}: {exc}")
 
     # #813: Phase 0 预扫描 promise — apkid/DIE 探测状态、混淆先验、java

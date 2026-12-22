@@ -724,7 +724,8 @@ def _current_candidate_support(store) -> tuple:
     try:
         registered = method_families.registered_tokens(ws)
     except (ImportError, OSError, ValueError, KeyError,
-            TypeError, AttributeError) as exc:  # noqa: BLE001 — never invent support
+            TypeError, AttributeError,
+            method_families.RegistryError) as exc:  # never invent support
         warn("strategy_store.support", f"registry unreadable: {type(exc).__name__}: {exc}")
         return {}, "none", {}
     weights: dict[str, float] = {}
@@ -1034,7 +1035,7 @@ class PosteriorStrategyStore:
             verdicts = _term.verdicts(self.ws, fams)
             return {"death": verdicts} if verdicts else {}
         except (ImportError, OSError, ValueError, KeyError,
-                TypeError, AttributeError) as exc:  # noqa: BLE001 — fail-open at the seam
+                TypeError, AttributeError, RuntimeError) as exc:
             warn("strategy_store.termination_kwargs", f"{type(exc).__name__}: {exc}")
             return {}
 

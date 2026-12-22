@@ -2586,7 +2586,8 @@ def decide(workspace: Path, *, emit_snapshot: bool = True, stop_token: str = "")
         _case_errors = _oracle_case_errors(workspace)
         if _case_errors:
             decision["oracle_case_errors"] = _case_errors
-    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # advisory read face, never the verdict
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # advisory read face, never the verdict
         warn("oracle_case_errors", f"{type(exc).__name__}: {exc}")
     # the growth trigger surface (conditional key — the byte-frozen
     # anchors rule): a BLOCKED decision with un-minted situational

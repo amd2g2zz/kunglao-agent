@@ -339,7 +339,7 @@ files:
   - src: scripts/convergence_check.py
     dest: .claude/scripts/convergence_check.py
     kind: scaffold
-    sha256: b6958a477e44d1402583e844b8907fe3cc62107f40d6ad0f861b9b4d978bc1b4
+    sha256: 1cb346505b7639a44bf4d001c76c40b2c1193b38114803d4cc11353287b2545b
   - src: scripts/convergence_health.py
     dest: .claude/scripts/convergence_health.py
     kind: scaffold
@@ -731,7 +731,7 @@ files:
   - src: scripts/kunglao-init.py
     dest: .claude/scripts/kunglao-init.py
     kind: scaffold
-    sha256: 79871709ccf27a7dac3737d19ce61b869963b8de2c0c39b9a481977bb6ca8ce6
+    sha256: 7291f9b76742b946e74774249b30209ba1d29d3aa583cf1a4d96e91e1c6220de
   - src: scripts/kunglao-monitor.py
     dest: .claude/scripts/kunglao-monitor.py
     kind: scaffold
@@ -1731,7 +1731,7 @@ files:
   - src: scripts/rlvr/strategy_store.py
     dest: .claude/scripts/rlvr/strategy_store.py
     kind: scaffold
-    sha256: 1b968a27f9f399ab6ff83c8fae35e1927ea180e2ab51ebecd6c74d840e86c9d0
+    sha256: 0459cc4d300c12df952582f4fed61bc9fd3ff9b814473fdc4f97ad17450719c2
   - src: scripts/rlvr/terminal_delivery.py
     dest: .claude/scripts/rlvr/terminal_delivery.py
     kind: scaffold
