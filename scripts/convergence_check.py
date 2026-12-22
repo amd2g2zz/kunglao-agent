@@ -296,7 +296,8 @@ def _terminal_claims(workspace: Path) -> set:
         import yaml as _yaml
         reg = workspace / "claim-register.yaml"
         doc = _yaml.safe_load(reg.read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001 — fail-open at the seam
+    except (ImportError, OSError, ValueError, yaml.YAMLError) as exc:  # fail-open at the seam
+        warn("terminal_claims", f"{type(exc).__name__}: {exc}")
         return set()
     out = set()
     for c in doc.get("claims") or []:
@@ -1249,7 +1250,8 @@ class _DecideInputs:
                     self.workspace / "facts" / "_INDEX.md",
                     self.workspace / "facts",
                 )
-            except Exception:  # fail-open: telemetry side channel (informational observation, D5)
+            except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # fail-open: telemetry side channel (informational observation, D5)
+                warn("anomaly_reason", f"{type(exc).__name__}: {exc}")
                 anomalies = []  # fail-open per design.md D5
             self._anomalies = anomalies
         return self._anomalies
@@ -1476,7 +1478,8 @@ class _DecideInputs:
             try:
                 import ask_for_direction_gate as afdg
                 ids = list(afdg.find_ladder_exhaustion(self.workspace))
-            except Exception:  # fail-open: telemetry side channel (event-label flavor only)
+            except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # fail-open: telemetry side channel (event-label flavor only)
+                warn("ladder_exhausted_ids", f"{type(exc).__name__}: {exc}")
                 ids = []
             open_ids = {c["id"] for c in self.opens}
             self._ladder_ids = [i for i in ids if i in open_ids]
@@ -1837,7 +1840,7 @@ def _detect_contradiction(hyp_body: str, candidates: list[str],
                         if cand.lower() == after:
                             snippet = conclusion[:80]
                             return f"Contradicted: {fid} ({kw.rstrip()} {cand}, conclusion: {snippet})"
-    except Exception as exc:  # fail-open: telemetry side channel (annotation flavor on an already-blocking verdict)
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # fail-open: telemetry side channel (annotation flavor on an already-blocking verdict)
         warn("contradiction_scan", f"{type(exc).__name__}: {exc}")
     return None
 
@@ -2469,7 +2472,7 @@ def decide(workspace: Path, *, emit_snapshot: bool = True, stop_token: str = "")
                                       "blockers; no active workers; no "
                                       "pending partials")
                 decision["wake_condition"] = wake
-        except Exception as exc:  # noqa: BLE001 — fail-open: advisory PARK downgrade; failure keeps the machine verdict
+        except (OSError, ValueError, yaml.YAMLError, KeyError, TypeError, AttributeError) as exc:  # fail-open: advisory PARK downgrade; failure keeps the machine verdict
             warn("park_downgrade", f"{type(exc).__name__}: {exc}")
     # #634: mission-level stall fingerprint — ΔV_m flat K checkpoints while
     # open work remains. Proposal semantics: annotate + emit, never mutate
@@ -2493,14 +2496,14 @@ def decide(workspace: Path, *, emit_snapshot: bool = True, stop_token: str = "")
                                  "(predicted_observation required); the "
                                  "bet leads the next dispatch"),
                 }
-            except Exception as exc:  # noqa: BLE001 — fail-open: advisory face only
+            except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # fail-open: advisory face only
                 warn("stall_response", f"{type(exc).__name__}: {exc}")
             if emit_snapshot:
                 from kunglao_log import emit as _emit_stall
                 _emit_stall(workspace, actor="convergence_check",
                             action="mission_stall",
                             detail=json.dumps(ms, ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — fail-open: fingerprint unavailable → no annotation
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:  # fail-open: fingerprint unavailable → no annotation
         warn("mission_stall_face", f"{type(exc).__name__}: {exc}")
     # #823 A2: N-arm first-order value signals — shadow posture (always-on
     # since #51: the dict gains the `value_signals` key and one shadow emit).
@@ -2540,7 +2543,7 @@ def decide(workspace: Path, *, emit_snapshot: bool = True, stop_token: str = "")
         try:
             from terminal_settlement import write_terminal_settlement
             write_terminal_settlement(workspace)
-        except Exception as exc:  # noqa: BLE001 — fail-open per issue-275 WARN policy
+        except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:  # fail-open per issue-275 WARN policy
             warn("terminal_settlement", f"{type(exc).__name__}: {exc}")
         # 1-F1: the end-of-run launch-stash orphan sweep — any
         # runs/dispatch-launch-*.json whose (claim, action_type) never
@@ -2558,7 +2561,7 @@ def decide(workspace: Path, *, emit_snapshot: bool = True, stop_token: str = "")
             # stays untouched (byte-frozen anchors)
             from rlvr import orphan_resolver as _orphan_resolver
             _orphan_resolver.resolve(workspace, _ir_orphans)
-        except Exception as exc:  # noqa: BLE001 — fail-open per issue-275 WARN policy
+        except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:  # fail-open per issue-275 WARN policy
             warn("orphan_launch_sweep", f"{type(exc).__name__}: {exc}")
     # the settler dispatch face: parked blind-settlement inputs the
     # settler has NOT ruled on yet. Conditional key (byte-frozen anchors
@@ -2572,7 +2575,7 @@ def decide(workspace: Path, *, emit_snapshot: bool = True, stop_token: str = "")
         _pending = _wire.pending_settlements(workspace)
         if _pending:
             decision["pending_settlements"] = _pending
-    except Exception as exc:  # noqa: BLE001 — advisory read face, never the verdict
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # advisory read face, never the verdict
         warn("pending_settlements", f"{type(exc).__name__}: {exc}")
     # per-file oracle case problems. Conditional key (byte-frozen anchors
     # stay identical when every case loads or no case directory exists):
@@ -2583,7 +2586,8 @@ def decide(workspace: Path, *, emit_snapshot: bool = True, stop_token: str = "")
         _case_errors = _oracle_case_errors(workspace)
         if _case_errors:
             decision["oracle_case_errors"] = _case_errors
-    except Exception as exc:  # noqa: BLE001 — advisory read face, never the verdict
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # advisory read face, never the verdict
         warn("oracle_case_errors", f"{type(exc).__name__}: {exc}")
     # the growth trigger surface (conditional key — the byte-frozen
     # anchors rule): a BLOCKED decision with un-minted situational
@@ -2596,7 +2600,7 @@ def decide(workspace: Path, *, emit_snapshot: bool = True, stop_token: str = "")
         _mint_rows = mint_pending_surface(workspace)
         if _mint_rows and decision["decision"] == "BLOCKED":
             decision["mint_pending"] = _mint_rows
-    except Exception as exc:  # noqa: BLE001 — advisory read face, never the verdict
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # advisory read face, never the verdict
         warn("mint_pending", f"{type(exc).__name__}: {exc}")
     # emit_snapshot=False (resume's #466 read-only contract) must quiesce
     # the #51 always-on recording too: signals are computed and attached
@@ -2622,7 +2626,7 @@ def decide(workspace: Path, *, emit_snapshot: bool = True, stop_token: str = "")
                 targets=[str(c.get("id") or "") for c in
                          (result.get("open_claims") or [])
                          if isinstance(c, dict)])
-        except Exception as exc:  # noqa: BLE001 — observability never gates
+        except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:  # observability never gates
             warn("tick_summary", f"{type(exc).__name__}: {exc}")
     return result
 
@@ -2636,7 +2640,7 @@ def mint_pending_surface(workspace: Path) -> list[dict]:
     try:
         import plan_epistemics
         return plan_epistemics.pending_mint(Path(workspace))
-    except Exception as exc:  # noqa: BLE001 — advisory read face
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # advisory read face
         warn("mint_pending_surface", f"{type(exc).__name__}: {exc}")
         return []
 
@@ -2668,7 +2672,7 @@ def _emit_oracle_case_error_events(ws, errors) -> None:
                       artifact=f"oracle/cases/{err['file']}",
                       detail=json.dumps({**err, "fingerprint": fingerprint},
                                         ensure_ascii=False, sort_keys=True))
-    except Exception as exc:  # noqa: BLE001 — fail-open: event emission, never the verdict
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:  # fail-open: event emission, never the verdict
         warn("oracle_case_error_emit", f"{type(exc).__name__}: {exc}")
 
 
@@ -2689,7 +2693,8 @@ def _emit_decision_snapshot(ws, d: dict) -> None:
             rows = pr.priority_ratio(claims, {}, pr.EvidenceView())
             top = [{"id": r.claim_id, "score": round(float(r.score), 4)}
                    for r in rows[:5]]
-        except Exception:  # fail-open: telemetry side channel (top-5 preview inside the snapshot)
+        except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # fail-open: telemetry side channel (top-5 preview inside the snapshot)
+            warn("decision_snapshot_top", f"{type(exc).__name__}: {exc}")
             top = []
         from kunglao_log import emit
         snap = {"decision": d.get("decision"), "status_counts": counts,
@@ -2698,7 +2703,8 @@ def _emit_decision_snapshot(ws, d: dict) -> None:
                      if d.get(k)})
         emit(ws, actor="convergence_check", action="decision_snapshot",
              detail=json.dumps(snap, ensure_ascii=False))
-    except Exception as exc:  # fail-open: snapshot emit, issue-287 contract
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, yaml.YAMLError) as exc:  # fail-open: snapshot emit, issue-287 contract
         warn("decision_snapshot", f"{type(exc).__name__}: {exc}")
 
 
@@ -2824,7 +2830,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from progress_timeline import render_and_repair
         render_and_repair(workspace)
-    except Exception as exc:  # noqa: BLE001 — fail-open, never silent: the
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:  # fail-open, never silent: the
         # render face skips leave their own stderr trace inside; this arm
         # covers a render-face CRASH, observed per the issue-275 WARN policy.
         print(f'[kunglao-agent] progress timeline render skipped: {exc!r}',
@@ -2840,7 +2846,8 @@ def main(argv: list[str] | None = None) -> int:
                      f"partial={d['partial_count']} slots={d['free_slots']} "
                      f"workers={d['active_workers']}"),
              exit=d["exit_code"])
-    except Exception as exc:  # fail-open: event-log mirror, #287
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # fail-open: event-log mirror, #287
         warn("converge_mirror", f"{type(exc).__name__}: {exc}")
     if args.json:
         print(json.dumps(d, indent=2, ensure_ascii=False))
@@ -2868,7 +2875,8 @@ def _difficulty_guidance(ws: str) -> str:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from difficulty_thresholds import guidance_line
         line = guidance_line(ws)
-    except Exception:  # guidance must never break the prompt build
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # guidance must never break the prompt build
+        warn("difficulty_guidance", f"{type(exc).__name__}: {exc}")
         return ""
     return f"\n   → {line}" if line else ""
 

@@ -118,6 +118,27 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "artifacts; its crash must never break finalize (fail-open "
             "loud)",
     },
+    "scripts/kunglao_upgrade.py": {
+        "upgrade":
+            "the migration transaction boundary: ANY step exception must "
+            "roll the workspace back to the pre-migration snapshot and "
+            "return RC_INCOMPLETE — narrowing would let an unexpected "
+            "step crash skip the rollback",
+    },
+    "scripts/convergence_check.py": {
+        "contradiction_reason":
+            "#103 fail-closed: a contradiction-scan crash surfaces as an "
+            "explicit blocking reason (cannot verify -> cannot converge) — "
+            "any exception type must block the CONVERGED verdict",
+        "decide":
+            "#103 fail-closed: the carrier-consistency checker error is "
+            "itself a drift violation (a CONVERGED verdict may not stand "
+            "on a checker that crashed); other decision paths unaffected",
+        "main":
+            "#99 crash containment: an unguarded decide() crash would "
+            "exit rc=1 = the EXIT_DISPATCH byte; any crash must land in "
+            "the distinct EXIT_CRASHED byte space",
+    },
 }
 
 

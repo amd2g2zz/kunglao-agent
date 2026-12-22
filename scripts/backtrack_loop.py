@@ -125,7 +125,8 @@ def scene_operation_key(ws: Path, claim_id: str | None) -> tuple[str, str]:
     try:
         import tool_tiers
         scene = tool_tiers.scene_for(ws)
-    except Exception as exc:  # noqa: BLE001 — scene sniff is best-effort
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # scene sniff is best-effort
         warn("scene_sniff", f"{type(exc).__name__}: {exc}")
     try:
         data = yaml.safe_load(
@@ -322,7 +323,9 @@ def settlement_retro(ws: Path, claim_id: str, *, to: str, frm: str | None =
         rows = [r for r in kunglao_log._all_rows(ws)
                 if (trace_id and r.get("trace_id") == trace_id)
                 or str(r.get("claim") or "") == str(claim_id)]
-    except Exception:  # noqa: BLE001 — ledger read failure degrades to empty
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # ledger read failure degrades to empty
+        warn("retro_rows", f"{type(exc).__name__}: {exc}")
         rows = []
     flags = fake_success_flags(ws, claim_id, to)
     # #127 detector liveness: the fake-success probe is a detector — its
@@ -339,14 +342,16 @@ def settlement_retro(ws: Path, claim_id: str, *, to: str, frm: str | None =
                              detail=json.dumps(
                                  {"detector": "fake_success",
                                   "to": str(to)}, ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — telemetry never breaks settlement
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # telemetry never breaks settlement
         warn("detector_emit", f"{type(exc).__name__}: {exc}")
     # #127: the flag joins the O(1) micro-retro index — the dispatch face's
     # 前车之鉴 block is the consumed surface (the retro .md alone had zero
     # consumers). Fail-open: bookkeeping never breaks settlement.
     try:
         _index_fake_success(ws, claim_id, to, flags)
-    except Exception as exc:  # noqa: BLE001
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # fail-open bookkeeping
         print(f"backtrack_loop: fake-success index write failed ({exc!r})",
               file=sys.stderr, flush=True)
     stamp = (ts or utc_now()).replace(":", "").replace("-", "")
@@ -388,7 +393,8 @@ def settlement_retro(ws: Path, claim_id: str, *, to: str, frm: str | None =
                          detail=json.dumps({"to": to, "frm": frm,
                                             "fake_success": len(flags)},
                                            ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — logging never breaks settlement
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # logging never breaks settlement
         warn("retro_report_emit", f"{type(exc).__name__}: {exc}")
     return doc
 
@@ -409,13 +415,15 @@ def policy_due(ws: Path, n: int = POLICY_EVERY_N_SETTLEMENTS) -> dict:
         import mission_stall
         if mission_stall.stall_mission(ws).get("stalled"):
             why.append("mission stall fingerprint tripped (dV_m flat x K)")
-    except Exception as exc:  # noqa: BLE001 — a gate source must never raise
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # a gate source must never raise
         warn("mission_stall_gate", f"{type(exc).__name__}: {exc}")
     try:
         import plan_stages
         if plan_stages.should_review(ws).get("due"):
             why.append("plan_review ritual due (plan_stages.should_review)")
-    except Exception as exc:  # noqa: BLE001 — a gate source must never raise
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # a gate source must never raise
         warn("plan_review_gate", f"{type(exc).__name__}: {exc}")
     return {"due": bool(why), "why": why}
 
@@ -434,7 +442,9 @@ def pending_proposals(ws: Path) -> int:
             t = _parse_ts(r.get("ts"))
             if t is not None and (review_ts is None or t > review_ts):
                 review_ts = t
-    except Exception:  # noqa: BLE001
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # ledger read degrades to no-review-ts
+        warn("pending_proposals_rows", f"{type(exc).__name__}: {exc}")
         review_ts = None
     pending = 0
     runs = ws / "runs"
@@ -459,7 +469,9 @@ def cockpit_backtrack(ws: Path) -> dict:
     rate = 0.0
     try:
         rate = float(kunglao_log.unattributed_rate(ws).get("rate") or 0.0)
-    except Exception:  # noqa: BLE001 — fail-open cockpit field
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # fail-open cockpit field
+        warn("unattributed_rate", f"{type(exc).__name__}: {exc}")
         rate = 0.0
     return {"backtrack_lag": lag(ws),
             "unattributed_rate": round(rate, 4),
@@ -474,7 +486,7 @@ def _subprocess_report(script: str, ws: Path, *extra: str) -> dict:
             encoding="utf-8", errors="replace")
         return {"rc": r.returncode, "stdout": r.stdout,
                 "stderr": r.stderr[-400:]}
-    except Exception as exc:  # noqa: BLE001 — advisory face, fail-open
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:  # advisory face, fail-open
         return {"rc": -1, "stdout": "", "stderr": repr(exc)}
 
 
@@ -529,14 +541,17 @@ def _seed_hypotheses(ws: Path, repeated: list[dict]) -> list[dict]:
         )
         try:
             store.create(hyp)
-        except Exception:  # noqa: BLE001 — seeding must never kill the retro
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # seeding must never kill the retro
+            warn("hypothesis_seed", f"{type(exc).__name__}: {exc}")
             continue
         try:
             kunglao_log.emit(ws, "backtrack_loop", "hypothesis_seed",
                              claim=sig["last_claim"], artifact=hyp.id,
                              detail=json.dumps({"key": sig["key"]},
                                                ensure_ascii=False))
-        except Exception as exc:  # noqa: BLE001 — telemetry never breaks the retro
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError, RuntimeError) as exc:  # telemetry never breaks the retro
             warn("hypothesis_seed_emit", f"{type(exc).__name__}: {exc}")
         seeded.append({"id": hyp.id, "key": sig["key"]})
     return seeded
@@ -554,7 +569,9 @@ def run_policy_retro(ws: Path, now: datetime | None = None) -> dict:
     try:
         rows = [r for r in kunglao_log._all_rows(ws)
                 if r.get("action") == "claim_settled"]
-    except Exception:  # noqa: BLE001
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # claim_settled rows degrade to empty
+        warn("retro_policy_rows", f"{type(exc).__name__}: {exc}")
         rows = []
     window = [r for r in rows
               if t0 is None or (_parse_ts(r.get("ts")) or 0) > t0]
@@ -563,14 +580,18 @@ def run_policy_retro(ws: Path, now: datetime | None = None) -> dict:
         from tool_value import (NEGATIVE_SETTLEMENTS, POSITIVE_SETTLEMENTS,
                                 _register_attrs)
         attrs = _register_attrs(ws)
-    except Exception:  # noqa: BLE001 — aggregator absent: unlabeled fallback
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # aggregator absent: unlabeled fallback
+        warn("tool_value_attrs", f"{type(exc).__name__}: {exc}")
         attrs = {}
         NEGATIVE_SETTLEMENTS = {"REFUTED", "NEGATIVE", "DEAD"}
         POSITIVE_SETTLEMENTS = {"PROVEN", "VERIFIED"}
     try:
         import tool_tiers
         scene = tool_tiers.scene_for(ws)
-    except Exception:  # noqa: BLE001
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # scene sniff degrades to generic
+        warn("retro_policy_scene", f"{type(exc).__name__}: {exc}")
         scene = "generic-binary"
 
     def _sign(row: dict) -> str | None:
@@ -720,7 +741,8 @@ def run_policy_retro(ws: Path, now: datetime | None = None) -> dict:
                               "proposals": len(proposals),
                               "seeds": len(seeds)},
                              ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — logging never breaks the retro
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # logging never breaks the retro
         warn("retro_policy_emit", f"{type(exc).__name__}: {exc}")
     _write_json_atomic(ws / STATE_REL,
                        {"settlements_since_retro": 0,
