@@ -187,7 +187,8 @@ from harness_common import utc_now_z as utc_now  # #863 Family F: single source 
 def _load_json(p: Path) -> dict:
     try:
         return json.loads(p.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, ValueError) as exc:
+        warn("env_json_read", f"{type(exc).__name__}: {exc}")
         return {}
 
 
@@ -224,7 +225,7 @@ def check_flag() -> tuple[bool, str]:
                 val = r.stdout.strip()
                 if val and is_truthy(val):
                     truthy.append(f"{scope.lower()}={val}")
-            except Exception as exc:
+            except (OSError, subprocess.SubprocessError) as exc:
                 warn("check_flag", f"{type(exc).__name__}: {exc}")
     if truthy:
         return (False,
@@ -331,7 +332,8 @@ def check_vm_channel(ctx: dict) -> tuple[str, str] | None:
             return ("FAIL",
                     f"unknown channel {channel!r} after normalization — "
                     "dynamic channel unverified")
-    except Exception as exc:  # noqa: BLE001 — crashed probe == unavailable
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # crashed probe == unavailable
         return ("FAIL",
                 f"dynamic channel probe crashed via {channel} backend: {exc}")
     if ok:
@@ -396,7 +398,8 @@ def check_mcp_registered(ws: Path, project_type: str | None) -> tuple[str, str]:
     try:
         import mcp_probe
         found = mcp_probe.registered_names(ws)
-    except Exception as exc:  # noqa: BLE001 — registry unreadable ≠ crash
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # registry unreadable != crash
         return ("FAIL", f"MCP registry probe failed ({exc}) — supply unverified")
     # #408 CRITICAL: approval state rides EVERY verdict. Workspace-scope
     # servers + no `enableAllProjectMcpServers` = they hang "pending
@@ -638,7 +641,7 @@ def check_venv_sample(ws: Path, sample_sha256: str | None) -> tuple[bool, str]:
                     "env layer broken — repair: uv sync "
                     f"{'--locked ' if locked_args else ''}--project "
                     f"{env_root}; stderr: {(r.stderr or '').strip()[:120]}")
-        except Exception as exc:
+        except (OSError, subprocess.SubprocessError) as exc:
             problems.append(f"uv run probe failed: {exc}")
     if sample_sha256 and sample_sha256 != "UNSET":
         for cand in (ws / "bins").glob("*"):
@@ -822,7 +825,8 @@ def resolve_runtime_channel(ws: Path):
     try:
         import init_channel_default
         return init_channel_default.resolve_init_channel(ws)
-    except Exception as exc:  # noqa: BLE001 — derivation is advisory
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # derivation is advisory
         import init_channel_default as _icd
         return _icd.ChannelDecision(
             selected="local", defaulted_to_local=True, probes={},
