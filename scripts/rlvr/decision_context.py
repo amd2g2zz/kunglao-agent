@@ -77,6 +77,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import yaml
+
 from kunglao_log import warn  # canonical warn: ONE implementation
 
 #: the slice's schema stamp (the decision records it; readers verify it)
@@ -153,7 +155,8 @@ def _hypothesis_face(ws: Path, claim: str) -> dict:
         store = hypothesis_store.HypothesisStore(Path(ws) / "hypotheses")
         rows = [h for h in store.list_open()
                 if str(h.claim_id or "") == claim]
-    except Exception as exc:  # noqa: BLE001 — empty face, never a raise
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # empty face, never a raise
         warn("rlvr.decision_context.hypothesis",
              f"{type(exc).__name__}: {exc}")
         return {"open": [], "open_count": 0}
@@ -186,7 +189,8 @@ def _evidence_face(ws: Path, claim: str) -> dict:
             if info.get("certified") and str(
                     info.get("status") or "") in _ssig.TERMINAL_FACT_STATUSES:
                 verified.append(stem)
-    except Exception as exc:  # noqa: BLE001 — empty face, never a raise
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # empty face, never a raise
         warn("rlvr.decision_context.evidence",
              f"{type(exc).__name__}: {exc}")
     return {"facts_cited": len(cited),
@@ -197,7 +201,6 @@ def _evidence_face(ws: Path, claim: str) -> dict:
 def _register_statuses(ws: Path) -> dict[str, str]:
     """The register's claim statuses ({id: status}) — fail-open empty."""
     try:
-        import yaml  # noqa: PLC0415 — lazy (the read face only)
         reg = yaml.safe_load(
             (Path(ws) / "claim-register.yaml")
             .read_text(encoding="utf-8")) or {}
@@ -205,7 +208,8 @@ def _register_statuses(ws: Path) -> dict[str, str]:
         return {str(c.get("id") or ""):
                 str(c.get("status") or "").strip().upper()
                 for c in rows if isinstance(c, dict) and c.get("id")}
-    except Exception as exc:  # noqa: BLE001 — empty face, never a raise
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RecursionError, yaml.YAMLError) as exc:
         warn("rlvr.decision_context.register",
              f"{type(exc).__name__}: {exc}")
         return {}
@@ -218,11 +222,15 @@ def _terminal_vocab() -> frozenset[str]:
     try:
         from retract_claim import TERMINAL_WITH_RETRACTED  # noqa: PLC0415
         return TERMINAL_WITH_RETRACTED
-    except Exception:  # noqa: BLE001 — partial deploy keeps the base set
+    except ImportError as exc:  # partial deploy keeps the base set
+        warn("rlvr.decision_context.terminal_vocab",
+             f"{type(exc).__name__}: {exc}")
         try:
             from status_defs import TERMINAL  # noqa: PLC0415
             return TERMINAL
-        except Exception:  # noqa: BLE001 — no vocabulary faces at all
+        except ImportError as exc:  # no vocabulary faces at all
+            warn("rlvr.decision_context.terminal_vocab",
+                 f"{type(exc).__name__}: {exc}")
             return frozenset()
 
 
@@ -233,7 +241,6 @@ def _dependencies_face(ws: Path, claim: str) -> dict:
     shown terminal, so it blocks (never assumed ready). ``blocked_by``
     and ``open_parents`` carry the unmet parents."""
     try:
-        import yaml  # noqa: PLC0415 — lazy (the read face only)
         deps = yaml.safe_load(
             (Path(ws) / "claim_deps.yaml")
             .read_text(encoding="utf-8")) or {}
@@ -242,7 +249,8 @@ def _dependencies_face(ws: Path, claim: str) -> dict:
         parents = [str(p).strip() for p in raw
                    if isinstance(p, str) and p.strip()] \
             if isinstance(raw, (list, tuple)) else []
-    except Exception as exc:  # noqa: BLE001 — no edges: nothing blocks
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RecursionError, yaml.YAMLError) as exc:
         warn("rlvr.decision_context.deps", f"{type(exc).__name__}: {exc}")
         parents = []
     if not parents:
@@ -283,7 +291,8 @@ def _negative_face(ws: Path, claim: str) -> dict:
                 "outcome": str(view.get("status") or ""),
                 "ts": str(terminal.get("ts") or view.get("ts") or ""),
             })
-    except Exception as exc:  # noqa: BLE001 — empty face, never a raise
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # empty face, never a raise
         warn("rlvr.decision_context.attempts",
              f"{type(exc).__name__}: {exc}")
         attempts = {}
@@ -308,7 +317,8 @@ def _rejects_face(ws: Path, claim: str) -> dict:
         from rlvr.dispatch_reject import reject_rows  # noqa: PLC0415 — lazy
         rows = [r for r in reject_rows(Path(ws))
                 if str(r.get("claim_ref") or "") == claim]
-    except Exception as exc:  # noqa: BLE001 — empty face, never a raise
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # empty face, never a raise
         warn("rlvr.decision_context.rejects",
              f"{type(exc).__name__}: {exc}")
     recent = sorted(
@@ -338,7 +348,8 @@ def _posterior_face(ws: Path, anchor: str) -> dict:
             entry["success"] += float(cell.success)
             entry["failure"] += float(cell.failure)
             entry["n_pending"] += int(cell.n_pending)
-    except Exception as exc:  # noqa: BLE001 — empty face, never a raise
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # empty face, never a raise
         warn("rlvr.decision_context.posterior",
              f"{type(exc).__name__}: {exc}")
         families = {}
@@ -365,7 +376,8 @@ def _budget_face(ws: Path) -> dict:
         state = tuition_curve.cost_state(Path(ws))
         spent = float(state.get("spent") or 0.0)
         fraction = _ssig.budget_fraction(Path(ws))
-    except Exception as exc:  # noqa: BLE001 — empty face, never a raise
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # empty face, never a raise
         warn("rlvr.decision_context.budget",
              f"{type(exc).__name__}: {exc}")
     return {"fraction": round(fraction, 6), "spent": round(spent, 4),
@@ -409,7 +421,8 @@ def _active_workers(ws: Path) -> int:
                 continue
             count += 1
         return count
-    except Exception as exc:  # noqa: BLE001 — telemetry, never a raise
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never a raise
         warn("rlvr.decision_context.workers",
              f"{type(exc).__name__}: {exc}")
         return 0
@@ -424,7 +437,8 @@ def _in_flight_face(ws: Path) -> dict:
         from rlvr import rollout_chain  # noqa: PLC0415 — lazy (cycle-clean)
         views = [dict(v) for v in
                  rollout_chain.chains(Path(ws), status="open")]
-    except Exception as exc:  # noqa: BLE001 — empty face, never a raise
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # empty face, never a raise
         warn("rlvr.decision_context.in_flight",
              f"{type(exc).__name__}: {exc}")
         views = []
@@ -524,7 +538,8 @@ def current_state_fp(ws) -> str:
     try:
         from rlvr import state as _state  # noqa: PLC0415 — lazy leaf
         return _state.signature_hash(_state.snapshot(ws))
-    except Exception as exc:  # noqa: BLE001 — fail-open to no reuse
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open to no reuse
         warn("rlvr.decision_context.state_fp",
              f"{type(exc).__name__}: {exc}")
         return ""
@@ -564,7 +579,8 @@ def pending_reuse(ws, claim: str, family: str, anchor: str,
     try:
         from rlvr import rollout_chain  # noqa: PLC0415 — lazy sibling
         live = rollout_chain.pending_decision(ws, claim)
-    except Exception as exc:  # noqa: BLE001 — no reuse on a read fault
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # no reuse on a read fault
         warn("rlvr.decision_context.pending",
              f"{type(exc).__name__}: {exc}")
         return None
@@ -577,7 +593,8 @@ def pending_reuse(ws, claim: str, family: str, anchor: str,
         return None
     try:
         fresh = build_slice(ws, claim)
-    except Exception as exc:  # noqa: BLE001 — no reuse on a slice fault
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # no reuse on a slice fault
         warn("rlvr.decision_context.match",
              f"{type(exc).__name__}: {exc}")
         return None

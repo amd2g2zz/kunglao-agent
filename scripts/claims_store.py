@@ -53,6 +53,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import yaml
+
+from kunglao_log import warn  # canonical warn: ONE implementation
+
 #: the provenance log (append-only JSONL, one row per transition face)
 PROVENANCE_REL = Path("runs") / "claims-provenance.jsonl"
 PROVENANCE_SCHEMA = "claims-provenance/1"
@@ -124,7 +128,9 @@ def _utc_now_z() -> str:
     try:
         from harness_common import utc_now_z
         return utc_now_z()
-    except Exception:  # noqa: BLE001 — clock-source outage: strftime face
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # clock-source outage: strftime face
+        warn("claims_store.utc_now_z", f"{type(exc).__name__}: {exc}")
         return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -206,7 +212,8 @@ def _resolve_dispatch_role(agent: str, role: str | None, prompt: str = "") -> st
             lib = load_hooks_lib()
             if lib.is_verifier_role_dispatch({"tool_input": {"name": agent}}, prompt):
                 return ROLE_VERIFIER
-        except Exception as exc:  # noqa: BLE001 — absent hooks: producer posture
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # absent hooks: producer posture
             print(f"[kunglao-agent] claims_store WARN (fail-open): "
                   f"_resolve_dispatch_role: {type(exc).__name__}: {exc}",
                   file=sys.stderr)
@@ -295,7 +302,8 @@ def _emit_terminal_settlement_event(ws, doc, claim: str, event: str,
             emit_settlements(ws, _wsy.canonical_dump(doc),
                              _wsy.canonical_dump(old_doc),
                              actor=f"claims_store:{event}")
-    except Exception as exc:  # noqa: BLE001 — the event never moves the
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # the event never moves the
         # transition; the face is observability, never state
         print(f"[kunglao-agent] claims_store WARN (fail-open): "
               f"settlement event emit failed "
@@ -427,7 +435,8 @@ def _record_negative_knowledge(ws, claim: str, event: str, edge) -> None:
     try:
         from rlvr.crystallize import crystallize_claim_terminal
         crystallize_claim_terminal(ws, str(claim), str(edge))
-    except Exception as exc:  # noqa: BLE001 — the emit never moves the
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # the emit never moves the
         # transition; the face is derived knowledge
         print(f"[kunglao-agent] claims_store WARN (fail-open): "
               f"negative-knowledge emit failed "
@@ -618,7 +627,9 @@ def _register_dispatch_claims(ws) -> list:
     traces still stand."""
     try:
         doc = _load_register_doc(ws)
-    except Exception as exc:  # noqa: BLE001 — trace reader, never the caller
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RecursionError,
+            yaml.YAMLError) as exc:  # trace reader, never the caller
         print(f"[kunglao-agent] claims_store WARN (fail-open): "
               f"register read failed for the dispatch-count trace "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
@@ -717,7 +728,9 @@ def _marked_settlement(ws, claim: str) -> bool:
     try:
         from rlvr import ledger as _rl  # noqa: PLC0415 — lazy sibling
         st = (_rl.fold(ws, f"round_credit/{claim}") or {}).get("settlement")
-    except Exception:  # noqa: BLE001 — fail-open telemetry
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # fail-open telemetry
+        warn("claims_store.marked_settlement", f"{type(exc).__name__}: {exc}")
         return False
     if not isinstance(st, dict):
         return False
@@ -734,7 +747,9 @@ def _settled_quietly(ws, did: str, claim: str) -> bool:
         try:
             from rlvr import q_cells  # noqa: PLC0415 — lazy sibling
             bm = q_cells.banked_mass(ws, did)
-        except Exception:  # noqa: BLE001 — fail-open
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # fail-open
+            warn("claims_store.settled_quietly", f"{type(exc).__name__}: {exc}")
             bm = None
         if bm is None or bm[2] > 0:
             return True
@@ -797,13 +812,16 @@ def audit_missing_rollouts(ws) -> list:
                                       "dispatched + PROVEN, no "
                                       "settlement, no warn"},
                          ensure_ascii=False))
-            except Exception as exc:  # noqa: BLE001 — loud face
+            except (ImportError, OSError, ValueError, KeyError,
+                    TypeError, AttributeError, RuntimeError) as exc:  # loud face
                 print(f"[kunglao-agent] claims_store WARN "
                       f"(fail-open): missing_rollout emit failed "
                       f"({type(exc).__name__}: {exc})",
                       file=sys.stderr)
         _audit_state_save(ws, state)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the tick
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:  # telemetry, never the tick
         print(f"[kunglao-agent] claims_store WARN (fail-open): "
               f"missing-rollout audit failed "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
@@ -825,7 +843,8 @@ def begin_dispatch(ws, claim: str, actor: str, *, tier: int = 0,
     try:
         import oracle_cadence as _oc
         _oc.assert_run_start(ws, claim=claim)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the dispatch
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # telemetry, never the dispatch
         print(f"[kunglao-agent] claims_store WARN (fail-open): "
               f"run-start oracle assertion failed "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
@@ -902,7 +921,9 @@ def _txn_step_stash(ws, journal: dict) -> bool:
                                or None,
                                dispatch_id=journal.get("id"))
         return doc is not None
-    except Exception:  # noqa: BLE001 — telemetry face, never the verdict
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # telemetry face, never the verdict
+        warn("claims_store.txn_stash", f"{type(exc).__name__}: {exc}")
         return False
 
 
@@ -1005,7 +1026,8 @@ def _arm_rollout_timer(ws, claim: str, journal: dict) -> None:
         from rlvr.rollout_timer_host import arm_for_dispatch
         arm_for_dispatch(ws, claim, str(journal.get("id") or ""),
                          method_family=journal.get("method_family") or None)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the dispatch
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # telemetry, never the dispatch
         print(f"[kunglao-agent] claims_store WARN (fail-open): "
               f"rollout timer arm failed ({type(exc).__name__}: {exc})",
               file=sys.stderr)
@@ -1150,7 +1172,8 @@ def recover(ws) -> list[TransitionResult]:
             discard_rollout_timer(
                 ws, str(journal.get("id") or ""),
                 reason="dispatch recovered (never confirmed)")
-        except Exception as exc:  # noqa: BLE001 — telemetry face
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError, RuntimeError) as exc:  # telemetry face
             print(f"[kunglao-agent] claims_store WARN (fail-open): "
                   f"recovered-dispatch timer cleanup failed "
                   f"({type(exc).__name__}: {exc})", file=sys.stderr)

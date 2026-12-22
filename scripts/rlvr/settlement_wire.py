@@ -69,6 +69,8 @@ from __future__ import annotations
 import json
 import math
 from datetime import datetime, timezone
+
+import yaml
 from pathlib import Path
 
 from kunglao_log import warn
@@ -243,7 +245,7 @@ def _scan_window(ws: Path, since_ts: str, until: datetime) -> list[str]:
                 if since < mtime <= until_epoch:
                     out.append(p.relative_to(base).as_posix())
         return sorted(out)
-    except Exception as exc:  # noqa: BLE001 — the window is telemetry
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
         warn("rlvr.settlement_wire._scan_window",
              f"{type(exc).__name__}: {exc}")
         return []
@@ -496,7 +498,8 @@ def pending_settlements(ws) -> list[dict]:
                      f"unparseable parked input {p.name} — skipped")
                 continue
             ruled = load_verdict(ws, claim) is not None
-        except Exception as exc:  # noqa: BLE001 — one bad doc is ONE warn
+        except (OSError, ValueError, KeyError, TypeError,
+                AttributeError, RecursionError) as exc:  # one bad doc is ONE warn
             warn("rlvr.settlement_wire.pending_settlements",
                  f"{p.name}: {type(exc).__name__}: {exc} — skipped")
             continue
@@ -528,7 +531,8 @@ def _producing_dispatch(ws: Path, claim: str) -> str:
         led = _cs.latest_committed_dispatch(ws, claim)
         if led:
             return str(led.get("dispatch_id") or claim)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the settle
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the settle
         warn("rlvr.settlement_wire.bank",
              f"dispatch-ledger resolve failed: "
              f"{type(exc).__name__}: {exc}")
@@ -628,11 +632,13 @@ def _bank_settled_verdict(ws: Path, claim: str, res: dict, *,
                 credit=value, dispatch_id=target, claim=str(claim),
                 arm_key=bank.get("arm_key"),
                 fingerprint=bank.get("fingerprint"), facts_citing=0)
-        except Exception as exc:  # noqa: BLE001 — telemetry, never settle
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # telemetry, never settle
             warn("rlvr.settlement_wire.bank.store",
                  f"{target}: {type(exc).__name__}: {exc}")
         return dict(bank, route=None)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never settlement
         warn("rlvr.settlement_wire.bank",
              f"{claim}: {type(exc).__name__}: {exc}")
         return None
@@ -658,7 +664,8 @@ def _a1_reward_leg(ws: Path, claim: str, target: str | None) -> dict | None:
             warn("rlvr.settlement_wire.reward",
                  f"{claim}: A1 reward not banked ({bank.get('reason')})")
         return receipt
-    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never settlement
         warn("rlvr.settlement_wire.reward",
              f"{claim}: {type(exc).__name__}: {exc}")
         return None
@@ -691,7 +698,8 @@ def _bank_or_defer(ws: Path, claim: str, res: dict, *, target: str,
                                   json.dumps(credit, ensure_ascii=False), unique=True)
                 return {**bank, "reason": "execution-unconfirmed"}
             return bank
-    except Exception as exc:  # noqa: BLE001 — attribution cannot undo verification
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # attribution cannot undo verification
         warn("rlvr.settlement_wire.defer", f"{target}: {type(exc).__name__}: {exc}")
         return None
 
@@ -719,7 +727,8 @@ def bank_confirmed_dispatch(ws, claim: str, dispatch_id: str) -> bool:
             return True
     except FileNotFoundError:
         return True  # no credit to retry or another callback already handled it
-    except Exception as exc:  # noqa: BLE001 — attribution cannot undo verification
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # attribution cannot undo verification
         warn("rlvr.settlement_wire.confirm", f"{dispatch_id}: {type(exc).__name__}: {exc}")
         return False
 
@@ -755,7 +764,9 @@ def _verification_ref(ws, claim: str, explicit: str | None) -> str:
         return str(explicit)
     try:
         import verifier_integrity as _vi  # noqa: PLC0415 — lazy sibling
-    except Exception:  # noqa: BLE001 — resolver unavailable: empty ref
+    except ImportError as exc:  # resolver unavailable: empty ref
+        warn("rlvr.settlement_wire.verification_ref",
+             f"{claim}: {type(exc).__name__}: {exc}")
         return ""
     for rel in _vi.canonical_records(claim):
         if (Path(ws) / rel).is_file():
@@ -795,7 +806,11 @@ def _claim_transition(ws, claim: str, identity: str, *, settled: bool,
                         evidence=f"blind-settlement {WIRE_SCHEMA}",
                         verification=str(verification or ""),
                         verification_ts=None)
-    except Exception as exc:  # noqa: BLE001 — fail-closed, never a raise
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, yaml.YAMLError,
+            RecursionError) as exc:  # fail-closed, never a raise
+        warn("rlvr.settlement_wire.claim_transition",
+             f"{claim}: {type(exc).__name__}: {exc}")
         return {"ok": False, "from": None, "to": None, "event": event,
                 "reason": f"claims_store fault {type(exc).__name__}: {exc}"}
     return {"ok": bool(res.ok), "from": res.from_status, "to": res.to_status,
@@ -829,7 +844,10 @@ def _wire_row(ws, *, claim: str, identity: str, input_path: str,
     try:
         from rlvr import rubric as _rubric  # noqa: PLC0415 — lazy
         row["rubric_version"] = _rubric.current_version(ws)
-    except Exception:  # noqa: BLE001 — the row still lands
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # the row still lands
+        warn("rlvr.settlement_wire.wire_row",
+             f"{claim}: {type(exc).__name__}: {exc}")
         row["rubric_version"] = None
     if not cl.append(ws, "settlement", row):
         warn("rlvr.settlement_wire", "wire row not appended (loud)")
@@ -852,7 +870,10 @@ def _wire_row_seen(ws: Path, claim: str, row: dict) -> bool:
             if str(prior.get("digest") or "") == digest:
                 return True
         return False
-    except Exception:  # noqa: BLE001 — an unreadable ledger appends
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # an unreadable ledger appends
+        warn("rlvr.settlement_wire.wire_row_seen",
+             f"{claim}: {type(exc).__name__}: {exc}")
         return False
 
 
@@ -879,7 +900,8 @@ def _ensure_rollout(ws: Path, rollout_id: str, claim: str,
                   rollout_id=rollout_id,
                   ts=(now or datetime.now(timezone.utc)).strftime(
                       "%Y-%m-%dT%H:%M:%SZ"))
-    except Exception as exc:  # noqa: BLE001 — the settle below says why
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # the settle below says why
         warn("rlvr.settlement_wire._ensure_rollout",
              f"{rollout_id}: {type(exc).__name__}: {exc}")
 
@@ -1018,7 +1040,8 @@ def _micro_credit(ws, identity, claim, signed) -> None:
         _qc.observe_signed_step_credit(ws, str(identity or claim), credit,
                                        reason="blind-settlement")
         _sc.bank_micro_calibration(ws, identity, claim, endpoint=credit)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never settlement
         warn("rlvr.settlement_wire.micro_credit",
              f"{claim}: {type(exc).__name__}: {exc}")
 
@@ -1134,7 +1157,10 @@ def settle_parked(ws, claim, *, oracle_verdict: str | None = None,
         try:
             from rlvr import reward as _rw  # noqa: PLC0415 — lazy sibling
             verdict = _rw._oracle_verdict(ws) or ""
-        except Exception:  # noqa: BLE001 — unmeasured settles creditless
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # unmeasured settles creditless
+            warn("rlvr.settlement_wire.oracle_verdict",
+                 f"{claim}: {type(exc).__name__}: {exc}")
             verdict = ""
     # the claim-grained rollout anchor (issue-800: settlement rows are
     # claim-grained): ensure the identity row exists — the parked input
@@ -1187,7 +1213,9 @@ def settle_face(ws, *, oracle_verdict: str | None = None,
                 ws, claim, oracle_verdict=oracle_verdict,
                 has_reproducible_evidence=has_reproducible_evidence,
                 verification=verification, now=now))
-        except Exception as exc:  # noqa: BLE001 — one cage per claim
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RecursionError,
+                yaml.YAMLError) as exc:  # one cage per claim
             warn("rlvr.settlement_wire.settle_face",
                  f"{claim}: {type(exc).__name__}: {exc}")
     return receipts
