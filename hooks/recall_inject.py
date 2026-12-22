@@ -62,7 +62,7 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, OSError, SyntaxError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -72,6 +72,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+import yaml  # narrow catch faces reference yaml.YAMLError
 
 from _path_hygiene import (  # #671 sys.path hygiene authority
     load_hooks_lib,
@@ -91,7 +93,9 @@ RECALL_DISABLE_ENV = "KUNGLAO_RECALL"
 try:
     _RUNTIME_SWITCHES = load_module_by_path(
         "runtime_switches", SKILL_DIR / "scripts" / "runtime_switches.py")
-except Exception:  # noqa: BLE001 — partial-deploy lifeline, never block
+except (ImportError, OSError, SyntaxError, ValueError, TypeError,
+        KeyError, AttributeError) as exc:  # partial-deploy lifeline
+    warn("recall_inject.runtime_switches", f"{type(exc).__name__}: {exc}")
     _RUNTIME_SWITCHES = None
 
 
@@ -386,7 +390,9 @@ def _run_recall_batch(queries: list[str],
             cwd=str(cwd) if cwd else None, timeout=RECALL_BATCH_TIMEOUT,
         )
         return r.returncode, r.stdout or ""
-    except Exception:  # noqa: BLE001 — recall must NEVER block dispatch
+    except (subprocess.SubprocessError, OSError, ValueError,
+            TypeError) as exc:  # recall must NEVER block dispatch
+        warn("recall_inject.batch_run", f"{type(exc).__name__}: {exc}")
         return 1, ""
 
 
@@ -470,7 +476,9 @@ def _utility_rerank(files: tuple[str, ...], ws: Path) -> tuple[str, ...]:
         pooled = pooled_utilities(table)
         if not pooled:
             return files
-    except Exception:  # noqa: BLE001 — recall must NEVER block dispatch
+    except (ImportError, SyntaxError, OSError, ValueError, TypeError,
+            KeyError, AttributeError) as exc:  # recall must NEVER block dispatch
+        warn("recall_inject.utility_rerank", f"{type(exc).__name__}: {exc}")
         return files
 
     def score(path: str) -> float:
@@ -502,7 +510,9 @@ def recall_files(query: str, cwd: Path | None = None,
         return recall_files_batch([query], cwd=cwd)[0]
     try:
         rc, stdout = recall_runner(query)
-    except Exception:  # noqa: BLE001 — FAIL_OPEN at every layer
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # FAIL_OPEN at every layer
+        warn("recall_inject.recall_runner", f"{type(exc).__name__}: {exc}")
         return ()
     if rc != 0 or not stdout:
         return ()
@@ -535,7 +545,9 @@ def recall_files_batch(queries: list[str], cwd: Path | None = None,
                 for q in queries]
     try:
         return _inprocess_batch(queries, cwd)
-    except Exception as exc:  # noqa: BLE001 — fail-open ladder: child fallback next
+    except (ImportError, SyntaxError, OSError, ValueError, TypeError,
+            KeyError, AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:  # fail-open ladder: child fallback next
         warn("recall_files_batch", f"{type(exc).__name__}: {exc}")
     rc, stdout = _run_recall_batch(queries, cwd)
     if rc != 0 or not stdout:
@@ -590,7 +602,8 @@ def _collect_gap_notes(ws: Path, claim_id: str) -> list[tuple[str, str]]:
     try:
         import gap_notes as _gn
         return _gn.read_notes(ws, claim_id)
-    except Exception as exc:  # noqa: BLE001 — reflection never blocks
+    except (ImportError, SyntaxError, OSError, ValueError, TypeError,
+            KeyError, AttributeError) as exc:  # reflection never blocks
         warn("gap_note_collect", f"{type(exc).__name__}: {exc}")
         return []
 
@@ -628,7 +641,8 @@ def _trace(ws: Path, kind: str, action: str, detail: str, files: int = 0
         mod = load_module_by_path(
             "kunglao_log_recall814", SKILL_DIR / "scripts" / "kunglao_log.py")
         mod.emit(ws, "hook:recall_inject", action, tool="Agent", detail=detail)
-    except Exception as exc:  # noqa: BLE001
+    except (ImportError, SyntaxError, OSError, ValueError, TypeError,
+            KeyError, AttributeError, RuntimeError) as exc:
         warn("recall_inject.trace_emit", f"{type(exc).__name__}: {exc}")
     try:
         mod = load_module_by_path(
@@ -636,7 +650,8 @@ def _trace(ws: Path, kind: str, action: str, detail: str, files: int = 0
             SKILL_DIR / "scripts" / "recall_metrics.py")
         mod.record(ws, kind=kind, query=detail[:80], files=files,
                    reason=action)
-    except Exception as exc:  # noqa: BLE001
+    except (ImportError, SyntaxError, OSError, ValueError, TypeError,
+            KeyError, AttributeError, RuntimeError) as exc:
         warn("recall_inject.trace_metrics", f"{type(exc).__name__}: {exc}")
 
 

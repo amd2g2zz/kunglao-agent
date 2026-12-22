@@ -23,7 +23,7 @@ files:
   - src: hooks/cost_input_capture.py
     dest: .claude/hooks/cost_input_capture.py
     kind: hook
-    sha256: 21c679b697974eb3e84fec2d45cc80c0499ba1a425f59d36ee1bda39cf62d704
+    sha256: 48847e0a1bd15a3cb20e412f487f0fdc99467c614a59173c44de68e0dd467425
   - src: hooks/dispatch_gate.py
     dest: .claude/hooks/dispatch_gate.py
     kind: hook
@@ -55,7 +55,7 @@ files:
   - src: hooks/recall_inject.py
     dest: .claude/hooks/recall_inject.py
     kind: hook
-    sha256: f7c1d353230675ea5228234a6f2b47c37b69d8c51aa73da26f81426f2d7537bb
+    sha256: 2b9812ef934ae75d4e3942c2fbfd5331e5935857c001307f0e64d55ecd725de0
   - src: hooks/round_closure.py
     dest: .claude/hooks/round_closure.py
     kind: hook
@@ -75,7 +75,7 @@ files:
   - src: hooks/state_anchor.py
     dest: .claude/hooks/state_anchor.py
     kind: hook
-    sha256: e493898e914b2ee0969226ea56d8446ede09c9ae9836e3a62ee3cdd2ebe6ed5a
+    sha256: 11740f2f0c3bb438619829f73ea2cd51250b9c0c892324712a94bd7ac5721ea2
   - src: hooks/step_record_capture.py
     dest: .claude/hooks/step_record_capture.py
     kind: hook
@@ -251,7 +251,7 @@ files:
   - src: scripts/broad_except_lint.py
     dest: .claude/scripts/broad_except_lint.py
     kind: scaffold
-    sha256: 681fc93ac954aae82f7d7ec18e6acfef8707e75c3793049fd0dddda1de3aeafc
+    sha256: 8cad8a70e9a29371642027469d80dbf37c51489a503d6fa5a02a23bc26930e01
   - src: scripts/cadence_advisor.py
     dest: .claude/scripts/cadence_advisor.py
     kind: scaffold
@@ -1095,7 +1095,7 @@ files:
   - src: scripts/rl_digest.py
     dest: .claude/scripts/rl_digest.py
     kind: scaffold
-    sha256: f4a557157227444b93a45864e62257bd6dcc82a78d45205c37fd1f303ba0d0eb
+    sha256: 559e86656f01b509eaad9948efc148fdb1d2a5ec54e3aa25b07ce6edb48ab108
   - src: scripts/roi_settlement.py
     dest: .claude/scripts/roi_settlement.py
     kind: scaffold
@@ -1587,7 +1587,7 @@ files:
   - src: scripts/rlvr/pricing.py
     dest: .claude/scripts/rlvr/pricing.py
     kind: scaffold
-    sha256: e63fa879e3d4cec658cdaf571acb3f833c797547b25610429403729aac75271a
+    sha256: b59478d5d7c51898176b06b01a9545bcf3f98cbf67feafe9b220804a0b2376da
   - src: scripts/rlvr/priors.py
     dest: .claude/scripts/rlvr/priors.py
     kind: scaffold
@@ -1639,7 +1639,7 @@ files:
   - src: scripts/rlvr/rollout_timer_host.py
     dest: .claude/scripts/rlvr/rollout_timer_host.py
     kind: scaffold
-    sha256: beb178332e3f10496128183765f09f43d59b40beff4762e7ce2bc8822e928106
+    sha256: c03478e09613428c7738920f673d0fec8432ce20254c683808e78d03048291c2
   - src: scripts/rlvr/route_arms.py
     dest: .claude/scripts/rlvr/route_arms.py
     kind: scaffold
@@ -1767,7 +1767,7 @@ files:
   - src: scripts/broad_except_baseline.yaml
     dest: .claude/scripts/broad_except_baseline.yaml
     kind: scaffold
-    sha256: a1701c832f486bf4baa39907c56fe97ac1b33f741d028a625a95a149a56c7945
+    sha256: 1abf96aed0c497725d5bc2d8d798fe005126b206e1c92d9f72a56e94816c71e8
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
