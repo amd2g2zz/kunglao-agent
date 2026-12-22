@@ -251,7 +251,7 @@ files:
   - src: scripts/broad_except_lint.py
     dest: .claude/scripts/broad_except_lint.py
     kind: scaffold
-    sha256: e5183ad63cc8972c404f430d2b41c76e5b07581e7dee73cafbfb9027f5c26e69
+    sha256: 681fc93ac954aae82f7d7ec18e6acfef8707e75c3793049fd0dddda1de3aeafc
   - src: scripts/cadence_advisor.py
     dest: .claude/scripts/cadence_advisor.py
     kind: scaffold
@@ -315,7 +315,7 @@ files:
   - src: scripts/completion_gate.py
     dest: .claude/scripts/completion_gate.py
     kind: scaffold
-    sha256: 254e03fba32d1ca7edcd70949733b8c64b5846ed0e0984ee11e75c06351b97be
+    sha256: 64b142506440655e170e1e2e029b998f724bfd2974a5539beee6178ebc989c8f
   - src: scripts/compute_priors.py
     dest: .claude/scripts/compute_priors.py
     kind: scaffold
@@ -499,7 +499,7 @@ files:
   - src: scripts/eval_loop_runner.py
     dest: .claude/scripts/eval_loop_runner.py
     kind: scaffold
-    sha256: 895db8f7f7bdb1be0aa253ab6879719be8382e4cbe189af43d490b1fd837d2ad
+    sha256: 4bb015da39b24475fd1e146fb84fd327d2c5ec4393deafac77d4c1c1a426dd5c
   - src: scripts/eval_matrix_report.py
     dest: .claude/scripts/eval_matrix_report.py
     kind: scaffold
@@ -639,7 +639,7 @@ files:
   - src: scripts/hooks_selfcheck.py
     dest: .claude/scripts/hooks_selfcheck.py
     kind: scaffold
-    sha256: c4659ea03a58189d52a1d43e0ecc0f4110f0c3fe28371ff0028264fe83e8aef2
+    sha256: 20b739992c45a403decd228a7507fca4d5ca2e79986ac913f3d3395704b64ece
   - src: scripts/hypothesis_bridge.py
     dest: .claude/scripts/hypothesis_bridge.py
     kind: scaffold
@@ -907,7 +907,7 @@ files:
   - src: scripts/oracle_runner.py
     dest: .claude/scripts/oracle_runner.py
     kind: scaffold
-    sha256: d50906427ff10e5ad62e02ef16128400308a46e37cb16d87e2b1102e26bda907
+    sha256: 21a156920622a62f48212bde5a749988ca84d61603096dced3ca12eeac669a47
   - src: scripts/outcome_capture.py
     dest: .claude/scripts/outcome_capture.py
     kind: scaffold
@@ -1139,7 +1139,7 @@ files:
   - src: scripts/settle_round_credit.py
     dest: .claude/scripts/settle_round_credit.py
     kind: scaffold
-    sha256: 8151cd98f56aa667e773ab7c74f3f386dd2c2652eae2acd275f770267c432ab7
+    sha256: 3ff8883adc00b3c6248937872b3a1a3d715d36272c82f2189de34e6943fb3a92
   - src: scripts/shell_defaults.py
     dest: .claude/scripts/shell_defaults.py
     kind: scaffold
@@ -1767,7 +1767,7 @@ files:
   - src: scripts/broad_except_baseline.yaml
     dest: .claude/scripts/broad_except_baseline.yaml
     kind: scaffold
-    sha256: 4d18b19076ec48e0e67af1e12826e29115dde4c09a090fecc4c2cd92a5e877fb
+    sha256: a1701c832f486bf4baa39907c56fe97ac1b33f741d028a625a95a149a56c7945
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold

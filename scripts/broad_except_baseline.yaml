@@ -13,7 +13,6 @@ files:
   devkit/live_bench.py: 3
   devkit/liveness_gate.py: 1
   devkit/production_replay_gate.py: 1
-  devkit/quality_gates.py: 10
   devkit/structure_audit.py: 1
   devkit/subagent_review.py: 1
   devkit/wiring_gate.py: 1
@@ -52,7 +51,6 @@ files:
   scripts/case_bank.py: 1
   scripts/claim_granularity.py: 1
   scripts/claims_view.py: 3
-  scripts/completion_gate.py: 9
   scripts/context_budget.py: 1
   scripts/convergence_health.py: 3
   scripts/dead_letter.py: 1
@@ -73,7 +71,6 @@ files:
   scripts/env_check.py: 6
   scripts/env_repair_l1.py: 1
   scripts/env_state_probe.py: 1
-  scripts/eval_loop_runner.py: 10
   scripts/eval_matrix_runner.py: 1
   scripts/eval_sdk_session.py: 1
   scripts/event_taxonomy.py: 1
@@ -85,7 +82,6 @@ files:
   scripts/gate_telemetry.py: 1
   scripts/guardian_kpi.py: 2
   scripts/hook_activation.py: 7
-  scripts/hooks_selfcheck.py: 9
   scripts/hypothesis_bridge.py: 2
   scripts/hypothesis_seeder.py: 5
   scripts/incremental_telemetry.py: 1
@@ -114,7 +110,6 @@ files:
   scripts/online_distill.py: 1
   scripts/oracle_cadence.py: 4
   scripts/oracle_client_producer.py: 2
-  scripts/oracle_runner.py: 11
   scripts/outcome_capture.py: 7
   scripts/plan_epistemics.py: 3
   scripts/planner_handler.py: 7
@@ -187,7 +182,6 @@ files:
   scripts/rlvr/triples.py: 1
   scripts/rotation_induction.py: 1
   scripts/route_capability.py: 3
-  scripts/settle_round_credit.py: 12
   scripts/signals_stream.py: 3
   scripts/slot_monitor.py: 2
   scripts/status_narration.py: 2

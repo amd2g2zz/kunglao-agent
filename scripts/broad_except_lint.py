@@ -169,6 +169,34 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "fail-open wrapper: a gate crash never breaks check() — it "
             "degrades to the escalate action",
     },
+    "scripts/completion_gate.py": {
+        "judge":
+            "FAIL_CLOSED on the fact-contradiction scan path: the scan "
+            "runs over raw workspace facts and may raise anything — any "
+            "crash must refuse completion (cannot verify -> cannot close)",
+    },
+    "scripts/oracle_runner.py": {
+        "check_case":
+            "client compute(params) crash-isolation boundary: compute is "
+            "case-supplied untrusted code — any exception must land as a "
+            "recorded unknown/pending verdict row, never abort the run",
+    },
+    "scripts/eval_loop_runner.py": {
+        "tick_arm_gate":
+            "FAIL_CLOSED tick-arming verdict: import/registry or "
+            "event_loop.armed crash must REFUSE (unarmed) — an unprovable "
+            "live listener is an unarmed loop, never fail open",
+        "_record_experience":
+            "intentional telemetry blanket (fail-open, warns via "
+            "_warn_fail_open): any recording failure must never break the "
+            "harvest or change the verdict",
+    },
+    "devkit/quality_gates.py": {
+        "main":
+            "per-gate crash isolation in the FAIL_CLOSED gate runner: any "
+            "gate crash marks that gate FAIL and the remaining gates still "
+            "report — a harness crash must never pass silently",
+    },
 }
 
 

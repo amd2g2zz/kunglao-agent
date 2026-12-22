@@ -58,6 +58,8 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
 from kunglao_log import warn  # canonical warn: ONE implementation
 
 
@@ -304,7 +306,8 @@ def _revoke_derived_rows(ws: Path, claim: str, revoked: list[str]) -> None:
         if (removed.get("negatives_removed")
                 or removed.get("broadcasts_removed")):
             revoked.append(claim)
-    except Exception as exc:  # noqa: BLE001 — never the flip
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("case_amendment_revoke",
              f"{claim}: {type(exc).__name__}: {exc}")
 
@@ -549,7 +552,9 @@ def reconcile_case_settlements(ws: Path,
         except OSError as exc:
             out["case_revocations_error"] = f"knowledge revocation unavailable: {exc}"
         out["revoked_claims"] = revoked_claims
-    except Exception as exc:  # noqa: BLE001 - telemetry, never a pass break
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:
         out["case_amendments_error"] = f"{type(exc).__name__}: {exc}"
     return out
 
@@ -641,7 +646,9 @@ def _apply_case_observations(ws: Path, entries: list[tuple[str, str, bool]],
             out["case_observations_error"] = (
                 f"{len(entries) - landed} observation row(s) refused")
         return out
-    except Exception as exc:  # noqa: BLE001 - telemetry, never a pass break
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:
         warn("case_settlements", f"{type(exc).__name__}: {exc}")
         out["case_observations_error"] = f"{type(exc).__name__}: {exc}"
         return out
@@ -679,7 +686,9 @@ def record_case_settlements(ws: Path, banked: list[str]) -> dict:
             claim_set, _cases_by_pq(ws, armed_only=False),
             _observed_pairs(ws))
         return _apply_case_observations(ws, entries, source="fresh")
-    except Exception as exc:  # noqa: BLE001 - telemetry, never a pass break
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:
         warn("case_settlements", f"{type(exc).__name__}: {exc}")
         out = _empty_obs()
         out["case_observations_error"] = f"{type(exc).__name__}: {exc}"
@@ -715,7 +724,9 @@ def amend_case_settlements(ws: Path,
         entries = _observation_entries(
             claims, index, _observed_pairs(ws))
         return _apply_case_observations(ws, entries, source="late-arm")
-    except Exception as exc:  # noqa: BLE001 - telemetry, never a pass break
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:
         warn("case_settlements", f"{type(exc).__name__}: {exc}")
         out = _empty_obs()
         out["case_observations_error"] = f"{type(exc).__name__}: {exc}"
@@ -781,7 +792,9 @@ def _bridge_pool_admission(ws: Path, banked: list[str]) -> dict:
                 warn("settle_round_credit.pool_bridge",
                      f"{cid}: posterior-store credit row refused "
                      f"({row.get('reason')})")
-    except Exception as exc:  # noqa: BLE001 - telemetry, never a pass break
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:
         warn("settle_round_credit.pool_bridge",
              f"{type(exc).__name__}: {exc}")
         out["pool_bridge_error"] = f"{type(exc).__name__}: {exc}"
@@ -816,7 +829,9 @@ def _a1_reward_leg(ws: Path, dispatches: list[dict],
                 warn("settle_round_credit.a1_reward",
                      f"{cid}: A1 reward not banked "
                      f"({bank.get('reason')})")
-    except Exception as exc:  # noqa: BLE001 - telemetry, never a pass break
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:
         warn("settle_round_credit.a1_reward",
              f"{type(exc).__name__}: {exc}")
         out["a1_reward_error"] = f"{type(exc).__name__}: {exc}"
@@ -846,7 +861,9 @@ def _round_credit_pass(ws: Path, dispatches: list[dict], *,
                     "rewards": [r.get("r") for r in doc.get("rows") or []]}
         from rlvr.scalar import settle_round_credit
         res = settle_round_credit(ws, dispatches, artifacts, [])
-    except Exception as exc:  # noqa: BLE001 - telemetry face, never a gate
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:
         return {"settled": 0, "rounds": len(dispatches),
                 "error": f"{type(exc).__name__}: {exc}"}
     # the MACRO reward leg rides the same first-settlement set: the A1
@@ -892,7 +909,9 @@ def _settle_episode_tiers(ws: Path) -> dict:
     try:
         from rlvr.scalar import settle_workspace_scalars
         res = settle_workspace_scalars(ws)
-    except Exception as exc:  # noqa: BLE001 - telemetry face, never a gate
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:
         return {"tiers_error": f"{type(exc).__name__}: {exc}"}
     return {"tiers_seen": int(res.get("seen") or 0),
             "tiers_settled": int(res.get("settled") or 0),
@@ -918,7 +937,8 @@ def _settle_case_legs(ws: Path, banked: list[str],
                                        recent_credits)
         _frozen = freeze_if_degenerate(
             ws, recent_credits(ws, 5))
-    except Exception as _sg_exc:  # noqa: BLE001 — fail-open
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as _sg_exc:
         warn("settle_round_credit.signal_guard",
              f"{type(_sg_exc).__name__}: {_sg_exc}")
     if _frozen:
@@ -953,7 +973,9 @@ def _settle_case_legs(ws: Path, banked: list[str],
             import claims_store as _cstore8
             out["missing_rollouts"] = len(
                 _cstore8.audit_missing_rollouts(ws))
-        except Exception as _mr_exc:  # noqa: BLE001 — fail-open
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError, RecursionError,
+                yaml.YAMLError) as _mr_exc:
             warn("settle_round_credit.missing_rollout_audit",
                  f"{type(_mr_exc).__name__}: {_mr_exc}")
         out["case_observations"] = (
@@ -1027,7 +1049,8 @@ def _classify_terminal_claims(
         try:
             import claims_store as _cstore8
             _led = _cstore8.latest_committed_dispatch(ws, cid)
-        except Exception as _did_exc:  # noqa: BLE001 — fail-open read
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as _did_exc:
             warn("settle_round_credit.dispatch_id",
                  f"ledger read failed for {cid} "
                  f"({type(_did_exc).__name__}: {_did_exc})")
