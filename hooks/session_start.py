@@ -34,6 +34,8 @@ import sys
 import time
 from pathlib import Path
 
+import yaml
+
 from _path_hygiene import ensure_scripts_path  # #671 sys.path hygiene authority
 
 # Add scripts/ to path for hook_activation (#671: idempotent, position-stable
@@ -80,7 +82,8 @@ def session_start(workspace: Path) -> int:
         print(f"[session_start] renewed TTL")
 
         return 0
-    except Exception as exc:  # noqa: BLE001 — FAIL_OPEN, recorded
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # FAIL_OPEN, recorded
         from kunglao_log import warn
         warn("session_start_error", f"{type(exc).__name__}: {exc}")
         return 0  # non-fatal: don't block session
@@ -157,7 +160,8 @@ def _auto_arm_listener(ws: Path, payload: dict) -> None:
         session = _listener_session(payload)
         try:
             proc = _spawn_listener(ws, session)
-        except Exception as exc:  # noqa: BLE001 — spawn failure is fail-open
+        except (OSError, ValueError, TypeError, AttributeError,
+                subprocess.SubprocessError) as exc:  # spawn failure is fail-open
             from kunglao_log import warn
             warn("session_start_listener_spawn",
                  f"{type(exc).__name__}: {exc}")
@@ -174,7 +178,9 @@ def _auto_arm_listener(ws: Path, payload: dict) -> None:
                  f"detached listener pid {proc.pid} did not register within "
                  f"{LISTENER_ARM_WAIT_S:g}s (exit={proc.poll()}) — "
                  f"{LISTENER_LOG_REL}")
-    except Exception as exc:  # noqa: BLE001 — the arm face is fail-open
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError,
+            yaml.YAMLError) as exc:  # the arm face is fail-open
         from kunglao_log import warn
         warn("session_start_listener_arm", f"{type(exc).__name__}: {exc}")
 
@@ -188,7 +194,8 @@ def _inject_strategy(ws: Path) -> None:
             print("[session_start] last round strategy (resume via the "
                   "strategy seam):")
             print(sections)
-    except Exception as exc:  # noqa: BLE001 — seam renders nothing on failure
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError) as exc:  # seam renders nothing
         from kunglao_log import warn
         warn("session_start_strategy_seam",
              f"{type(exc).__name__}: {exc}")
@@ -225,7 +232,8 @@ def main_with_payload(payload: dict) -> int:
             try:
                 from compact_continuity import consume_stashed_note
                 note = consume_stashed_note(ws)
-            except Exception as exc:  # noqa: BLE001 — delivery is fail-open
+            except (ImportError, OSError, ValueError, KeyError, TypeError,
+                    AttributeError, RecursionError) as exc:  # fail-open
                 from kunglao_log import warn
                 warn("session_start_compact_note",
                      f"{type(exc).__name__}: {exc}")
@@ -240,7 +248,8 @@ def main_with_payload(payload: dict) -> int:
             kunglao_log.emit(ws, actor="hook:session_start",
                              action="constitution_injected",
                              detail=str(payload.get("source") or "startup"))
-        except Exception as exc:  # noqa: BLE001 — recording never blocks
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as exc:  # recording never blocks
             from kunglao_log import warn
             warn("session_start_record",
                  f"{type(exc).__name__}: {exc}")

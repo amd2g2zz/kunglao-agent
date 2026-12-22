@@ -58,6 +58,7 @@ import re
 from pathlib import Path
 
 import numpy as np  # issue 420: ordered-float reductions only (see _seq_sum)
+import yaml
 
 from rlvr import ledger as rl  # the package face (issue 420 Phase 2)
 from rlvr import learning_seal as _seal  # the row seal (additive at write)
@@ -1002,7 +1003,8 @@ def _real_did(ws, did: str) -> str:
         led = _cstore.latest_committed_dispatch(ws, did)
         if led:
             return str(led.get("dispatch_id") or did)
-    except Exception as exc:  # noqa: BLE001 — fail-open, never the bank
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # fail-open, never the bank
         warn("q_cell_bank", f"dispatch-ledger resolve failed: {exc}")
     return did
 
@@ -1098,7 +1100,8 @@ def _round_credit_banked(ws, did: str) -> bool:
             if did and (str(row.get("claim") or "") == did
                         or str(row.get("dispatch_id") or "") == did):
                 return True
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the settle
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never the settle
         warn("q_cell_reconcile",
              f"ownership read failed: {type(exc).__name__}: {exc}")
     return False
@@ -1156,7 +1159,8 @@ def _reconcile_q_cell_bank(ws, row: dict,
                                         reason="ledger-amendment")
             ok = ok or bool(bank.get("appended"))
         return ok
-    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never settlement
         warn("q_cell_reconcile", f"{type(exc).__name__}: {exc}")
         return False
 
@@ -1196,7 +1200,8 @@ def bank_micro_calibration(ws, identity, claim, *,
         return _qc.observe_micro_calibration(
             ws, str(identity or claim), d_s, failure_delta=d_f,
             reason="micro-calibration")
-    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never settlement
         warn("q_cell_micro_calibration", f"{type(exc).__name__}: {exc}")
         return None
 
@@ -1278,7 +1283,8 @@ def _bank_q_cell_credit(ws, row: dict,
                 ws, {**row, "dispatch_id": target, "r": value,
                      "credited": list(g["credited"])}, one)
         return bank
-    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never settlement
         warn("q_cell_bank", f"{type(exc).__name__}: {exc}")
         return None
 
@@ -1325,7 +1331,9 @@ def _bank_strategy_store_row(ws, row: dict, bank: dict) -> None:
             arm_key=bank.get("arm_key"),
             fingerprint=bank.get("fingerprint"),
             facts_citing=len(row.get("credited") or []))
-    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError,
+            yaml.YAMLError) as exc:  # telemetry, never settlement
         warn("q_cell_bank.store", f"{type(exc).__name__}: {exc}")
 
 
@@ -1580,7 +1588,8 @@ def _dispatch_agents(ws) -> dict[str, set[str]]:
             agent = str(row.get("agent") or "").strip()
             if did and agent:
                 out.setdefault(did, set()).add(agent)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the settle
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never the settle
         warn("scalar.dispatch_agents", f"{type(exc).__name__}: {exc}")
     return out
 
@@ -1984,7 +1993,9 @@ def _rubric_stamp(ws) -> int | None:
     try:
         from rlvr import rubric as _rubric  # noqa: PLC0415 — lazy
         return _rubric.current_version(ws)
-    except Exception:  # noqa: BLE001 — the row still lands
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the row still lands
+        warn("scalar.rubric_stamp", f"{type(exc).__name__}: {exc}")
         return None
 
 
