@@ -29,6 +29,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+import yaml
+
 from _common import utc_now_z
 from kunglao_log import warn
 from liveness_policy import STEP_SETTLE_TTL_MINUTES
@@ -196,7 +198,8 @@ def barrier_verdict(ws, now: datetime | None = None) -> tuple[bool, str]:
             f"prior step unsettled (claim {pending['claim']}, pending "
             f"since {pending['ts'] or 'unknown'}) — settle->update->"
             f"decide: no dispatch before the current step settles")
-    except Exception as exc:  # noqa: BLE001 — fail-open, never the verdict
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open, never the verdict
         warn("rlvr.step_settle.barrier_verdict",
              f"{type(exc).__name__}: {exc}")
         return True, ""
@@ -222,7 +225,8 @@ def record_attributed_waste(ws, *, claim_ref: str, step_id: str,
     assert set(row) <= _WASTE_KEYS
     try:
         return row if _cl.append(ws, "settlement", row) else None
-    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open telemetry
         warn("rlvr.step_settle.record_attributed_waste",
              f"{type(exc).__name__}: {exc}")
         return None
@@ -278,7 +282,9 @@ def _evidence_window(ws, pending: dict, since_ts: str,
         return _sc.evidence_in_window(
             ws, claim=str(pending["claim"]),
             since_ts=since_ts, until=now_dt)
-    except Exception as exc:  # noqa: BLE001 — window face, never the settle
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError,
+            yaml.YAMLError) as exc:  # window face, never the settle
         warn("rlvr.step_settle.settle_step.credit",
              f"{type(exc).__name__}: {exc}")
         return []
@@ -292,7 +298,9 @@ def _crystallize(ws, pending: dict, step_row: dict, outcome: str,
             ws, claim=str(pending["claim"]),
             step_id=step_row["step_id"], outcome=str(outcome or ""),
             step_credit=credit)
-    except Exception as exc:  # noqa: BLE001 — never the settle
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError,
+            yaml.YAMLError) as exc:  # never the settle
         warn("rlvr.step_settle.settle_step.crystallize",
              f"{type(exc).__name__}: {exc}")
         return None
@@ -305,7 +313,9 @@ def _belief(ws, pending: dict, step_row: dict,
         return _belief.record_belief(
             ws, claim=str(pending["claim"]),
             step_ref=step_row["step_id"], evidence=evidence_items)
-    except Exception as exc:  # noqa: BLE001 — never the settle
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError,
+            yaml.YAMLError) as exc:  # never the settle
         warn("rlvr.step_settle.settle_step.belief",
              f"{type(exc).__name__}: {exc}")
         return None
@@ -343,7 +353,9 @@ def _signed_step_bank(ws, pending, since_ts, now_dt,
             reason="step-boundary")
         out["credit_banked"] = bool(bank.get("appended"))
         out["credit_emitted"] = bool(bank.get("event_emitted"))
-    except Exception as exc:  # noqa: BLE001 — never breaks the stop
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:  # never breaks the stop
         warn("rlvr.step_settle.signed_credit",
              f"{type(exc).__name__}: {exc}")
     return out
@@ -395,7 +407,9 @@ def settle_step(ws, session_id: str, outcome: str = "completed",
                     outcome=outcome,
                     duration_ms=agg["duration_ms"],
                     exit=0 if outcome == "completed" else 1)
-    except Exception as exc:  # noqa: BLE001 — settle never breaks the stop
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:  # settle never breaks the stop
         warn("rlvr.step_settle.settle_step", f"{type(exc).__name__}: {exc}")
         return None
 
@@ -406,7 +420,6 @@ def dispatch_count(ws, claim: str) -> int:
     """The claim's independent dispatch counter (register field).
     Unreadable register / dirty value / unknown claim -> 0 (fail-open)."""
     try:
-        import yaml
         p = Path(ws) / "claim-register.yaml"
         if not p.is_file():
             return 0
@@ -420,7 +433,8 @@ def dispatch_count(ws, claim: str) -> int:
                          f"{type(exc).__name__}: {exc} — count reads as 0")
                     return 0
         return 0
-    except Exception as exc:  # noqa: BLE001 — fail-open read
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RecursionError, yaml.YAMLError) as exc:  # fail-open read
         warn("rlvr.step_settle.dispatch_count",
              f"{type(exc).__name__}: {exc}")
         return 0

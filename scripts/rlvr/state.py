@@ -128,6 +128,7 @@ import hashlib
 import json
 from pathlib import Path
 
+import yaml
 
 from rlvr import consolidated_ledger as _cl
 
@@ -275,11 +276,12 @@ def claim_pattern(ws) -> str:
     ws = Path(ws)
     claims: list = []
     try:
-        import yaml
         reg = yaml.safe_load(
             (ws / "claim-register.yaml").read_text(encoding="utf-8")) or {}
         claims = reg.get("claims") or []
-    except Exception:  # noqa: BLE001 — tolerant read
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RecursionError, yaml.YAMLError) as exc:
+        warn("rlvr.state.claim_pattern", f"{type(exc).__name__}: {exc}")
         claims = []
     if not isinstance(claims, list):
         return ""
@@ -302,7 +304,9 @@ def budget_fraction(ws, hard_cap: float | None = None) -> float:
         cap = float(hard_cap) if hard_cap else float(HARD_CAP_DEFAULT)
         spent = float(cost_state(ws)["spent"])
         return min(max(spent / cap, 0.0), 1.0)
-    except Exception:  # noqa: BLE001 — telemetry absence is zero, not signal
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, ZeroDivisionError) as exc:
+        warn("rlvr.state.budget_fraction", f"{type(exc).__name__}: {exc}")
         return 0.0
 
 
@@ -321,7 +325,10 @@ def _probe_signal_progress(ws) -> tuple[int, int] | None:
     from rlvr import ledger as rl  # the package face (issue 420 Phase 2)
     try:
         rows = rl.read(ws)
-    except Exception:  # noqa: BLE001 — no ledger is no chain face
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("rlvr.state.probe_signal_progress",
+             f"{type(exc).__name__}: {exc}")
         return None
     last: dict[str, dict] = {}
     for row in rows:
@@ -426,10 +433,12 @@ def _mission_ledger_progress(ws) -> tuple[int, int] | None:
     p = Path(ws) / "runs" / "mission_ledger.yaml"
     history: list = []
     try:
-        import yaml
         led = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
         history = led.get("mission", {}).get("history") or []
-    except Exception:  # noqa: BLE001 — tolerant read
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RecursionError, yaml.YAMLError) as exc:
+        warn("rlvr.state.mission_ledger_progress",
+             f"{type(exc).__name__}: {exc}")
         history = []
     for vector in reversed(history):
         if not isinstance(vector, dict):
@@ -476,7 +485,9 @@ def obstacle_face(ws) -> dict:
     try:
         from rlvr import obstacles
         return obstacles.face(ws)
-    except Exception:  # noqa: BLE001 — face absence is honest emptiness
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("rlvr.state.obstacle_face", f"{type(exc).__name__}: {exc}")
         return {"present": False, "count": 0, "kinds": ""}
 
 
@@ -492,7 +503,9 @@ def probe_face(ws) -> list[str]:
         from rlvr import feature_prior as _fp
         return sorted(_fp.probe_feature_tokens(
             _fp.features_from_workspace(ws)))
-    except Exception:  # noqa: BLE001 — face absence is honest emptiness
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("rlvr.state.probe_face", f"{type(exc).__name__}: {exc}")
         return []
 
 
@@ -504,7 +517,10 @@ def _belief_declared_unknown(ws) -> bool:
     try:
         from rlvr import belief as _belief  # noqa: PLC0415 — lazy
         return _belief.declared_unknown_present(ws)
-    except Exception:  # noqa: BLE001 — an absent belief keeps the dim at -
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("rlvr.state.belief_declared_unknown",
+             f"{type(exc).__name__}: {exc}")
         return False
 
 
@@ -647,7 +663,9 @@ def append_snapshot(ws, trigger: str, tick=None, ts=None) -> dict:
         }
         return {"appended": bool(_cl.append(ws, "telemetry", row)),
                 "row": row}
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:  # telemetry, never the producer
         warn("append_snapshot", f"{type(exc).__name__}: {exc}")
         return {"appended": False, "row": row}
 

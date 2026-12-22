@@ -26,7 +26,6 @@ files:
   hooks/lib_kunglao.py: 6
   hooks/orchestrator_tool_guard.py: 2
   hooks/rt_read_barrier.py: 3
-  hooks/session_start.py: 7
   hooks/skill_cue_gate.py: 4
   hooks/step_record_capture.py: 3
   hooks/user_signal_capture.py: 2
@@ -59,7 +58,6 @@ files:
   scripts/deployed_refresh.py: 4
   scripts/difficulty_calibration.py: 2
   scripts/difficulty_thresholds.py: 2
-  scripts/digest_build.py: 7
   scripts/e2e/llm_faces.py: 2
   scripts/e2e/model.py: 1
   scripts/e2e/runtime.py: 1
@@ -78,7 +76,6 @@ files:
   scripts/gap_notes.py: 4
   scripts/gate_telemetry.py: 1
   scripts/guardian_kpi.py: 2
-  scripts/hook_activation.py: 7
   scripts/hypothesis_bridge.py: 2
   scripts/hypothesis_seeder.py: 5
   scripts/incremental_telemetry.py: 1
@@ -160,7 +157,6 @@ files:
   scripts/rlvr/rollout_timer.py: 1
   scripts/rlvr/route_arms.py: 7
   scripts/rlvr/rubric.py: 3
-  scripts/rlvr/scalar.py: 8
   scripts/rlvr/settlement_feed.py: 2
   scripts/rlvr/settlement_scorer.py: 1
   scripts/rlvr/signal_binding.py: 2
@@ -168,9 +164,7 @@ files:
   scripts/rlvr/skill_arms.py: 1
   scripts/rlvr/skill_store.py: 5
   scripts/rlvr/skill_usage.py: 2
-  scripts/rlvr/state.py: 8
   scripts/rlvr/step_credit.py: 5
-  scripts/rlvr/step_settle.py: 8
   scripts/rlvr/terminal_delivery.py: 7
   scripts/rlvr/termination.py: 5
   scripts/rlvr/triples.py: 1

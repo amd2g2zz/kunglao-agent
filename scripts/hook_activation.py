@@ -270,7 +270,8 @@ def _emit_surface_incident(ws: Path) -> None:
                    + (f" (+{len(missing) - 20} more)" if len(missing) > 20
                       else ""),
             exit=1)
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("_emit_surface_incident", f"{type(exc).__name__}: {exc}")
 
 
@@ -335,7 +336,8 @@ def renew(workspace: Path, ttl_minutes: int = DEFAULT_TTL_MINUTES) -> dict:
         kunglao_log.emit(workspace, "orchestrator", "renew",
                          detail=f"was_expired={str(was_expired).lower()};"
                                 f"expiry_gap_s={gap_s};ttl_min={ttl_minutes}")
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("renew", f"{type(exc).__name__}: {exc}")
     state["ts"] = utc_now()
     state["expires_at"] = (datetime.now(tz=timezone.utc) + timedelta(minutes=ttl_minutes)).isoformat(timespec="seconds").replace("+00:00", "Z")
@@ -488,7 +490,7 @@ def _framework_project_root(workspace: Path | None = None) -> Path | None:
     candidates: list[Path] = []
     try:
         candidates.append(Path(canonical_install_root()))
-    except Exception as exc:  # noqa: BLE001 — resolver must never raise at wire time
+    except (OSError, RuntimeError, ValueError) as exc:
         print(f"hook_activation: WARN (fail-open) canonical install root "
               f"probe failed: {type(exc).__name__}: {exc}", file=sys.stderr)
     candidates.extend(reversed(Path(__file__).resolve().parents))
@@ -1012,7 +1014,8 @@ def register_statusline(workspace: Path) -> dict:
     if target.exists():
         try:
             existing = json.loads(target.read_text(encoding="utf-8"))
-        except Exception:  # unparseable settings — rebuild our key alone
+        except (OSError, ValueError) as exc:
+            warn("statusline_settings_read", f"{type(exc).__name__}: {exc}")
             existing = {}
     if not isinstance(existing, dict):
         existing = {}
@@ -1043,7 +1046,8 @@ def _register_statusline_warn(ws: Path | None) -> None:
             warn("statusline_register_selfcheck",
                  f"statusline registration self-check failed "
                  f"({res.get('target')})")
-    except Exception as exc:  # noqa: BLE001 — cosmetic, never blocks wiring
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("statusline_register", f"statusline registration failed ({exc})")
 
 
@@ -1087,7 +1091,9 @@ def register_hooks_deployed(ws: Path) -> int:
     if settings_path.exists():
         try:
             existing = json.loads(settings_path.read_text(encoding="utf-8"))
-        except Exception:
+        except (OSError, ValueError) as exc:
+            warn("register_hooks_deployed_settings",
+                 f"{type(exc).__name__}: {exc}")
             existing = {}
 
     hooks = existing.setdefault("hooks", {})
@@ -1203,7 +1209,8 @@ def register_hooks(workspace: Path | None = None,
     if settings_path.exists():
         try:
             existing = json.loads(settings_path.read_text(encoding="utf-8"))
-        except Exception:
+        except (OSError, ValueError) as exc:
+            warn("register_hooks_settings", f"{type(exc).__name__}: {exc}")
             existing = {}
 
     hooks = existing.get("hooks") or {}

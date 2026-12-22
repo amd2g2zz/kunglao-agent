@@ -213,6 +213,12 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "hook entry-point crash reporter: FAIL_OPEN — any body crash "
             "exits 0 with empty stdout, never aborts the worker completion",
     },
+    "hooks/session_start.py": {
+        "main_with_payload":
+            "hook SessionStart entry body FAIL_OPEN cage: any bootstrap "
+            "crash prints the error loudly to stderr and returns 0 — a "
+            "session must never be blocked by its own bootstrap",
+    },
 }
 
 

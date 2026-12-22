@@ -70,7 +70,8 @@ def _load_yaml(path: Path) -> dict:
         return {}
     try:
         return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except Exception:
+    except (OSError, ValueError, yaml.YAMLError, RecursionError) as exc:
+        warn("load_yaml", f"{path.name}: {type(exc).__name__}: {exc}")
         return {}
 
 
@@ -292,7 +293,8 @@ def build_digest(ws: Path) -> str:
     try:
         from hypothesis_seeder import seed_from_task_spec
         seed_from_task_spec(ws)
-    except Exception as exc:  # noqa: BLE001 — seeding failure never blocks cold start
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
         warn("build_digest", f"{type(exc).__name__}: {exc}")
     # ---- #110: case-bank priors -> hypothesis layer — FAIL-OPEN ----
     # Same cold-start chain as PQ scaffolding: the per-workspace case bank
@@ -303,7 +305,8 @@ def build_digest(ws: Path) -> str:
     try:
         from hypothesis_seeder import seed_case_candidates
         seed_case_candidates(ws)
-    except Exception as exc:  # noqa: BLE001 — priors never block cold start
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
         warn("build_digest_2", f"{type(exc).__name__}: {exc}")
     # ---- issue 252: pay parked candidate strings into the claim economy --
     # The bridge sweep mints every candidate string still parked in
@@ -323,14 +326,16 @@ def build_digest(ws: Path) -> str:
                 from kunglao_log import emit
                 emit(ws, actor="digest_build", action="bridge_lint_findings",
                      detail="; ".join(findings[:10]))
-            except Exception as emit_exc:  # noqa: BLE001 — observability never raises
+            except (ImportError, OSError, ValueError, KeyError, TypeError,
+                    AttributeError, RuntimeError) as emit_exc:
                 print(f"digest_build: bridge_lint_findings emit also "
                       f"unavailable ({type(emit_exc).__name__}: {emit_exc})",
                       file=sys.stderr, flush=True)
             warn("bridge_lint_findings",
                  f"hypothesis-bridge lint: {'; '.join(findings[:5])}"
                  f"{' …' if len(findings) > 5 else ''}")
-    except Exception as exc:  # noqa: BLE001 — the sweep never blocks cold start
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
         warn("bridge_sweep_skipped",
              f"hypothesis-bridge sweep skipped ({type(exc).__name__}: {exc})"
              f" — candidate strings stay parked until the next cold start")
@@ -340,7 +345,9 @@ def build_digest(ws: Path) -> str:
     # (issue #528 work item: digest build failure must not block restart).
     try:
         sec_g = build_sec_g(ws)
-    except Exception:  # noqa: BLE001 — degrade, never block cold start
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        warn("build_sec_g", f"{type(exc).__name__}: {exc}")
         sec_g = ""
     if sec_g:
         L.append("")
@@ -352,7 +359,9 @@ def build_digest(ws: Path) -> str:
     # degrade to the pre-#699 digest shape instead of raising.
     try:
         sec_h = build_sec_h(ws)
-    except Exception:  # noqa: BLE001 — degrade, never block cold start
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        warn("build_sec_h", f"{type(exc).__name__}: {exc}")
         sec_h = ""
     if sec_h:
         L.append("")

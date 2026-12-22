@@ -67,7 +67,7 @@ files:
   - src: hooks/session_start.py
     dest: .claude/hooks/session_start.py
     kind: hook
-    sha256: 7b61bd606f6fe78d584e01fa84989adfefc9fae239c3f611efeebf67c3218a00
+    sha256: da15811c22dfee36230854a2384f0962dfd8db9e2edfcd9e6674df66c5ff3340
   - src: hooks/skill_cue_gate.py
     dest: .claude/hooks/skill_cue_gate.py
     kind: hook
@@ -251,7 +251,7 @@ files:
   - src: scripts/broad_except_lint.py
     dest: .claude/scripts/broad_except_lint.py
     kind: scaffold
-    sha256: 8cad8a70e9a29371642027469d80dbf37c51489a503d6fa5a02a23bc26930e01
+    sha256: b0d6bcc83f33f29bb8da651685b6a0a088822adbdeeb6524b32d03bc91f971f7
   - src: scripts/cadence_advisor.py
     dest: .claude/scripts/cadence_advisor.py
     kind: scaffold
@@ -407,7 +407,7 @@ files:
   - src: scripts/digest_build.py
     dest: .claude/scripts/digest_build.py
     kind: scaffold
-    sha256: fc197ead3facfc508159e4dc3ba13eaf2e209c4a568ca3f5577824a20441f4b2
+    sha256: 76e49c0aa824ec673991b7286fc40a547426c3fb0de14ab9ca123164240746f0
   - src: scripts/dispatch_context.py
     dest: .claude/scripts/dispatch_context.py
     kind: scaffold
@@ -631,7 +631,7 @@ files:
   - src: scripts/hook_activation.py
     dest: .claude/scripts/hook_activation.py
     kind: scaffold
-    sha256: 85180c143fb01d533621c18139274d32ab49d031e385a0c4e855aca0d0e37e74
+    sha256: 84dcd33393e4d0413f3bf79baba2e4b3e70259cd821f13344b53247d5491e6b6
   - src: scripts/hook_exit_codes.py
     dest: .claude/scripts/hook_exit_codes.py
     kind: scaffold
@@ -1655,7 +1655,7 @@ files:
   - src: scripts/rlvr/scalar.py
     dest: .claude/scripts/rlvr/scalar.py
     kind: scaffold
-    sha256: 567293cb6fa6b51d3cd4d77f76b8ff46036b211fa2ba19385baf259a0c17facf
+    sha256: 3db73b5a8765ff3a113e0a89b27304ea53c606cc1b24d27877ec50dc060b9b51
   - src: scripts/rlvr/settlement_feed.py
     dest: .claude/scripts/rlvr/settlement_feed.py
     kind: scaffold
@@ -1703,7 +1703,7 @@ files:
   - src: scripts/rlvr/state.py
     dest: .claude/scripts/rlvr/state.py
     kind: scaffold
-    sha256: 40b4c4023d2872d79ce4eb5a6f5e1b38de1e1459f2ac4766b711cb7114febc38
+    sha256: 19658bd3c48ed8ee92d6ec558452187f246ed3d8f3a223d7d0f5d5cf255ae734
   - src: scripts/rlvr/step_credit.py
     dest: .claude/scripts/rlvr/step_credit.py
     kind: scaffold
@@ -1719,7 +1719,7 @@ files:
   - src: scripts/rlvr/step_settle.py
     dest: .claude/scripts/rlvr/step_settle.py
     kind: scaffold
-    sha256: 8346149b644b3498308274c5d59f52b1257b690368f8cb97a92ae2bcd1dc3aed
+    sha256: fcc3aecfe43303b89897579203b73ae3f7b81323fe28c60e5a6e97b351b3a535
   - src: scripts/rlvr/stopping.py
     dest: .claude/scripts/rlvr/stopping.py
     kind: scaffold
@@ -1767,7 +1767,7 @@ files:
   - src: scripts/broad_except_baseline.yaml
     dest: .claude/scripts/broad_except_baseline.yaml
     kind: scaffold
-    sha256: 1abf96aed0c497725d5bc2d8d798fe005126b206e1c92d9f72a56e94816c71e8
+    sha256: 9019e40118b7f16c77f75d0e7a89ba9ad498c4d4d8b7531267a8451ac77392d2
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
