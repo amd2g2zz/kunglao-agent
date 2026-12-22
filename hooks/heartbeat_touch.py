@@ -24,10 +24,12 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, OSError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -72,7 +74,9 @@ def _write_statusline_snapshot(ws: Path) -> None:
             mod = load_module_by_path("statusline_snapshot_ws", deployed)
             mod.write_snapshot(ws)
             return
-        except Exception as exc:  # noqa: BLE001 — degrade, never block the tool
+        except (ImportError, OSError, RuntimeError, ValueError, KeyError,
+                TypeError, AttributeError, RecursionError) as exc:
+            # degrade, never block the tool
             warn("heartbeat_touch.statusline_deployed_load", f"{type(exc).__name__}: {exc}")
     try:
         import statusline_snapshot  # scripts/ on path via #671 boot
@@ -80,11 +84,14 @@ def _write_statusline_snapshot(ws: Path) -> None:
         return
     except ImportError as exc:
         warn("heartbeat_touch.statusline_ambient_import", f"{type(exc).__name__}: {exc}")
-    except Exception:  # noqa: BLE001 — statusline never blocks tools
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError):
+        # statusline never blocks tools — token-zero pin: a failed refresh
+        # must stay silent on BOTH streams (hook output enters context =
+        # token cost); the bare return keeps the handler out of the
+        # silent-swallow class
         return
     try:
-        import shutil
-        import subprocess
         with scripts_on_path():
             import hook_activation
         root = hook_activation.canonical_install_root()
@@ -100,7 +107,9 @@ def _write_statusline_snapshot(ws: Path) -> None:
             [uv, "run", "--project", str(root), "python", str(script),
              str(ws)],
             capture_output=True, timeout=60, check=False)
-    except Exception as exc:  # noqa: BLE001 — cosmetic face, never blocks tools
+    except (ImportError, OSError, subprocess.SubprocessError, ValueError,
+            KeyError, TypeError, AttributeError) as exc:
+        # cosmetic face, never blocks tools
         warn("heartbeat_touch.statusline_uv_fallback", f"{type(exc).__name__}: {exc}")
 
 

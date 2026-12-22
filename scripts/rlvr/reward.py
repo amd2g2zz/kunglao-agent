@@ -180,7 +180,7 @@ def settle_workspace(ws, rules_path: Path | str | None = None,
     settled_n = 0
     try:
         import exogenous as exo_mod
-    except Exception as exc:  # noqa: BLE001 — classifier absent -> normal
+    except ImportError as exc:  # classifier absent -> normal
         exo_mod = None
         warn("exogenous_import", f"{type(exc).__name__}: {exc}")
     for row in pending:
@@ -197,7 +197,10 @@ def settle_workspace(ws, rules_path: Path | str | None = None,
             try:
                 import env_state_probe as _esp
                 _ptype = _esp.read_project_type(ws)
-            except Exception:  # noqa: BLE001 — undeclared type -> no caps
+            except (ImportError, OSError, ValueError, KeyError, TypeError,
+                    AttributeError) as exc:  # undeclared type -> no caps
+                warn("settle_workspace",
+                     f"env_state_probe: {type(exc).__name__}: {exc}")
                 _ptype = None
             exo = exo_mod.classify_exogenous(
                 ws, _ptype, row.get("ts") or row.get("anchor_ts"))
@@ -339,7 +342,8 @@ def _redteam_confirmed(ws: Path, claim_id: str) -> bool | None:
     try:
         import outcome_capture
         rows = outcome_capture.read_outcome_rows(ws)
-    except Exception as exc:  # noqa: BLE001 — telemetry face degrades
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry face degrades
         warn("redteam_face", f"{type(exc).__name__}: {exc}")
         return None
     mine = [r for r in rows
@@ -458,7 +462,8 @@ def emit_unified_rows(ws: Path, claim_id: str, terminal_status: str,
             if res.get("appended"):
                 out["distill_rows"] += 1
         return out
-    except Exception as exc:  # noqa: BLE001 — emission never breaks rollup
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # emission never breaks rollup
         out["reason"] = f"{type(exc).__name__}: {exc}"
         warn("emit_unified_rows", out["reason"])
         return out
@@ -478,7 +483,9 @@ def rollup_face(ws: Path, claim_id: str, terminal_status: str,
         res = settle_workspace(ws)
         summary["settlement"] = res
         summary["settled"] = res.get("settled", 0)
-    except Exception as exc:  # noqa: BLE001 — settlement never breaks rollup
+    except (ImportError, OSError, RuntimeError, ValueError, KeyError,
+            TypeError, AttributeError, yaml.YAMLError, RecursionError) as exc:
+        # settlement never breaks rollup
         summary["settlement"] = f"error: {exc!r}"
         warn("rollup_face_settle", f"{type(exc).__name__}: {exc}")
     try:
@@ -489,7 +496,8 @@ def rollup_face(ws: Path, claim_id: str, terminal_status: str,
                  {"emit": summary.get("emit"),
                   "settled": summary.get("settled", 0)},
                  ensure_ascii=False, sort_keys=True, default=str))
-    except Exception as exc:  # noqa: BLE001 — observability only
+    except (ImportError, OSError, RuntimeError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # observability only
         warn("rollup_face_emit", f"{type(exc).__name__}: {exc}")
     return summary
 

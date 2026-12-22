@@ -43,7 +43,7 @@ files:
   - src: hooks/heartbeat_touch.py
     dest: .claude/hooks/heartbeat_touch.py
     kind: hook
-    sha256: aba6540a0fd8de209d07f8d061c70c7d2fd533942f0943eff64c27fd756769b5
+    sha256: ff710a7a3ae52fed029d67d6aa73f9d5109f5491b49315c9a41b75b200d26795
   - src: hooks/lib_kunglao.py
     dest: .claude/hooks/lib_kunglao.py
     kind: hook
@@ -107,7 +107,7 @@ files:
   - src: hooks/worker_pulse.py
     dest: .claude/hooks/worker_pulse.py
     kind: hook
-    sha256: 70a624856a1716e4f9041f64f2f1dab82d036b173b23ae95e6a73f1f132debaf
+    sha256: 956338d376f26755f88fdc194ea26ea8382dcfe69e9b61ebc180f3e720859403
   - src: hooks/workguard_gate.py
     dest: .claude/hooks/workguard_gate.py
     kind: hook
@@ -251,7 +251,7 @@ files:
   - src: scripts/broad_except_lint.py
     dest: .claude/scripts/broad_except_lint.py
     kind: scaffold
-    sha256: 6868ab68b7d209148ea10b8708e0e83b971c933c5657d58dadb5331c67224457
+    sha256: 0c3ca1aa77ca6d4faf8639f8196c978c9c9bcb3b087cf3f95c984e659d5ff1c4
   - src: scripts/cadence_advisor.py
     dest: .claude/scripts/cadence_advisor.py
     kind: scaffold
@@ -359,7 +359,7 @@ files:
   - src: scripts/decide_face.py
     dest: .claude/scripts/decide_face.py
     kind: scaffold
-    sha256: 531bcebf59654d984ea025e5399d72930549fba86494e7d0fd79ed7ed783858b
+    sha256: b49d55a622686cdc6160e80aa00440cd2f6e265a19e1044b82427368ee60d4ea
   - src: scripts/decision_lint.py
     dest: .claude/scripts/decision_lint.py
     kind: scaffold
@@ -1619,11 +1619,11 @@ files:
   - src: scripts/rlvr/reward.py
     dest: .claude/scripts/rlvr/reward.py
     kind: scaffold
-    sha256: d05b09447a62eb70faafc287da3e0f33695f07b7ba11650070893e9b2c43a181
+    sha256: b8270eefc21a71e82dc0be0cc0002cf02925158e40feabe01bcd64a9c176ce1a
   - src: scripts/rlvr/reward_signal.py
     dest: .claude/scripts/rlvr/reward_signal.py
     kind: scaffold
-    sha256: defd39afd796e7d6c0dd4c120414610d1aaeca4fdfbf3f2aee68e43a958c4004
+    sha256: 6bfa83f1d0aa6c7b99907b590c932acb8b2e9e195e75774b3565abc4251ace34
   - src: scripts/rlvr/rollout_chain.py
     dest: .claude/scripts/rlvr/rollout_chain.py
     kind: scaffold
@@ -1631,7 +1631,7 @@ files:
   - src: scripts/rlvr/rollout_relay.py
     dest: .claude/scripts/rlvr/rollout_relay.py
     kind: scaffold
-    sha256: 409a9f5a6b79841505b59d81bcff9738ca5afd90ff84ff89567f1d25e00d5c92
+    sha256: 3821c0da354c71805901b6cbaeab8f44e4f5dd05fc7b92555fe6105934415a52
   - src: scripts/rlvr/rollout_timer.py
     dest: .claude/scripts/rlvr/rollout_timer.py
     kind: scaffold
@@ -1767,7 +1767,7 @@ files:
   - src: scripts/broad_except_baseline.yaml
     dest: .claude/scripts/broad_except_baseline.yaml
     kind: scaffold
-    sha256: 152bf3b50208b47470d2acca98fc0a5ea0c01bb56797b8422c0d121d5c5ce331
+    sha256: 4eed143520d1435653d82a91d5d03190b02ca81876857713f0ac5d3b6216a545
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold

@@ -59,6 +59,8 @@ import json
 import sys
 from pathlib import Path
 
+import yaml
+
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
@@ -319,13 +321,13 @@ def author_chain_plan(ws, plan: dict) -> Path | None:
                          _chain_plan_values(context, family))
     path = ws / CHAIN_PLAN_DIR_REL / f"{dec}.yaml"
     try:
-        import yaml
         from _common import atomic_write_text
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(
             path, yaml.safe_dump(doc, sort_keys=False, allow_unicode=True))
         return path
-    except Exception as exc:  # noqa: BLE001 — receipt + loud, never silent
+    except (ImportError, OSError, ValueError, TypeError,
+            yaml.YAMLError) as exc:  # receipt + loud, never silent
         import kunglao_log
         kunglao_log.warn("event_loop.chain_plan",
                          f"{dec}: write failed "
@@ -350,7 +352,8 @@ def _stamp_pending_plan_file(ws, decision_id: str, plan_rel: str) -> None:
         from _common import atomic_write_text
         atomic_write_text(path, json.dumps(doc, ensure_ascii=False,
                                            sort_keys=True))
-    except Exception as exc:  # noqa: BLE001 — loud stderr, never silent
+    except (ImportError, OSError, ValueError, TypeError) as exc:
+        # loud stderr, never silent
         print(f"[event_loop] chain plan stamp FAILED "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
 
@@ -445,7 +448,8 @@ def _save_policy(ws: Path, policy: event_loop.ThompsonPolicy,
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(path, json.dumps(doc, ensure_ascii=False,
                                            sort_keys=True))
-    except Exception as exc:  # noqa: BLE001 — loud, never silent
+    except (ImportError, OSError, ValueError, TypeError) as exc:
+        # loud, never silent
         print(f"[event_loop] policy state save FAILED "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
 
@@ -492,7 +496,8 @@ def _observe_pending_policy(ws: Path, state, policy,
     keys leave the set)."""
     try:
         events = event_loop.iter_pending(ws)
-    except Exception as exc:  # noqa: BLE001 — loud, never silent
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        # loud, never silent
         print(f"[event_loop] pending-event read FAILED "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
         return list(seen)
@@ -536,7 +541,8 @@ def decide_once(ws: Path | str, *, seed: int | None = None,
         import wake_contract as _wc1197
         _wc1197.record_turn(ws, source="decide",
                             dispatchable=state.dispatchable)
-    except Exception as exc:  # noqa: BLE001 — telemetry never gates the step
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry never gates the step
         print(f"[event_loop] wake instrument FAILED "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
     policy, seen = _load_policy(ws, seed)

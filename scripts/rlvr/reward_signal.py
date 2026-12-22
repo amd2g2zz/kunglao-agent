@@ -91,7 +91,9 @@ def _resolves(ws: Path, claim: str, ref: str) -> bool:
         from verifier_integrity import resolve_verification  # noqa: PLC0415
         passed, _w, _d = resolve_verification(Path(ws), claim, ref or "")
         return passed
-    except Exception:  # noqa: BLE001 — resolver fault = not verified
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # resolver fault = not verified
+        warn("rlvr.reward_signal.resolve", f"{type(exc).__name__}: {exc}")
         return False
 
 
@@ -147,7 +149,8 @@ def _resolved_refs(ws, claim: str) -> list[str]:
     try:
         from verifier_integrity import (canonical_records,
                                         resolve_verification)
-    except Exception:  # noqa: BLE001 — resolver unavailable: no refs
+    except ImportError as exc:  # resolver unavailable: no refs
+        warn("rlvr.reward_signal.refs", f"{type(exc).__name__}: {exc}")
         return []
     out: list[str] = []
     for rel in canonical_records(claim):
@@ -183,7 +186,9 @@ def _measured_cost(ws, identity: str) -> float | None:
             return None
         cost, _source = settlement_feed.settle_cost(ws, match)
         return cost
-    except Exception:  # noqa: BLE001 — cost absence stays visible
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # cost absence stays visible
+        warn("rlvr.reward_signal.cost", f"{type(exc).__name__}: {exc}")
         return None
 
 
@@ -290,7 +295,9 @@ def _episode_doc(ws, claim: str, status: str, kind: str,
     try:
         from rlvr import meta_context  # noqa: PLC0415 — feature assembler
         features = meta_context.assemble(ws)
-    except Exception:  # noqa: BLE001 — features are optional context
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # features are optional context
+        warn("rlvr.reward_signal.features", f"{type(exc).__name__}: {exc}")
         features = []
     ts = utc_now_z()
     resolved = _resolved_status(ws, claim, status)
@@ -339,7 +346,8 @@ def _ensure_episode(ws, claim: str, status: str, kind: str, cost_t,
         built["episode_doc"], built["body"], built["path"] = doc, body, path
     except pool.WriteRefused:
         return  # trust gate refused: no episode for an untrusted outcome
-    except Exception as exc:  # noqa: BLE001 — the A1 row still lands
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError) as exc:  # the A1 row still lands
         warn("rlvr.reward_signal.episode",
              f"{claim}: {type(exc).__name__}: {exc}")
 
@@ -355,7 +363,8 @@ def _stamp_episode(ws, claim: str, built: dict, block: dict) -> None:
         es.write_episode_file(built["path"], built["episode_doc"],
                               body=built["body"])
         pool.update_on_settlement(ws, claim, cited=(claim,))
-    except Exception as exc:  # noqa: BLE001 — the row already landed
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError) as exc:  # the row already landed
         warn("rlvr.reward_signal.episode",
              f"{claim}: {type(exc).__name__}: {exc}")
 
