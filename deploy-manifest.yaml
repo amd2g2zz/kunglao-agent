@@ -7,7 +7,7 @@ files:
   - src: hooks/bash_fact_guard.py
     dest: .claude/hooks/bash_fact_guard.py
     kind: hook
-    sha256: 62d5c0d360f18f495c1ba14b922a0f69a03d0fcc7b32262ca0115df941bb97be
+    sha256: 82d8c35a12a944556eb8d861cfb444e36b7a8e2498a35a6b9b8cbde8ab4bd800
   - src: hooks/battery_registry.py
     dest: .claude/hooks/battery_registry.py
     kind: hook
@@ -15,7 +15,7 @@ files:
   - src: hooks/compact_continuity.py
     dest: .claude/hooks/compact_continuity.py
     kind: hook
-    sha256: a74e7fdfd8c1e30f311e465d4cdea530c6f45a8b345b3b438ecf902bfc7f34d3
+    sha256: 53c5b50c6b9206c497e039daea69ec2a8958acc8e7f75b17b3fcaf79c89db696
   - src: hooks/completion_gate.py
     dest: .claude/hooks/completion_gate.py
     kind: hook
@@ -47,7 +47,7 @@ files:
   - src: hooks/lib_kunglao.py
     dest: .claude/hooks/lib_kunglao.py
     kind: hook
-    sha256: 507d57aef61ab82f2f0f1e76119dfd0f32a0fb22faf5cbf94d14bb3c39f26df9
+    sha256: 1327f0b27a9330833b3270a08f19af2012cd240165668673dc118a8d45ddc96c
   - src: hooks/orchestrator_tool_guard.py
     dest: .claude/hooks/orchestrator_tool_guard.py
     kind: hook
@@ -163,7 +163,7 @@ files:
   - src: scripts/acceptance_check.py
     dest: .claude/scripts/acceptance_check.py
     kind: scaffold
-    sha256: 7b07e27abfd108f39b83e482199ff3e2b26bc01187b05c5276e5782d044a43c5
+    sha256: f54a4111d3a24d86b14264a83810148b3b0f3f4a958211cb0fef188bafdc2647
   - src: scripts/action_space.py
     dest: .claude/scripts/action_space.py
     kind: scaffold
@@ -251,7 +251,7 @@ files:
   - src: scripts/broad_except_lint.py
     dest: .claude/scripts/broad_except_lint.py
     kind: scaffold
-    sha256: c55e5433b2f3d1dba97b83d9473ea96ba805664c7855366b0389e77fb8ad0db7
+    sha256: 6868ab68b7d209148ea10b8708e0e83b971c933c5657d58dadb5331c67224457
   - src: scripts/cadence_advisor.py
     dest: .claude/scripts/cadence_advisor.py
     kind: scaffold
@@ -1643,7 +1643,7 @@ files:
   - src: scripts/rlvr/route_arms.py
     dest: .claude/scripts/rlvr/route_arms.py
     kind: scaffold
-    sha256: cb9e1da951c47667ffd862c7b9715f25231e0ace87b4607dca466091167d004f
+    sha256: 35dc3635b732c78e4f0db9ebfaaaf719084bee3239d9847bb3d736a7b3b28025
   - src: scripts/rlvr/route_ledger.py
     dest: .claude/scripts/rlvr/route_ledger.py
     kind: scaffold
@@ -1735,7 +1735,7 @@ files:
   - src: scripts/rlvr/terminal_delivery.py
     dest: .claude/scripts/rlvr/terminal_delivery.py
     kind: scaffold
-    sha256: 81a1d2555d5ac98d1c79f80ac63335cefbe403e3941b5463f5adce56531f34bd
+    sha256: 5a5d50db2c2bc3f5610f235258efb2ecfb20a1023a7809b265b43bab58d89053
   - src: scripts/rlvr/termination.py
     dest: .claude/scripts/rlvr/termination.py
     kind: scaffold
@@ -1767,7 +1767,7 @@ files:
   - src: scripts/broad_except_baseline.yaml
     dest: .claude/scripts/broad_except_baseline.yaml
     kind: scaffold
-    sha256: 77fb4854235ef92a12725db0ade182788d64a62fab1bb2b1bb039af071722151
+    sha256: ebe5e842bba6c1552f58290f1da9e82868f6b7266607274b4612b46ec60b66d4
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold

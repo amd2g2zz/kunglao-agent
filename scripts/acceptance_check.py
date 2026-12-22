@@ -53,7 +53,9 @@ def _check_oracle() -> dict:
         passed = sum(r["passed"] for r in results)
         ok = passed == len(results) == 10
         return {"name": "oracle_10_10", "passed": ok, "detail": f"{passed}/{len(results)}"}
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("check_oracle", f"{type(exc).__name__}: {exc}")
         return {"name": "oracle_10_10", "passed": False, "detail": f"error: {exc}"}
 
 
@@ -102,7 +104,9 @@ def _check_priority_voi() -> dict:
                 "passed": det and composite and bounded and unlinked,
                 "detail": f"score={a.score} det={det} composite={composite} "
                           f"bounded={bounded} unlinked={unlinked}"}
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, IndexError,
+            TypeError, AttributeError) as exc:
+        warn("check_priority_voi", f"{type(exc).__name__}: {exc}")
         return {"name": "priority_voi_formula", "passed": False, "detail": f"error: {exc}"}
 
 
@@ -115,7 +119,9 @@ def _check_digest() -> dict:
             md = db.build_digest(ws)
             has_six = all(f"## sec_{c}" in md for c in "abcdef") and "## head" in md
             return {"name": "digest_builds", "passed": has_six, "detail": f"{len(md)}b six={has_six}"}
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("check_digest", f"{type(exc).__name__}: {exc}")
         return {"name": "digest_builds", "passed": False, "detail": f"error: {exc}"}
 
 
@@ -156,7 +162,8 @@ def _check_test_suite(full: bool = False) -> dict:
         last = (r.stdout or "").strip().splitlines()[-1] if r.stdout else ""
         return {"name": "test_suite_green", "passed": r.returncode == 0,
                 "detail": f"[{mode}] {last[:120]}"}
-    except Exception as exc:
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        warn("check_test_suite", f"{type(exc).__name__}: {exc}")
         return {"name": "test_suite_green", "passed": False, "detail": f"error: {exc}"}
 
 
@@ -378,7 +385,8 @@ def category_mutation() -> dict:
         try:
             mutmut_stats = json.loads(results_path.read_text(encoding="utf-8"))
             shutil.copy(results_path, out_dir / "mutmut-results.json")
-        except Exception as e:
+        except (OSError, ValueError, RecursionError) as e:
+            warn("category_mutation", f"{type(e).__name__}: {e}")
             mutmut_stats = {"parse_error": str(e)}
 
     (out_dir / "stdout.log").write_text(stdout or "", encoding="utf-8", errors="replace")

@@ -16,14 +16,11 @@ files:
   devkit/structure_audit.py: 1
   devkit/subagent_review.py: 1
   devkit/wiring_gate.py: 1
-  hooks/bash_fact_guard.py: 6
   hooks/battery_registry.py: 1
-  hooks/compact_continuity.py: 6
   hooks/env_check_gate.py: 3
   hooks/evidence_pin_guard.py: 2
   hooks/gate_policy.py: 4
   hooks/heartbeat_touch.py: 5
-  hooks/lib_kunglao.py: 6
   hooks/orchestrator_tool_guard.py: 2
   hooks/rt_read_barrier.py: 3
   hooks/skill_cue_gate.py: 4
@@ -34,7 +31,6 @@ files:
   hooks/workguard_gate.py: 4
   scripts/_boot.py: 2
   scripts/_scriptlib.py: 1
-  scripts/acceptance_check.py: 6
   scripts/action_space.py: 1
   scripts/anomaly_detector.py: 2
   scripts/apkid_scanner.py: 1
@@ -149,7 +145,6 @@ files:
   scripts/rlvr/reward_signal.py: 6
   scripts/rlvr/rollout_relay.py: 6
   scripts/rlvr/rollout_timer.py: 1
-  scripts/rlvr/route_arms.py: 7
   scripts/rlvr/rubric.py: 3
   scripts/rlvr/settlement_feed.py: 2
   scripts/rlvr/settlement_scorer.py: 1
@@ -159,7 +154,6 @@ files:
   scripts/rlvr/skill_store.py: 5
   scripts/rlvr/skill_usage.py: 2
   scripts/rlvr/step_credit.py: 5
-  scripts/rlvr/terminal_delivery.py: 7
   scripts/rlvr/termination.py: 5
   scripts/rlvr/triples.py: 1
   scripts/rotation_induction.py: 1

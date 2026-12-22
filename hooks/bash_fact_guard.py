@@ -47,7 +47,7 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, OSError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -81,7 +81,7 @@ try:
     with scripts_on_path():
         from tool_error_policy import DISABLE_THRESHOLD as _ESCALATE_AT
         from tool_error_policy import WARN_THRESHOLD as _WARN_AT
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, OSError):  # fail-open lifeline, never block the hook
     _WARN_AT, _ESCALATE_AT = 3, 5
 
 # #24 doc-pointer lighting — pattern → authoritative doc, verified to exist
@@ -147,7 +147,9 @@ def _lint_target(facts_dir: Path, rel: str) -> list:
     try:
         from lint_facts import workspace_lane
         lane = workspace_lane(facts_dir.parent)
-    except Exception:  # noqa: BLE001 — lane detection never blocks the guard
+    except (ImportError, AttributeError, RecursionError) as exc:
+        # lane detection never blocks the guard
+        warn("lint_lane", f"{type(exc).__name__}: {exc} — lane reads as unset")
         lane = None
     return lint_fact(fid, fm, _fact_ids(facts_dir), body, lane=lane)
 
@@ -179,7 +181,11 @@ def evaluate(payload: dict) -> dict | None:
             continue
         try:
             findings = _lint_target(facts_dir, rel)
-        except Exception:  # noqa: BLE001 — fail-open: lint 异常不算违规
+        except (ImportError, OSError, ValueError, TypeError,
+                RecursionError) as exc:
+            # fail-open: lint 异常不算违规
+            warn("bash_fact_guard_lint",
+                 f"{rel}: {type(exc).__name__}: {exc}")
             continue
         errors = [(code, msg) for sev, code, msg in findings
                   if sev == "error"]
@@ -328,7 +334,9 @@ def main(stdin_stream=None) -> int:
         return 0  # fail-open: a broken payload must never break Bash
     try:
         result = evaluate(payload)
-    except Exception:  # noqa: BLE001 — recorder, never a blocker
+    except (ImportError, OSError, ValueError, TypeError, AttributeError,
+            RecursionError) as exc:  # recorder, never a blocker
+        warn("evaluate", f"{type(exc).__name__}: {exc}")
         return 0
     if not result:
         return 0
@@ -336,7 +344,8 @@ def main(stdin_stream=None) -> int:
     try:
         ladder = _apply_repeat_ladder(ws, result)
         _surface(ws, result, ladder)
-    except Exception as exc:  # noqa: BLE001 — recording must never break Bash
+    except (ImportError, OSError, ValueError, TypeError, RuntimeError,
+            RecursionError) as exc:  # recording must never break Bash
         warn("main", f"{type(exc).__name__}: {exc}")
     return 0
 

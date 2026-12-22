@@ -29,7 +29,7 @@ try:
     from _path_hygiene import ensure_scripts_path as _esp406
     _esp406()
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, OSError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -73,13 +73,13 @@ def process_event(payload: dict) -> int:
         with scripts_on_path():
             import strategy_sections
             pointer = strategy_sections.pointer(ws)
-    except Exception as exc:  # noqa: BLE001 — seam failure degrades, never blocks
+    except ImportError as exc:  # seam failure degrades, never blocks
         warn("compact_continuity_seam", f"{type(exc).__name__}: {exc}")
     trigger = str(payload.get("trigger") or "auto")
     note = _note_text(pointer, trigger)
     try:
         _stash_note(ws, note, pointer, trigger)
-    except Exception as exc:  # noqa: BLE001 — stashing never blocks the hook
+    except OSError as exc:  # stashing never blocks the hook
         warn("compact_continuity_stash", f"{type(exc).__name__}: {exc}")
     try:
         with scripts_on_path():
@@ -93,7 +93,8 @@ def process_event(payload: dict) -> int:
                     {"trigger": payload.get("trigger"),
                      "strategy_pointer": pointer},
                     ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — recording never blocks the hook
+    except (ImportError, OSError, RuntimeError) as exc:
+        # recording never blocks the hook
         warn("compact_continuity_record", f"{type(exc).__name__}: {exc}")
     return 0
 
@@ -161,7 +162,7 @@ def continuity_note(ws: Path, trigger: str) -> str:
         with scripts_on_path():
             import strategy_sections
             pointer = strategy_sections.pointer(ws)
-    except Exception as exc:  # noqa: BLE001 — seam failure degrades, never blocks
+    except ImportError as exc:  # seam failure degrades, never blocks
         warn("compact_continuity_seam", f"{type(exc).__name__}: {exc}")
     return _note_text(pointer, trigger)
 
@@ -177,7 +178,9 @@ def main(stdin_stream=None) -> int:
         return 0
     try:
         return process_event(payload)
-    except Exception:  # noqa: BLE001 — body-level fail-open
+    except (ImportError, OSError, RuntimeError, TypeError,
+            AttributeError) as exc:  # body-level fail-open
+        warn("compact_continuity", f"{type(exc).__name__}: {exc}")
         return 0
 
 
