@@ -539,7 +539,8 @@ def _emit_stale_plan_warns(workspace: Path, warns: list, sig: str = "",
                      "act": act, "suppressed": False, "sig": sig,
                      "items": _stale_warn_items(warns), "fix": w.get("fix"),
                  }, ensure_ascii=False, sort_keys=True))
-        except Exception as exc:
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as exc:
             warn("_emit_stale_plan_warns", f"{type(exc).__name__}: {exc}")
 
 
@@ -573,7 +574,8 @@ def _emit_verdict(workspace: Path, drifts: list, rc: int) -> None:
              action="detector_fired",
              detail=json.dumps(payload, ensure_ascii=False, sort_keys=True),
              exit=rc)
-    except Exception as exc:  # noqa: BLE001 — observability is best-effort
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # observability is best-effort
         warn("_emit_verdict", f"{type(exc).__name__}: {exc}")
 
 
@@ -650,7 +652,8 @@ def _repair_emit(workspace: Path, action: str, detail: dict) -> None:
         from kunglao_log import emit
         emit(workspace, actor="orchestrator", action=action,
              detail=json.dumps(detail, ensure_ascii=False, sort_keys=True))
-    except Exception as exc:  # noqa: BLE001 — observability is best-effort,
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # observability is best-effort,
         # never silent (the annotated form the silent-except ratchet wants)
         print(f"[kunglao-agent] plan-repair telemetry skipped: {exc!r}",
               file=sys.stderr)
@@ -836,7 +839,8 @@ def _detector_liveness_emit(workspace: Path, word: str, detail: dict) -> None:
         from kunglao_log import emit
         emit(workspace, actor="plan_drift_detector", action=word,
              detail=json.dumps(detail, ensure_ascii=False, sort_keys=True))
-    except Exception as exc:  # noqa: BLE001 — observability is best-effort
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # observability is best-effort
         warn("_detector_liveness_emit", f"{type(exc).__name__}: {exc}")
 
 
@@ -861,7 +865,8 @@ def _stale_warn_act(workspace: Path, items: list, sig: str) -> None:
         planning_actions.record(ws, "policy.replan",
                                 step_ref=f"stale-plan-warn:{sig[:16]}",
                                 detail=reason)
-    except Exception as exc:  # noqa: BLE001 — attribution is fail-open
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # attribution is fail-open
         warn("_stale_warn_act",
              f"attribution skipped: {type(exc).__name__}: {exc}")
     try:
@@ -870,13 +875,17 @@ def _stale_warn_act(workspace: Path, items: list, sig: str) -> None:
         if stages:
             plan_stages.review(ws, "replan", "", reason=reason,
                                new_stages=stages)
-    except Exception as exc:  # noqa: BLE001 — the verdict leg is fail-open
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError,
+            yaml.YAMLError) as exc:  # the verdict leg is fail-open
         warn("_stale_warn_act",
              f"stage review skipped: {type(exc).__name__}: {exc}")
     try:
         import timeline_face
         timeline_face.render_and_write(ws)
-    except Exception as exc:  # noqa: BLE001 — the re-derive is fail-open
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError,
+            yaml.YAMLError) as exc:  # the re-derive is fail-open
         warn("_stale_warn_act",
              f"re-derive skipped: {type(exc).__name__}: {exc}")
 
@@ -908,7 +917,8 @@ def _emit_stale_plan_warns_face(workspace: Path, claim, detail: dict) -> None:
         emit(workspace, actor="orchestrator",
              action="stale_plan_on_new_evidence", claim=claim,
              detail=json.dumps(detail, ensure_ascii=False, sort_keys=True))
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("_emit_stale_plan_warns_face", f"{type(exc).__name__}: {exc}")
 
 
@@ -952,7 +962,8 @@ def _stale_warn_gate(workspace: Path, warns: list, plan_path) -> str:
                       "detector": STALE_WARN_DETECTOR, "sig": sig,
                       "items": items, "replans": replans},
                      ensure_ascii=False, sort_keys=True))
-        except Exception as exc:  # noqa: BLE001 — observability is best-effort
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as exc:  # observability is best-effort
             warn("_stale_warn_gate", f"{type(exc).__name__}: {exc}")
         _emit_stale_plan_warns_face(ws, None, {
             "act": "operator-escalation", "suppressed": False, "sig": sig,
@@ -1216,7 +1227,9 @@ def check_auto(workspace: Path, active_only: bool = False) -> int:
             _first_existing_plan(workspace),
             _load_yaml(workspace / "claim-register.yaml").get("claims", []) or [],
         )
-    except Exception:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RecursionError, yaml.YAMLError) as exc:
+        warn("check_auto", f"{type(exc).__name__}: {exc}")
         warns = []
     drifts_rc = check(workspace, active_only=active_only)
     # check() prints to stdout; we add one classification line below.

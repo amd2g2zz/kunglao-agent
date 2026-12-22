@@ -154,6 +154,21 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "resolver fault refuses the mint (any exception type must not "
             "let a claim transition on unknown evidence)",
     },
+    "scripts/rollup.py": {
+        "sweep_terminal_claims":
+            "top-level sweep crash-isolation boundary: a pending-register "
+            "read crash or a per-claim rollup crash must return the "
+            "structured {ok: false, errors} receipt to the tick, never "
+            "raise out of the sweep (one bad claim cannot stop the rest)",
+    },
+    "scripts/plan_drift_detector.py": {
+        "plan_repair_tick":
+            "fail-open wrapper: an unexpected tick error is reported on "
+            "stderr and the tick never alters check()'s verdict",
+        "stale_warn_gate":
+            "fail-open wrapper: a gate crash never breaks check() — it "
+            "degrades to the escalate action",
+    },
 }
 
 

@@ -55,6 +55,8 @@ from __future__ import annotations
 import json
 import re
 
+import yaml
+
 from kunglao_log import warn  # canonical warn: ONE implementation
 from pathlib import Path
 
@@ -140,7 +142,7 @@ def _write_record(path: Path, record: dict) -> bool:
         atomic_write_text(path, json.dumps(record, ensure_ascii=False,
                                            sort_keys=True), unique=True)
         return True
-    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+    except (ImportError, OSError, ValueError, TypeError) as exc:
         warn("rlvr.rollout_chain.pending", f"{type(exc).__name__}: {exc}")
         return False
 
@@ -237,7 +239,8 @@ def write_pending(ws, *, decision_id, claim, family,
                     "superseded": superseded, "decision_id": c_dec}
         return {"written": True, "reason": None, "superseded": superseded,
                 "decision_id": c_dec, "path": str(path)}
-    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("rlvr.rollout_chain.write_pending", f"{type(exc).__name__}: {exc}")
         return {"written": False, "reason": f"error:{type(exc).__name__}",
                 "superseded": None, "decision_id": None}
@@ -249,12 +252,10 @@ def _claim_dispatchable(ws, claim: str) -> bool:
     is not evidence of expiry (fail-open: the dispatch gates own register
     integrity); a claim absent from a readable register has left the set."""
     try:
-        import yaml  # noqa: PLC0415 — lazy (the store stays import-light)
         data = yaml.safe_load((Path(ws) / "claim-register.yaml")
                               .read_text(encoding="utf-8")) or []
-    except ImportError:
-        return True
-    except Exception as exc:  # noqa: BLE001 — fail-open on a dirty register
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RecursionError, yaml.YAMLError) as exc:
         warn("rlvr.rollout_chain.dispatchable", f"{type(exc).__name__}: {exc}")
         return True
     rows = data if isinstance(data, list) else data.get("claims") or []
@@ -276,7 +277,8 @@ def _terminal_for_dispatch(ws, dispatch_id: str) -> bool:
             return False
         return any(r.get("status") in TERMINAL_STATUSES
                    and str(r.get("chain_id") or "") == cid for r in rows)
-    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("rlvr.rollout_chain.terminal", f"{type(exc).__name__}: {exc}")
         return False
 
@@ -348,7 +350,8 @@ def _relay_open_face(ws, chain_id, claim, family, decision_id) -> None:
         from rlvr import rollout_relay  # noqa: PLC0415 — lazy (sibling)
         rollout_relay.open_relay(ws, chain_id, claim=claim,
                                  family=family, decision_id=decision_id)
-    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("rlvr.rollout_chain.relay_open",
              f"{chain_id}: {type(exc).__name__}: {exc}")
 
@@ -413,7 +416,8 @@ def open(ws, claim, method_family, action, params,
                     "reason": None}
         return {"appended": False, "chain_id": None,
                 "reason": "append-refused"}
-    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("rlvr.rollout_chain.open", f"{type(exc).__name__}: {exc}")
         return {"appended": False, "chain_id": None,
                 "reason": f"error:{type(exc).__name__}"}
@@ -456,7 +460,8 @@ def append_step(ws, chain_id, step) -> bool:
                                if r.get("chain_id") == cid
                                and r.get("status") == STATUS_STEP) + 1}
         return _cl.append(ws, FAMILY, _seal.sign_row(line))
-    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("rlvr.rollout_chain.append_step",
              f"{type(exc).__name__}: {exc}")
         return False
@@ -505,11 +510,13 @@ def close(ws, chain_id, terminal, *, learned_ref=None, ts=None) -> bool:
                                         "claim": row.get("claim") or ""},
                                        log_actor="event_loop",
                                        log_action="info")
-            except Exception as exc:  # noqa: BLE001 — telemetry, loud
+            except (ImportError, OSError, ValueError, KeyError, TypeError,
+                    AttributeError, RuntimeError) as exc:  # telemetry, loud
                 warn("rlvr.rollout_chain.chain_terminal_emit",
                      f"{type(exc).__name__}: {exc}")
         return ok
-    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("rlvr.rollout_chain.close", f"{type(exc).__name__}: {exc}")
         return False
 
@@ -524,7 +531,8 @@ def _settled_credit(ws, claim: str) -> dict | None:
     try:
         from rlvr import ledger as rl  # noqa: PLC0415 — lazy (cycle)
         fold = rl.fold(ws, f"round_credit/{claim}")
-    except Exception as exc:  # noqa: BLE001 — a read never breaks a close
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # a read never breaks a close
         warn("rlvr.rollout_chain.close",
              f"settlement read failed for {claim!r}: "
              f"{type(exc).__name__}: {exc}")
@@ -595,7 +603,8 @@ def chains(ws, status=None) -> list[dict]:
             if wanted is None or view["status"] == wanted:
                 out.append(view)
         return out
-    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("rlvr.rollout_chain.chains", f"{type(exc).__name__}: {exc}")
         return []
 
@@ -640,7 +649,8 @@ def stop_face(ws, *, claim, step_id, dispatch_hint=None) -> bool:
         if chain_id is None:
             return False
         return append_step(ws, chain_id, {"step_id": sid})
-    except Exception as exc:  # noqa: BLE001 — never the stop path
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # never the stop path
         warn("rlvr.rollout_chain.stop_face", f"{type(exc).__name__}: {exc}")
         return False
 
@@ -705,7 +715,8 @@ def close_face(ws, claim, status, route, *, learned_ref=None) -> bool:
                          learned_ref=learned_ref):
                 ok = False
         return ok if acted else False
-    except Exception as exc:  # noqa: BLE001 — never the settle pass
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # never the settle pass
         warn("rlvr.rollout_chain.close_face", f"{type(exc).__name__}: {exc}")
         return False
 

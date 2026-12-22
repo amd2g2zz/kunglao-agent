@@ -96,7 +96,8 @@ def _load_yaml(path: Path) -> dict:
         return {}
     try:
         return yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
-    except Exception:
+    except (OSError, ValueError, yaml.YAMLError, RecursionError) as exc:
+        warn("_load_yaml", f"{type(exc).__name__}: {exc}")
         return {}
 
 
@@ -141,7 +142,9 @@ def _priority_context(ws: Path, claim_id: str) -> dict:
         from priority_ratio import EvidenceView  # type: ignore
         evidence = EvidenceView.from_workspace(ws)
         actions = pr.priority_ratio(claims, {}, evidence)
-    except Exception:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        warn("_priority_context", f"{type(exc).__name__}: {exc}")
         return pc
     if not actions:
         return pc
@@ -173,7 +176,8 @@ def _validated_capability(ws: Path, claim_id: str) -> dict:
         for cid, cap in evidence.validated_capabilities:
             if cid in claim_ids:
                 return {"claim_id": cid, "capability": cap}
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
         warn("_validated_capability", f"{type(exc).__name__}: {exc}")
     return {}
 
@@ -238,7 +242,9 @@ def _providers_block(ws: Path, capability: str | None) -> dict | None:
         if not result.get("providers"):
             return None
         return result
-    except Exception:  # noqa: BLE001 — fail-open, never block dispatch
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        warn("_providers_block", f"{type(exc).__name__}: {exc}")
         return None
 
 
@@ -264,7 +270,8 @@ def _worker_cards_block(ws: Path, family: str | None) -> dict | None:
                          "method_family": card_family,
                          "text": _compose.render_card_block(card)})
         return {"cards": rows} if rows else None
-    except Exception as exc:  # noqa: BLE001 — fail-open, never block
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
         warn("_worker_cards_block", f"{type(exc).__name__}: {exc}")
         return None
 
@@ -277,21 +284,28 @@ def _probe_blocks(ws: Path, claim_id: str, capability: str | None) -> dict:
         providers = _providers_block(
             ws, capability or _validated_capability(
                 ws, claim_id).get("capability"))
-    except Exception:  # noqa: BLE001 — context build never raises
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, yaml.YAMLError,
+            RecursionError) as exc:
+        warn("_probe_blocks.providers", f"{type(exc).__name__}: {exc}")
         providers = None
     if providers is not None:
         blocks["providers"] = providers
     try:
         import tool_tiers as _tt
         tool_tiers_block = _tt.inject_for_workspace(ws)
-    except Exception:  # noqa: BLE001 — context build never raises
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        warn("_probe_blocks.tool_tiers", f"{type(exc).__name__}: {exc}")
         tool_tiers_block = None
     if tool_tiers_block is not None:
         blocks["tool_tiers"] = tool_tiers_block
     try:
         import instrument_menu as _im
         instrument_menu = _im.context_block(ws, claim_id)
-    except Exception:  # noqa: BLE001 — context build never raises
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        warn("_probe_blocks.instrument_menu", f"{type(exc).__name__}: {exc}")
         instrument_menu = None
     if instrument_menu is not None:
         blocks["instrument_menu"] = instrument_menu
@@ -300,14 +314,19 @@ def _probe_blocks(ws: Path, claim_id: str, capability: str | None) -> dict:
         meta_block = _meta_policy.envelope_block(
             ws, claim_id,
             phase=_meta_policy.episode_phase(ws, claim_id))
-    except Exception:  # noqa: BLE001 — context build never raises
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, yaml.YAMLError,
+            RecursionError) as exc:
+        warn("_probe_blocks.meta_policy", f"{type(exc).__name__}: {exc}")
         meta_block = None
     if meta_block is not None:
         blocks["meta_policy"] = meta_block
     try:
         import runtime_switches as _switches
         switch_block = _switches.declared_values()
-    except Exception:  # noqa: BLE001 — context build never raises
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("_probe_blocks.runtime_switches", f"{type(exc).__name__}: {exc}")
         switch_block = None
     if switch_block is not None:
         blocks["runtime_switches"] = switch_block
@@ -326,7 +345,8 @@ def _learning_blocks(ws: Path, claim_id: str, family: str | None,
         from rlvr import signal_binding as _signal_binding
         blocks["signal_binding"] = _signal_binding.binding(
             ws, claim_id, fam, selection=selection, sampler=sampler)
-    except Exception as exc:  # noqa: BLE001 — context build never raises
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
         warn("_signal_binding", f"{type(exc).__name__}: {exc}")
     worker_cards = _worker_cards_block(ws, fam)
     if worker_cards is not None:
@@ -456,7 +476,8 @@ def _emit_context_manifest(ws: Path, ctx: dict) -> None:
              claim=str(ctx["claim_id"]) if ctx.get("claim_id") else None,
              detail=json.dumps(_context_manifest(ctx), ensure_ascii=False,
                                sort_keys=True))
-    except Exception as exc:  # noqa: BLE001 — observability is best-effort
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("_emit_context_manifest", f"{type(exc).__name__}: {exc}")
 
 
@@ -834,7 +855,8 @@ def _pending_decision(ws: Path, claim) -> dict:
     try:
         from rlvr import rollout_chain as _rc
         expected = _rc.PENDING_SCHEMA
-    except Exception as exc:  # noqa: BLE001 — read face, warn and degrade
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("dispatch_context.pending_decision",
              f"{claim}: schema owner unavailable: {type(exc).__name__}: {exc}")
         return {}

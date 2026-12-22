@@ -143,9 +143,12 @@ def _note_exists_for(notes_dir: "Path", cid: str) -> bool:
                 fm = yaml.safe_load(txt.split("---", 2)[1]) or {}
                 if isinstance(fm, dict) and str(fm.get("claim_id") or "").strip() == cid:
                     return True
-            except Exception:  # noqa: BLE001 — a bad note never blocks the sweep
+            except (OSError, ValueError, KeyError, TypeError,
+                    AttributeError, RecursionError, yaml.YAMLError) as exc:
+                warn("rollup_notes_scan",
+                     f"{p.name}: {type(exc).__name__}: {exc}")
                 continue
-    except Exception as exc:  # noqa: BLE001 — unreadable dir -> no match
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
         warn("rollup_notes_scan", f"{type(exc).__name__}: {exc}")
     return False
 
@@ -172,7 +175,9 @@ def _queue_notes_due(workspace: Path, claim_id: str, terminal_status: str) -> bo
                     _c.get("claim_class") or "").lower() == "scaffold":
                 is_scaffold = True
                 break
-    except Exception:  # noqa: BLE001 — unknown class -> not scaffold
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RecursionError, yaml.YAMLError) as exc:
+        warn("rollup_notes_due", f"{type(exc).__name__}: {exc}")
         is_scaffold = False
     notes_dir = workspace / "notes"
     due_path = workspace / NOTES_DUE_FILE
@@ -256,7 +261,8 @@ def _capture_confirmed_with_diff(workspace: Path, claim_id: str) -> int:
                                        diffs=diffs, source=p.name)
             landed += 1
         return landed
-    except Exception as exc:  # noqa: BLE001 — signal never breaks rollup
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("confirmed_with_diff", f"{type(exc).__name__}: {exc}")
         return 0
 
@@ -311,7 +317,8 @@ def _outcome_rows_summary(workspace: Path, claim_id: str) -> str:
     try:
         rows = [r for r in _oc.read_outcome_rows(workspace)
                 if str(r.get("claim_id") or "") == claim_id]
-    except Exception as exc:  # noqa: BLE001 — an unreadable ledger is not analysis
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("failure_skeleton_outcomes", f"{type(exc).__name__}: {exc}")
         return ""
     return "; ".join(
@@ -382,7 +389,8 @@ def _seed_failure_analysis(workspace: Path, claim_id: str,
             + yaml.safe_dump(entry, allow_unicode=True, sort_keys=False),
             encoding="utf-8")
         return True
-    except Exception as exc:  # noqa: BLE001 — seeding never breaks the rollup
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError, yaml.YAMLError) as exc:
         warn("failure_skeleton_seed", f"{type(exc).__name__}: {exc}")
         return False
 
@@ -449,7 +457,8 @@ def run_rollup(workspace: Path, claim_id: str, terminal_status: str,
     try:
         from rlvr import reward as _rs366
         _u366_before = _rs366.snapshot_lessons(_u366_lib, workspace)
-    except Exception as exc:  # noqa: BLE001 — emission adapter degrades only
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("unified_reward_snapshot", f"{type(exc).__name__}: {exc}")
         _u366_before = None
 
@@ -483,7 +492,8 @@ def run_rollup(workspace: Path, claim_id: str, terminal_status: str,
             import mission_ledger as _ml
             _ml.update(workspace)
             mission_settlement = "ok"
-        except Exception as exc:  # noqa: BLE001 — settlement never breaks rollup
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RecursionError, yaml.YAMLError) as exc:
             mission_settlement = f"error: {exc!r}"
 
     # Step 4.5/4.6 (unified reward): emission adapters land unified rows
@@ -497,7 +507,8 @@ def run_rollup(workspace: Path, claim_id: str, terminal_status: str,
         unified_reward = _rs366.rollup_face(
             workspace, claim_id, status_upper,
             lessons_before=_u366_before, library=_u366_lib)
-    except Exception as exc:  # noqa: BLE001 — settlement never breaks rollup
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         unified_reward = {"settlement": f"error: {exc!r}"}
         warn("unified_reward", f"{type(exc).__name__}: {exc}")
 
@@ -509,7 +520,8 @@ def run_rollup(workspace: Path, claim_id: str, terminal_status: str,
     try:
         import gap_notes as _gn391
         gap_notes_res = _gn391.emit_gap_notes(workspace)
-    except Exception as exc:  # noqa: BLE001 — reflection never breaks rollup
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError, yaml.YAMLError) as exc:
         gap_notes_res = {"emitted": 0, "reason": f"error: {exc!r}"}
         warn("gap_notes_391", f"{type(exc).__name__}: {exc}")
 
@@ -615,7 +627,10 @@ def rollup_terminal_claim(workspace: Path, claim_id: str,
         try:
             from register_proven_gate import evidence_refs
             refs = evidence_refs(ws, claim_id)
-        except Exception:  # noqa: BLE001 — wording must never break the sweep
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RecursionError, yaml.YAMLError) as exc:
+            warn("rollup_terminal_claim.refs",
+                 f"{type(exc).__name__}: {exc}")
             refs = {}
         detail = (f"rollup of already-terminal claim (accounting only; status "
                   f"set by register): terminal={res['terminal_status']}; "
