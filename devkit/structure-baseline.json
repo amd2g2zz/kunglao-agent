@@ -81,7 +81,7 @@
       "hooks/dispatch_gate.py::_top1_enforcement": 87,
       "hooks/dispatch_gate.py::main": 60,
       "hooks/env_check_gate.py::evaluate": 60,
-      "hooks/heartbeat_touch.py::_write_statusline_snapshot": 60,
+      "hooks/heartbeat_touch.py::_write_statusline_snapshot": 61,
       "hooks/lib_kunglao.py::is_stalled_remedy_dispatch": 63,
       "hooks/recall_inject.py::evaluate": 75,
       "hooks/round_closure.py::_blind_settlement_face": 57,

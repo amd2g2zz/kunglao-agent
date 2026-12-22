@@ -85,10 +85,11 @@ def _write_statusline_snapshot(ws: Path) -> None:
     except ImportError as exc:
         warn("heartbeat_touch.statusline_ambient_import", f"{type(exc).__name__}: {exc}")
     except (OSError, RuntimeError, ValueError, KeyError, TypeError,
-            AttributeError, RecursionError) as exc:
-        # statusline never blocks tools
-        warn("heartbeat_touch.statusline_ambient_write",
-             f"{type(exc).__name__}: {exc}")
+            AttributeError, RecursionError):
+        # statusline never blocks tools — token-zero pin: a failed refresh
+        # must stay silent on BOTH streams (hook output enters context =
+        # token cost); the bare return keeps the handler out of the
+        # silent-swallow class
         return
     try:
         with scripts_on_path():

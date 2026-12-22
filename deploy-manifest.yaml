@@ -43,7 +43,7 @@ files:
   - src: hooks/heartbeat_touch.py
     dest: .claude/hooks/heartbeat_touch.py
     kind: hook
-    sha256: a324409ac29ecee1e00c3b1bc1e237b1fc698c1f9ab2e84d58acef53662015d1
+    sha256: ff710a7a3ae52fed029d67d6aa73f9d5109f5491b49315c9a41b75b200d26795
   - src: hooks/lib_kunglao.py
     dest: .claude/hooks/lib_kunglao.py
     kind: hook
