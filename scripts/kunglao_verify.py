@@ -41,6 +41,7 @@ import re
 import shlex
 import subprocess
 import sys
+import yaml  # module level: referenced by load_machine_check_map's except tuple
 from pathlib import Path
 
 # ---- read-only whitelist (M3.2 L251 "read-only whitelist: python/xxd/grep/sha256sum etc., writes forbidden") ----
@@ -500,9 +501,10 @@ def load_machine_check_map(path: Path | None = None) -> dict:
     unparseable file → {} — fail closed: no claim kinds, no exceptions."""
     p = Path(path) if path is not None else _DEFAULT_MC_MAP
     try:
-        import yaml
         data = yaml.safe_load(p.read_text(encoding="utf-8"))
-    except Exception:
+    except (ImportError, OSError, ValueError, yaml.YAMLError,
+            RecursionError) as exc:
+        warn("load_machine_check_map", f"{type(exc).__name__}: {exc}")
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -863,7 +865,9 @@ def l2_redteam(claim_id: str, ws: Path, dispatcher=None) -> tuple[str, list[str]
                             "is the orchestrator's job (BLIND prompt via build_redteam_prompt)"])
     try:
         verdict, gaps = dispatcher(claim_id, ws)
-    except Exception as exc:
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("l2_redteam", f"{type(exc).__name__}: {exc}")
         return ("UNVERIFIED-WITH-GAP", [f"redteam dispatch failed: {exc}"])
     if verdict not in L2_VERDICTS or verdict == "NOT-RUN":
         return ("UNVERIFIED-WITH-GAP", [f"invalid redteam verdict {verdict!r}"])
@@ -932,7 +936,8 @@ def verify(ws: Path, fact_id: str, l2_dispatcher=None, *,
     try:
         from kunglao_log import monotonic_ms
         _t0 = monotonic_ms()
-    except Exception:  # noqa: BLE001 — logging must never break verification
+    except (ImportError, RuntimeError) as exc:
+        warn("verify_timer", f"{type(exc).__name__}: {exc}")
         _t0 = None
     fact = load_fact(ws, fact_id)
     if fact is None:
@@ -1069,7 +1074,8 @@ def verify(ws: Path, fact_id: str, l2_dispatcher=None, *,
                            files_written=[str(vp.relative_to(ws))],
                            claims_touched=[claim_id], verdict=overall,
                            exit=0 if overall == "VERIFIED" else 1)
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("verify", f"{type(exc).__name__}: {exc}")
     return out
 

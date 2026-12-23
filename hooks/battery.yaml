@@ -31,6 +31,15 @@ gates: [always, dispatch, verifier_exempt]
 
 entries:
   # ================= dispatch battery (hooks/worker_budget_sinks.pre_check)
+  - name: costbreaker
+    battery: dispatch
+    entry: cost_input_capture:check_cost_breaker
+    trigger: {type: event, gate: always}
+    cost_class: cheap
+    telemetry_word: worker_budget.costbreaker
+    liveness_fingerprint: battery-check-costbreaker
+    description: the control-plane cost breaker machine <= analysis x k (#1197)
+
   - name: stepsettled
     battery: dispatch
     entry: worker_budget_gates:check_step_settled
@@ -286,10 +295,10 @@ entries:
   # ================= closure battery (hooks/round_closure._kernel_faces)
   - name: settle
     battery: closure
-    entry: rlvr.step_grain:settle_step
+    entry: rlvr.step_settle:settle_step
     trigger: {type: event, gate: always}
     cost_class: cheap
-    telemetry_word: file:runs/step-ledger.jsonl
+    telemetry_word: file:runs/experience.jsonl
     liveness_fingerprint: battery-face-settle
     description: the step settlement — SubagentStop IS the boundary (#690)
 

@@ -36,7 +36,23 @@ jobs:
             .claude-plugin/marketplace.json > marketplace.json.tmp
           mv marketplace.json.tmp .claude-plugin/marketplace.json
 
+      - name: Check for manifest changes
+        # A tag whose version already equals the tree is the normal
+        # release-path case: the release PR sets both manifests, so the
+        # jq edits above are byte-identical no-ops. A no-op bump is a
+        # SUCCESS — skip commit/push/PR and exit 0. The auto-bump PR only
+        # fires on real drift (manifest version missed by the release cut).
+        id: guard
+        run: |
+          if git diff --exit-code --quiet -- .claude-plugin/plugin.json .claude-plugin/marketplace.json; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Manifests already at version ${{ steps.version.outputs.VERSION }} — no bump needed, skipping auto-bump PR."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Open auto-bump PR
+        if: steps.guard.outputs.skip != 'true'
         run: |
           git config user.name 'kunglao-bumper'
           git config user.email 'bumper@users.noreply.github.com'

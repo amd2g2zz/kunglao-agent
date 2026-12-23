@@ -35,10 +35,10 @@ fact, #594/#596 per-claim fallback, #103 dirty-value tolerance):
   Beta(1,1) unlinked fallback) simulated exploration while doing none of
   its work: nothing fed the draw back, nothing learned from it. Real
   exploration lives in the strategy sampler (method_sample) — and at
-  this face only as the EXPLICIT exploration slot (EXPLORE_EVERY_N_ROUNDS,
-  default 0 = off): when enabled, every Nth round promotes the best
-  unlinked/lowest-attempts claim, labeled `exploration_arm` in feeds,
-  never conflated with the value column.
+  this face only as the deterministic periodic coverage promotion
+  (EXPLORE_EVERY_N_ROUNDS, default 0 = off): when enabled, every Nth
+  round promotes the best unlinked/lowest-attempts claim, labeled
+  `exploration_arm` in feeds, never conflated with the value column.
 
   PQ face — REMOVED (#295, the first ADR-001 governed application). The
   #106/#107 ΔH_PQ face (case_face + LAMBDA_DH·ΔH) died on replay
@@ -169,7 +169,12 @@ FLIP_POTENTIAL_FALLBACK = 0.3   # no oracle case / no PQ linkage
 # LABELS it `exploration_arm` in feeds. 0 = OFF (the default: the value
 # column is then the whole rank, byte-identical across rounds). A nonzero
 # value is a DECLARED exploration face — auditable, tunable, removable —
-# never a hidden draw inside the score.
+# never a hidden draw inside the score. Enabling it is a reviewed act,
+# not a tuning knob: the default is pinned at 0 by
+# tests/test_ranker_determinism_792.py, so a nonzero value arrives in the
+# same change as that pin's edit; the exploration tripwire
+# (tests/test_exploration_tripwire_1077.py) keeps the sampler law free of
+# an epsilon coin.
 EXPLORE_EVERY_N_ROUNDS = 0
 
 # #266 frozen-sampling marker: K CONSECUTIVE rank runs whose recorded
@@ -391,7 +396,8 @@ def _emit_rank_feeds(ws, claims: list[dict], evidence: EvidenceView,
             # The last attempt succeeded — the marker clears itself so the
             # health bit recovers without operator action.
             rank_face.clear_fail_marker(ws)
-    except Exception as exc:  # noqa: BLE001 — observability never disturbs the rank
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # observability never disturbs the rank
         # Issue 218: the fail-open contract stays (the ranking result is
         # untouched) — the crash just stops being silent (see rank_face).
         rank_face.write_fail_marker(ws, exc)
@@ -578,7 +584,8 @@ def priority_ratio(claims: list[dict], deps: dict, evidence: EvidenceView,
             factors = _l1p.advisory_factors(
                 evidence.ws, [(a.claim_id, a.cost) for a in actions],
                 rng=random.Random(f"l1rank/{claims_hash}/{evidence_hash}"))
-        except Exception as exc:  # noqa: BLE001 — the rank never breaks
+        except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # the rank never breaks
             warn("priority_ratio.planner",
                  f"{type(exc).__name__}: {exc}")
         moves = {cid: f for cid, f in factors.items() if 0.0 < f < 1.0}
@@ -633,12 +640,14 @@ def priority_ratio(claims: list[dict], deps: dict, evidence: EvidenceView,
 def _apply_exploration_slot(actions: list[Action],
                             unlinked_meta: dict[str, tuple[float, int, float]],
                             round_no: int | None) -> list[Action]:
-    """#792 design 3 — the DECLARED epsilon slot. Disabled (the default,
-    EXPLORE_EVERY_N_ROUNDS == 0) this is the identity. Enabled, every Nth
-    round promotes the best unlinked claim (or, with none, the
-    lowest-attempts claim) to the front and labels it `exploration_arm` in
-    feeds — the value scores of every row are untouched, so the promotion
-    is never conflated with the value column. Pure: same inputs -> the
+    """#792 design 3 — the deterministic periodic coverage promotion.
+    Disabled (the default, EXPLORE_EVERY_N_ROUNDS == 0) this is the
+    identity. Enabled, every Nth round promotes the best unlinked claim
+    (or, with none, the lowest-attempts claim) to the front and labels it
+    `exploration_arm` in feeds — the value scores of every row are
+    untouched, so the promotion is never conflated with the value column.
+    Not an epsilon slot: no random draw, no argmax exploitation branch —
+    a coverage promotion on a fixed period. Pure: same inputs -> the
     same promoted arm (ties break by the incoming sort order)."""
     n = EXPLORE_EVERY_N_ROUNDS
     if n <= 0 or round_no is None or len(actions) < 2 \
@@ -911,7 +920,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         kunglao_log.emit(ws, actor="priority_ratio",
                          action="priority_deviation", detail="module wired")
-    except Exception as exc:  # noqa: BLE001 — observability never disturbs the run
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # observability never disturbs the run
         warn("main", f"{type(exc).__name__}: {exc}")
     reg = _load_yaml(ws / "claim-register.yaml")
     deps = _load_yaml(ws / "claim_deps.yaml")

@@ -56,6 +56,8 @@ from pathlib import Path
 
 import yaml
 
+from kunglao_log import warn
+
 # NOTE: no module-level priority_ratio import — priority_ratio imports THIS
 # module (the claim-category table is registry-owned), so the two constants
 # the weights loader needs are resolved lazily inside load_action_weights
@@ -305,7 +307,7 @@ _register(
           "none (temporal) — event-first wakes change WHEN the loop runs, "
           "never what it concludes",
           "orchestrator (wake decision)",
-          references=("loop_watchdog (missed-event predicate)",),
+          references=("event_loop wake queue (event-first predicate)",),
           scheduling=True),
     _spec("probe", ORCHESTRATION, 2,
           "an active worker whose liveness is undecided — ask for status "
@@ -563,7 +565,8 @@ def load_action_weights(ws: Path) -> dict[str, float]:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
-    except Exception:  # noqa: BLE001 — corrupt weights never break ranking
+    except (OSError, ValueError, yaml.YAMLError, RecursionError) as exc:
+        warn("action_weights", f"{type(exc).__name__}: {exc}")
         return {}
     if not isinstance(data, dict):
         return {}

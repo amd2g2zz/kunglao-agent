@@ -627,7 +627,10 @@ def _admissible_warm_rows(warm_source: Path) -> int:
         return sum(1 for r in rows
                    if isinstance(r, dict)
                    and _ss.warm_row_exclusion_reason(r) is None)
-    except Exception as exc:  # noqa: BLE001 — refuse, never guess
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # refuse, never guess (narrowed: the rlvr import + the staging
+        # copy/read faces; load_rows itself is fail-open internally)
         raise ConfigError(
             f"warm store source unreadable through the read face "
             f"({type(exc).__name__}: {exc}): {warm_source}") from exc

@@ -6,6 +6,239 @@ versioning follows PEP 440. The internal iteration markers (v1.9.0–v1.9.38)
 used before v0.1 are development-era labels, folded into the v0.1 first
 release (see the mapping table at the end).
 
+## [0.1.6-rc6] - 2026-12-23
+
+### Added
+
+- **The external-prior recon face (#1230)**: intent-keyed lightweight web
+  research aggregates public RE write-ups into graded priors
+  (corroborated / single-source / contested) — family-layer hypotheses
+  (falsifier-mandatory), task-graph guidance, skill-nursery candidates;
+  S7 model routing (R1 light, R2 never-light, separate-session grading
+  independence); decision gate (benchmark/CTF/test-class skips; missing
+  CTI keys WARN for next-engagement deployment).
+- **The A1 production settle leg (#1219)**: `phi_tree.py` /
+  `incremental_reward.py` retired; `reward_signal.settle_claim_reward`
+  wired at both settlement writers; settler-gated rubric calibration
+  live.
+- **The contract-text diet (#1229)**: SKILL.md 41KB->22.1KB, always-on
+  rules 7.2KB->4.8KB, worker constitution 32.7KB->21.9KB, redteam
+  30.4KB->14.4KB, handbook template 22.1KB->14.9KB — simplify / delete /
+  progressive disclosure (six new on-demand reference cards); behavior
+  contracts stay in the main files.
+- **hypothesis_view retired (#1231)**: unwired module + its 6-test file
+  deleted (audit item 1).
+
+
+### Contract-text diet — orchestrator/worker standing load -51%/-38%
+
+The external-corpus A/B measured the loop arm burning 25-50x bare-CC
+tokens; the dominant fixed cost was standing contract text carried every
+round/dispatch. This rc6 executes the cut pass both prior audits
+(issue 300, rc6 F4b) deferred: SKILL.md 41KB->22.1KB, always-on rules
+7.2KB->4.8KB, worker constitution 32.7KB->21.9KB, redteam 30.4KB->14.4KB,
+handbook template 22.1KB->14.9KB. Method: simplify / delete / progressive
+disclosure (6 new on-demand reference cards); behavior contracts stay in
+the main files, re-anchored by the existing suites.
+
+### Changed
+
+### Learning-signal layer (#1219): A1 wired as the single production settle leg
+
+- `phi_tree.py` / `incremental_reward.py` retired (deleted; #861 discipline) (#1219).
+- `reward_signal.settle_claim_reward` is the production A1 settlement leg (#1219),
+  called from both settlement writers (`settlement_wire.py`,
+  `settle_round_credit.py`).
+- Settler-gated rubric calibration live (`settlement_scorer (#1219)
+  author_rubric_revision`: 3-consecutive-settlements + independent redteam
+  corroboration + cooldown + interval bounds).
+
+### External-prior recon face (#1230)
+
+Intent-keyed lightweight web research -> three-grade distillation
+(corroborated / single-source / contested) -> prior hypotheses (family
+layer, falsifier-mandatory) / task-graph guidance / skill-nursery
+candidates. S7 model routing: R1 light, R2 never-light; separate-session
+grading independence. Decision gate: benchmark/CTF/test-class targets
+skip; missing CTI keys WARN for next-engagement deployment.
+
+### Fixed
+
+### Contract-text diet detail (#1229)
+
+- The diet's detail face (ladder words, single-source parse phrase, (#1219)
+  learned-skill authoring, assumption rewrite, resume example) moved to
+  `references/orchestration/goal-operationalization.md` (#1229).
+- The recon model routing section (#1230) pins the S7 tiers: R1 light /
+  R2 never-light, separate-session grading independence (#1230).
+- The worker REFERENCE discipline (#1230): prior intel is reference
+  material — the echo hedge and `prior_useful` feed the drift breaker.
+
+### Hygiene
+
+- shipfox ticket-to-pr workflow removed (platform decommissioned). (#1230)
+- `hypothesis_view` unwired module retired (#1231 audit item 1). (#1230)
+- `retirement_gate` skips gitignored paths (eval-corpus local-only ruling). (#1230)
+
+### Event-mechanism completion (#1236, #1235)
+
+- The external wake bus retired (#1237): the last cron-shaped listener
+  faces removed; event-wakeup topology is the only monitoring surface.
+- Shared posterior for the loop path (#1236): the resident loop loads and
+  persists the decide face's `runs/thompson-policy.json` — cross-run
+  learning without touching decide's dedup.
+- Phantom unstick arms removed (#1236): ACTION_SPACE is
+  (run_chain, wait); a stall is the planner's correction face, never a
+  policy action (the RL-env ruling).
+- Real producers wired (#1236): `monitor.stale` rising edge in the poll
+  face; `dispatch.launched` / `dispatch.completed` lifecycle emits; the
+  A12 deadline arm applies the default cap instead of an immediately-due
+  wake.
+- Dead writer faces deleted (#1236): `review_windows.py` and the
+  vaporware monitor kinds — the event vocabulary carries only kinds with
+  production producers.
+- In-process fast path (#1236): same-process emits land on the live
+  queue directly with per-row eids and (ts, kind, eid) dedup — double
+  delivery absorbed, same-second same-kind rows preserved.
+- The stale-workspace gate (#1238) and the learning-liveness pins
+  (#1241) closed with the tail card (#1243): E —
+  `environment_update_gate` (hard: claim present + decisive verdict;
+  citations annotate) wired into the reconcile transaction;
+  `verdict.delivered` per landed amendment; C — `correction_route`
+  (env_anomaly holds the replan and the open chain self-relays, else
+  full replan) behind the `monitor.step-failure` rising edge; F — the
+  dead (state, arm) posterior row store retired (695 net lines).
+
+### The broad-catch campaign (#1242)
+
+- Every `except Exception` narrowed (#1242): in scripts/, hooks/ and
+  devkit/ to the concrete types the try body raises, or allowlisted as
+  a documented guard-the-guard cage — the ledger-only ratchet went
+  1234 -> 0 across 15 PRs; 112 remaining broad catches carry
+  per-symbol rationales (never-raise telemetry contracts, token-zero
+  display faces, FAIL_CLOSED gates, CLI/hook crash reporters,
+  untrusted-client-code isolation).
+- The gate is permanent (#1242): a new broad catch without an
+  allowlist entry fails lint-hygiene (Gate 11), so the debt cannot
+  regrow.
+- Silent handlers gained warns (#1242): the "no logging on a catch"
+  ruling, except where tests pin the face silent (token-zero hooks,
+  zero-telemetry modules).
+
+### The post-rc5 dev wave (folded into this release)
+
+The post-rc5 dev wave — the monitor retirement's residual faces, the
+ledger compatibility window retired, the revoke-before-migrate tombstone
+reconciliation, group-only settlement, the gc harness legs and the
+structure audit, CI and test-isolation fixes, and the decision-context
+slice.
+
+#### Added
+
+- **Group-only settlement (#1152)**: the settlement path accepts a
+  verified group-only conclusion — one claim-scoped rollout records the
+  group outcome with its evidence, members keep their prior mass, member
+  credits ride a bounded `member_credit` kind, a later callback cannot
+  re-credit the group outcome, and a mismatched scope is refused with an
+  auditable reason; deterministic validation runs before identity rows so
+  a refused ruling leaves no forever-unsettled rollout.
+- **The gc harness legs (#1153)**: `code_gc` refuses to trust a stale
+  GitNexus index (fresh/stale/missing/unverifiable — no liveness verdict
+  claimed from a stale graph), `spec_gc` treats a CLOSED issue's
+  unarchived change as a lifecycle candidate (report-only), a
+  reconciliation leg reports event kinds without producers, config keys
+  without readers and declared consumers that do not exist, and a
+  semantic leg proposes review rows while keeping every negative
+  ruling/prohibition line out of the candidate set; report-only stays
+  the default.
+- **The structure audit (#1154)**: a report-only audit under
+  `devkit/structure_audit.py` measures the repo against its own limits —
+  files over 800 lines and functions over 50 ranked by
+  multiple-of-limit, AST-normalised duplicate groups with
+  canonical-bypass ranked first — baselined in the tracked
+  `devkit/structure-baseline.json` ratchet (fails only on new or
+  enlarged violations; axiom-pinned implementations are excluded with a
+  reason in `devkit/structure-exclusions.yaml`).
+- **The decision-context slice (#1158)**: `scripts/rlvr/decision_context.py`
+  builds the bounded environment state a chain decision reads — open
+  hypotheses, verified evidence strength, dependency readiness, negative
+  knowledge, the method-family posterior at the anchor, budget/in-flight
+  — every field read through an existing face (no second store), capped
+  by construction; `decide_chain` records the slice on the chain
+  decision.
+
+#### Changed
+
+- **The ledger compatibility window retired (#1151)**:
+  `consolidate_ledgers --retire-legacy` is the only destructive mode —
+  it appends each legacy rel into its family file, verifies native
+  stamps and row multisets, then deletes the source and its lock (never
+  archives); the `LEGACY` / `SWITCHED` / `include_legacy` surface is
+  removed from production readers and writers, and the beike workspace
+  was migrated with before/after counts and hashes recorded.
+
+#### Fixed
+
+- **The `--ensure-stub` remedy is runnable again (#1146)**: the gate
+  printed `hypothesis_bridge.py --ensure-stub {ws} {claim_id}` — a
+  positional after a one-value flag, so argparse read the workspace as
+  the claim id; the remedy now prints `{ws} --ensure-stub {claim_id}`,
+  and a new test parses the emitted command with `hypothesis_bridge`'s
+  own parser so the string cannot drift from the CLI again.
+- **The exploration rulings pinned by a tripwire (#1147)**: the
+  control-arm epsilon cannot leak into production selection (a
+  structural test scans production paths for EPSILON imports and
+  random-draw-vs-ε shapes), and the explicit exploration slot is named
+  what it is — deterministic periodic coverage promotion
+  (`EXPLORE_EVERY_N_ROUNDS == 0` pins enabling it as a reviewed act).
+- **The `detect_changes` mandate reconciled with index-less chain worktrees (#1148)**: the mandate applies when the committing tree has
+  a current index; an unindexed tree takes the documented fallback
+  (impact per changed symbol plus a handoff record naming the tree),
+  and indexing in the main checkout is forbidden (it would rewrite the
+  owner's context files); the rules live after the GitNexus generated
+  block, which is pinned byte-for-byte.
+- **`env_check`'s module default restored after the `GHIDRA_HOME` probe (#1149)**: the probe reloaded the module under a monkeypatched
+  `GHIDRA_HOME` and the fake `GHIDRA_DEFAULT` leaked to later tests on
+  the same worker; the probe now saves and restores the module global,
+  and a regression test replays both behaviours in one process.
+- **The orphan monitors removed (#1150)**: the quiet-day replay measures
+  quiet periods on the event-wakeup topology (288 quiet polls cost zero
+  wakes and zero tokens; material events wake exactly once), the
+  monitor-removal matrix lands as an audited reference
+  (module → consumers → replacement or retained-with-reason), the two
+  zero-consumer watchdog modules and their registrations are deleted,
+  and the statusline's writer-less scheduler-health read (permanently
+  yellow) goes with them.
+- **The tag auto-update is no-op safe (#1155)**: `bump-version` was red
+  on every tag since rc2 (23/23 runs — the release commit already
+  carried the tag's version, so the jq edits produced no diff and
+  `git commit` failed "nothing to commit"); a guard step now skips the
+  branch/commit/PR when both manifests are already at the version and
+  only opens the auto-bump PR on a real drift.
+- **Tests stop shadowing the completion-gate twin (#1156)**: seventeen
+  tests inserted `hooks/` into `sys.path` without restoring it; on
+  shards where no earlier test bound `scripts/completion_gate` first,
+  the leaked `hooks/` twin (no `judge`) won the resolution and the
+  gate-power test failed with AttributeError — the inserts are removed
+  (redundant with `pytest.ini`'s pythonpath), a toplevel-hooks-insert
+  pin catches new ones, and a one-process replay proves the victim sees
+  the real judge.
+- **The monitor-retirement documentation residuals closed (#1157)**:
+  workguard's deadline wall reads the live dispatch deadline predicate
+  (the retired heartbeat's `started_ts` could never fire it), the e2e
+  checkpoint docstring and the workspace template + claudemd goldens
+  teach the event-wakeup topology instead of the 35-minute heartbeat
+  TTL, and the failure-modes F2 family registers the event-loop
+  listener instead of /loop self-scheduling.
+- **The revoke-before-migrate window closed (#1159)**: a revocation
+  writes a `revocation/1` tombstone inside the knowledge family lock
+  before rewriting the family file, and the retire path drops
+  tombstone-matched source rows instead of appending them back — a
+  pre-migration revocation can no longer resurrect as live data through
+  the retire; rows are never lost (a tombstone write failure skips the
+  rewrite with a warning), the retire stays idempotent and dry-runnable,
+  and `read()` remains the single source.
+
 ## [0.1.6-rc5] - 2026-12-09
 
 Release candidate five: the chain binds to execution — the pending

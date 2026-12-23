@@ -58,6 +58,7 @@ from pathlib import Path
 import yaml
 
 from _common import atomic_write_text
+from kunglao_log import warn
 
 SCHEMA = "kunglao.tool-value/1"
 TABLE_NAME = ".tool-value.json"
@@ -129,7 +130,9 @@ def _tier_data() -> dict:
     try:
         import tool_tiers
         return tool_tiers.load() or {}
-    except Exception:  # noqa: BLE001 — prior is best-effort, fail-open
+    except (ImportError, yaml.YAMLError, RecursionError) as exc:
+        # prior is best-effort, fail-open
+        warn("tool_value_tier_data", f"{type(exc).__name__}: {exc}")
         return {}
 
 
@@ -201,7 +204,10 @@ def _pass_rows(ws: Path) -> dict[str, list[tuple[list, str | None]]]:
         rows = [r for r in _all_rows(ws)
                 if r.get("action") == "toolfirst_pass"
                 and str(r.get("claim") or "").strip()]
-    except Exception:  # noqa: BLE001 — ledger absent/unreadable -> empty
+    except (ImportError, AttributeError) as exc:
+        # ledger absent/unreadable -> empty (non-dict row is the
+        # iter_jsonl contract — consumers filter shapes)
+        warn("tool_value_pass_rows", f"{type(exc).__name__}: {exc}")
         return {}
     out: dict[str, list] = {}
     for r in rows:
@@ -224,7 +230,9 @@ def _settlement_outcomes(ws: Path) -> dict[str, set[str]]:
         rows = [r for r in _all_rows(ws)
                 if r.get("action") == "claim_settled"
                 and str(r.get("claim") or "").strip()]
-    except Exception:  # noqa: BLE001
+    except (ImportError, AttributeError) as exc:
+        # ledger absent/unreadable -> empty (same iter_jsonl shape rule)
+        warn("tool_value_settlements", f"{type(exc).__name__}: {exc}")
         return {}
     out: dict[str, set] = {}
     for r in rows:
@@ -248,7 +256,8 @@ def _run_outcomes(ws: Path) -> dict[str, set[str]]:
         return {}
     try:
         from outcome_capture import _parse_run
-    except Exception:  # noqa: BLE001 — parser import failed, runs face empty
+    except ImportError as exc:  # parser import failed, runs face empty
+        warn("tool_value_run_outcomes", f"{type(exc).__name__}: {exc}")
         return {}
     latest: dict[tuple[str, str], tuple[int, str]] = {}
     for p in runs.glob("*.md"):
@@ -346,7 +355,10 @@ def aggregate(ws: Path | str) -> dict:
     try:
         import tool_tiers
         scene = tool_tiers.scene_for(ws)
-    except Exception:  # noqa: BLE001 — scene sniff fails -> default
+    except (ImportError, yaml.YAMLError, RecursionError) as exc:
+        # scene sniff fails -> default (scene_for owns OSError/YAMLError;
+        # this pair covers the import face and loader escapees)
+        warn("tool_value_scene", f"{type(exc).__name__}: {exc}")
         scene = "generic-binary"
     priors = _tier_priors(scene)
     universe = _tool_universe(priors)

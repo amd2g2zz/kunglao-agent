@@ -138,7 +138,8 @@ def _repo_python_files():
         # deps/virtualenvs, agent bookkeeping, sibling agent worktrees
         # (copies of this repo) and deployed scaffolds under runs/
         if rel.startswith((".git", ".review", "openspec/", ".worktrees",
-                           ".claude/worktrees/", "runs/")):
+                           ".claude/worktrees/", ".claude/PRPs/",
+                           "experiments/", "eval/", "runs/")):
             continue
         if rel == CANONICAL_REL.as_posix():
             continue

@@ -1,0 +1,6 @@
+schema: broad-except-baseline/1
+policy: 'the broad-catch ratchet ledger (#1242): per-file counts of except-Exception
+  handlers; the ledger only shrinks - no growth, zero-count entries deleted, partial
+  reductions tightened in the same change; allowlisted symbols (the lint''s ALLOWLIST,
+  rationale-carried) leave the ledger'
+files: {}

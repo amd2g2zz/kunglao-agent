@@ -25,7 +25,7 @@
 
 ## 📖 它是什么
 
-你给 kunglao-agent 一个目标和待解问题；它自己规划路径、派遣专家
+你给 kunglao-agent 一个目标和待解问题；它自己规划路径、派遣
 worker、独立验证每条结论，只有当每个答案都被机械检查落定（而不是
 模型自说自话）时才停下。
 
@@ -236,8 +236,12 @@ runs/                 # 会话审计轨迹
 | `/kunglao-agent:resume <ws>` | 任何中断之后 —— 只读断点简报 |
 | `/kunglao-agent:upgrade <ws> [--dry-run]` | 插件升级后（用户数据永不触碰） |
 
-`uv sync` 还会注册 `kunglao` 控制台脚本（`decide`、`tick`、`verify`、
-`health`、`resume`、`upgrade`……全部子命令上 PATH）。
+`uv sync` 把路由器注册为 `kunglao` 控制台脚本 —— `kunglao --help`
+列出全部子命令（`decide`、`verify`、`record`、`health`、`resume`、
+`check-stale`、`upgrade`、`analysis`、`seal`）。专用入口：
+`kunglao-init`、`kunglao-verify`、`kunglao-upgrade`、
+`convergence-check`。事件循环面是 uv-run 模块：
+`uv run python scripts/event_loop.py <workspace> register|emit|armed|listen`。
 
 ---
 
@@ -339,7 +343,7 @@ uv run python scripts/winrate_curve.py <workspace> [--window 5] [--html curve.ht
 flowchart LR
     Task[task_spec.yaml — 你陈述目标] --> Oracle[机械 oracle — 量化契约]
     Oracle --> Loop{收敛循环}
-    Loop -->|派遣| Workers[workers — byte 锚定 facts]
+    Loop -->|run_chain| Workers[workers — byte 锚定 facts]
     Loop -->|验证| Verifier[盲验证者 / 红队]
     Workers --> Facts[(facts + 证据索引)]
     Verifier --> Gates[机械门 — settlements]
@@ -348,6 +352,53 @@ flowchart LR
     Policy --> Loop
     Ledger --> Report[claim 登记簿 — 每条 claim 终态]
 ```
+
+### 链 —— 决策、执行、接力、结算
+
+循环的执行单元是 **rollout 链**，不是裸派遣。`decide_chain` 先落计划
+—— claim、方法族、`prior_chains`、决策 id，在 task-open 冻结锚上抽取
+—— 写入 `runs/.chain-decisions/pending-<claim>.json`（schema
+`chain-decision-pending/1`），**之后**才派任何 worker；pending 决策在
+claim 离开可派遣集、更新的决策取代它、或其链闭合时过期。循环的动作
+空间是 `run_chain / probe / reanchor / env_repair / wait`
+（`scripts/event_loop.py`）—— 派遣是链内部的第一步，不是策略动作。
+`kunglao-worker` 是唯一的链执行者：它按链声明的方法族选打法
+（`references/methods/`），执行并落 facts。
+
+链在飞时，它的 **rollout 接力**（`runs/rollouts/<chain id>.json`，
+schema `rollout-relay/1`）是唯一续接路径 —— 循环在产生新决策前先读
+`relay_plan`（continue / verify / settle）；没有编排者通道传递交接。
+
+每个决策读一个有界的 **decision-context 切片**
+（`scripts/rlvr/decision_context.py`）：开放假设、已验证证据强度、
+依赖就绪、负知识（先前尝试与拒绝）、锚点处的方法族后验、预算/在飞
+—— 每个字段读穿既有面（没有第二 store），每个列表按构造封顶。
+
+### 工作区 skills —— 暂存、cue 门、证据晋升
+
+学到的 skill 有两个家：候选先住在 `.claude/skill-staging/<name>/`
+（对 loader 不可见），晋升到 `.claude/skills/<name>/` 才可调用。晋升只
+认证据：skill 的可执行 cue 必须通过，外加至少两条来自不同工作区的
+独立已验证产出。`PreToolUse` 的 cue 门（`hooks/skill_cue_gate.py`）
+在每次调用时运行该 cue（fail-closed：无法评估、失败、超时的 cue 一律
+拒绝）；失败或被驳的产出把 skill 降回暂存，并在
+`runs/skill-tombstones.jsonl` 落一条墓碑行。该层默认关闭 —— held-out
+A/B（开 skills 对比关 skills）结果在噪声以内，已按阴性结果记录。
+
+### 账本 —— 单一合并族
+
+每个上报数字读自同一个合并账本族
+（`scripts/rlvr/consolidated_ledger.py`）：`runs/experience.jsonl`
+（发生了什么）、`runs/settlement.jsonl`（如何收口）、
+`runs/telemetry.jsonl`（观测到什么）、
+`runs/posterior/knowledge-store.jsonl`（已知什么）。兼容窗口已退役
+—— `read()` 只返回单一合并文件的行；仅存的 legacy 面是 retire CLI
+（`scripts/consolidate_ledgers.py --retire-legacy`）：把历史行追加进
+家族文件、核对行数与原生戳、然后删除 legacy rel 及其锁 —— 永不归档。
+撤销-迁移窗口由墓碑对账封死：revoke 在改写前先于 knowledge 族锁内写一条
+`revocation/1` 墓碑，retire 端把命中的源行 DROP 而非追加回去 —— 迁移前
+的撤销不会再经 retire 复活成活数据（`scripts/rlvr/crystallize.py`、
+`scripts/rlvr/consolidated_ledger.py`）。
 
 每次交战一个工作区（init 搭建；钩子在工作区级接线 —— 你的全局
 `~/.claude/settings.json` 永不被写）：
@@ -362,7 +413,7 @@ flowchart LR
 ├── claim-register.yaml  # claims C-NN 与状态
 ├── facts/               # byte 锚定 facts F-NNN.md + _INDEX.md
 ├── evidence/            # 原始产物 + _index.json（路径 + sha256）
-├── runs/                # 账本、worker 状态、心跳
+├── runs/                # 账本、worker 状态、事件循环监听注册表
 ├── blockers/            # 失败归因记录
 └── CLAUDE.md            # 工作区规则（生成）
 ```
@@ -501,7 +552,6 @@ uv run python scripts/mcp_probe.py <ws> --type <windows|linux|android|web|macos>
 ## 🗓️ 路线图
 
 - 留出语料上的七臂能力矩阵（裸 CC、CC+热上下文、CC+同价多重采样、kunglao 冷/均匀/热/去召回）
-- 已发现方法臂的注册表准入 —— 让新方法可被派遣
 - 跨工作区记忆：什么方法在哪类状态有效，特征键控
 - blocked-path 测量语料 —— 量化「超越历史的发现」
 
@@ -552,8 +602,8 @@ MCP 服务）而不是重试。
 **怎么看循环学到了什么？**
 `uv run python scripts/winrate_curve.py <ws>` 看趋势；
 `runs/round-strategy.json` 看当前生效策略（方法引导/反提示/预算）；
-`runs/posterior-store.jsonl` 看原始后验行；`runs/q-cell-log.jsonl`
-看逐臂观测。
+`runs/posterior/knowledge-store.jsonl` 看原始后验行；
+`runs/experience.jsonl` 看学习流（逐臂的派遣与结算行）。
 
 **崩溃后怎么恢复？**
 `/kunglao-agent:resume <workspace>`（或 `kunglao resume <workspace>`）：
@@ -596,6 +646,13 @@ uv run ruff check .     # lint
 
 CI 门禁每个 PR：卫生账本（注释 / 静默异常 / 正式代码标记）、部署清单
 一致性、单元 + 集成两档。
+
+Devkit 维护面默认 report-only：`devkit/gc/` —— 七个 gc leg（code、
+spec、test、doc、对账、语义、工作树）+ GitNexus 索引新鲜度门（过期索
+引只降级标注，不据其下活性判定）；`devkit/structure_audit.py` —— 按
+仓库自设上限量文件/函数与 AST 归一化重复组，对账跟踪棘轮
+（`devkit/structure-baseline.json`：只对新增或增大的违例失败，收缩永
+不失败；公理钉住的重复组可带理由豁免）。
 
 ---
 

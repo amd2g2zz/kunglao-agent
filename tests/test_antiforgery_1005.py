@@ -288,26 +288,8 @@ def _status_report() -> dict:
     }
 
 
-def test_armed_writer_seals_oracle_status_and_phi_accepts(armed, tmp_path):
-    from rlvr.incremental_reward import _oracle_progress_sealed
-    from oracle_runner import write_status
-    ws = _ws(tmp_path)
-    write_status(ws, _status_report())
-    doc = json.loads((ws / "runs" / "oracle-status.json")
-                     .read_text(encoding="utf-8"))
-    assert isinstance(doc.get("seal"), dict)
-    ok, why = seal.verify_row(doc)
-    assert ok, why
-    assert _oracle_progress_sealed(ws) == (1, 1)
 
 
-def test_armed_unsealed_oracle_status_is_refused(armed, tmp_path):
-    from rlvr.incremental_reward import _oracle_progress_sealed
-    ws = _ws(tmp_path)
-    (ws / "runs" / "oracle-status.json").write_text(
-        json.dumps(_status_report(), ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8")
-    assert _oracle_progress_sealed(ws) is None   # the oracle dim drops
 
 
 def test_unarmed_oracle_status_is_byte_identical(key, tmp_path):
@@ -326,7 +308,7 @@ def test_unarmed_oracle_status_is_byte_identical(key, tmp_path):
 # --------------------------------------------- 4a. l1-value-log.jsonl
 
 def test_armed_l1_log_seals_at_the_writer_and_folds(armed, tmp_path):
-    from rlvr import l1_value as l1
+    from rlvr import l1_cells as l1
     ws = _ws(tmp_path)
     out = l1.record_observation(ws, "a" * 12, "dispatch", 0.8,
                                 claim=CLAIM, source="terminal")
@@ -352,7 +334,7 @@ def test_armed_l1_log_seals_at_the_writer_and_folds(armed, tmp_path):
 
 
 def test_unarmed_l1_log_is_byte_identical(key, tmp_path):
-    from rlvr import l1_value as l1
+    from rlvr import l1_cells as l1
     ws = _ws(tmp_path)
     out = l1.record_observation(ws, "a" * 12, "dispatch", 0.8,
                                 claim=CLAIM, source="terminal")

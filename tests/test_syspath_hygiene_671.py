@@ -232,8 +232,12 @@ def test_real_hook_entry_leaves_sys_path_unchanged(tmp_path: Path, hygiene):
 # The ini (pytest.ini pythonpath) is the ONLY sanctioned insertion point for
 # hooks/. A bare top-level insert inside a test module reorders the shared-
 # name twins for every suite collected AFTER it (#770's exact defect).
+# Name-spelled targets (`str(HOOKS)` off a module-level constant) evade the
+# literal spellings: the leaked entry outranks the victim suite's own
+# scripts/ root and rebinds the bare `completion_gate` onto the hooks twin
+# (which has no `judge`).
 TOPLEVEL_HOOKS_INSERT_RE = re.compile(
-    r'^sys\.path\.insert\([^\n]*(?:[\'"]hooks[\'"]|[\/]+hooks)\)')
+    r'^sys\.path\.insert\([^\n]*(?:[\'"]hooks[\'"]|[\/]+hooks|\bHOOKS\b\))')
 
 
 def scan_tests_toplevel_hooks_inserts() -> list[str]:
@@ -247,10 +251,13 @@ def scan_tests_toplevel_hooks_inserts() -> list[str]:
 
 
 def test_no_test_module_inserts_hooks_at_toplevel():
-    """A top-level hooks insert flips completion_gate / heartbeat_touch /
-    lib_kunglao bindings for every later-collected suite. Load hook modules
-    by path under an isolated name (#762 convention; see lib_kunglao
-    consumers) instead."""
+    """A top-level hooks insert flips the completion_gate twin for every
+    later-collected suite — in ANY spelling (a literal path or a HOOKS
+    constant): the hooks twin has no judge(), so a bare importer then dies
+    with AttributeError (the #473 order-dependent shard flake). pytest.ini
+    pythonpath already provides hooks/ — delete the insert (load the module
+    by path under an isolated name, #762 convention, when a unique module
+    object is needed)."""
     violations = scan_tests_toplevel_hooks_inserts()
     assert not violations, (
         f"{len(violations)} top-level hooks/ sys.path.insert site(s) under "

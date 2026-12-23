@@ -340,19 +340,6 @@ class TestSchedulingDecisions:
         report = ms.run_due(ws, budget_s=30, runner=_explode)
         assert report["results"]["exploder"]["rc"] == -1
 
-    def test_legacy_report_key_mapping(self):
-        """legacy tick 报告 key 的回填映射（monitor/feedback/verify_watch/
-        rollup_sweep/think/backtrack/env_state）单源在调度器。"""
-        assert ms.LEGACY_REPORT_KEYS == {
-            "env_probe": "env_state",
-            "workspace_monitor": "monitor",
-            "stale_feedback": "feedback",
-            "verify_watch": "verify_watch",
-            "notes_rollup": "rollup_sweep",
-            "think_seat": "think",
-            "policy_retro": "backtrack",
-        }
-
 
 # ==========================================================================
 # 4. ledger event bus (byte-offset incremental)

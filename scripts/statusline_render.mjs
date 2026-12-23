@@ -210,7 +210,7 @@ function isUptrend(vHist) {
 }
 
 // Health dots: the snapshot's health_specs (computed Python-side — kunglao
-// logic stays out of Node; #412 adds hooks/mcp/scheduler to the trio).
+// logic stays out of Node; #412 adds hooks/mcp to the trio).
 // ok -> green solid; suspect (dormant/unknown — #412 dormant is yellow at
 // best) -> amber; broken (incl. STALE component source) -> red; down ->
 // all red empty (broken face). Legacy snapshots (no health_specs) fall

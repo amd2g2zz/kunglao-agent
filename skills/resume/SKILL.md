@@ -36,9 +36,9 @@ produced by `scripts/kunglao_resume.py` (also `uv run --project <SKILL_DIR> pyth
 resume <workspace> [--json]`) and covers:
 
 - **health** — claim-register presence, loop-armed liveness
-  (`runs/.event-loop.json` listener rows + refs; the legacy
-  `runs/.heartbeat.json` credential where the dispatch gate still
-  reads it), activation TTL (`.hook_state.json`), blockers
+  (`runs/.event-loop.json` listener rows + refs — process liveness,
+  no heartbeat credential file), activation TTL (`.hook_state.json`),
+  blockers
 - **state summary** — open claims / PARTIAL facts / in-flight workers /
   last ledger snapshot; the decision comes VERBATIM from
   `convergence_check.decide` (the state machine — resume never
@@ -56,7 +56,7 @@ resume <workspace> [--json]`) and covers:
 | rc | verdict | meaning |
 |---|---|---|
 | 0 | RESUMABLE | state coherent, loop armed (live listener + refs non-empty) — the COMMAND follows through after the safe preconditions (see Handoff contract); the CLI itself only reads |
-| 1 | NEEDS-MANUAL | a manual step first: loop not armed (register a listener: `event_loop.py <ws> register --session <id>`), missing claim-register, or BLOCKED/INVALID decision |
+| 1 | NEEDS-MANUAL | a manual step first: loop not armed (SessionStart auto-arms a detached listener; if it is still unarmed, register manually: `event_loop.py <ws> register --session <id>`), missing claim-register, or BLOCKED/INVALID decision |
 | 2 | NO-STATE | nothing to resume — initialize with `/kunglao-agent:init` |
 
 ## Handoff contract — read-only CLI, follow-through command
@@ -80,7 +80,8 @@ Two faces, one contract:
      `task_spec.primary_questions` first.
   When the command cannot execute the step itself it hands off explicitly
   to `/kunglao-agent analysis <workspace>` — it never silently stops.
-- The kicker split stands: `scripts/external_kicker.py` recovers the
+- The dead-session split stands: the event-loop listener
+  (`scripts/event_loop.py` — `loop_stalled` / `self_check`) recovers the
   DYING session and writes; resume diagnoses the CRASHED workspace, and
   only the command acts on it.
 

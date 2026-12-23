@@ -48,8 +48,10 @@ from _hooks_path import load_module_by_path  # #863 Family B: loader delegation 
 
 try:  # PyYAML is a repo dependency; degrade gracefully when absent.
     import yaml as _yaml
-except Exception:  # pragma: no cover
+except ImportError:  # pragma: no cover
     _yaml = None
+
+from kunglao_log import warn  # canonical warn: ONE implementation
 
 SECTION_DOMAIN = "## Domain table"
 SECTION_INDEXFILES = "## Per-domain index files"
@@ -278,10 +280,9 @@ def _mapping_short_faces(refs_dir: Path) -> dict:
         return _MAPPING_CACHE[key]
     faces: dict = {}
     map_path = refs_dir / "re-library" / "_mapping.yaml"
-    if map_path.is_file():
+    if map_path.is_file() and _yaml is not None:
         try:
-            import yaml as _map_yaml
-            doc = _map_yaml.safe_load(map_path.read_text(encoding="utf-8")) or {}
+            doc = _yaml.safe_load(map_path.read_text(encoding="utf-8")) or {}
             repo = refs_dir.parent  # mapping rows are repo-relative
             rows = list(doc.get("cards") or [])
             rows.extend(doc.get("population_b") or [])
@@ -295,7 +296,9 @@ def _mapping_short_faces(refs_dir: Path) -> dict:
                         if stem not in faces:
                             faces[stem] = face
                         break
-        except Exception:
+        except (OSError, TypeError, AttributeError, _yaml.YAMLError,
+                RecursionError) as exc:
+            warn("recall-mapping", f"{type(exc).__name__}: {exc}")
             faces = {}
     _MAPPING_CACHE[key] = faces
     return faces
@@ -396,7 +399,8 @@ def _load_symptom_map(index_path: Path) -> dict[str, str]:
         data = _yaml.safe_load(yaml_path.read_text(encoding="utf-8")) or {}
         sm = data.get("symptom_map", {}) or {}
         return {str(k): str(v) for k, v in sm.items()}
-    except Exception:
+    except (OSError, _yaml.YAMLError, RecursionError, AttributeError) as exc:
+        warn("recall-symptom-map", f"{type(exc).__name__}: {exc}")
         return {}
 
 
@@ -586,7 +590,8 @@ def gather_joint_inputs(ws: Path, max_titles: int) -> tuple[str, list[str]]:
             stmts = [str(c.get("statement", "")).strip()
                      for c in (data.get("claims") or [])]
             claims_text = "\n".join(s for s in stmts if s)
-        except Exception:  # noqa: BLE001 — degraded mode: no claim text
+        except (OSError, TypeError, AttributeError, _yaml.YAMLError, RecursionError) as exc:
+            warn("recall-joint-claims", f"{type(exc).__name__}: {exc}")
             claims_text = ""
     lines: list[str] = []
     facts_idx = ws / "facts" / "_INDEX.md"

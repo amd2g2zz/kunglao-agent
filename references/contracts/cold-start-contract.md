@@ -87,17 +87,16 @@ Compare `task_spec.yaml` to `task_spec_snapshot.yaml` (written after each re-pla
   "heartbeat not firing" (worker_pulse never fired).
 - Activation **expires after 30 minutes** — renew on every heartbeat tick:
   `hook_activation.py <ws> --renew`. Expired = hooks sleep (no enforcement).
-- **v1.9.28 mechanical gate (root-cause fix for recurring 'dispatch without
-  monitoring')**: `worker_budget.py::check_heartbeat_alive` runs on EVERY
-  dispatch and REJECTS if `.heartbeat.json` is missing or STALE (>35 min).
-  This is NOT a soft "orchestrator should self-schedule" instruction (those
-  lost to context-forgetting across v1.9.12/13/18/25/26 — every recurrence
-  was 'dispatched a task, forgot the heartbeat cron'). It is a hook-enforced
-  precondition: no live heartbeat = no dispatch. The `--heartbeat-on` step and
-  the wake-gate registration above (`heartbeat_wake_gate.py --print-registration`
-  → install the emitted OS-cron line; the `heartbeat_loop_prompt.py` CronCreate
-  step stays as the durable watchdog) are therefore
-  MANDATORY before the first dispatch, not optional.
+- **v1.9.28 mechanical gate (event-loop face)**: `worker_budget_sinks.check_heartbeat_alive`
+  (name kept) runs on EVERY dispatch and REJECTS unless a LIVE event-loop
+  listener is registered (`event_loop.py <ws> register --session <id>`;
+  `event_loop.listening(ws)` probes the listener process). This is NOT a soft
+  "orchestrator should self-schedule" instruction (those lost to
+  context-forgetting across v1.9.12/13/18/25/26 — every recurrence was
+  'dispatched a task, forgot the heartbeat cron'). It is a hook-enforced
+  precondition: no live wake loop = no dispatch. Registering the listener is
+  therefore MANDATORY before the first dispatch, not optional — there is no
+  OS-cron line and no heartbeat prompt to install.
 - **ONLY the orchestrator may activate/renew. Subagents are forbidden**
   (a subagent renewing would let a stray worker keep the gates alive).
 - `dispatch_gate` (PreToolUse) fires only on re-dispatch of a failure-blocked

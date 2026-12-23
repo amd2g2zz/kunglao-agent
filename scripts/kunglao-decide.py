@@ -56,7 +56,8 @@ def selfcheck(text: str) -> list[str]:
             found, offenders = wb.detect_self_cap(text)
             if found:
                 violations.extend(f"self-imposed time cap: {o!r}" for o in offenders)
-        except Exception as exc:  # a scanner exception must not block the decision
+        except (TypeError, AttributeError, RecursionError) as exc:
+            # a scanner exception must not block the decision
             violations.append(f"self-cap scan error: {exc}")
     return violations
 
@@ -84,7 +85,9 @@ def _conservative_blocked(ws: Path, exc: Exception) -> dict:
         import kunglao_log
         kunglao_log.emit(ws, actor="kunglao-decide", action="decide_fail_open",
                          detail=f"{type(exc).__name__}: {exc}")
-    except Exception as emit_exc:  # noqa: BLE001 — emit must not block BLOCKED
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as emit_exc:
+        # emit must not block BLOCKED
         print(f"kunglao-decide: trace emit failed ({emit_exc!r})",
               file=sys.stderr, flush=True)
     return {

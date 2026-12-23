@@ -33,9 +33,9 @@ KUNGLAO_PREMISE_EXPIRY_TICKS) or past its ISO deadline gets an
 INVALIDATED(stale) history line appended. The line is what
 convergence_check._active_blockers keys on, so the premise stops being
 active and re-derivation is forced on next need. Append-only: previous
-history bytes are always a byte-prefix of the new file. Legacy-shape
-files are NOT migrated (no-backcompat 2026-09-01) — the write gate
-rejects them on touch; this sweep skips them.
+history bytes are always a byte-prefix of the new file. Blockers outside
+schema v2 are not migrated: the write gate rejects them on touch; this
+sweep skips them.
 
 Tick accounting: runs/.premise-expiry.json carries a monotonic tick
 counter (incremented once per sweep pass — the mechanism runs once per
@@ -56,6 +56,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import kunglao_log
+import yaml
 
 from _common import scripts_bootstrap  # noqa: E402  (leaf prologue; sibling imports below)
 
@@ -208,7 +209,8 @@ def _emit_contradiction(ws: Path, premise_stem: str, cap: str,
                                  f"shows PASS (probe {probe_ts or 'n/a'}); "
                                  "premise marked SUSPECT, one-shot "
                                  "capability re-probe scheduled"))
-    except Exception as exc:  # noqa: BLE001 — logging never breaks the gate
+    except (OSError, RuntimeError, ValueError, TypeError) as exc:
+        # logging never breaks the gate
         _warn("_emit_contradiction", f"{type(exc).__name__}: {exc}")
 
 
@@ -233,7 +235,8 @@ def reconcile_dispatch(ws: Path, needed_caps: set[str],
                 _emit_contradiction(ws, prem["stem"], cap, probe_ts)
             contradictions.append({"blocker": prem["stem"], "cap": cap,
                                    "probe_ts": probe_ts})
-    except Exception as exc:  # noqa: BLE001 — reconciliation never blocks
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # reconciliation never blocks
         _warn("reconcile_dispatch", f"{type(exc).__name__}: {exc}")
     return contradictions
 
@@ -279,7 +282,7 @@ def _project_type(ws: Path) -> str | None:
     try:
         from init_state import read_project_type
         return read_project_type(ws)
-    except Exception as exc:  # noqa: BLE001 — probe intake must not raise
+    except (ImportError, OSError) as exc:  # probe intake must not raise
         _warn("run_pending_reprobe", f"project_type: {type(exc).__name__}: {exc}")
         return None
 
@@ -292,7 +295,7 @@ def _default_runner(argv: list[str], timeout: int) -> tuple[int, str, str]:
         return r.returncode, r.stdout, r.stderr
     except subprocess.TimeoutExpired:
         return -1, "", f"timeout after {timeout}s"
-    except Exception as exc:  # noqa: BLE001
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
         return -1, "", f"{type(exc).__name__}: {exc}"
 
 
@@ -483,12 +486,14 @@ def main(argv: list[str] | None = None) -> int:
     as_json = "--json" in (argv if argv is not None else sys.argv[1:])
     try:
         invalidated = expire_stale(ws)
-    except Exception as exc:  # noqa: BLE001 — the sweep never fails the tick
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            RecursionError, yaml.YAMLError) as exc:
+        # the sweep never fails the tick
         invalidated = []
         _warn("expire_stale", f"{type(exc).__name__}: {exc}")
     try:
         reprobe = run_pending_reprobe(ws)
-    except Exception as exc:  # noqa: BLE001
+    except (OSError, ValueError, TypeError) as exc:
         reprobe = {"ran": False, "reason": f"{type(exc).__name__}: {exc}"}
     out = {"ts": utc_now(), "invalidated": invalidated, "reprobe": reprobe}
     if as_json:

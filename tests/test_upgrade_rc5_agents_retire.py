@@ -155,10 +155,12 @@ class TestSweep:
 
 
 class TestCarryTail:
-    def test_carry_tails_head_is_the_retire_report(self, up, tmp_path):
+    def test_carry_tails_carry_the_sweep(self, up, tmp_path):
         tail = up._carry_tail(tmp_path, dry=True)
-        assert tail[0] == "heartbeat_retire_report(dry)", tail
         assert "retired_agents_sweep(dry)" in tail, tail
+        # the rc4 heartbeat retire report is gone (#1235): the sweep is
+        # the tail's first item now
+        assert tail[0] == "retired_agents_sweep(dry)", tail
 
     def test_rc4_to_rc5_plan_is_carry_only_and_sweeps(self, up, tmp_path):
         plan = up._plan_migrations(up._vkey("0.1.6-rc4"), "0.1.6-rc5")

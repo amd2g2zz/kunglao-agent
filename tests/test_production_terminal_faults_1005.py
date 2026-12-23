@@ -98,6 +98,7 @@ def test_real_stop_rejects_swallowed_q_cell_repair_failure_then_recovers(tmp_pat
                 and row.get("source") == "settlement")))
     assert q_cells.banked_mass(ws, did)[2] == 0
     preserved = (ws / "runs" / "settlement.jsonl").read_bytes()
+    episodes_settled = len(episode_pool.list_episodes(ws))
     env = dict(os.environ, HOME=str(tmp_path / "profile"),
                PYTHONPATH=os.pathsep.join((str(ROOT / "hooks"), str(ROOT / "scripts"))),
                KUNGLAO_POSTERIOR_STORE=str(tmp_path / "profile" / "posterior"))
@@ -117,7 +118,7 @@ runpy.run_path(__import__('sys').argv[1], run_name='__main__')
     assert "MissionSettleFrozen" in checkpoint["reason"]
     assert q_cells.banked_mass(ws, did)[2] == 0
     assert (ws / "runs" / "settlement.jsonl").read_bytes() == preserved
-    assert len(episode_pool.list_episodes(ws)) == 0
+    assert len(episode_pool.list_episodes(ws)) == episodes_settled
     assert invoke_stop(ws, profile=tmp_path / "profile").returncode == 2
     assert q_cells.banked_mass(ws, did)[2] == 0
-    assert len(episode_pool.list_episodes(ws)) == 0
+    assert len(episode_pool.list_episodes(ws)) == episodes_settled

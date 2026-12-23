@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
+
+import sys
+
 # The canonical warn — ONE implementation (process-wide
 # dedupe per (op, reason) + the ledger face). The stderr-only fallback is
 # the partial-deploy lifeline (scripts/ not importable here); production
@@ -10,7 +13,7 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, OSError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -21,9 +24,9 @@ holds the cross-cutting primitives the gates / sinks modules import from."""
 
 
 
+import json
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import yaml
@@ -106,7 +109,8 @@ try:
     from retract_claim import RETRACTED  # retracted = terminal (#331)
     from status_defs import TERMINAL  # noqa: F401 — re-exported via gates surface
     _PRIORITY_AVAILABLE = True
-except Exception:  # pragma: no cover - hook stays usable if the scorer moves
+except (ImportError, OSError) as exc:  # pragma: no cover - hook stays usable if the scorer moves
+    warn("priority_ratio_import", f"{type(exc).__name__}: {exc}")
     _PRIORITY_AVAILABLE = False
     _action_tier = None  # #680: tiercons gate skips when the scorer is gone
 
@@ -120,7 +124,8 @@ ensure_scripts_path()  # #671 idempotent membership (was bare insert)
 try:
     import tool_error_policy as _tep
     TOOL_ERROR_POLICY_LOADED = True
-except Exception:  # pragma: no cover — hook stays usable if the policy moves
+except (ImportError, OSError) as exc:  # pragma: no cover — hook stays usable if the policy moves
+    warn("tool_error_policy_import", f"{type(exc).__name__}: {exc}")
     _tep = None
     TOOL_ERROR_POLICY_LOADED = False
 
@@ -137,11 +142,13 @@ TOOL_ERRORS_FILE = 'runs/tool-errors.json'
 ensure_scripts_path()  # #671 idempotent membership (was bare insert)
 try:
     import hook_activation as _ha_link
-except Exception:  # pragma: no cover - hook stays usable if the module moves
+except (ImportError, OSError) as exc:  # pragma: no cover - hook stays usable if the module moves
+    warn("hook_activation_import", f"{type(exc).__name__}: {exc}")
     _ha_link = None
 try:
     import kunglao_log as _klog
-except Exception:  # pragma: no cover - logging must never break the hook
+except (ImportError, OSError) as exc:  # pragma: no cover - logging must never break the hook
+    warn("kunglao_log_import", f"{type(exc).__name__}: {exc}")
     _klog = None
 
 
@@ -233,7 +240,8 @@ def _stalled_remedy_exemption(ws, claim_id, payload, prompt_text):
             Path(ws), action="stalled_remedy_admitted",
             actor="hook:worker_budget", claim_id=cid,
             reason=f"issue-249 remedy dispatch admitted (depth={depth})")
-    except Exception as exc:  # noqa: BLE001 — telemetry is best-effort,
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # telemetry is best-effort,
         # never silent (the silent-except ratchet counts bare passes): the
         # depth counter just misses this row, observed on stderr.
         print(f'[kunglao-agent] remedy admit telemetry skipped: {exc!r}',
@@ -358,7 +366,8 @@ def check_priority(reg_path, deps_path, dispatched_cid, ws=None):
             blocked_ids = {b['claim_id'] for b in fag.scan_workspace(ws_path)
                            if b.get('state') == 'BLOCKED'}
             claims = [c for c in claims if c.get('id') not in blocked_ids]
-        except Exception as exc:  # pragma: no cover - the audit stays usable, fail-open
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError, yaml.YAMLError) as exc:  # pragma: no cover
             warn("check_priority", f"{type(exc).__name__}: {exc}")
         evidence = _EvidenceView.from_workspace(ws_path)
         seed_round = _round_index(ws_path)
@@ -448,7 +457,7 @@ def detect_self_cap(description: str) -> tuple[bool, list[str]]:
     The caller (pre_check) decides whether to reject or just log.
     """
     # allowlist: explicit negation phrases
-    negation = re.compile(r'\b(?:no\s+self[- ]?cap|no\s+time\s+cap|no\s+budget|without\s+(?:a\s+)?time\s+cap|drop\s+time\s+cap|until\s+(?:it[''’]?s\s+)?(?:closed|done)|don[''’]?t\s+stop\s+for)\b', re.IGNORECASE)
+    negation = re.compile(r"\b(?:no\s+self[- ]?cap|no\s+time\s+cap|no\s+budget|without\s+(?:a\s+)?time\s+cap|drop\s+time\s+cap|until\s+(?:it[''’]?s\s+)?(?:closed|done)|don[''’]?t\s+stop\s+for)\b", re.IGNORECASE)
     if negation.search(description):
         # negation present — only flag if absolute duration numeric appears AFTER negation context
         # For simplicity in v1.8.1: a negation phrase anywhere in description suppresses all caps.
@@ -517,6 +526,17 @@ def read_active_workers(path: Path) -> list[dict]:
     return out
 
 
+def write_active_workers(path: Path, workers: list[dict]) -> None:
+    """Rewrite the [active_workers] segment from the given rows.
+
+    The ONE segment writer the register/remove faces and the worker-settle
+    face share, so the ledger the admission gates read and the ledger the
+    settle face repairs are written through the same protocol."""
+    text = path.read_text(encoding='utf-8') if path.exists() else ''
+    new_lines = [_format_worker(w) for w in workers]
+    _atomic_write(path, _replace_segment(text, new_lines))
+
+
 def _replace_segment(text: str, new_worker_lines: list[str]) -> str:
     lines = text.splitlines()
     out = []
@@ -551,6 +571,144 @@ def _atomic_write(path: Path, text: str) -> None:
     tmp.replace(path)
 
 
+# ---------- the envelope_timeout terminal row (shared writer) ----------
+
+ENVELOPE_TIMEOUT_ACTION = 'envelope_timeout'
+_ENVELOPE_TIMEOUT_STATE = 'runs/.envelope-timeout.json'
+
+
+def _read_timeout_marks(ws: Path) -> dict:
+    """The already-emitted TIMEOUT markers (fail-open: {} on any problem)."""
+    p = ws / _ENVELOPE_TIMEOUT_STATE
+    if not p.is_file():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def emit_envelope_timeout(ws: str | Path, worker_id: str,
+                          claim_id: str | None, tier: int, wall_s: float,
+                          cons: dict | None = None,
+                          overruns=()) -> bool:
+    """ONE envelope_timeout terminal row per over-envelope worker.
+
+    Shared by the admission gate and the worker-settle face: identical row
+    shape and the same dedupe mark, so a re-evaluation never duplicates the
+    row while the rejection stays live. Fail-open: observability never
+    gates. Returns True only when a fresh row landed."""
+    workspace = Path(ws)
+    worker = str(worker_id)
+    claim = claim_id or None
+    key = f'{worker}:{claim}'
+    marks = _read_timeout_marks(workspace)
+    if key in marks:
+        return False
+    try:
+        import kunglao_log
+        from harness_common import utc_now_z
+        consumption = dict(cons or {"calls": 0, "usd": 0.0})
+        detail = json.dumps(
+            {"worker": worker, "tier": int(tier), "over": list(overruns),
+             "wall_s": round(float(wall_s), 1),
+             "calls": consumption["calls"], "usd": consumption["usd"]},
+            ensure_ascii=False, sort_keys=True)
+        kunglao_log.emit(workspace, 'hook:worker_budget',
+                         ENVELOPE_TIMEOUT_ACTION, claim=claim, detail=detail)
+        _atomic_write(workspace / _ENVELOPE_TIMEOUT_STATE, json.dumps(
+            {**marks, key: {"ts": utc_now_z()}}, ensure_ascii=False,
+            sort_keys=True))
+        return True
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # logging never breaks the gate
+        warn('envelope_timeout_emit', f'{type(exc).__name__}: {exc}')
+        return False
+
+
+# ---------- per-dispatch deadline timers (registration/terminal faces) ----------
+
+def _tier_wall_minutes(tier) -> float | None:
+    """The tier envelope's wall cap in minutes — the registration timer's
+    base estimate, single-sourced from the gate's own table. An unknown
+    tier returns None (the rollout policy's cold start)."""
+    try:
+        from worker_budget_gates import envelope_for
+        return float(envelope_for(int(tier))['wall_s']) / 60.0
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never the dispatch
+        warn('registration_timer_tier', f'{type(exc).__name__}: {exc}')
+        return None
+
+
+def _arm_registration_timer(paths: dict, entry: dict,
+                            dispatch_id: str | None,
+                            method_family: str | None) -> None:
+    """Arm the one-shot deadline for EVERY registered worker dispatch.
+
+    The claim-transition commit owns the timer only when its register
+    rewrite lands (an OPEN claim). Verifier / remediation / probe
+    dispatches do not transition a claim and used to own no timer at all;
+    this face arms one at worker registration, keyed on the worker row so
+    the terminal path can cancel exactly this timer. When the dispatch
+    ledger id already owns a timer row (the claim-transition arm), the
+    host face skips — no double-arm. Fail-open: a timer fault is one
+    stderr WARN and never disturbs the approved dispatch."""
+    ws = paths.get('workspace') if isinstance(paths, dict) else None
+    if not ws:
+        return
+    try:
+        from rlvr import rollout_timer_host as _timer_host
+        _timer_host.arm_for_registration(
+            ws,
+            worker_id=str(entry.get('worker_id') or ''),
+            claim=str(entry.get('claim_id') or ''),
+            dispatched_at=entry.get('dispatched_at', 0),
+            dispatch_rollout_id=dispatch_id,
+            method_family=method_family,
+            base_estimate_min=_tier_wall_minutes(entry.get('tier')))
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # telemetry, never the dispatch
+        print(f'[kunglao-agent] registration timer WARN (fail-open): '
+              f'{type(exc).__name__}: {exc}', file=sys.stderr)
+
+
+def _cancel_registration_timer(paths: dict, removed: dict | None) -> None:
+    """Cancel the worker's timer(s) on its terminal path (the
+    remove_worker caller), so a finished worker leaves no orphan timer
+    and no published wake contract. Covers both the worker-derived
+    registration id and the claim's latest committed dispatch id."""
+    ws = paths.get('workspace') if isinstance(paths, dict) else None
+    if not ws or not isinstance(removed, dict):
+        return
+    try:
+        from rlvr import rollout_timer_host as _timer_host
+        _timer_host.cancel_worker_timers(
+            ws, worker_id=str(removed.get('worker_id') or ''),
+            claim=str(removed.get('claim_id') or '') or None,
+            dispatched_at=removed.get('dispatched_at', 0))
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # telemetry, never the hook
+        print(f'[kunglao-agent] registration timer cancel WARN '
+              f'(fail-open): {type(exc).__name__}: {exc}', file=sys.stderr)
+
+
+def register_dispatch_worker(paths: dict, entry: dict,
+                             dispatch_id: str | None,
+                             method_family: str | None) -> None:
+    """The approval-point worker composition: register the row in the
+    admission ledger, then arm the dispatch's one-shot deadline.
+
+    Registering and arming are one face so a dispatch can never land a
+    worker row without a timer (the leaked-row / no-timer wedge class)."""
+    state = paths.get('state') if isinstance(paths, dict) else None
+    if state is not None:
+        from worker_budget_gates import register_worker
+        register_worker(Path(state), entry)
+    _arm_registration_timer(paths, entry, dispatch_id, method_family)
+
+
 # ---------- claim-status change guard (v1.9.29) ----------
 # maker-checker: a WORKER (maker) must never self-promote a claim to PROVEN /
 # NEGATIVE / REFUTED / DEFERRED (terminal statuses). Only the orchestrator may
@@ -567,7 +725,9 @@ def _claim_statuses(reg_path: Path) -> dict[str, str] | None:
         if isinstance(claims, dict):
             claims = list(claims.values())
         return {c.get('id'): c.get('status') for c in claims if c.get('id')}
-    except Exception:
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, yaml.YAMLError) as exc:
+        warn("claim_statuses", f"{type(exc).__name__}: {exc}")
         return None
 
 

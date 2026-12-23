@@ -69,6 +69,8 @@ from pathlib import Path
 
 import yaml
 
+from kunglao_log import warn  # canonical fail-open tracer
+
 try:  # single time source (#863 Family F) when scripts/ is on sys.path
     from harness_common import utc_now_z as _utc_now
 except ImportError:  # CLI run outside the repo layout — keep the module usable
@@ -452,12 +454,19 @@ def _workspace_factor_set(ws: Path) -> str:
             import lane_spec
             declared = lane_spec.declared(Path(ws))
             lane = declared if isinstance(declared, str) else None
-    except Exception:  # noqa: BLE001 — unreadable contract: legacy default
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        # unreadable contract: legacy default (narrowed: the yaml spec read
+        # + the lane_spec import/read faces)
+        warn("workspace_factor_set", f"{type(exc).__name__}: {exc}")
         lane = None
     try:
         import lane_profile
         return lane_profile.factor_set(lane)
-    except Exception:  # noqa: BLE001 — registry unreadable: binary map
+    except (ImportError, KeyError) as exc:
+        # registry unreadable: binary map (narrowed: sibling import + the
+        # profile-table lookup)
+        warn("workspace_factor_set", f"{type(exc).__name__}: {exc}")
         return DEFAULT_FACTOR_SET
 
 

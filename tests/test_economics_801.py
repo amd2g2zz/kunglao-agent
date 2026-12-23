@@ -25,7 +25,6 @@ SCRIPTS = ROOT / "scripts"
 HOOKS = ROOT / "hooks"
 RUNNER = SCRIPTS / "experiments" / "rc1_econ_replay.py"
 sys.path.insert(0, str(SCRIPTS))
-sys.path.insert(0, str(HOOKS))
 
 from _factories import write_hook_state  # noqa: E402
 
@@ -210,7 +209,8 @@ class TestCockpitRatio:
             _tx_row(50, 1000, sidechain=True),
         ]) + "\n", encoding="utf-8")
         ratio = cic.compute_ratio(tx)
-        assert ratio == pytest.approx(5000 / 1000)
+        # analysis spend = sidechain input (50) + output (1000).
+        assert ratio == pytest.approx(5000 / 1050)
         assert ratio > 1
 
     def test_healthy_ratio_below_one(self, tmp_path):
@@ -220,7 +220,7 @@ class TestCockpitRatio:
             _tx_row(500, 10, sidechain=False),
             _tx_row(10, 5000, sidechain=True),
         ]) + "\n", encoding="utf-8")
-        assert cic.compute_ratio(tx) == pytest.approx(0.1)
+        assert cic.compute_ratio(tx) == pytest.approx(500 / 5010)
 
     def test_process_event_writes_cockpit_and_alarms(self, tmp_path):
         import cost_input_capture as cic
@@ -241,6 +241,34 @@ class TestCockpitRatio:
         rows = [json.loads(ln) for f in ledger for ln in
                 f.read_text(encoding="utf-8").splitlines() if ln.strip()]
         assert any(r.get("action") == "cockpit_ratio_alarm" for r in rows)
+
+    def test_process_event_with_cost_match_still_refreshes_ratio_face(
+            self, tmp_path):
+        """rc6 F4b (K23/D1): a COST-matched PostToolUse is the high-spend
+        moment the cost breaker reads the ratio face for — the refresh
+        used to live only in the no-match branch, so the live sample went
+        stale exactly while spending happened. Both faces must land."""
+        import cost_input_capture as cic
+        ws = _make_ws(tmp_path)
+        tx = tmp_path / "t.jsonl"
+        tx.write_text("\n".join([
+            _tx_row(9000, 100, sidechain=False),
+            _tx_row(10, 1000, sidechain=True),
+        ]) + "\n", encoding="utf-8")
+        rc = cic.process_event({
+            "cwd": str(ws), "tool_name": "Agent",
+            "tool_response": "COST WARNING: session total ~$12.34",
+            "transcript_path": str(tx)})
+        assert rc == 0
+        face = json.loads(
+            (ws / "runs" / ".cockpit-ratio.json").read_text(encoding="utf-8"))
+        assert face["ratio"] == pytest.approx(9000 / 1010)
+        assert face["alarm"] is True
+        rows = [json.loads(ln) for ln in (
+            ws / "runs" / "settlement.jsonl").read_text(
+                encoding="utf-8").splitlines() if ln.strip()]
+        assert rows[-1]["schema"] == "cost-event/1"
+        assert rows[-1]["amount"] == 12.34
 
     def test_ratio_words_registered(self):
         """Telemetry words are registered (sorted+unique EMIT_ACTIONS)."""
@@ -278,9 +306,10 @@ class TestRc1RegressionRunner:
         h1 = hours["2026-10-20T01"]
         h2 = hours["2026-10-20T02"]
         assert h1["alarm"] is True
-        assert h1["ratio"] == pytest.approx(60000 / 3000)
+        # analysis spend = sidechain input + output.
+        assert h1["ratio"] == pytest.approx(60000 / (10 + 3000))
         assert h2["alarm"] is False
-        assert h2["ratio"] == pytest.approx(60000 / 90000)
+        assert h2["ratio"] == pytest.approx(60000 / (10 + 90000))
         assert out["alarm_hours"] == 1
 
 

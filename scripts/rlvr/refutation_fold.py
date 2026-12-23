@@ -34,7 +34,7 @@ Sources (both pure reads, zero model calls):
   - the transition ledger (the consolidated experience feed's
     transition rows): rows with
     action_type = verify and a settled credit — the refuted predicate is
-    r_settle = 0, which per incremental_reward.verify_credit means
+    r_settle = 0, which per transition_ledger.verify_credit means
     refuted / unverified-with-gap / timeout (everything that decided
     nothing); r_settle = 1 is the honest class. The credit MAPPING is
     reused (verify_credit), never re-derived here.
@@ -180,7 +180,8 @@ def _workspace_signature(ws) -> str:
     try:
         from rlvr import strategy_store  # noqa: PLC0415 — lazy (import cost)
         return strategy_store.feature_key_of(ws)
-    except Exception as exc:  # noqa: BLE001 — the seam is fail-open by design
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("refutation_fold.signature",
              f"{type(exc).__name__}: {exc} (signature=none)")
         return SIGNATURE_NONE
@@ -188,8 +189,8 @@ def _workspace_signature(ws) -> str:
 
 def _ledger_rows(ws) -> list[dict]:
     """The workspace's verify transitions (tolerant ledger read)."""
-    from rlvr import incremental_reward  # noqa: PLC0415 — lazy (import cost)
-    return [r for r in incremental_reward.read_transitions(ws)
+    from rlvr import transition_ledger  # noqa: PLC0415 — lazy (import cost)
+    return [r for r in transition_ledger.read_transitions(ws)
             if isinstance(r, dict)
             and str(r.get("action_type") or "") == VERIFY_ACTION]
 
@@ -233,7 +234,8 @@ def fold(ws, *, gamma: float = FOLD_GAMMA) -> dict:
     never a raise."""
     try:
         return _fold_impl(ws, gamma=gamma)
-    except Exception as exc:  # noqa: BLE001 — a broken measurement never
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("refutation_fold.fold",
              f"{type(exc).__name__}: {exc} (fail-open: zero fold)")
         return zero_face()
@@ -321,7 +323,7 @@ def record_verify_outcome(ws, *, verdict: str, boundary: str = "",
     ``censored: true`` — a kill-banked verdict never propagates to the
     shared store as clean cross-workspace evidence. The clean path
     stays ``censored: false`` byte-identical."""
-    from rlvr import incremental_reward  # noqa: PLC0415 — lazy (import cost)
+    from rlvr import transition_ledger  # noqa: PLC0415 — lazy (import cost)
     from rlvr import strategy_store  # noqa: PLC0415 — lazy (import cost)
     try:
         sig = (str(signature).strip() if signature
@@ -335,7 +337,7 @@ def record_verify_outcome(ws, *, verdict: str, boundary: str = "",
             "feature_key": sig,
             "fingerprint": None,
             "status": str(boundary).strip() or DEFAULT_BOUNDARY,
-            "credit": incremental_reward.verify_credit(verdict),
+            "credit": transition_ledger.verify_credit(verdict),
             "censored": bool(absorbed),
             "facts_citing": 0,
             "propensity": None,
@@ -343,7 +345,8 @@ def record_verify_outcome(ws, *, verdict: str, boundary: str = "",
             "provenance": {"dispatch_id": ""},
         }
         return strategy_store.append_row(ws, row)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("refutation_fold.record",
              f"{type(exc).__name__}: {exc}")
         return {"appended": False, "reason": f"error:{type(exc).__name__}"}

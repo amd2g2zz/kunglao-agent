@@ -90,7 +90,11 @@ def _build_facts(ws: Path, index: dict[str, dict],
         try:
             text = p.read_text(encoding="utf-8", errors="replace")
             fm = _load_fact(p)
-        except Exception:  # noqa: BLE001 — a broken fact renders skipped
+        except (OSError, yaml.YAMLError, RecursionError) as exc:
+            from kunglao_log import warn
+            warn("evidence_dag.fact_read", f"broken fact {p.name} renders "
+                                           f"skipped: {type(exc).__name__}: "
+                                           f"{exc}")
             continue
         if not isinstance(fm, dict):
             continue
@@ -167,6 +171,25 @@ def build(ws) -> dict:
     questions = _build_questions(ws, claims)
     return {"artifacts": index, "facts": facts, "claims": claims,
             "questions": questions}
+
+
+def claim_evidence_ratio(ws, claim: str) -> dict:
+    """One claim's provenance-verified evidence mass (#1236 E): of the
+    facts the DAG links to ``claim``, the share whose ARTIFACT edge
+    resolves in full (the view's own invariant — the chain is only as
+    strong as its weakest link). The scheduling face's environment
+    reading; ``total == 0`` is the honest cold start (no invented
+    mass)."""
+    dag = build(ws)
+    verified = total = 0
+    for fact in dag["facts"].values():
+        claims = fact.get("claims") or []
+        if claim not in claims:
+            continue
+        total += 1
+        if fact.get("artifacts"):
+            verified += 1
+    return {"verified": verified, "total": total}
 
 
 def unreachable(dag: dict) -> list[str]:

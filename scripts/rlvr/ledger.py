@@ -78,6 +78,7 @@ KIND_TASK = "task"
 KIND_SELF_DISTILL = "self_distill"
 KIND_HYBRID_DISTILL = "hybrid_distill"
 KIND_HYPOTHESIS = "hypothesis"
+KIND_MEMBER_CREDIT = "member_credit"
 
 ROLLOUT_KINDS: dict[str, str] = {
     KIND_TASK: "oracle-checked task rollout",
@@ -85,6 +86,11 @@ ROLLOUT_KINDS: dict[str, str] = {
     KIND_HYBRID_DISTILL: "hybrid distill rollout — producer is the distill engine",
     KIND_HYPOTHESIS: "hypothesis resolution/churn rollout — the Φ-tree "
                      "economy (#796)",
+    # The individually verified member's credit component (one per
+    # original dispatch). A component row, never a second task rollout:
+    # claim-level task readers (prior feed, tier scalar, cards) count
+    # the claim once through its task rollout.
+    KIND_MEMBER_CREDIT: "individually verified member-credit component",
 }
 
 # --- reward units per row kind --------------------------------------------
@@ -121,6 +127,7 @@ KIND_REWARD_RAILS: dict[str, str] = {
     KIND_SELF_DISTILL: REWARD_RAIL_BOUNDED,
     KIND_HYBRID_DISTILL: REWARD_RAIL_BOUNDED,
     KIND_HYPOTHESIS: REWARD_RAIL_BOUNDED,
+    KIND_MEMBER_CREDIT: REWARD_RAIL_BOUNDED,
 }
 # canonical warn: ONE implementation (process-wide dedupe + ledger face)
 from kunglao_log import warn  # noqa: E402 — post-constants, matches the shim layout
@@ -576,7 +583,7 @@ def settle(ws, rollout_id: str, settlement: dict,
         current_core = {k: v for k, v in current.items()
                         if k != "settled_ts"}
         if current_core == core:
-            return {"appended": False, "reason": "duplicate: already settled"}
+            return {"appended": False, "duplicate": True, "reason": "duplicate: already settled"}
     st.setdefault("settled_ts", ts or _utc_now())
     # the write boundary lints BEFORE the append — a bounded
     # row at 2.01 would be rejected by the read face anyway, and a

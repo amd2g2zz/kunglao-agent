@@ -97,7 +97,11 @@ def _case_declarations(ws: Path) -> dict[str, dict]:
     for p in sorted(cases_dir.glob("*.yaml")):
         try:
             doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-        except Exception:  # noqa: BLE001 — unreadable case is not signal
+        except (OSError, ValueError, yaml.YAMLError,
+                RecursionError) as exc:
+            # unreadable case is not signal — one trace, not a refusal
+            warn("_case_declarations",
+                 f"{p.name}: {type(exc).__name__}: {exc}")
             continue
         if not isinstance(doc, dict):
             continue
@@ -124,7 +128,10 @@ def _hypothesis_claims(ws: Path) -> dict[str, str]:
             return {}
         return {h.id: (h.claim_id or "") for h in
                 HypothesisStore(root).list_all()}
-    except Exception:  # noqa: BLE001 — the chain degrades, the row lands
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # the chain degrades, the row lands
+        warn("_hypothesis_claims", f"{type(exc).__name__}: {exc}")
         return {}
 
 
@@ -216,7 +223,8 @@ def build_enabling_chain(ws: Path) -> dict:
                 "premise_correction": corr,
                 "in_chain": bool(claim) and claim in chain_claims,
             })
-    except Exception as exc:  # noqa: BLE001 — corrections are additive
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # corrections are additive
         warn("premise_corrections", f"{type(exc).__name__}: {exc}")
 
     return {
@@ -247,7 +255,9 @@ def terminal_chain_claims(ws: Path) -> set[str]:
         chain = _detail_json(row).get("chain") or []
         return {str(c.get("claim_id")) for c in chain
                 if isinstance(c, dict) and c.get("claim_id")}
-    except Exception:  # noqa: BLE001 — fail-open read face
+    except (TypeError, AttributeError, ValueError) as exc:
+        # fail-open read face — a corrupt chain degrades to the empty set
+        warn("terminal_chain_claims", f"{type(exc).__name__}: {exc}")
         return set()
 
 
@@ -280,7 +290,9 @@ def write_terminal_settlement(ws: Path) -> dict:
                   detail=json.dumps(payload, ensure_ascii=False,
                                     sort_keys=True))
         return {"written": bool(ok), "duplicate": False}
-    except Exception as exc:  # noqa: BLE001 — never gate the closure
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        # never gate the closure
         warn("write_terminal_settlement", f"{type(exc).__name__}: {exc}")
         return {"written": False, "duplicate": False,
                 "reason": f"{type(exc).__name__}: {exc}"}

@@ -61,11 +61,13 @@ construction.
 
 Posture: fail-open — a malformed fact, an unreadable window, or an
 unknown claim is skipped or scores the provisional floor; no face here
-may raise into the SubagentStop path (rlvr.step_grain owns the cage).
+may raise into the SubagentStop path (rlvr.step_settle owns the cage).
 """
 from __future__ import annotations
 
+import math
 import random
+import yaml
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -213,6 +215,192 @@ def weighted_step_credit(items, *, context_class=None,
     return round(total / len(rows), 6)
 
 
+# ---------------------------------------------- the signed micro credit
+# THE micro feed: the step score is a SIGNED sigmoid in (-1, 1)
+# (evidence quality x verification gate x reproduction - the cost term),
+# so positive and negative evidence price the arm posterior separately
+# (q_cells.micro_fold: alpha += max(c, 0), beta += max(-c, 0)).
+
+#: the tanh's evidence steepness (documented policy constant)
+SIGNED_GAIN = 2.0
+#: the normalized cost's weight inside the signed raw score
+SIGNED_COST_WEIGHT = 1.0
+#: a refuted item's signed item value: a reproduced refutation is real
+#: negative evidence about the approach
+REFUTED_ITEM_VALUE = -1.0
+#: terminal claim statuses that close the micro reward envelope
+ENVELOPE_FAIL_STATUSES = frozenset({"NEGATIVE", "REFUTED"})
+
+
+def _signed_item(meta: dict) -> float:
+    """One evidence item's signed value: the status-anchored, reliability-
+    weighted credit for cross-validated/unverified items; a REFUTED item
+    is negative evidence (-1.0), never zero (zero would mean "no
+    information", which a reproducible refutation is not)."""
+    cls = classify_verification(meta.get("status"),
+                               meta.get("verify_status"))
+    if cls == REFUTED:
+        return REFUTED_ITEM_VALUE
+    return item_credit(meta)
+
+
+def _reproduces(meta: dict) -> bool:
+    """Whether the item carries the reproduction leg: an explicit
+    ``reproduce`` command or a green verifier gate."""
+    if str(meta.get("reproduce") or "").strip():
+        return True
+    return str(meta.get("verify_status") or "").strip().lower() == GREEN_GATE
+
+
+def signed_step_credit(items, *, outcome: str = "completed",
+                       cost_t: float = 0.0) -> float:
+    """THE signed step score: ``tanh(GAIN * quality * gate * reproduced
+    - COST_WEIGHT * cost_t)`` in (-1, 1). ``quality`` is the mean signed
+    item value over the step's evidence window (no evidence -> 0.0: an
+    empty step banks nothing); ``gate`` is the act outcome (completed =
+    1, anything else = 0); ``reproduced`` requires at least one item
+    with a reproduction face. An empty / unreproduced / non-completed
+    step scores exactly 0.0 — no evidence product, no cost bill (the
+    verification gate zeroes the step). The cost term is the settlement's
+    own normalized ``cost_t``. Deterministic; inputs never mutated."""
+    rows = [i for i in (items or []) if isinstance(i, dict)]
+    quality = (sum(_signed_item(m) for m in rows) / len(rows)
+               if rows else 0.0)
+    gate = 1.0 if str(outcome or "") == "completed" else 0.0
+    reproduced = 1.0 if any(_reproduces(m) for m in rows) else 0.0
+    edge = quality * gate * reproduced
+    if edge == 0.0:
+        return 0.0
+    cost = max(0.0, float(cost_t)) if isinstance(
+        cost_t, (int, float)) and not isinstance(cost_t, bool) else 0.0
+    raw = SIGNED_GAIN * edge - SIGNED_COST_WEIGHT * cost
+    return round(math.tanh(raw), 6)
+
+
+def reward_envelope_open(ws, claim) -> tuple[bool, str]:
+    """The chain's reward envelope: positive micro credit is issued only
+    inside a chain whose macro direction is progressing or at least not
+    failed. Closed when the claim's register status is a failed terminal
+    or the claim's latest A1 reward is negative; an unreadable register
+    falls back to the A1 face alone (fail-open toward the macro truth).
+    Negative micro credit is always admitted — it is the correct lesson."""
+    claim = str(claim or "")
+    try:
+        doc = yaml.safe_load(
+            (Path(ws) / "claim-register.yaml").read_text(
+                encoding="utf-8")) or {}
+        for row in (doc.get("claims") or []):
+            if isinstance(row, dict) and str(row.get("id") or "") == claim:
+                status = str(row.get("status") or "").strip().upper()
+                if status in ENVELOPE_FAIL_STATUSES:
+                    return False, f"claim terminal {status}"
+                break
+    except (yaml.YAMLError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError) as exc:
+        # the A1 face still decides
+        warn("rlvr.step_credit.envelope", f"{type(exc).__name__}: {exc}")
+    try:
+        from rlvr import rubric  # noqa: PLC0415 — the A1 read face
+        latest = None
+        for row in rubric.a1_rows(ws):
+            if str(row.get("claim") or "") == claim:
+                latest = row
+        if latest is not None:
+            r = latest.get("credit")
+            if isinstance(r, (int, float)) and not isinstance(r, bool) \
+                    and float(r) < 0.0:
+                return False, f"macro reward r={float(r):.6g} is negative"
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # a read face, never a raise
+        warn("rlvr.step_credit.envelope", f"{type(exc).__name__}: {exc}")
+    return True, ""
+
+
+def gated_signed_credit(ws, claim, credit: float) -> tuple[float, str]:
+    """The micro envelope gate: a POSITIVE signed credit outside an open
+    reward envelope is zeroed (no cheap-step farming inside a failed
+    chain); a zero/negative credit passes unchanged. Returns
+    ``(credit, reason)``."""
+    value = max(-1.0, min(1.0, float(credit)))
+    if value <= 0.0:
+        return value, ""
+    opened, why = reward_envelope_open(ws, claim)
+    if opened:
+        return value, ""
+    return 0.0, f"reward envelope closed: {why}"
+
+
+def signed_claim_credit(ws, claim, artifacts) -> float:
+    """The claim-terminal micro endpoint: the signed credit of the
+    claim's OWN evidence (facts whose claim refs name the claim), used
+    by the in-chain calibration to claw back over-credit. The SAME
+    chain reward envelope that gates the step credit gates this
+    endpoint: a positive endpoint in a closed envelope (a failed
+    terminal claim, or a negative macro reward) is zeroed — a failed
+    chain never tops up. Negative endpoints always stand. No evidence
+    -> 0.0 (nothing to correct toward)."""
+    claim = str(claim or "")
+    eligible = []
+    for item in (artifacts or ()):
+        if not isinstance(item, dict):
+            continue
+        if claim in _claim_refs(item):
+            eligible.append(item)
+    value = signed_step_credit(eligible, outcome="completed", cost_t=0.0)
+    if value > 0.0:
+        opened, _why = reward_envelope_open(ws, claim)
+        if not opened:
+            return 0.0
+    return value
+
+
+#: verdict words that classify a verification record as FAILED evidence
+_FAIL_WORDS = frozenset({"refuted", "rejected", "reject", "fail",
+                         "failed", "falsified"})
+
+
+def settled_evidence(ws, claim) -> list[dict]:
+    """The claim's settlement-derived evidence: its canonical verification
+    records resolved through the trust spine (``verifier_integrity``) —
+    never worker-writable fact frontmatter. A passing record becomes a
+    cross-validated item; an explicit failing record becomes a refuted
+    item; absent/unresolvable records contribute nothing (no evidence ->
+    endpoint 0.0). Fail-open read: a resolver fault skips the record."""
+    claim = str(claim or "").strip()
+    if not claim:
+        return []
+    try:
+        from verifier_integrity import (canonical_records,
+                                        resolve_verification)
+    except ImportError as exc:  # read face, never a raise
+        warn("rlvr.step_credit.settled_evidence",
+             f"{type(exc).__name__}: {exc}")
+        return []
+    out: list[dict] = []
+    for rel in canonical_records(claim):
+        try:
+            if not (Path(ws) / rel).is_file():
+                continue
+            passed, word, _detail = resolve_verification(
+                Path(ws), claim, rel)
+        except (OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:  # skip the record
+            warn("rlvr.step_credit.settled_evidence",
+                 f"{rel}: {type(exc).__name__}: {exc}")
+            continue
+        if not word:
+            continue
+        if passed:
+            out.append({"id": rel, "claim_id": claim,
+                        "status": "VERIFIED", "verify_status": "passes",
+                        "reproduce": "verification-record"})
+        elif word in _FAIL_WORDS:
+            out.append({"id": rel, "claim_id": claim,
+                        "status": "REFUTED", "verify_status": "fails",
+                        "reproduce": "verification-record"})
+    return out
+
+
 # --------------------------------------------------------- the evidence window
 
 def _epoch(ts) -> float | None:
@@ -228,7 +416,6 @@ def _epoch(ts) -> float | None:
 def _frontmatter(path: Path) -> dict | None:
     """One fact file's frontmatter dict; malformed / non-mapping ->
     None (not evidence — lint_facts owns the loudness)."""
-    import yaml
     try:
         parts = path.read_text(
             encoding="utf-8", errors="replace").split("---", 2)
@@ -294,7 +481,8 @@ def evidence_in_window(ws, *, claim: str, since_ts,
                 continue
             out.append(dict(meta, id=str(meta.get("id") or path.stem)))
         return out
-    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+    except (yaml.YAMLError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError) as exc:  # fail-open telemetry
         warn("rlvr.step_credit.evidence_in_window",
              f"{type(exc).__name__}: {exc}")
         return []

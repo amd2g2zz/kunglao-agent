@@ -36,13 +36,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 HOOKS = ROOT / "hooks"
 sys.path.insert(0, str(SCRIPTS))
-sys.path.insert(0, str(HOOKS))
 
 import rlvr.episode_pool as pool  # noqa: E402
 import rlvr.episode_schema as es  # noqa: E402
 import rlvr.pool_indexer as indexer  # noqa: E402
 import rlvr.reward_signal as rs  # noqa: E402
-from rlvr import consolidated_ledger as cl  # noqa: E402
 
 
 # ---------------------------------------------------------------- fixtures
@@ -444,34 +442,35 @@ class TestRewardSignal:
         doc = _episode("C-1")
         assert rs.task_completion(ws, doc["claim"], doc["outcome"]) == 1.0
 
-    def test_on_settlement_stamps_reward_and_stats(self, tmp_path):
+    def test_settle_claim_reward_stamps_episode_reward_and_stats(
+            self, tmp_path):
+        from rlvr import q_cells
         ws = _mk_ws(tmp_path)
         _pass_verification(ws, "C-1")
         _write(ws, _episode("C-1"))
-        # the settlement receipt through the EXISTING consolidated face
-        _append_wire_row(ws, "C-1")
+        q_cells.record_dispatch_observation(
+            ws, "dispatch envelope",
+            envelope_meta={"method_family": "static-decompile",
+                           "action_type": "dispatch",
+                           "context_recipe": "facts_snapshot",
+                           "verification_mode": "none", "tier": 0},
+            claim="C-1")
         pool.retrieve(ws, ["android"], phase="episode_start")
-        out = rs.on_settlement(ws, "C-1")
+        out = rs.settle_claim_reward(ws, "C-1", status="PROVEN")
         assert out["reward"]["r"] > 0.0
         doc, _ = es.read_episode_file(
             ws / "runs" / "episodes" / "episode-C-1.md")
         assert doc["reward"]["r"] == pytest.approx(out["reward"]["r"])
         assert doc["utility"]["citations"] >= 1
 
-    def test_on_settlement_requires_receipt(self, tmp_path):
+    def test_unverified_settle_writes_no_episode(self, tmp_path):
         ws = _mk_ws(tmp_path)
-        _pass_verification(ws, "C-1")
-        _write(ws, _episode("C-1"))
-        with pytest.raises(rs.SettlementMissing):
-            rs.on_settlement(ws, "C-1")
+        out = rs.settle_claim_reward(ws, "C-1", status="PROVEN")
+        assert out["reward"]["completion"] == 0.0
+        assert not (ws / "runs" / "episodes" / "episode-C-1.md").is_file()
 
-    def test_audit_face_reports_mass_without_signal(self, tmp_path):
-        ws = _mk_ws(tmp_path)
-        doc = _episode("C-1")
-        audit = rs.audit_fact_mass(doc)
-        assert audit["audit_only"] is True
-        assert audit["fragment_count"] >= 1
-        # ...while the signal itself stays zero (A1)
+    def test_signal_stays_zero_without_completion(self, tmp_path):
+        # the learning signal stays zero with no completed task (A1)
         assert rs.compute_reward(0.0, 0.0, 0.0, 0.0) == pytest.approx(0.0)
 
 
@@ -508,26 +507,3 @@ class TestExistingFacesUntouched:
                  and p.name != "claim-register.yaml"
                  and "verification-C-1" not in p.name]
         assert stray == [], f"pool wrote outside runs/episodes: {stray}"
-
-
-# ----------------------------------------------------------------- helpers
-
-def _append_wire_row(ws: Path, claim: str) -> None:
-    """Synthetic settlement receipt in the consolidated settlement file —
-    the row shape settlement_wire._wire_row writes (schema
-    settlement-wire/1, `settled: true`). The hook READS this face; it
-    never mints (settlement semantics untouched)."""
-    row = {"schema": "settlement-wire/1",
-           "ts": "2026-10-25T00:00:00Z",
-           "claim": claim,
-           "identity": "settler:synthetic",
-           "input_path": f"runs/settlement-input-{claim}.json",
-           "verdict_path": f"runs/settlement-verdict-{claim}.json",
-           "artifacts": 1,
-           "settled": True,
-           "reason": "",
-           "oracle_verdict": "pass",
-           "claim_event": "settle_proven",
-           "claim_transition": {"ok": True, "from": "OPEN", "to": "PROVEN",
-                                "reason": ""}}
-    cl.append(ws, "settlement", row)

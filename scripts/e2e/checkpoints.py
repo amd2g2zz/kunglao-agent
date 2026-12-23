@@ -5,10 +5,10 @@ Encodes the runbook (.claude/e2e-runbook-source.md) exactly:
   C1  init (pending exit 8 → answers verbatim → --resolve WITH the
       lane/type flags repeated — rehearsal finding #1)
   C2  hooks wire-up + mechanical import sweep
-  C3  heartbeat on + loop-registered + first tick (no module_emit
-      degradation; runs/.heartbeat.json must exist)
+  C3  event-loop listener registered (register --session e2e) + the
+      armed verdict truthful vs process reality (live listener process)
   C4  entry via the registered `kunglao check-stale` console script
-  C5  >= 2 consecutive ticks (real 5m wait ONCE) then `kunglao analysis`
+  C5  listener re-arm (process liveness, no wait) + `kunglao analysis`
   C6  Phase-0 goal-operationalization (rehearsal finding #2), intake
       enrichment, claim registration, env_check, decide DISPATCH, rank
   C6  per-tick dispatch loop via the configured LLM face
@@ -114,8 +114,8 @@ def _resolve_claims(task_spec: Path) -> None:
         PRIMARY_QUESTIONS = _DEFAULT_PQ
         CLAIM_APPENDS = _DEFAULT_CLAIMS
         return
+    import yaml as _yaml  # noqa: PLC0415 — lazy (C1-only; a hard repo dep)
     try:
-        import yaml as _yaml
         spec = _yaml.safe_load(task_spec.read_text(encoding="utf-8"))
         if not isinstance(spec, dict):
             # empty/null/list-shaped spec: restore defaults — a reused
@@ -163,7 +163,7 @@ def _resolve_claims(task_spec: Path) -> None:
              "depends_on": ["C-004"],
              "status": "OPEN", "source": "synthesis"},
         )
-    except Exception as exc:  # never-raise resolver: ANY failure restores defaults
+    except (OSError, ValueError, _yaml.YAMLError, AttributeError) as exc:
         # #472: the restore is silent NO LONGER — a corrupt spec left
         # one rate-limited trace (anchors-absent above stays silent:
         # that fallback is the documented #456 behavior, not a defect)
@@ -497,7 +497,7 @@ def checkpoint_c6_pre(ctx: RunContext) -> model.CheckpointResult:
         try:
             from _scriptlib import sync_dep_edges
             sync_dep_edges(ctx.ws, reg_doc["claims"])
-        except Exception as exc:  # noqa: BLE001 — the DAG never blocks prep
+        except (ImportError, OSError, ValueError, yaml.YAMLError) as exc:
             kunglao_log.warn("e2e.dep_edges",
                              f"{type(exc).__name__}: {exc}")
     # C6-pre-4 mechanical: env_check → OVERALL=PASS; decide → DISPATCH
@@ -556,6 +556,11 @@ def _rank_dispatchable(ctx: RunContext) -> tuple[list[str],
 _DISPATCH_ARM_CONTEXT = {"context_recipe": "facts_snapshot",
                          "verification_mode": "none", "tier": 1}
 
+# The v2 action-tuple emitter faces live in ONE small module.
+from e2e.envelopes import (  # noqa: E402 — after the module-level context
+    _distill_envelope, _expand_envelope, _redteam_envelope,
+    _verifier_envelope, _worker_envelope)
+
 
 def _pooled_or_flat(store, counts: dict[str, int],
                     ws: str) -> dict[str, float]:
@@ -572,7 +577,9 @@ def _pooled_or_flat(store, counts: dict[str, int],
         pooled = _settled_filtered_prior(settled_rows, sorted(counts), fp)
         return {fam: pooled.get(fam, float(counts[fam]))
                 for fam in sorted(counts)}
-    except Exception:  # noqa: BLE001 — pooling is an upgrade, not a gate
+    except (ImportError, OSError, ValueError, TypeError, KeyError) as exc:
+        kunglao_log.warn("e2e.pooled_or_flat",
+                         f"{type(exc).__name__}: {exc}")
         return {fam: float(n) for fam, n in sorted(counts.items())}
 
 
@@ -668,7 +675,8 @@ def _sample_envelope_family(ws, require_family: str | None = None
         if receipt is None:
             return "", None
         return str(receipt["family"]), receipt
-    except Exception as exc:  # noqa: BLE001 — no fabricated family on outage
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # no fabricated family on outage
         kunglao_log.warn("e2e.envelope_sampler",
                          f"{type(exc).__name__}: {exc} (no sample)")
         return "", None
@@ -715,22 +723,13 @@ def _launch_dispatch(ctx: RunContext, claim: str, dispatched: set[str]
     ctx.attempts[claim] = attempt + 1
     dispatch_id = mint_dispatch_id()
     receipt = dict(sample_receipt or {"family": None, "candidates": {}})
-    # #539 WS1: the v2 action tuple — action_type dispatch (the worker
-    # act), context recipe = the facts-snapshot assembly this prompt
-    # actually ships, verification_mode none (verification is a SEPARATE
-    # act, never bundled into the maker)
-    dispatch_meta: dict = {
-        "version": 2, "claim": claim,
-        "tools": ["grep", "python3"],
-        "agent": "kunglao-worker",
-        "action_type": "dispatch",
-        **_DISPATCH_ARM_CONTEXT,
-        # v2 enforces read_targets; the harness dispatch targets a
-        # synthetic sample, not a repo coordinate — declare the opt-out.
-        "read_targets": "none (reasoning: e2e checkpoint harness - "
-                        "synthetic sample, no repo coordinate)"}
-    if method_family:
-        dispatch_meta["method_family"] = method_family
+    # #539 WS1: the v2 action tuple — action_type dispatch (the
+    # worker act), context recipe = the facts-snapshot assembly this
+    # prompt actually ships, verification_mode none (verification is a
+    # SEPARATE act, never bundled into the maker), control continue. The
+    # ONE emitter face (_worker_envelope) also carries the v2 read_targets
+    # opt-out: the harness dispatch targets a synthetic sample.
+    dispatch_meta: dict = _worker_envelope(claim, method_family)
     prompt_file = Path(ctx.state.evidence_dir) / f"dispatch-prompt-{claim}.md"
     prompt_file.parent.mkdir(parents=True, exist_ok=True)
     prompt_file.write_text(
@@ -762,7 +761,9 @@ def _launch_dispatch(ctx: RunContext, claim: str, dispatched: set[str]
     try:
         from rlvr import meta_arms as _ma
         _fp = _ma.env_fingerprint(str(ctx.ws), Path(ctx.repo))
-    except Exception:  # noqa: BLE001 — telemetry never breaks dispatch
+    except (ImportError, OSError) as exc:
+        kunglao_log.warn("e2e.env_fingerprint",
+                         f"{type(exc).__name__}: {exc}")
         _fp = None
     _stamp_ope_propensity(ctx, receipt, bool(declaration), method_family, _fp)
     receipt["dispatch_id"] = dispatch_id
@@ -780,12 +781,12 @@ def _launch_dispatch(ctx: RunContext, claim: str, dispatched: set[str]
                                  envelope=receipt)
     _launch_doc = None
     try:
-        ir2 = _load_repo_module(ctx.repo, "rlvr.incremental_reward")
+        ir2 = _load_repo_module(ctx.repo, "rlvr.launch_stash")
         _launch_doc = ir2.record_launch(
             str(ctx.ws), claim,
             action_key=method_family or "unattributed",
             propensity=receipt.get("propensity"), dispatch_id=dispatch_id)
-    except Exception as exc:  # noqa: BLE001 — telemetry never breaks dispatch
+    except (ImportError, OSError, ValueError) as exc:
         kunglao_log.warn("e2e.record_launch", f"{type(exc).__name__}: {exc}")
     request = model.DispatchRequest(
         claim=claim, workspace=str(ctx.ws),
@@ -841,7 +842,7 @@ def _facts_citing(ws, claim: str) -> int:
                    if info["certified"] and str(claim) in info["refs"])
     except OSError:
         return 0
-    except Exception as exc:  # noqa: BLE001 — loud, fail-open
+    except (ImportError, KeyError, TypeError, ValueError) as exc:  # loud, fail-open
         from kunglao_log import warn
         warn("e2e.facts_citing",
              f"{type(exc).__name__}: {exc} — counting 0 for {claim!r}")
@@ -937,7 +938,7 @@ def _settle_dispatch_outcome(ctx: RunContext, claim: str,
                     dispatch_id=dispatch_id or claim,
                     arm_key=res.get("arm_key"),
                     fingerprint=res.get("fingerprint"))
-            except Exception as exc:  # noqa: BLE001 — telemetry
+            except (ImportError, OSError, ValueError) as exc:
                 kunglao_log.warn("e2e.posterior_store",
                                  f"{type(exc).__name__}: {exc}")
         # the discovery trigger's second feed: a SETTLED FAILURE (non-
@@ -978,7 +979,7 @@ def _settle_dispatch_outcome(ctx: RunContext, claim: str,
                               f"{_prior_fails})",
                         evidence_path=_ev_rel,
                         method_family=_fam, claim=claim)
-            except Exception as exc:  # noqa: BLE001 — feed, never the path
+            except (ImportError, OSError, ValueError, TypeError) as exc:
                 kunglao_log.warn("e2e.fail_obstacle_feed",
                                  f"{type(exc).__name__}: {exc}")
         if act.outcome == "TIMEOUT":
@@ -1001,7 +1002,7 @@ def _settle_dispatch_outcome(ctx: RunContext, claim: str,
                       f"{claim} (family {fam})",
                 evidence_path=ev_rel,
                 method_family=fam, claim=claim)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, TypeError) as exc:
         from kunglao_log import warn  # noqa: PLC0415
         warn("_settle_dispatch_outcome", f"{type(exc).__name__}: {exc}")
 
@@ -1026,7 +1027,7 @@ def _posterior_drift_check(ctx: RunContext) -> None:
             audit.emit(str(ctx.ws), "orchestrator", "posterior_frozen",
                        detail={"kernel_events": kernel_events,
                                "settled": 0})
-    except Exception as exc:  # noqa: BLE001 — alarm, never the producer
+    except (ImportError, OSError, ValueError, TypeError) as exc:
         from kunglao_log import warn  # noqa: PLC0415
         warn("_posterior_drift_check", f"{type(exc).__name__}: {exc}")
 
@@ -1090,7 +1091,9 @@ def _partial_claim_ids(ctx: RunContext) -> list:
         cc = _load_repo_module(Path(ctx.repo), "convergence_check")
         partials = {str(p.get("fact")) for p in
                     cc._partial_facts(Path(ctx.ws))}
-    except Exception:  # noqa: BLE001 — fail-open at the seam
+    except (ImportError, OSError, ValueError) as exc:
+        kunglao_log.warn("e2e.partial_claim_ids",
+                         f"{type(exc).__name__}: {exc}")
         return []
     if not partials:
         return []
@@ -1215,7 +1218,7 @@ def _record_verify_settle(ctx: RunContext, claim: str, act, variant: str,
         _rf.record_verify_outcome(str(ctx.ws), verdict=str(verdict or ""),
                                   boundary=str(variant or ""),
                                   absorbed=bool(absorbed_from_disk))
-    except Exception as exc:  # noqa: BLE001 — telemetry, but loud
+    except (ImportError, OSError) as exc:
         kunglao_log.warn("e2e.refutation_store",
                          f"{type(exc).__name__}: {exc}")
 
@@ -1250,7 +1253,7 @@ def _pin_checker_artifacts(ctx: RunContext, claim: str, *, by: str) -> None:
             if rel in have:
                 continue
             ep.pin(ctx.ws, rel, by=by, note=f"consumed by checker act ({claim})")
-    except Exception as exc:  # noqa: BLE001 — telemetry, but loud
+    except (ImportError, OSError, ValueError) as exc:
         kunglao_log.warn("e2e.evidence_pin",
                          f"{type(exc).__name__}: {exc}")
 
@@ -1268,7 +1271,7 @@ def _unpin_checker_artifacts(ctx: RunContext, claim: str, *, reason: str) -> Non
             else {"evidence/verdict.json"}
         for rel in sorted(set(ep.pins_of(ctx.ws)) & wanted):
             ep.unpin(ctx.ws, rel, reason=reason, by="e2e")
-    except Exception as exc:  # noqa: BLE001 — telemetry, but loud
+    except (ImportError, OSError, ValueError) as exc:
         kunglao_log.warn("e2e.evidence_pin_unpin",
                          f"{type(exc).__name__}: {exc}")
 
@@ -1286,7 +1289,7 @@ def _settle_predictions(ctx: RunContext, claim: str,
     try:
         pl = _load_repo_module(ctx.repo, "rlvr.prediction_ledger")
         pl.settle_matching(str(ctx.ws), str(claim), evidence_text)
-    except Exception as exc:  # noqa: BLE001 — telemetry, but loud
+    except (ImportError, OSError, ValueError) as exc:
         kunglao_log.warn("e2e.prediction_settle",
                          f"{type(exc).__name__}: {exc}")
 
@@ -1373,14 +1376,7 @@ def _run_verifier_act(ctx: RunContext, claim: str, dispatched: set[str],
     prompt_file = Path(ctx.state.evidence_dir) / f"dispatch-prompt-V-{claim}.md"
     prompt_file.parent.mkdir(parents=True, exist_ok=True)
     prompt_file.write_text(
-        json.dumps({"kunglao_dispatch": {
-            "version": 2, "claim": claim, "tier": 1,
-            "agent": "kunglao-verifier",
-            "action_type": "verify",
-            "context_recipe": "facts_snapshot",
-            "verification_mode": "replay_probe",
-            "read_targets": "none (reasoning: e2e checkpoint harness - "
-                            "synthetic sample, no repo coordinate)"}})
+        json.dumps({"kunglao_dispatch": _verifier_envelope(claim)})
         + "\n\n"
         + _verifier_dispatch_text(
             claim, _stamp, llm_faces.CLAUDE_ACT_TIMEOUT_S,
@@ -1518,9 +1514,7 @@ def _maybe_redteam(ctx: RunContext, claim: str, promote: dict,
     prompt_file = (Path(ctx.state.evidence_dir)
                    / f"dispatch-prompt-RT-{claim}.md")
     prompt_file.write_text(
-        json.dumps({"kunglao_dispatch": {
-            "version": 1, "claim": claim, "tier": 1,
-            "agent": "kunglao-redteam"}})
+        json.dumps({"kunglao_dispatch": _redteam_envelope(claim)})
         + f"\n\nclaim: {claim}\n\n"
         "RED-TEAM contract (maker-checker #819): you are the ATTACKER — "
         "REFUTE the claim by deriving the answer independently from raw "
@@ -1696,7 +1690,7 @@ def _settle_quota_backoff(ctx: RunContext, claim: str, act: object) -> None:
         audit.emit_dispatch_backoff(str(ctx.ws), claim, consecutive=streak,
                                     delay_s=delay,
                                     capped=streak - 1 >= QUOTA_BACKOFF_MAX_EXP)
-    except Exception as exc:  # noqa: BLE001 — no hold ever breaks landing
+    except (AttributeError, OSError, TypeError, ValueError) as exc:
         kunglao_log.warn("e2e.quota_backoff", f"{type(exc).__name__}: {exc}")
 
 
@@ -1749,12 +1743,14 @@ def _maybe_expand(ctx: RunContext, dispatched: set[str],
         # ledger's potential column (the sanctioned settlement stream);
         # any read failure degrades to family-death-only — fail-closed
         try:
-            inc = _load_repo_module(ctx.repo, "rlvr.incremental_reward")
+            inc = _load_repo_module(ctx.repo, "rlvr.transition_ledger")
             phis = [r.get("s_prime_phi")
                     for r in inc.read_transitions(str(ctx.ws))
                     if isinstance(r, dict)]
             stall = ex.loop_stalled(phis)
-        except Exception:  # noqa: BLE001 — stall absence is fail-closed
+        except (ImportError, OSError, ValueError, TypeError) as exc:
+            kunglao_log.warn("e2e.expand_stall_read",
+                             f"{type(exc).__name__}: {exc}")
             stall = None
         trig = ex.trigger(snap, death, stall)
         if trig is None:
@@ -1766,14 +1762,7 @@ def _maybe_expand(ctx: RunContext, dispatched: set[str],
                        / "dispatch-prompt-EXPAND.md")
         prompt_file.parent.mkdir(parents=True, exist_ok=True)
         prompt_file.write_text(
-            json.dumps({"kunglao_dispatch": {
-                "version": 2, "claim": "EXPANSION", "tier": 1,
-                "agent": "kunglao-worker",
-                "action_type": "expand",
-                "context_recipe": "facts_snapshot",
-                "verification_mode": "none",
-                "read_targets": "none (reasoning: e2e checkpoint harness - "
-                                "synthetic sample, no repo coordinate)"}})
+            json.dumps({"kunglao_dispatch": _expand_envelope()})
             + "\n\ndiscovery contract (#546): the tried families have "
             "collapsed. Generate "
             + str(ex.EXPAND_HYPOTHESES_N)
@@ -1815,7 +1804,9 @@ def _maybe_expand(ctx: RunContext, dispatched: set[str],
         try:
             from rlvr import feature_prior as _fpl
             fp = _fpl.features_from_workspace(str(ctx.ws)) or {}
-        except Exception:  # noqa: BLE001 — fail-open at the seam
+        except ImportError as exc:
+            kunglao_log.warn("e2e.expand_feature_prior",
+                             f"{type(exc).__name__}: {exc}")
             fp = {}
         hyp_path = ctx.ws / "runs" / "expansion-hypotheses.json"
         try:
@@ -1841,7 +1832,8 @@ def _maybe_expand(ctx: RunContext, dispatched: set[str],
         detail.setdefault("expansion", []).append(
             {"trigger": trig, "admitted": [r["id"] for r in ranked],
              "registered_receipt": str(receipt_doc.get("receipt") or "")})
-    except Exception as exc:  # noqa: BLE001 — capability, never the loop
+    except (ImportError, OSError, ValueError, TypeError, KeyError,
+            AttributeError) as exc:
         kunglao_log.warn("e2e.maybe_expand",
                          f"{type(exc).__name__}: {exc}")
 
@@ -1863,7 +1855,7 @@ def _maybe_distill(ctx: RunContext, detail: dict) -> None:
 
     try:
         triggers = od.scan_triggers(ctx.ws)
-    except Exception as exc:  # noqa: BLE001 — capability, never the loop
+    except (OSError, ValueError, TypeError) as exc:
         from kunglao_log import warn
         warn("e2e.distill_scan", f"{type(exc).__name__}: {exc}")
         return
@@ -1903,7 +1895,7 @@ def _maybe_distill(ctx: RunContext, detail: dict) -> None:
         qf = _load_repo_module(ctx.repo, "query_formulation")
         form_doc = qf.formulate_and_retrieve(ws, trigger,
                                              repo=Path(ctx.repo))
-    except Exception as exc:  # noqa: BLE001 — capability, never the loop
+    except (ImportError, OSError, ValueError, TypeError) as exc:
         from kunglao_log import warn
         warn("e2e.distill_formulate", f"{type(exc).__name__}: {exc}")
     # the audit face of the matrix: per-facet verdict + hit paths (the
@@ -1932,10 +1924,7 @@ def _maybe_distill(ctx: RunContext, detail: dict) -> None:
     prompt_file = Path(ctx.state.evidence_dir) / f"dispatch-prompt-{attempt}.md"
     prompt_file.parent.mkdir(parents=True, exist_ok=True)
     prompt_file.write_text(
-        json.dumps({"kunglao_dispatch": {
-            "version": 1, "claim": f"distill-{attempt}", "tier": 1,
-            "tools": ["Read", "Grep", "Glob", "Bash", "WebSearch"],
-            "agent": "kunglao-distill"}})
+        json.dumps({"kunglao_dispatch": _distill_envelope(attempt)})
         + f"\ntoken: {trigger.token}\n"
         + (f"sample: {trigger.sample_hint}\n"
            if trigger.sample_hint else "")
@@ -2107,7 +2096,7 @@ def _external_stop_record(ctx: RunContext) -> dict:
     from rlvr import route_ledger as _route_ledger  # noqa: PLC0415 — lazy
     try:
         ledger = _route_ledger.classify_workspace(ctx.ws)
-    except Exception as exc:  # noqa: BLE001 — an unreadable ledger is no evidence
+    except (OSError, ValueError, TypeError, KeyError) as exc:
         kunglao_log.warn("e2e.stop_evidence",
                          f"route ledger: {type(exc).__name__}: {exc}")
         ledger = None
@@ -2117,7 +2106,7 @@ def _external_stop_record(ctx: RunContext) -> dict:
             ctx.ws, started_ts=getattr(ctx.state, "started_ts", None))
         if env_cls is not None:
             wall = {"session_bound": True, "corroborated": True}
-    except Exception as exc:  # noqa: BLE001 — the wall read is fail-open
+    except (OSError, ValueError) as exc:
         kunglao_log.warn("e2e.stop_evidence",
                          f"wall: {type(exc).__name__}: {exc}")
     return {
@@ -2247,7 +2236,9 @@ def _settled_filtered_prior(rows: list[dict], families: list[str],
             else:
                 out[fam] = w
         return out
-    except Exception:  # noqa: BLE001 — filter degrades to the pool
+    except (ImportError, ValueError, TypeError, KeyError) as exc:
+        kunglao_log.warn("e2e.settled_filtered_prior",
+                         f"{type(exc).__name__}: {exc}")
         from rlvr import meta_arms as _ma
         return _ma.hierarchical_prior(rows, families, current_fp)
 
@@ -2645,13 +2636,8 @@ CHECKER_PASS_STATUS = "checker-PASS"
 def _resolve_best_so_far(ctx: RunContext) -> Path | None:
     """The run's current candidate at the unit's contract path, or None
     (typed events ride the ORACLE evidence, not this hand-off)."""
-    try:
-        candidate = model.resolve_candidate(
-            ctx.ws, Path(ctx.state.task_dir) / "task.yaml")
-    except Exception as exc:  # noqa: BLE001 — fail-open hand-off
-        kunglao_log.warn("e2e.best_so_far",
-                         f"{type(exc).__name__}: {exc}")
-        return None
+    candidate = model.resolve_candidate(
+        ctx.ws, Path(ctx.state.task_dir) / "task.yaml")
     return candidate if candidate.is_file() else None
 
 
@@ -2682,7 +2668,7 @@ def _deliver_best_so_far(ctx: RunContext, final_status: str) -> None:
         out.write_text(
             json.dumps(payload, indent=2, sort_keys=True) + "\n",
             encoding="utf-8")
-    except Exception as exc:  # noqa: BLE001 — delivery never breaks finalize
+    except (OSError, ValueError) as exc:
         kunglao_log.warn("e2e.deliver_best_so_far",
                          f"{type(exc).__name__}: {exc}")
 
@@ -2716,7 +2702,8 @@ def _checker_completion_ruling(ctx: RunContext,
             results.append(oracle)
         if oracle.status == model.PASS:
             return CHECKER_PASS_STATUS, model.EXIT_OK
-    except Exception as exc:  # noqa: BLE001 — the ruling never loses the report
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the ruling never loses the report
         kunglao_log.warn("e2e.checker_completion_ruling",
                          f"{type(exc).__name__}: {exc}")
     return final_status, exit_code
@@ -2960,7 +2947,7 @@ def _harvest_scripts(ctx: RunContext) -> dict | None:
         try:
             kunglao_log.warn("e2e_harvest",
                              "harvest engine raised; skipped")
-        except Exception as exc:  # noqa: BLE001 — the warn fallback too
+        except OSError as exc:  # the warn fallback too
             import sys as _sys
             print(f"e2e: harvest engine raised: {type(exc).__name__}",
                   file=_sys.stderr)

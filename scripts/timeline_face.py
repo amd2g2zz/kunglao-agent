@@ -181,7 +181,11 @@ def fact_index_by_claim(ws) -> dict[str, list[str]]:
             continue
         try:
             fm = _load_fact(p)
-        except Exception:  # noqa: BLE001 — a broken fact never blocks
+        except (OSError, ValueError, KeyError, TypeError, AttributeError,
+                RecursionError) as exc:
+            # a broken fact never blocks (fail-open, warned)
+            warn("timeline_face.fact_index",
+                 f"{p.name}: {type(exc).__name__}: {exc}")
             continue
         if not isinstance(fm, dict):
             continue
@@ -207,7 +211,11 @@ def _run_refs(ws, claim_id: str) -> list[str]:
             continue
         try:
             row = _parse_run(p)
-        except Exception:  # noqa: BLE001 — a broken run never blocks
+        except (OSError, ValueError, KeyError, TypeError, AttributeError,
+                RecursionError) as exc:
+            # a broken run never blocks (fail-open, warned)
+            warn("timeline_face.run_refs",
+                 f"{p.name}: {type(exc).__name__}: {exc}")
             continue
         if isinstance(row, dict) and \
                 str(row.get("claim_id") or "").strip() == claim_id:

@@ -407,7 +407,8 @@ def main(argv: list[str] | None = None) -> int:
     ws = Path(args.workspace) if args.workspace else Path.cwd()
     try:
         report = run(ws)
-    except Exception as exc:  # noqa: BLE001 — advisory mechanism never fails the tick
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # advisory mechanism never fails the tick
         report = {"scanned": 0, "fired": [], "skipped": [],
                   "error": f"{type(exc).__name__}: {exc}"}
         warn("run", report["error"])

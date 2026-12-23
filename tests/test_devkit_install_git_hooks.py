@@ -211,7 +211,7 @@ def test_hook_template_keeps_registry_minus_gate2() -> None:
     # opt-in Gate 2 (test_doc_sync derives the registry — never hardcode
     # the count anywhere else; this pin guards the invocation literal).
     text = _hook_template_text()
-    assert "1 3 4 5 6 7 8 9 10 --quiet" in text
+    assert "1 3 4 5 6 7 8 9 10 11 --quiet" in text
 
 
 def test_find_git_dir_resolves_worktree_pointer_to_common_dir(

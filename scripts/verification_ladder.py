@@ -69,6 +69,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _common import atomic_write_text  # noqa: E402
@@ -265,7 +267,11 @@ def fire_t1(ws, *, now: datetime | None = None) -> dict:
     try:
         import oracle_cadence
         probe = oracle_cadence.run_cadence(ws)
-    except Exception as exc:  # noqa: BLE001 — the trigger never fails the tick
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        # the trigger never fails the tick — these are the unguarded
+        # framework faces (case-file yaml, status/posterior writes,
+        # report-schema access); client/run failures stay cadence-internal
         warn("t1_probe", f"{type(exc).__name__}: {exc}")
     try:
         import kunglao_log
@@ -277,7 +283,9 @@ def fire_t1(ws, *, now: datetime | None = None) -> dict:
                  "probe_reason": probe.get("reason"),
                  "batches_fired": state["batches_fired"]},
                 ensure_ascii=False, sort_keys=True))
-    except Exception as exc:  # noqa: BLE001 — telemetry never breaks the ladder
+    except (ImportError, RuntimeError) as exc:
+        # telemetry never breaks the ladder (emit is never-raise by
+        # contract; RuntimeError is the injected contract-violation face)
         warn("t1_emit", f"{type(exc).__name__}: {exc}")
     return {"fired": True, "pending_writes": due["pending_writes"],
             "probe": probe}
@@ -330,7 +338,9 @@ def _evidence_age_min(ws: Path, claim_id: str,
     try:
         import register_proven_gate
         ev = register_proven_gate.latest_evidence(ws, claim_id)
-    except Exception as exc:  # noqa: BLE001 — evidence read never breaks the queue
+    except (ImportError, OSError) as exc:
+        # evidence read never breaks the queue (parsing tolerance lives
+        # in register_proven_gate itself)
         warn("t2_evidence", f"{type(exc).__name__}: {exc}")
         return None
     newest: datetime | None = None
@@ -372,11 +382,13 @@ def build_t2_queue(ws, *, now: datetime | None = None,
     reg_path = ws / "claim-register.yaml"
     if not reg_path.exists():
         return {"built": False, "reason": "no-register", "queue": []}
+    import yaml  # noqa: PLC0415 — lazy leaf import
     try:
-        import yaml
         reg = yaml.safe_load(reg_path.read_text(encoding="utf-8")) or {}
         claims = reg.get("claims") or []
-    except Exception as exc:  # noqa: BLE001 — a broken register is fail-open
+    except (OSError, ValueError, AttributeError,
+            yaml.YAMLError, RecursionError) as exc:
+        # a broken register is fail-open
         warn("t2_register", f"{type(exc).__name__}: {exc}")
         return {"built": False, "reason": "register-unreadable", "queue": []}
     now = _now_dt(now)
@@ -496,7 +508,8 @@ def round_close(ws, *, now: datetime | None = None) -> dict:
                 {"queued": len(built["queue"]), "stalled": stalled,
                  "head": head, "persisted": ok},
                 ensure_ascii=False, sort_keys=True))
-    except Exception as exc:  # noqa: BLE001 — telemetry never breaks closure
+    except (ImportError, RuntimeError) as exc:
+        # telemetry never breaks closure
         warn("t2_emit", f"{type(exc).__name__}: {exc}")
     return {"built": True, "queued": len(built["queue"]),
             "stalled": stalled, "path": str(ws / T2_QUEUE_REL)}

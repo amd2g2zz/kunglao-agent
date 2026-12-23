@@ -39,10 +39,8 @@ import yaml
 # later be promoted to PROVEN (after obtaining sign-off) or REFUTED.
 STAMP = "STAMP"
 
-# Required fields in a verifier_sign_off block. #53: verdict is REQUIRED —
-# the "default to CONFIRMED" shim for pre-verdict blocks was removed
-# (no-backcompat ruling 2026-09-01, #863 Package 2 discipline): a
-# verdict-less block is an invalid sign-off, not an implicit CONFIRMED.
+# Required fields in a verifier_sign_off block: verdict is REQUIRED — a
+# verdict-less block is an invalid sign-off, never an implicit CONFIRMED.
 _REQUIRED_FIELDS = ("verifier_id", "refute_attempt", "sign_off_at", "verdict")
 
 # ---- inference-scope gate (issue #48, a2b5e25c problem 2) ----
@@ -375,10 +373,13 @@ def check_verifier_dispatch_evidence(ws: Path, claim_id: str) -> tuple[bool, str
             f"no verifier dispatch evidence for {claim_id} (verifier-dispatch "
             f"gate, #57 gate 5: a claim cannot reach PROVEN-candidate without "
             f"a dispatched verifier). Fix: dispatch the verifier FIRST — e.g. "
-            f'prompt agent kunglao-redteam with the v1 dispatch envelope '
-            f'`{{"kunglao_dispatch": {{"version": 1, "claim": "{claim_id}", '
-            f'"tier": 1, "tools": ["Read", "Grep", "Write"], '
-            f'"agent": "kunglao-redteam"}}}}` '
+            f'prompt agent kunglao-redteam with the v2 action-tuple dispatch '
+            f'envelope `{{"kunglao_dispatch": {{"version": 2, '
+            f'"claim": "{claim_id}", "tier": 1, '
+            f'"tools": ["Read", "Grep", "Write"], '
+            f'"agent": "kunglao-redteam", "action_type": "verify", '
+            f'"context_recipe": "facts_snapshot", '
+            f'"verification_mode": "red_team", "control": "continue"}}}}` '
             f"(kunglao-redteam --target claim {claim_id}); "
             f"its DIFF lands at runs/verify-redteam-{claim_id}.md and the "
             f"dispatch row lands in runs/logs/ — then re-run the promotion.")

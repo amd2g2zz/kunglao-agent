@@ -19,7 +19,7 @@ SAFETY DIRECTION
               would silently learn (or silently ablate) and contaminate
               every comparison read from it;
   ops         timeouts, paths, host configuration — no polarity rule;
-              the documented default is simply the previous behavior.
+              the default is documented per switch.
 
 FAIL-CLOSED BOUNDARY
 
@@ -89,6 +89,16 @@ _ENTRIES: tuple[tuple, ...] = (
     ("KUNGLAO_VERIFY_STALE_TICKS", "float", 12.0, "protection", "operator",
      "scripts/convergence_check.py",
      "stale-verification threshold in ticks"),
+    ("KUNGLAO_COST_BREAKER", "bool", True, "protection", "operator",
+     "hooks/worker_budget_sinks.py",
+     "control-plane cost breaker: refuse a dispatch while machine input "
+     "exceeds the analysis spend x k. Protection default ON; exact 0 is "
+     "the recorded escape (an operator decision, not a code change)"),
+    ("KUNGLAO_COST_BREAKER_K", "float", 2.0, "protection", "operator",
+     "hooks/cost_input_capture.py",
+     "the breaker constant k (machine <= analysis x k); the recorded "
+     "default 2.0 leaves ~2x headroom over the corrected live sample "
+     "(ratio 0.95) and is never silently overridden by a code path"),
     ("KUNGLAO_T1_MIN_WRITES", "int", 6, "protection", "operator",
      "scripts/verification_ladder.py",
      "minimum verified writes before a tier-1 round credit"),
@@ -175,13 +185,19 @@ _ENTRIES: tuple[tuple, ...] = (
      "scripts/event_loop.py",
      "A14 worker-status silence tolerance (minutes) before the reap"
      "-window probe flags a worker"),
-    ("KUNGLAO_EXPLORE_FLOOR", "bool", True, "protection", "operator",
-     "scripts/event_loop.py",
-     "the authorized-stall exploration floor: after a monitor.stale the "
-     "policy guarantees draws of the least-tried legal arm (the "
-     "suppression recovery trigger; silence must not default OFF or a "
-     "suppressed family would have no re-sampling channel at all), "
-     "exact 0 disables"),
+    ("KUNGLAO_RELATIVE_ADVANTAGE", "bool", True, "protection", "operator",
+     "scripts/rlvr/dispatch_selection.py",
+     "claim_cell_mass prices the claim's rows as deviations from the "
+     "claim's own mean (>= 3 rows) - credit as a relative advantage "
+     "(#1241)"),
+    ("KUNGLAO_CREDIT_AUTHORITY_K", "int", 25, "protection", "operator",
+     "scripts/rlvr/q_cells.py",
+     "settled rounds below which the LLM prior dominates the family "
+     "draw (#1241)"),
+    ("KUNGLAO_CREDIT_AUTHORITY_M", "int", 10, "protection", "operator",
+     "scripts/rlvr/q_cells.py",
+     "rounds span over which credit authority ramps from the prior to "
+     "the theta (#1241)"),
     ("KUNGLAO_SDK_PLUGIN_DIR", "str", "", "ops", "operator",
      "scripts/eval_sdk_session.py", "SDK session plugin root"),
     ("KUNGLAO_SDK_BUDGET_USD", "str", "", "ops", "operator",
@@ -223,6 +239,10 @@ _ENTRIES: tuple[tuple, ...] = (
      "os.pathsep-separated tool enumeration roots"),
     ("GHIDRA_HOME", "str", "", "ops", "operator",
      "scripts/pkg_detect.py", "Ghidra installation root"),
+    ("IDA_HOME", "str", "", "ops", "operator",
+     "scripts/env_check.py",
+     "local IDA root (bundle-aware: a .app root, its Contents/MacOS dir, "
+     "or a bin dir)"),
     ("TEMP", "str", "", "ops", "operator",
      "scripts/loop_state.py", "host temp root for task-output scans"),
     ("PATH", "str", "", "ops", "operator",
@@ -269,6 +289,27 @@ _ENTRIES: tuple[tuple, ...] = (
      "scripts/toolchain.py", "vmrun binary override"),
     ("KUNGLAO_VBOXMANAGE_PATH", "str", "", "ops", "operator",
      "scripts/toolchain.py", "VBoxManage binary override"),
+    ("VT_API_KEY", "str", "", "ops", "operator",
+     "scripts/init_recon_gate.py", "VirusTotal API key for the external-prior recon deep face",
+     "external-prior recon deep-face key"),
+    ("KUNGLAO_VT_KEY", "str", "", "ops", "operator",
+     "scripts/init_recon_gate.py", "alias: VirusTotal API key",
+     "external-prior recon deep-face key (alias)"),
+    ("VIRUSTOTAL_API_KEY", "str", "", "ops", "operator",
+     "scripts/init_recon_gate.py", "alias: VirusTotal API key",
+     "external-prior recon deep-face key (alias)"),
+    ("ANYSEARCH_API_KEY", "str", "", "ops", "operator",
+     "scripts/init_recon_gate.py", "AnySearch API key for the external-prior recon deep face",
+     "external-prior recon deep-face key"),
+    ("KUNGLAO_CTI_KEYS", "str", "", "ops", "operator",
+     "scripts/init_recon_gate.py", "comma-joined CTI key bundle",
+     "external-prior recon CTI key bundle"),
+    ("MISP_API_KEY", "str", "", "ops", "operator",
+     "scripts/init_recon_gate.py", "MISP API key for the external-prior recon deep face",
+     "external-prior recon deep-face key"),
+    ("OTX_API_KEY", "str", "", "ops", "operator",
+     "scripts/init_recon_gate.py", "OTX API key for the external-prior recon deep face",
+     "external-prior recon deep-face key"),
     ("KUNGLAO_AGENT_DO", "bool", False, "ops", "operator",
      "scripts/toolchain.py",
      "agent-owned repair tier authorization; exact 1 enables"),
@@ -301,6 +342,13 @@ SWITCHES: dict[str, Switch] = {row[0]: Switch(*row) for row in _ENTRIES}
 
 #: raw reads deliberately left at their call sites (name -> files)
 ALLOWLIST_SITES: dict[str, frozenset[str]] = {
+    "VT_API_KEY": frozenset({"scripts/init_recon_gate.py"}),
+    "KUNGLAO_VT_KEY": frozenset({"scripts/init_recon_gate.py"}),
+    "VIRUSTOTAL_API_KEY": frozenset({"scripts/init_recon_gate.py"}),
+    "ANYSEARCH_API_KEY": frozenset({"scripts/init_recon_gate.py"}),
+    "KUNGLAO_CTI_KEYS": frozenset({"scripts/init_recon_gate.py"}),
+    "MISP_API_KEY": frozenset({"scripts/init_recon_gate.py"}),
+    "OTX_API_KEY": frozenset({"scripts/init_recon_gate.py"}),
     "KUNGLAO_PROBE_TIMEOUT_FLOOR": frozenset({"scripts/toolchain.py"}),
     "KUNGLAO_E2E_MAX_PARALLEL": frozenset(
         {"scripts/e2e/checkpoints.py"}),

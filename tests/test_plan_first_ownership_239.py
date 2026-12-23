@@ -110,8 +110,8 @@ def _settle_step(ws: Path) -> None:
     """#690: settle the approval point's step — the real loop shape (the
     dispatched worker completes -> SubagentStop settles -> the next
     dispatch attempt reaches its intended gate, not the sync barrier)."""
-    from rlvr import step_grain
-    step_grain.settle_step(ws, 'sess-test')
+    from rlvr import step_settle
+    step_settle.settle_step(ws, 'sess-test')
 
 
 # ---------- 1. FIRST dispatch: no pre-existing plan required ----------

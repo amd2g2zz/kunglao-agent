@@ -93,3 +93,57 @@ def test_real_repo_findings_within_baseline():
     assert r["findings"] == [], (
         "#867 cleared the last baselined debt; a finding here is NEW — "
         f"retire it, never re-baseline silently: {r['findings']}")
+
+
+def test_gate_flags_subpackage_deprecated_module_with_live_caller(
+        tmp_path: Path):
+    """The recursive scan governs rlvr/: a DEPRECATED module under
+    scripts/rlvr/ with a live importer is a finding (the pre-recursion
+    gate only saw scripts/*.py)."""
+    root = tmp_path / "case6"
+    _seed(root, {
+        "scripts/rlvr/legacy_mod.py": "DEPRECATED = True\n",
+        "scripts/rlvr/caller.py": "from rlvr import legacy_mod\n",
+    })
+    r = rg.scan(root, [])
+    assert ("deprecated_live_caller:rlvr.legacy_mod"
+            "<-scripts/rlvr/caller.py") in r["findings"], r
+
+
+def test_gate_flags_subpackage_module_dotted_imports(tmp_path: Path):
+    root = tmp_path / "case7"
+    _seed(root, {
+        "scripts/rlvr/legacy_mod.py": "DEPRECATED = True\n",
+        "scripts/dotted.py": "from rlvr.legacy_mod import thing\n",
+        "hooks/imported.py": "import rlvr.legacy_mod\n",
+    })
+    r = rg.scan(root, [])
+    assert ("deprecated_live_caller:rlvr.legacy_mod"
+            "<-scripts/dotted.py") in r["findings"], r
+    assert ("deprecated_live_caller:rlvr.legacy_mod"
+            "<-hooks/imported.py") in r["findings"], r
+
+
+def test_gate_subpackage_debt_rides_the_ratchet(tmp_path: Path):
+    root = tmp_path / "case8"
+    _seed(root, {
+        "scripts/rlvr/legacy_mod.py": "DEPRECATED = True\n",
+        "scripts/rlvr/caller.py": "from rlvr import legacy_mod\n",
+    })
+    base = ["deprecated_live_caller:rlvr.legacy_mod<-scripts/rlvr/caller.py"]
+    r = rg.scan(root, base)
+    assert r["ok"] is True and r["new_findings"] == [], r
+
+
+def test_gate_scans_the_tracked_experiments_home(tmp_path: Path):
+    """Tracked homes beyond scripts/ and hooks/ are part of the contract:
+    experiments/ is tracked and executed by tests, so a live importer
+    there is a finding (the loop_sim lesson)."""
+    root = tmp_path / "case9"
+    _seed(root, {
+        "scripts/rlvr/legacy_mod.py": "DEPRECATED = True\n",
+        "experiments/loop/consumer.py": "from rlvr import legacy_mod\n",
+    })
+    r = rg.scan(root, [])
+    assert ("deprecated_live_caller:rlvr.legacy_mod"
+            "<-experiments/loop/consumer.py") in r["findings"], r

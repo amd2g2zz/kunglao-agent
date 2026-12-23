@@ -250,7 +250,7 @@ class TestOrphanSweepTrigger:
         measured shape). Every stop self-check scans the namespace and
         names the orphan LOUDLY; the scan rides the deterministic trigger,
         not the CONVERGED branch."""
-        import rlvr.incremental_reward as ir
+        import rlvr.launch_stash as ir
         ws = _ws(tmp_path, [{"id": "C-1", "status": "IN_PROGRESS"}])
         stash = ws / "runs" / "dispatch-launch-C-1.json"
         stash.write_text(json.dumps(
@@ -268,7 +268,7 @@ class TestOrphanSweepTrigger:
     def test_sweep_failure_never_breaks_the_stop(self, tmp_path, monkeypatch):
         """The sweep cage: a scan fault is ONE warn — the closure row and
         rc 0 are untouched (the stop path is never disturbed)."""
-        import rlvr.incremental_reward as ir
+        import rlvr.launch_stash as ir
         ws = _ws(tmp_path, [{"id": "C-1", "status": "IN_PROGRESS"}])
         monkeypatch.setattr(ir, "sweep_orphan_launches",
                             lambda w: (_ for _ in ()).throw(
@@ -285,7 +285,7 @@ class TestOrphanSweepTrigger:
         for its (claim, action_type)) is named as an orphan. The 799
         fail-closed refusal for legacy unsealed stashes is pinned by the
         seal tests — the scan never consumes, it only names (loud)."""
-        import rlvr.incremental_reward as ir
+        import rlvr.launch_stash as ir
         ws = _ws(tmp_path, [{"id": "C-1", "status": "IN_PROGRESS"}])
         stash = ws / "runs" / "dispatch-launch-C-1.json"
         stash.write_text(json.dumps(

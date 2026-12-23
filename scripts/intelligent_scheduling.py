@@ -72,6 +72,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import yaml
+
 import action_space
 import signals_stream
 from harness_common import utc_now_z  # the canonical Z stamp
@@ -153,18 +155,21 @@ def budget_face(ws) -> dict:
     try:
         from tuition_curve import cost_state
         tokens = float(cost_state(ws)["spent"])
-    except Exception as exc:  # noqa: BLE001 — a budget never breaks the decision
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # a budget never breaks the decision
         warn("intelligent_scheduling.tokens", f"{type(exc).__name__}: {exc}")
     try:
         from rlvr import step_ledger
         tool_calls = sum(
             1 for row in step_ledger.read_steps(ws)
             if row.get("schema") == step_ledger.STEP_SCHEMA)
-    except Exception as exc:  # noqa: BLE001
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("intelligent_scheduling.tool_calls", f"{type(exc).__name__}: {exc}")
     try:
         verify_calls = int(signals_stream.penalty_counts(ws)["verify"])
-    except Exception as exc:  # noqa: BLE001
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("intelligent_scheduling.verify_calls", f"{type(exc).__name__}: {exc}")
     return {"tokens": round(tokens, 4),
             "tool_calls": tool_calls,
@@ -186,7 +191,8 @@ def read_state(ws, *, now: datetime | None = None) -> dict:
     try:
         import entropy_face
         out["entropy_bits"] = entropy_face.face(ws).get("h_bits")
-    except Exception as exc:  # noqa: BLE001 — a face never breaks its caller
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError, yaml.YAMLError) as exc:
         warn("intelligent_scheduling.entropy", f"{type(exc).__name__}: {exc}")
     try:
         import slot_monitor
@@ -194,12 +200,14 @@ def read_state(ws, *, now: datetime | None = None) -> dict:
         out["free_slots"] = scan.get("free")
         out["active"] = scan.get("active")
         out["cap"] = scan.get("cap")
-    except Exception as exc:  # noqa: BLE001
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("intelligent_scheduling.slots", f"{type(exc).__name__}: {exc}")
     try:
         import cadence_advisor
         out["interval_min"] = cadence_advisor.current_interval_min(ws)
-    except Exception as exc:  # noqa: BLE001
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("intelligent_scheduling.cadence", f"{type(exc).__name__}: {exc}")
     return out
 
@@ -214,7 +222,9 @@ def _fallback_interval_min(state: dict) -> int:
     try:
         from liveness_policy import TICK_INTERVAL_DEFAULT_MIN
         return int(TICK_INTERVAL_DEFAULT_MIN)
-    except Exception:  # noqa: BLE001 — the historical default is the floor
+    except (ImportError, ValueError, TypeError, AttributeError) as exc:
+        # the historical default is the floor
+        warn("_fallback_interval_min", f"{type(exc).__name__}: {exc}")
         return 5
 
 

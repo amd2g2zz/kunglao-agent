@@ -58,6 +58,7 @@ import re
 from pathlib import Path
 
 import numpy as np  # issue 420: ordered-float reductions only (see _seq_sum)
+import yaml
 
 from rlvr import ledger as rl  # the package face (issue 420 Phase 2)
 from rlvr import learning_seal as _seal  # the row seal (additive at write)
@@ -150,7 +151,7 @@ DEMOTION_CITED_OVER_CAP = "cited_over_cap"
 # reward. LAMBDA is a documented policy constant, not a fitted parameter
 # (the state.py precedent). Cost is the caller's normalized units —
 # token/hour scale constants live with the transition ledger
-# (rlvr.incremental_reward COST_TOKENS_DIV / COST_SECONDS_DIV).
+# (the retired transition face's COST_TOKENS_DIV / COST_SECONDS_DIV).
 SORT_COST_LAMBDA = 1.0
 
 # The branch_budget hard constraint's settlement face: overrun is waste
@@ -161,7 +162,7 @@ SORT_COST_LAMBDA = 1.0
 # a usage (or the reverse) cannot overrun and books nothing.
 BUDGET_RETRY_WASTE_UNIT = 1.0
 # cross-linked by comment, not import (the dead_letter.DLQ_ATTEMPTS
-# precedent): rlvr.incremental_reward.COST_SECONDS_DIV is the same
+# precedent): the retired transition face's COST_SECONDS_DIV was the same
 # hour scale — one value per repo, restated here only because the
 # scalar engine's import allowlist stays intra-package-rlvr minimal.
 BUDGET_WALL_DIV = 3_600.0
@@ -829,6 +830,8 @@ def settle_round_credit(ws, dispatches: list[dict], artifacts: list[dict],
     banked: list[str] = []
     amended: list[str] = []
     ts = now or _now()
+    from rlvr import rubric as _rubric  # noqa: PLC0415 — the version rail
+    rubric_version = _rubric.current_version(ws)
     for row in doc["rows"]:
         rid = f"{KIND_ROUND_CREDIT}/{row['dispatch_id']}"
         route = routes.get(str(row["dispatch_id"]))
@@ -874,6 +877,8 @@ def settle_round_credit(ws, dispatches: list[dict], artifacts: list[dict],
                          if isinstance(e, dict)}
         settlement = {"reward": row["r"], "band": BAND_ROUND_CREDIT,
                       "rule_id": RULE_ROUND_CREDIT,
+                      # the reward-regime version in force at settlement
+                      "rubric_version": rubric_version,
                       # the unit marker — this value is a
                       # provenance sum (credit units), NOT a [0,1]
                       # reward; a bounded-rail consumer filters on the
@@ -922,7 +927,7 @@ def settle_round_credit(ws, dispatches: list[dict], artifacts: list[dict],
             # NOTHING — the marker is the record.
             if route is None and not (
                     existing and existing.get("settlement") is not None):
-                bank = _bank_q_cell_credit(ws, row, producer_of)
+                bank = _bank_q_cell_credit(ws, row, producer_of, artifacts)
                 # the companion legs follow the bank: a dispatch whose
                 # bank was skipped (a foreign face owns the mass) keeps
                 # its rollout-return leg with the face that banked it
@@ -991,14 +996,15 @@ def _real_did(ws, did: str) -> str:
     attribution joins the facts' creator=C-NN); the q-cell bank is
     rollout-grained (the ONE keyed ledger's identity). Soft face: no
     ledger row keeps the row's own id — the claim-grained run() pass
-    already excludes off-ledger claims (no-backcompat), and non-claim
+    already excludes off-ledger claims, and non-claim
     settlement kinds keep their identity untouched."""
     try:
         import claims_store as _cstore  # noqa: PLC0415 — lazy sibling
         led = _cstore.latest_committed_dispatch(ws, did)
         if led:
             return str(led.get("dispatch_id") or did)
-    except Exception as exc:  # noqa: BLE001 — fail-open, never the bank
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # fail-open, never the bank
         warn("q_cell_bank", f"dispatch-ledger resolve failed: {exc}")
     return did
 
@@ -1008,8 +1014,8 @@ def _settlement_seams(settlement: dict, row: dict,
     """The settlement's additive-when-present seams: the sorted
     observation face, the budget-overrun audit trail, and the named
     producer-attribution degradation (a credited fact without the
-    creating-dispatch stamp keeps the legacy fallback — named, never a
-    silent guess). Legacy rows stay byte-identical."""
+    creating-dispatch stamp keeps the row's own identity — named, never a
+    silent guess). Rows without the stamp keep their identity untouched."""
     if "r_sorted" in row:
         settlement["r_sorted"] = row["r_sorted"]
     if "budget_overrun" in row:
@@ -1094,7 +1100,8 @@ def _round_credit_banked(ws, did: str) -> bool:
             if did and (str(row.get("claim") or "") == did
                         or str(row.get("dispatch_id") or "") == did):
                 return True
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the settle
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never the settle
         warn("q_cell_reconcile",
              f"ownership read failed: {type(exc).__name__}: {exc}")
     return False
@@ -1152,13 +1159,56 @@ def _reconcile_q_cell_bank(ws, row: dict,
                                         reason="ledger-amendment")
             ok = ok or bool(bank.get("appended"))
         return ok
-    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never settlement
         warn("q_cell_reconcile", f"{type(exc).__name__}: {exc}")
         return False
 
 
+def bank_micro_calibration(ws, identity, claim, *,
+                           endpoint=None) -> dict | None:
+    """The claim-terminal MICRO calibration (the signed residual): the
+    cumulative signed step mass must land on the claim's terminal signed
+    evidence endpoint — over-credit is clawed back, under-credit topped
+    up. ``identity`` addresses the pending dispatch row the residual
+    banks on; ``claim`` is the id the signed step rows are keyed by (the
+    two identities differ across the settle legs — the step rows always
+    carry the claim). ``endpoint`` lets the blind settle leg pass the
+    settlement's OWN blinded signed credit (never a producer fact read);
+    absent, the endpoint is the claim's verification-derived evidence
+    score (``step_credit.settled_evidence`` — canonical verification
+    records through the trust spine, never worker-writable fact
+    frontmatter). No signed step row -> the ladder-only shape (nothing
+    to correct). Fail-open telemetry: this is the ONE calibration face
+    both settle legs call."""
+    try:
+        from rlvr import q_cells as _qc  # noqa: PLC0415
+        from rlvr import step_credit as _sc  # noqa: PLC0415
+        claim = str(claim or identity or "")
+        mass = _qc.signed_step_mass(ws, claim)
+        if mass is None or mass[2] == 0:
+            return None
+        s_eff, f_eff, _n = mass
+        if endpoint is None:
+            endpoint = _sc.signed_claim_credit(
+                ws, claim, _sc.settled_evidence(ws, claim))
+        endpoint = float(endpoint)
+        d_s = round(max(endpoint, 0.0) - s_eff, 6)
+        d_f = round(max(-endpoint, 0.0) - f_eff, 6)
+        if d_s == 0.0 and d_f == 0.0:
+            return None
+        return _qc.observe_micro_calibration(
+            ws, str(identity or claim), d_s, failure_delta=d_f,
+            reason="micro-calibration")
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never settlement
+        warn("q_cell_micro_calibration", f"{type(exc).__name__}: {exc}")
+        return None
+
+
 def _bank_q_cell_credit(ws, row: dict,
-                        producer_of: dict | None = None) -> dict | None:
+                        producer_of: dict | None = None,
+                        artifacts=None) -> dict | None:
     """Bank one settled round credit into the matching Q cell
     (rlvr.q_cells.observe_settlement — the match-and-bank face).
     Production credit keys on the dispatch that CREATED the credited
@@ -1222,6 +1272,9 @@ def _bank_q_cell_credit(ws, row: dict,
                     reason=BANK_OWNER_ROUND_CREDIT)
             if bank is None:
                 bank = one
+            # the micro calibration rides the same first bank
+            bank_micro_calibration(ws, target,
+                                   str(row.get("dispatch_id") or ""))
             # the store row carries the SAME real dispatch id the Q
             # bank matched (the rollout key) and ONLY its own share —
             # a multi-producer round never double-counts the claim's
@@ -1230,14 +1283,15 @@ def _bank_q_cell_credit(ws, row: dict,
                 ws, {**row, "dispatch_id": target, "r": value,
                      "credited": list(g["credited"])}, one)
         return bank
-    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never settlement
         warn("q_cell_bank", f"{type(exc).__name__}: {exc}")
         return None
 
 
 def _bank_l1_rollout_return(ws, row: dict, bank: dict | None) -> None:
     """#718: at the claim-terminal first settlement, compute and store
-    the rollout return (rlvr.l1_value — the discounted SUM of the
+    the rollout return (the retired L1 recording face — the discounted SUM of the
     claim's transition rewards plus the terminal ladder credit, #716
     semantics). The dispatch-time state signature rides the L2 bank
     result (the matched dispatch row's recorded state — the state the
@@ -1248,7 +1302,7 @@ def _bank_l1_rollout_return(ws, row: dict, bank: dict | None) -> None:
 
     CUT (#1105, owner ruling 2026-11-28): the rollout-return recording
     is part of the trajectory-credit layer and is FROZEN — the
-    rlvr.l1_value.record_terminal_return call is removed (no rollout
+    the retired rollout-return recording call is removed (no rollout
     return is banked from settlement ever again). The face stays a
     no-op so the first-settlement tick shape (and the repair
     no-refire pin, tests/test_credit_amendment_731) is unchanged."""
@@ -1277,7 +1331,9 @@ def _bank_strategy_store_row(ws, row: dict, bank: dict) -> None:
             arm_key=bank.get("arm_key"),
             fingerprint=bank.get("fingerprint"),
             facts_citing=len(row.get("credited") or []))
-    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError,
+            yaml.YAMLError) as exc:  # telemetry, never settlement
         warn("q_cell_bank.store", f"{type(exc).__name__}: {exc}")
 
 
@@ -1532,7 +1588,8 @@ def _dispatch_agents(ws) -> dict[str, set[str]]:
             agent = str(row.get("agent") or "").strip()
             if did and agent:
                 out.setdefault(did, set()).add(agent)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the settle
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never the settle
         warn("scalar.dispatch_agents", f"{type(exc).__name__}: {exc}")
     return out
 
@@ -1864,8 +1921,22 @@ def oracle_lock(oracle_verdict, scalar,
             "capped": False}
 
 
+def _valid_group(group, members, artifacts):
+    """A group ruling cites assigned raw bytes and allocates no individual reward."""
+    if not isinstance(group, dict) or group.get("scope") != "group":
+        return False
+    evidence = group.get("evidence")
+    return (isinstance(members, (list, tuple))
+            and all(isinstance(member, str) and member for member in members)
+            and len(members) >= 2 and len(set(members)) == len(members)
+            and group.get("dispatch_ids") == list(members)
+            and isinstance(artifacts, dict) and isinstance(evidence, list) and bool(evidence)
+            and all(isinstance(path, str) and path in artifacts for path in evidence))
+
+
 def validate_verdict_doc(doc, resolvable_ids, oracle_verdict,
-                         has_reproducible_evidence: bool) -> dict:
+                         has_reproducible_evidence: bool, *, assigned_dispatch_ids=(),
+                         assigned_artifacts=()) -> dict:
     """The deterministic validator over a parsed verifier verdict doc.
     Three mechanical passes (citation resolution -> rail clamping ->
     oracle non-overridability + anti-surrender floor). ok=False means
@@ -1890,7 +1961,11 @@ def validate_verdict_doc(doc, resolvable_ids, oracle_verdict,
         credit = clamp_credit(action.get("credit"))
         actions_out.append({"action_id": str(action.get("action_id") or ""),
                             "credit": credit, "rail": rail_of(credit)})
-    if not actions_out:
+    if "attribution" in doc:
+        group = doc["attribution"]
+        if not _valid_group(group, assigned_dispatch_ids, assigned_artifacts) or doc["actions"]:
+            errors.append("verdict doc: invalid group assignment, evidence or member credits")
+    elif not actions_out:
         errors.append("verdict doc: zero credited actions")
     lock = oracle_lock(oracle_verdict, doc.get("trajectory_credit"),
                        has_reproducible_evidence)
@@ -1912,10 +1987,22 @@ def resolvable_registry(ws) -> set:
     return ids
 
 
+def _rubric_stamp(ws) -> int | None:
+    """The rubric version in force (the settlement-regime stamp); a
+    version-read fault degrades to None, never a raise into the settle."""
+    try:
+        from rlvr import rubric as _rubric  # noqa: PLC0415 — lazy
+        return _rubric.current_version(ws)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the row still lands
+        warn("scalar.rubric_stamp", f"{type(exc).__name__}: {exc}")
+        return None
+
+
 def apply_trajectory_settlement(ws, rollout_id, verdict_doc, *,
                                 oracle_verdict,
                                 has_reproducible_evidence: bool,
-                                extra_resolvable=(),
+                                extra_resolvable=(), assigned_dispatch_ids=(),
                                 now=None) -> dict:
     """Validate + settle a trajectory segment (settlement v3). Fail-closed:
     an invalid verdict doc writes NOTHING. Re-application with changed
@@ -1937,7 +2024,8 @@ def apply_trajectory_settlement(ws, rollout_id, verdict_doc, *,
         resolvable_registry(ws)
         | {str(i) for i in (extra_resolvable or ())},
         oracle_verdict,
-        has_reproducible_evidence)
+        has_reproducible_evidence, assigned_dispatch_ids=assigned_dispatch_ids,
+        assigned_artifacts=extra_resolvable)
     if not validation["ok"]:
         return {"settled": False, "reason": "validation failed",
                 "validation": validation}
@@ -1964,18 +2052,29 @@ def apply_trajectory_settlement(ws, rollout_id, verdict_doc, *,
         "oracle_locked": validation["locked"],
         "anti_surrender_floor": validation["floor_applied"],
         "trajectory_actions": validation["actions"],
-        "evidence_refs": refs,
-        "settled_ts": ts,
+        "evidence_refs": refs, "settled_ts": ts,
+        "rubric_version": base_st.get("rubric_version") or _rubric_stamp(ws),
     })
+    if verdict_doc.get("review_id"):
+        amended["review_id"] = verdict_doc["review_id"]
+    if "attribution" in verdict_doc:
+        amended["attribution"] = verdict_doc["attribution"]
+        amended["group_evidence_hashes"] = {
+            path: extra_resolvable[path] for path in verdict_doc["attribution"]["evidence"]
+        }
+    else:
+        amended.pop("attribution", None)
+        amended.pop("group_evidence_hashes", None)
     res = rl.settle(ws, str(rollout_id), amended,
                     sign=_seal.sign_row)  # seal before the ledger write
     if res.get("appended"):
         return {"settled": True, "validation": validation,
                 "settlement": amended}
-    warn("apply_trajectory_settlement",
-         f"{rollout_id}: {res.get('reason')}")
-    return {"settled": False, "reason": res.get("reason"),
-            "validation": validation}
+    if res.get("duplicate"):
+        return {"settled": False, "duplicate": True,
+                "reason": res.get("reason"), "validation": validation}
+    warn("apply_trajectory_settlement", f"{rollout_id}: {res.get('reason')}")
+    return {"settled": False, "reason": res.get("reason"), "validation": validation}
 
 
 if __name__ == "__main__":  # pragma: no cover — library module

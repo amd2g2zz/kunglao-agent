@@ -52,7 +52,11 @@ def stall_mission(ws, k: int = DEFAULT_K, emit: bool = True) -> dict:
         try:
             led = yaml.safe_load(led_path.read_text(encoding="utf-8")) or {}
             hist = led.get("mission", {}).get("history") or []
-        except Exception:  # noqa: BLE001 — 特征不可用 → 不判停滞
+        except (ImportError, yaml.YAMLError, OSError, ValueError, KeyError,
+                TypeError, AttributeError, RecursionError) as exc:
+            # 特征不可用 → 不判停滞
+            warn("stall_mission.ledger_read",
+                 f"{type(exc).__name__}: {exc}")
             hist = []
     flat = 0
     if len(hist) >= 2:
@@ -72,7 +76,10 @@ def stall_mission(ws, k: int = DEFAULT_K, emit: bool = True) -> dict:
     if reg_path.exists():
         try:
             reg = yaml.safe_load(reg_path.read_text(encoding="utf-8")) or {}
-        except Exception:  # noqa: BLE001
+        except (ImportError, yaml.YAMLError, OSError, ValueError, KeyError,
+                TypeError, AttributeError, RecursionError) as exc:
+            warn("stall_mission.register_read",
+                 f"{type(exc).__name__}: {exc}")
             reg = {}
         for c in (reg.get("claims") or []):
             if (str(c.get("status") or "").upper() in ACTIVE_STATUSES):
@@ -110,7 +117,9 @@ def _emit_liveness_telemetry(ws, emit: bool, stalled: bool, flat: int,
                                  {"detector": "mission_stall",
                                   "consecutive_flat": flat, "k": k},
                                  ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — telemetry must not break the detector
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        # telemetry must not break the detector
         warn("_emit_liveness_telemetry", f"{type(exc).__name__}: {exc}")
 
 
@@ -122,7 +131,9 @@ def park_violations(ws) -> list[str]:
         return []
     try:
         reg = yaml.safe_load(reg_path.read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001
+    except (ImportError, yaml.YAMLError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RecursionError) as exc:
+        warn("park_violations.register_read", f"{type(exc).__name__}: {exc}")
         return []
     out = []
     for c in (reg.get("claims") or []):
@@ -157,6 +168,8 @@ def revive(ws, claim_id: str, note: str = "") -> dict:
         import kunglao_log
         kunglao_log.emit(ws, "mission_stall", "claim_revive", claim=str(claim_id),
                          detail=json.dumps({"note": note}, ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — 记账失败不拦复活
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        # 记账失败不拦复活
         warn("revive", f"{type(exc).__name__}: {exc}")
     return hit

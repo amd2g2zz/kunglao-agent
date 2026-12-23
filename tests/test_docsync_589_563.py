@@ -63,7 +63,34 @@ def test_quality_gates_quick_selector():
     assert qg.QUICK_GATES == [1, 3, 4], "the quick set is the CI quick path"
 
 
-def test_release_check_selfcheck_covers_workflow_gate_ids():
-    src = (ROOT / "scripts" / "release_check_selfcheck.py").read_text(encoding="utf-8")
-    assert "quality_gates" in src and "GATES" in src, \
-        "selfcheck must assert workflow-referenced gate ids exist in the registry"
+def test_release_check_selfcheck_runs_the_gate_id_guard(tmp_path):
+    """The gate-id guard is live: defined before the __main__ guard, called
+    from main, and failing on a stale workflow gate id."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "rcs_uut", ROOT / "scripts" / "release_check_selfcheck.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert callable(getattr(mod, "check_quality_gate_ids", None))
+    wf = tmp_path / "release-check.yml"
+    wf.write_text(
+        "run: uv run python devkit/quality_gates.py 1 99\n",
+        encoding="utf-8")
+    assert mod.check_quality_gate_ids(wf) is False
+    wf.write_text(
+        "run: uv run python devkit/quality_gates.py 1 3\n",
+        encoding="utf-8")
+    assert mod.check_quality_gate_ids(wf) is True
+    assert mod.check_quality_gate_ids() is True
+    assert mod.main() == 0
+    orig = mod.check_quality_gate_ids
+    mod.check_quality_gate_ids = lambda *a, **k: False
+    try:
+        assert mod.main() == 1, "main must fail when the gate-id guard fails"
+    finally:
+        mod.check_quality_gate_ids = orig
+    src = (ROOT / "scripts" / "release_check_selfcheck.py").read_text(
+        encoding="utf-8")
+    before_guard = src.split('if __name__ == "__main__":', 1)[0]
+    assert "def check_quality_gate_ids" in before_guard
+    assert "check_quality_gate_ids()" in before_guard

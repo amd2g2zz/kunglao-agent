@@ -516,7 +516,6 @@ class TestProductionClosure:
                 "transcript_path": str(ws / "t.jsonl")}
 
     def test_closure_stamp_carries_formulation(self, tmp_path, capsys):
-        sys.path.insert(0, str(ROOT / "hooks"))
         import round_closure  # noqa: PLC0415
         ws = stage_rich_ws(tmp_path)
         (ws / ".hook_state.json").write_text("{}", encoding="utf-8")

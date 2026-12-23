@@ -27,7 +27,7 @@ unblinded ``settle_step`` judgment is what ran. issue-802 closes the gap:
      mode: the env dual path (and its gate face) is removed — no eval
      reader remained. The stop face parks + settles through the blind
      wire whatever the ambient environment says, and the unblinded
-     judgment survives only as step_grain.settle_step's library face
+     judgment survives only as step_settle.settle_step's library face
      for direct callers;
   5. THE LIVENESS FINGERPRINT — every blind settlement event lands a
      settlement-wire/1 row (runs/settlement.jsonl) carrying the
@@ -53,7 +53,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 from rlvr import consolidated_ledger as cl  # noqa: E402
 from rlvr import settlement_wire as wire  # noqa: E402
-from rlvr import step_grain as sg  # noqa: E402
+from rlvr import step_settle as sg  # noqa: E402
 
 T0 = datetime(2026, 10, 24, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -116,7 +116,7 @@ def _seed_claim_dispatch(ws: Path, claim: str = "C-9") -> None:
     (launch_ts, now] at second granularity, and an artifact written in
     the same second as the launch can land outside it — the blind park
     then (correctly) skips an empty window and the fixture flakes."""
-    from rlvr import incremental_reward as ir
+    from rlvr import launch_stash as ir
     ir.record_launch(ws, claim, "grab", 0.5, action_type="dispatch")
     artifact = ws / "evidence" / "raw-step.bin"
     if artifact.is_file():
@@ -403,9 +403,11 @@ def test_settle_step_blind_mode_skips_unblinded_judgment(tmp_path):
     # the mechanical bookkeeping (hash-only act closure) still ran;
     # #1105 FROZEN: the transition leg refuses too (None — no row)
     assert out["transition"] is None
-    # the UNBLINDED judgment legs did not: no producer-surface credit,
-    # no crystallization, no belief row off facts/
-    assert out.get("step_credit") is None
+    # the gated signed micro credit runs on the blind face too (empty
+    # evidence window -> non-positive cost term; no dispatch row -> not
+    # banked), while the producer-narrative judgment legs stay skipped.
+    assert out.get("step_credit") is not None
+    assert float(out["step_credit"]) <= 0.0
     assert out.get("credit_banked") is False
     assert out.get("crystallized") is None
     assert out.get("belief") is None
@@ -421,8 +423,10 @@ def test_round_closure_blind_mode_parks_and_skips_unblinded_credit(
         import round_closure as rc
         receipt = rc._kernel_faces(ws, session_id="sess-w",
                                    agent_id="w9") or {}
-        # production default: the unblinded judgment is OFF...
-        assert receipt.get("step_credit") is None
+        # production default: the producer-narrative legs are OFF (the
+        # gated signed micro credit is the only step credit)...
+        assert receipt.get("step_credit") is not None
+        assert float(receipt["step_credit"]) <= 0.0
         # ...and the blind writer parked the input doc for the settler
         assert (ws / "runs" / "settlement-input-C-9.json").is_file()
         assert receipt["blind_settlement"]["parked_claims"] == ["C-9"]
@@ -442,8 +446,9 @@ def test_round_closure_stays_blind_even_with_the_env_set(
         import round_closure as rc
         receipt = rc._kernel_faces(ws, session_id="sess-w",
                                    agent_id="w9") or {}
-        # the unblinded judgment legs did not run...
-        assert receipt.get("step_credit") is None
+        # the producer-narrative judgment legs did not run...
+        assert receipt.get("step_credit") is not None
+        assert float(receipt["step_credit"]) <= 0.0
         # ...and the blind writer parked the input doc for the settler
         assert (ws / "runs" / "settlement-input-C-9.json").is_file()
         assert receipt["blind_settlement"]["parked_claims"] == ["C-9"]

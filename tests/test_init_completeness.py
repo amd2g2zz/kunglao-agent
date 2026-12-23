@@ -39,7 +39,7 @@ def untwisted_ws(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def typed_ws(tmp_path: Path) -> Path:
-    """Workspace WITH init completion (marker + project_type)."""
+    """Workspace WITH init completion (state file + project_type)."""
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "runs").mkdir()
@@ -51,6 +51,9 @@ def typed_ws(tmp_path: Path) -> Path:
     (ws / "analysis_state.txt").write_text(
         "agent_teams_flag=0\nproject_type=windows\n", encoding="utf-8",
     )
+    (ws / ".kunglao-init.json").write_text(json.dumps({
+        "state_hash": "abc", "project_type": "windows", "seed_count": 3,
+        "ts": "2026-01-01T00:00:00Z"}), encoding="utf-8")
     return ws
 
 
@@ -161,23 +164,20 @@ def test_init_state_module_is_single_source(tmp_path: Path):
     import init_state
     ws = tmp_path / "ws"
     ws.mkdir()
-    # no register -> incomplete
+    # no state file -> incomplete
     assert init_state.is_init_complete(ws) is False
     ok, detail = init_state.init_complete(ws)
-    assert not ok and "claim-register" in detail
-    # register without marker -> incomplete
-    (ws / "claim-register.yaml").write_text("claims: []\n", encoding="utf-8")
-    assert init_state.is_init_complete(ws) is False
-    # marker + invalid project_type -> incomplete, detail names the invalid type
-    (ws / "claim-register.yaml").write_text(
-        "# [initialized] state_hash=abc seeds=3\nclaims: []\n", encoding="utf-8")
-    (ws / "analysis_state.txt").write_text(
-        "agent_teams_flag=0\nproject_type=banana\n", encoding="utf-8")
+    assert not ok and "state file" in detail
+    # state file with invalid project_type -> incomplete, detail names it
+    (ws / ".kunglao-init.json").write_text(json.dumps({
+        "state_hash": "abc", "project_type": "banana", "seed_count": 3,
+        "ts": "2026-01-01T00:00:00Z"}), encoding="utf-8")
     ok, detail = init_state.init_complete(ws)
     assert not ok and "invalid project_type" in detail
-    # marker + valid type -> complete
-    (ws / "analysis_state.txt").write_text(
-        "agent_teams_flag=0\nproject_type=windows\n", encoding="utf-8")
+    # valid type -> complete
+    (ws / ".kunglao-init.json").write_text(json.dumps({
+        "state_hash": "abc", "project_type": "windows", "seed_count": 3,
+        "ts": "2026-01-01T00:00:00Z"}), encoding="utf-8")
     ok, detail = init_state.init_complete(ws)
     assert ok and "windows" in detail
     assert init_state.is_init_complete(ws) is True
@@ -230,6 +230,10 @@ def test_shared_predicate_agrees_across_call_sites(tmp_path: Path):
         state = "agent_teams_flag=0\n"
         if typed:
             state += "project_type=windows\n"
+            (ws / ".kunglao-init.json").write_text(json.dumps({
+                "state_hash": "abc", "project_type": "windows",
+                "seed_count": 3, "ts": "2026-01-01T00:00:00Z"}),
+                encoding="utf-8")
         (ws / "analysis_state.txt").write_text(state, encoding="utf-8")
         return ws
 

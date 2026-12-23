@@ -106,6 +106,17 @@ scripts/rlvr/
 │                        #   by the issue-800 dispatch-ledger repeat
 │                        #   count) + probe-price/1 telemetry emit +
 │                        #   the issue-801 consumption account face
+├── dispatch_selection.py  # the claim-level DTS selection law of the
+│                        #   chain decision — one Beta draw per
+│                        #   dispatchable claim from its own (task-open
+│                        #   anchor, method family) cell (q_cells fold;
+│                        #   untried = Beta(1,1)), multiplied by the
+│                        #   decision slice's valuation factors and
+│                        #   ranked by value/cost; the family cost prior
+│                        #   is the settled-history median at the anchor,
+│                        #   cold default the family cost table; the
+│                        #   dispatch-selection/1 receipt carries every
+│                        #   candidate's drawn value/cost
 └── README.md            # this document
 ```
 
@@ -243,18 +254,17 @@ never an obstacle claim.
 | `main()` | `rlvr.termination` (CLI `report` subcommand — offline diagnostic; live faces are library calls consumed by the sampler hosts) |
 | `_death_multiplier()` | `rlvr.q_cells` (the sampler-side duck-typed verdict application: weight x multiplier, additive receipt block, malformed -> 1.0 fail-open; the sampler never imports the termination/obstacles faces — the import wall) |
 
-### l1_value + l1_planner — the L1 layer (the orchestration learner)
+### l1_cells + l1_planner — the L1 layer (the orchestration learner)
 
 | face | home |
 |------|------|
-| `compute_rollout_return()`, `ROLLOUT_GAMMA` | `rlvr.l1_value` (the return: `R(τ) = Σ γ^t·r_t` — the discounted SUM, terminal-dominated; γ=1.0 shipped, the exact telescope; never the mean) |
-| `record_terminal_return()`, `record_observation()` | `rlvr.l1_value` (the `l1-value-obs/1` append face; called from `scalar.settle_round_credit`'s first-settlement tick; no dispatch-time signature -> no row, ONE warn) |
-| `fold()`, `ValueFold`, `ValueCounts`, `cell_posterior()`, `sample_value()`, `seed_state()` | `rlvr.l1_value` (the (state_signature, action_kind) Beta cells + the q_cells DTS machinery mirrored; the #428 adaptive schedule imported; `seed_state` = f(store, round)) |
-| `value_table()`, `main()` | `rlvr.l1_value` (CLI `--table` — the offline cell table; the live faces are library calls) |
+| `record_observation()` | `rlvr.l1_cells` (the `l1-value-obs/1` append face — the fold's history input; library/eval seeding surface) |
+| `fold()`, `ValueFold`, `ValueCounts`, `cell_posterior()`, `sample_value()`, `seed_state()` | `rlvr.l1_cells` (the (state_signature, action_kind) Beta cells + the q_cells DTS machinery mirrored; the #428 adaptive schedule imported; `seed_state` = f(store, round)) |
+| `value_table()`, `main()` | `rlvr.l1_cells` (CLI `--table` — the offline cell table; the live faces are library calls) |
 | `candidate()`, `Candidate`, `plan()`, `plan_for_claim()` | `rlvr.l1_planner` (the policy: one DTS draw per candidate, argmax value/cost — park is the 0-ratio baseline; reuse joins on solved knowledge; no trigger rules exist) |
 | `knowledge_query()` | `rlvr.l1_planner` (register / facts index / cross-task store, each fail-open; `answer_strength` = the answer faces only — lifecycle is not an answer) |
 | `advisory_factors()` | `rlvr.l1_planner` (the rank path's additive consumption: {} while the value store is empty — byte identity — else the dispatch share per claim) |
-| `ACTION_KINDS`, `VALUE_SCALE`, `REUSE_COST`, `PARK_COST` | `rlvr.l1_planner` / `rlvr.l1_value` (the closed action vocabulary + documented policy constants — never runtime-tuned) |
+| `ACTION_KINDS`, `VALUE_SCALE`, `REUSE_COST`, `PARK_COST` | `rlvr.l1_planner` / `rlvr.l1_cells` (the closed action vocabulary + documented policy constants — never runtime-tuned) |
 
 ### liveness — from `scripts/heartbeat.py` (continuity core) + `scripts/liveness_policy.py` (constants)
 
@@ -275,12 +285,13 @@ contract page is `references/contracts/reward-rules.yaml` → `reward_units`):
 
 | unit | kinds | field | range |
 |---|---|---|---|
-| `bounded` | `task`, `self_distill`, `hybrid_distill`, `hypothesis` | `reward` | `[0,1]` |
+| `bounded` | `task`, `self_distill`, `hybrid_distill`, `hypothesis`, `member_credit` | `reward` | `[0,1]` |
 | `provenance` | `round_credit` | `credit_units` | unbounded (credit units) |
 | `signed` | `mainline_decision`, `method_memory`, `strategy_memory` | `reward` | unbounded (signed ΔV / attributed reward) |
 
 - **Bounded** rows are settlement scalars (v1 bands, v2 tier scalars, the
-  v4 hypothesis sign indicator). The `[0,1]` rail is enforced by
+  v4 hypothesis sign indicator, the issue-1064 `member_credit`
+  component). The `[0,1]` rail is enforced by
   `scalar.clamp_credit` / `rail_of` on the settlement path and by
   `ledger.row_schema_lint` at the write and read boundaries (a bounded
   settlement outside the rail is refused at `ledger.settle`, never
@@ -353,9 +364,11 @@ the one-line pointer (name — the docstring's opening line):
 - `pool_indexer` — rlvr/pool_indexer.py — the pool's derived views: value table + playbook (issue #824).
 - `constants_ref` — rlvr.constants_ref — the reference hash constant tables (entropy
 - `crystallize` — crystallize.py — the settlement writes knowledge back.
+- `decision_context` — rlvr/decision_context.py — O(c), the bounded decision-context slice: hypothesis + verified evidence strength, dependency closure readiness, negative knowledge per (claim, family), the method-family posterior at the task-open anchor, budget/in-flight. Read-through only (no second store; every list capped); the anchor dimension table is documented here and pinned by test.
 - `expansion` — rlvr/expansion.py — the discovery-layer operator (issue #546, WS4 /
 - `hypotheses` — rlvr.hypotheses — layer-scoped hypotheses + counterexample refinement
-- `incremental_reward` — rlvr/incremental_reward.py — potential-based per-act reward + the
+- `launch_stash` — rlvr/launch_stash.py — the mechanical dispatch-launch stash: the single-token path wall, `record_launch` (attempt id + seal), `current_dispatch_id`, and the end-of-run orphan sweep (reads the frozen transition history read-only).
+- `transition_ledger` — rlvr/transition_ledger.py — the frozen transition-history read face: sealed `transition/1` rows from the consolidated experience file, plus the verdict->credit mapping (`verify_credit`). No writer.
 - `invariants` — rlvr.invariants — the invariant-pruning operator (entropy reduction).
 - `interruption` — rlvr/interruption.py — the interruption classifier (#955 link 1):
   terminal / censored_env / agent_death, mechanical over session returncode +
@@ -380,8 +393,8 @@ the one-line pointer (name — the docstring's opening line):
   learning; OUT_OF_SCOPE / INFRA / FAILED reported separately), and the bounded
   `disposition-signal/1` choice signal (`settle_disposition` /
   `settle_workspace`) through the unified TELEMETRY ledger plus the registered
-  `disposition_signal` event. `rlvr.episode_settle.settle_mission` is the
-  mission-terminal call site.
+  `disposition_signal` event. The mission-terminal settlement that hosted
+  this face was retired with the frozen trajectory-credit layer.
 - `disposition_measure` — rlvr/disposition_measure.py — the read-only
   measurement face over the disposition rows + telemetry mirror: the declared
   denominator table (capability = SOLVED + SURRENDER, censoring rate over all
@@ -402,19 +415,22 @@ the one-line pointer (name — the docstring's opening line):
   strategic-action row). A missing authorization block or an ambiguous
   multi-target scope writes NO rows and warns once; the ts is derived
   (settlement stamp, else latest transition) so a re-settle rebuilds the
-  identical row. `rlvr.episode_settle.settle_mission` calls it before the
-  choice-signal face.
+  identical row. Its mission-boundary host was retired with the frozen
+  trajectory-credit layer; the writer face stays a library call.
 - `parking` — rlvr/parking.py — the PARKED claim state + the minimal escrow stub
   (#955 link 3, escrow_design: #667): provisional mass -> runs/parked-mass.jsonl,
   register status via the ws_yaml single-writer seam, park/unpark round trip.
 - `marl` — marl.py — the MARL knowledge-transfer protocol (#705).
 - `meta_arms` — meta_arms.py — the #524 P0 learning structure: 12 families -> 3 meta-arms,
-- `phi_tree` — rlvr/phi_tree.py — the Φ-tree economy (#796): decisive mass on the
-  closure hypothesis tree (tree_phi/settle_resolution/clawback/elimination_credit/
-  reconcile_claim; signed negative face; #760-complementary, #799-sealed).
+- `ecpo` — ecpo.py — the ECPO-style sampler calibration: low-n Beta arms shrink to their
+  context mean; a noisy anchor falls back to the macro (A1) reward mean.
 - `policy_compare` — rlvr/policy_compare.py — the offline policy comparison (issue #539 PR-2).
 - `prediction_ledger` — rlvr/prediction_ledger.py — the prediction ledger.
-- `reward_signal` — rlvr/reward_signal.py — the A1 learning signal `R = completion + milestone progress − cost` + the settlement hook (issue #824).
+- `reward_signal` — rlvr/reward_signal.py — the A1 learning signal `R = completion + milestone progress − cost` + the production settle leg (issue #824).
+- `rubric` — rubric.py — the VERSIONED reward rubric + the settler-gated calibration rail
+  (3-consecutive settlements + redteam/settlement corroboration, cooldown, append-only).
+- `signal_binding` — signal_binding.py — the signal -> prompt binding (macro A1 / signed
+  micro credit -> family playbook, read targets, prohibitions, plan change).
 - `rollout_timer` — rlvr/rollout_timer.py — the per-rollout learned deadline
   timer: `arm` computes `budget = clamp(base x coeff, 15m, 480m)` from the
   comparable-family median and ONE global coefficient, persists a
@@ -447,7 +463,7 @@ the one-line pointer (name — the docstring's opening line):
 - `signal_arrival` — rlvr/signal_arrival.py — the READ-ONLY signal-arrival report (issue-1005, slice N0): seven counts of how far a learning signal travelled, each a number or `no data` with the reason; standard library only, writes nothing.
 - `source_reliability` — rlvr/source_reliability.py — the learned source-reliability Betas.
 - `step_credit` — rlvr/step_credit.py — step-level ladder credit (#712): dense reward
-- `step_grain` — rlvr/step_grain.py — the settlement grain (#690): step := one
+- `step_settle` — rlvr/step_settle.py — the mechanical step settlement: step := one
 - `step_ledger` — rlvr/step_ledger.py — the shadow experience substrate (the online
 - `stopping` — rlvr/stopping.py — the externally checkable stop checker (#988):
   `may_terminate(record)` is pure and True only for route-ledger exhaustion,

@@ -29,6 +29,8 @@ import datetime
 import re
 from pathlib import Path
 
+import yaml
+
 from _common import atomic_write_text
 from kunglao_log import warn  # canonical warn: ONE implementation
 
@@ -150,7 +152,9 @@ def promote_citing_facts(ws, claim_id: str,
         fid = path.stem
         try:
             fm = _load_fact(path)
-        except Exception as exc:  # noqa: BLE001 — a broken fact never blocks
+        except (OSError, yaml.YAMLError, RecursionError) as exc:
+            # a broken fact never blocks the settlement: it rides the
+            # skipped row
             skipped[fid] = f"unparsable: {type(exc).__name__}"
             continue
         if not isinstance(fm, dict):

@@ -32,9 +32,11 @@ for p in (SCRIPTS, SCRIPTS.parent / "tests", ROOT / "hooks"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-from rlvr import incremental_reward as ir  # noqa: E402
-from rlvr import step_grain as sg  # noqa: E402
+from rlvr import launch_stash as ir  # noqa: E402
+from rlvr import transition_ledger as tl  # noqa: E402
+from rlvr import step_settle as sg  # noqa: E402
 from rlvr import step_ledger as sl  # noqa: E402
+import dead_letter  # noqa: E402
 
 from _factories import write_claims_register  # noqa: E402
 
@@ -92,7 +94,7 @@ def test_subagent_completion_triggers_settlement(tmp_path, capsys) -> None:
          "transcript_path": str(ws / "transcript.jsonl")})
     capsys.readouterr()
     assert rc == 0
-    rows = ir.read_transitions(ws)
+    rows = tl.read_transitions(ws)
     assert rows == [], "the frozen transition leg banks nothing (#1105)"
     assert not (ws / "runs" / "dispatch-launch-C-5.json").exists(), (
         "the mechanical settle consumes the launch stash (barrier lifts)")
@@ -116,7 +118,7 @@ def test_settle_without_pending_step_is_silent(tmp_path, capsys) -> None:
          "transcript_path": str(ws / "t.jsonl")})
     capsys.readouterr()
     assert rc == 0
-    assert ir.read_transitions(ws) == []
+    assert tl.read_transitions(ws) == []
 
 
 # ------------------------------------- 2. the sync barrier (settle first) --
@@ -144,7 +146,7 @@ def test_no_dispatch_before_prior_step_settled(tmp_path) -> None:
     assert "stale" in msg.lower()
 
 
-def test_gates_barrier_face_matches_step_grain(tmp_path) -> None:
+def test_gates_barrier_face_matches_step_settle(tmp_path) -> None:
     """The dispatch-gate wiring: worker_budget_gates.check_step_settled is
     the (ok, msg) battery face over the same verdict."""
     from worker_budget_gates import check_step_settled
@@ -219,9 +221,9 @@ def test_branch_budget_retries_blocks_the_next_dispatch(tmp_path) -> None:
     paths = {"workspace": ws, "register": ws / "claim-register.yaml"}
     budget = {"wall_s": 3600, "retries": 2}
     assert check_branch_budget(paths, "C-5", budget)[0] is True
-    sg.bump_dispatch_count(ws, "C-5")
+    dead_letter.record_dispatch_count(ws, "C-5")
     assert check_branch_budget(paths, "C-5", budget)[0] is True
-    sg.bump_dispatch_count(ws, "C-5")
+    dead_letter.record_dispatch_count(ws, "C-5")
     ok, msg = check_branch_budget(paths, "C-5", budget)
     assert ok is False and "retries" in msg
     # absent budget: no constraint (v1 envelopes stay first-class)
@@ -240,8 +242,8 @@ def test_dispatch_count_visible_in_rank_feed(tmp_path) -> None:
     import priority_ratio as pr
     import yaml
     ws = _ws(tmp_path)
-    sg.bump_dispatch_count(ws, "C-5")
-    sg.bump_dispatch_count(ws, "C-5")
+    dead_letter.record_dispatch_count(ws, "C-5")
+    dead_letter.record_dispatch_count(ws, "C-5")
     claims = yaml.safe_load(
         (ws / "claim-register.yaml").read_text(encoding="utf-8"))["claims"]
     actions = pr.priority_ratio(claims, {}, pr.EvidenceView())
@@ -276,44 +278,12 @@ def test_traversal_stash_identity_is_never_consumed(tmp_path) -> None:
     assert victim.exists(), "settle must never unlink outside runs/"
     # the sink-side wall: every caller (settle, #550 acts, e2e replay)
     # is refused the same shape, for both path components
-    assert ir.append_transition(
-        ws, "x/../../victim-important", "completed") is None
     assert ir.record_launch(ws, "x/../../evil", "a") is None
-    assert ir.append_transition(
-        ws, "C-5", "completed", action_type="../evil") is None
     assert ir.record_launch(ws, "C-5", "a", action_type="/abs") is None
     assert victim.exists()
-    assert ir.read_transitions(ws) == []
+    assert tl.read_transitions(ws) == []
 
 
-def test_rejected_dispatch_cancels_the_opened_step(tmp_path) -> None:
-    """#690 review HIGH: a dispatch REJECTED after the approval point
-    (the dispatch_gate rc=2 undo — the #623/#624 live path) never ran a
-    worker, so the step _open_step opened must be cancelled: the launch
-    stash is consumed (the sync barrier lifts immediately instead of
-    riding out the stale TTL) and the dispatch_count bump is rolled back
-    (the retries budget is not charged for a dispatch that never
-    dispatched). Idempotent; foreign envelopes stay untouched."""
-    from rlvr.step_grain import cancel_step_open
-    ws = _ws(tmp_path)
-    ir.record_launch(ws, "C-5", "static-first",
-                     branch_budget={"wall_s": 600, "retries": 2})
-    sg.bump_dispatch_count(ws, "C-5")
-    assert sg.barrier_verdict(ws)[0] is False
-    assert cancel_step_open(ws, "C-5") is True
-    assert sg.barrier_verdict(ws)[0] is True, (
-        "the reject-undo must lift the barrier at once")
-    assert sg.dispatch_count(ws, "C-5") == 0, (
-        "a never-dispatched attempt must not charge the retries budget")
-    assert cancel_step_open(ws, "C-5") is False, "idempotent second call"
-    # a foreign envelope (1-F3) parked at the claim's stash path is left
-    # intact — cancel never deletes what it does not own
-    foreign = {"schema": "other/1", "status": "PARKED",
-               "claim": "C-6", "wake": "plan"}
-    p = ws / "runs" / "dispatch-launch-C-6.json"
-    p.write_text(json.dumps(foreign), encoding="utf-8")
-    assert cancel_step_open(ws, "C-6") is False
-    assert p.exists()
 
 
 def test_dispatch_gate_reject_unwinds_the_journalled_intent(tmp_path, monkeypatch) -> None:

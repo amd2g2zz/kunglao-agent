@@ -49,13 +49,13 @@ from status_defs import (
 # mark_dead to overwrite RETRACTED -> DEAD.
 from retract_claim import TERMINAL_WITH_RETRACTED
 
-# Legacy pseudo-statuses used by convergence_check.NON_PROVEN_ANSWER — not in
+# Pseudo-statuses used by convergence_check.NON_PROVEN_ANSWER — not in
 # status_defs (they describe "claimed-but-unverified", not a claim lifecycle
 # state) but a dirty-status linter must recognize them as legal literals.
-_LEGACY_PSEUDO = {"STAMP", "UNVERIFIED"}
+_PSEUDO_STATUSES = {"STAMP", "UNVERIFIED"}
 _LEGAL_STATUSES = (
     TERMINAL_WITH_RETRACTED | ACTIVE_STATUSES | PARTIAL_STATUSES
-    | IN_PROGRESS_STATUSES | _LEGACY_PSEUDO
+    | IN_PROGRESS_STATUSES | _PSEUDO_STATUSES
 )
 
 
@@ -248,7 +248,9 @@ def _escalate_must_ask(workspace: Path, claim_id: str, attempts: int) -> dict:
                          detail=f"promotion_attempts={attempts} "
                                 f"(dispatch-failure 3-strike) — charter "
                                 f"工具/资源耗尽 row: must-ask, not auto-DEAD")
-    except Exception as exc:  # noqa: BLE001 — logging never breaks the writer
+    except (ImportError, OSError, RuntimeError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        # logging never breaks the writer
         warn("_escalate_must_ask", f"{type(exc).__name__}: {exc}")
     return {"escalated": True, "claim_id": claim_id,
             "artifact": str(artifact)}

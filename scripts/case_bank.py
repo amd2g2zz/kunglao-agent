@@ -10,14 +10,13 @@ Owner ruling 4 (this module's whole contract):
   failures.
 - COUNTEREXAMPLE PRUNING > POSITIVE REUSE: retrieve() returns matching
   entries with FAILURES FIRST, newest first within each class.
-- #127: the old emit_case_hints dispatch-context face (<case-hints>
-  wrapper) is DELETED — it had zero callers (hypothesis_seeder retrieves
-  via case_bank.retrieve directly; the only emit_case_hints callers were
-  this module's own CLI and its tests). Per the no-backcompat policy the
-  half-utilized "wired-but-unread" face ends: the bank's read face is
-  retrieve(), its consumers are the hypothesis seeder and this CLI. The
-  <case-hints> tag stays RESERVED in references/contracts/xml-injection-standard.md
-  for a future dispatch-face producer with an actual consumer contract.
+- the emit_case_hints dispatch-context face (<case-hints> wrapper) has
+  zero callers (hypothesis_seeder retrieves via case_bank.retrieve
+  directly; the only emit_case_hints callers are this module's own CLI
+  and its tests). The bank's read face is retrieve(); its consumers are
+  the hypothesis seeder and this CLI. The <case-hints> tag stays RESERVED
+  in references/contracts/xml-injection-standard.md for a future
+  dispatch-face producer with an actual consumer contract.
 
 Schema (runs/case-bank.jsonl, one JSON object per line):
   {ts, claim_id, method, context_tags, intent_uncertainty, outcome_observed,
@@ -52,7 +51,7 @@ import json
 import sys
 from pathlib import Path
 
-from kunglao_log import iter_jsonl  # #863 Family K single source
+from kunglao_log import iter_jsonl, warn  # #863 Family K single source
 from harness_common import utc_now_iso  # #863 Family F: single source
 
 BANK_REL = "runs/case-bank.jsonl"
@@ -126,9 +125,9 @@ def append(ws: Path, entry: dict) -> dict:
     tags = e.get("context_tags")
     if isinstance(tags, str):
         tags = [tags]
-    # #146: `how` is the structured forensics block — a mapping when
-    # present, refused otherwise (free text is a label, not a lesson);
-    # absent stays absent (back-compat with banked rows).
+    # `how` is the structured forensics block — a mapping when present,
+    # refused otherwise (free text is a label, not a lesson); absent stays
+    # absent (the field is optional).
     how = e.get("how")
     if how is not None and not isinstance(how, dict):
         raise CaseBankError(
@@ -211,7 +210,9 @@ def retrieve(ws: Path, context_tags: list, limit: int = 5) -> list[dict]:
     try:  # issue 136: chain membership — a retrieval-side weighting only
         from terminal_settlement import terminal_chain_claims
         chain = terminal_chain_claims(ws)
-    except Exception:  # noqa: BLE001 — weighting must never break retrieval
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # weighting must never break retrieval
+        warn("case_bank.retrieve", f"{type(exc).__name__}: {exc}")
         chain = set()
     ranked = sorted(
         enumerate(matched),

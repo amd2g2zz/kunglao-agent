@@ -45,7 +45,8 @@ COLUMNS = (
     "signature_hash", "method_family", "claim", "agent",
     "dispatch_id", "fingerprint", "credit", "arm_key", "action_type",
     "phi_delta", "credit_kind", "recipe_id", "recipe_propensity",
-    "recipe_source", "failure_delta", "reason", "reward",
+    "recipe_source", "context_recipe_propensity",
+    "verification_propensity", "failure_delta", "reason", "reward",
     "confidence_band", "tier", "tools", "propensity",
     "sampled_family", "prior_source",
     # the write seal (armed runs)

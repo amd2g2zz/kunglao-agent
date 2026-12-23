@@ -1,7 +1,5 @@
 # Tasks
 
-> Re-execution note (2026-12-09): the first draft of this change lived in a `/private/tmp` worktree that was deleted before any commit; tasks are reset to unexecuted and must be re-verified against the rc4/rc5 code.
-
 ## 1. Pre-write verification
 
 - [x] 1.1 Re-verify the mechanism anchors on `origin/master`: `decide_chain` / `_has_open_chain` / `CHAIN_DECISION_SCHEMA` in `scripts/event_loop.py`, chain open (`hooks/worker_budget_sinks.py`), step (`hooks/round_closure.py`), close (`scripts/settle_round_credit.py`), Stop condition (`hooks/completion_gate.py` → `rlvr/production_terminal._require_chain_contract`), `CHAIN_CONTRACT_BLOCK` (`scripts/eval_loop_runner.py`), `ACTION_SPACE`; verify every cited line resolves with `git grep -n <symbol> origin/master -- <path>` and record the file:line list in the task handoff.

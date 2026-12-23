@@ -283,7 +283,8 @@ def _emit_slot_decision(ws, *, free_slots: int, batch: list[dict],
         kunglao_log.emit(ws, _EMIT_ACTOR, SLOT_DECISION_ACTION,
                          detail=json.dumps(detail, sort_keys=True,
                                            ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — never breaks the selection
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # never breaks the selection
         from kunglao_log import warn  # noqa: PLC0415
 
         warn(_EMIT_ACTOR, f"{SLOT_DECISION_ACTION} emit failed: {exc}")

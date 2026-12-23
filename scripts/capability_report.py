@@ -110,7 +110,8 @@ def facts_by_status(ws: Path) -> dict:
                     if p.name != FACT_INDEX_REL.name)
         try:
             counts = ui.count_by_status(index)
-        except Exception as exc:  # noqa: BLE001 — a torn index falls back
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            # a torn index falls back
             return {**_facts_from_frontmatter(facts_dir),
                     "files_seen": files,
                     "index_error": f"{type(exc).__name__}: {exc}"}
@@ -373,7 +374,10 @@ def cockpit_face(ws: Path | None) -> dict:
                 "reason": "ratio face is not an object"}
     return {"ratio": doc.get("ratio"),
             "machine_input_tokens": doc.get("machine_input_tokens"),
+            "analysis_input_tokens": doc.get("analysis_input_tokens"),
             "analysis_output_tokens": doc.get("analysis_output_tokens"),
+            "analysis_total_tokens": doc.get("analysis_total_tokens"),
+            "analysis_blind": doc.get("analysis_blind"),
             "worker_transcripts": doc.get("worker_transcripts"),
             "worker_unread": doc.get("worker_unread"),
             "alarm": doc.get("alarm"), "ts": doc.get("ts"),

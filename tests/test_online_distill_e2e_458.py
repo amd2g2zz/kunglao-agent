@@ -393,7 +393,6 @@ class TestProductionClosureTrigger:
                 "transcript_path": str(ws / "t.jsonl")}
 
     def test_closure_stamps_trigger_and_row(self, tmp_path, capsys):
-        sys.path.insert(0, str(ROOT / "hooks"))
         import round_closure  # noqa: PLC0415
         ws = tmp_path / "ws"
         (ws / "runs").mkdir(parents=True)
@@ -416,7 +415,6 @@ class TestProductionClosureTrigger:
         assert json.loads(sig[-1]["detail"])["phase"] == "triggered"
 
     def test_closure_without_marker_stamps_nothing(self, tmp_path, capsys):
-        sys.path.insert(0, str(ROOT / "hooks"))
         import round_closure  # noqa: PLC0415
         ws = tmp_path / "ws"
         (ws / "runs").mkdir(parents=True)
@@ -429,7 +427,6 @@ class TestProductionClosureTrigger:
 
     def test_closure_fail_open_on_scan_failure(self, tmp_path, capsys,
                                                monkeypatch):
-        sys.path.insert(0, str(ROOT / "hooks"))
         import round_closure  # noqa: PLC0415
         ws = tmp_path / "ws"
         (ws / "runs").mkdir(parents=True)

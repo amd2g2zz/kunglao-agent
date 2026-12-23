@@ -67,7 +67,7 @@ def _knowledge_ledger(ws: Path, rel: str) -> Path:
         sys.path.insert(0, str(SCRIPTS))
         from rlvr import strategy_store  # noqa: PLC0415 — lazy (devkit)
         return strategy_store.store_root(ws) / rel
-    except Exception as exc:  # noqa: BLE001 — mirror, loud in the detail
+    except (ImportError, OSError, ValueError) as exc:
         print(f"liveness: knowledge root unavailable ({exc!r}) — "
               f"workspace-local mirror", file=sys.stderr)
         return Path(ws) / "runs" / "posterior" / rel

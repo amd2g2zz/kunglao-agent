@@ -6,7 +6,7 @@
 
 schema_version: "1.0"
 project: kunglao-agent
-version: "0.1.6-rc5"             # MUST equal pyproject.toml [project].version (receipt-checked)
+version: "0.1.6-rc6"             # MUST equal pyproject.toml [project].version (receipt-checked)
 requires_python: ">=3.10"
 
 dependencies:
@@ -83,6 +83,8 @@ assets:
     - templates/frida/dex-dump-art.js.tmpl
     - templates/frida/android-bypass-phase1.js.tmpl
     - templates/unidbg/harness.java.tmpl   # #165 unidbg minimal-harness skeleton (adapt)
+    # issue 1200: captured-VM execution route (web lane, adapt-expected)
+    - templates/web/vm_runner.js.tmpl
 
     - templates/scripts/decryption-analysis.py.tmpl
     - templates/scripts/disasm-pipeline.py.tmpl
@@ -97,7 +99,6 @@ assets:
     # files (README.md, _INDEX.yaml, _INDEX.md, _index-*.md) are exempt — they
     # are governed by tools/_INDEX.yaml + validate_index.py, not this manifest.
     - tools/_lib/negative_cache.py
-    - tools/auxiliary/audit_legacy_proven.py
     - tools/auxiliary/sanitize.py
     - tools/pipelines/build_evidence_index.py
     - tools/auxiliary/capture_golden.py

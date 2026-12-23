@@ -25,7 +25,9 @@ from . import constants_ref
 from . import credit_keys
 from . import crystallize
 from . import dashboard
+from . import decision_context
 from . import dispatch_reject
+from . import dispatch_selection
 from . import disposition
 from . import disposition_measure
 from . import disposition_producer
@@ -33,22 +35,22 @@ from . import disposition_reward
 from . import distill_dgate
 from . import distill_rollout
 from . import distill_score
+from . import ecpo
 from . import episode_pool
 from . import episode_schema
-from . import episode_settle
 from . import production_terminal
 from . import expansion
 from . import face_spans
 from . import family_playbook
 from . import feature_prior
 from . import hypotheses
-from . import incremental_reward
 from . import invariants
+from . import l1_cells
 from . import l1_planner
 from . import interruption
 from . import judge_bonus
 from . import key_freeze
-from . import l1_value
+from . import launch_stash
 from . import ledger
 from . import learning_seal
 from . import marl
@@ -59,7 +61,6 @@ from . import meta_arms
 from . import obstacles
 from . import orphan_resolver
 from . import parking
-from . import phi_tree
 from . import playbook
 from . import playbook_distill
 from . import policy_compare
@@ -76,29 +77,37 @@ from . import recipe_arms
 from . import refutation_fold
 from . import reward
 from . import reward_signal
-from . import review_windows
 from . import rollout_timer
 from . import rollout_timer_host
 from . import rollout_chain
 from . import rollout_relay
+from . import route_arms
 from . import route_ledger
+from . import rubric
 from . import scalar
+from . import settlement_feed
 from . import settlement_scorer
 from . import settlement_wire
 from . import signal_arrival
+from . import signal_binding
 from . import signal_guard
+from . import skill_arms
+from . import skill_exemption
 from . import skill_store
+from . import skill_usage
 from . import source_reliability
 from . import state
 from . import step_credit
-from . import step_grain
 from . import step_ledger
 from . import step_record
+from . import step_settle
 from . import stopping
 from . import strategic_action
 from . import strategy_store
+from . import terminal_delivery
 from . import termination
 from . import timeout_triage
+from . import transition_ledger
 from . import triples
 from . import verification_debt
 from . import winrate
@@ -116,8 +125,11 @@ __all__ = [
     "constants_ref",
     "credit_keys",
     "crystallize",
+    "decision_context",
     "deliverable_checker",
     "dispatch_reject",
+    "ecpo",
+    "dispatch_selection",
     "disposition",
     "disposition_measure",
     "disposition_producer",
@@ -126,26 +138,25 @@ __all__ = [
     "distill_rollout",
     "distill_score",
     "episode_pool",
-    "episode_schema",
-    "episode_settle", "production_terminal", "disposition_producer",
+    "production_terminal", "disposition_producer",
     # pool_indexer lives OUT of __all__ by the facade external-consumer scan:
     # its consumers are the submodule-path import
     # (eval_loop_runner: "from rlvr.pool_indexer import value_table") and
-    # the in-package faces (episode_settle / playbook) — the facade test's
-    # external scan counts "from rlvr import X" forms only, so exporting
-    # it here reads as decorative. The module itself is ALIVE.
+    # the in-package faces (playbook) — the facade test's external scan
+    # counts "from rlvr import X" forms only, so exporting it here reads as
+    # decorative. The module itself is ALIVE.
     "expansion",
     "face_spans",
     "family_playbook",
     "feature_prior",
     "hypotheses",
-    "incremental_reward",
     "invariants",
     "interruption",
     "judge_bonus",
+    "l1_cells",
     "l1_planner",
     "key_freeze",
-    "l1_value",
+    "launch_stash",
     "ledger",
     "learning_seal",
     "marl",
@@ -156,7 +167,6 @@ __all__ = [
     "obstacles",
     "orphan_resolver",
     "parking",
-    "phi_tree",
     "playbook",
     "playbook_distill",
     "policy_compare",
@@ -171,27 +181,35 @@ __all__ = [
     "refutation_fold",
     "reward",
     "reward_signal",
-    "review_windows",
+    "rubric",
     "rollout_chain",
     "rollout_relay",
     "rollout_timer",
     "rollout_timer_host",
+    "signal_binding",
     "signal_guard",
+    "route_arms",
     "skill_store",
+    "skill_usage",
+    "skill_arms",
+    "skill_exemption",
     "route_ledger",
     "scalar",
+    "settlement_scorer",
     "settlement_wire",
     "source_reliability",
     "state",
     "step_credit",
-    "step_grain",
     "step_ledger",
     "step_record",
+    "step_settle",
     "stopping",
     "strategic_action",
     "strategy_store",
+    "terminal_delivery",
     "termination",
     "timeout_triage",
+    "transition_ledger",
     "triples",
     "verification_debt",
     "winrate",

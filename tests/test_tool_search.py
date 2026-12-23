@@ -11,7 +11,7 @@ Exit codes: 0 = ok (matches, or valid query with no match), 2 = usage error,
 3 = index missing/unreadable.
 
 Expectations below are PINNED to the real tools/_INDEX.yaml content
-(36 entries total: 7 deep / 24 cheap / 5 probe, all tier T1; growth from
+(43 entries total: 8 deep / 29 cheap / 6 probe, all tier T1; growth from
 fix/278-static-1c, PR-1c static CLIs, #315 yara pair, #322 sanitize-text,
 #306 c-normalize + opaque-pred, #427 rust-dep-strings, #692 android
 providers jadx/baksmali-xref/apkid-prescan/gitnexus-query/dexdc-decompile,
@@ -81,7 +81,7 @@ def test_tier_t1_returns_all_entries():
     r = run_cli("--tier", "T1", "--json")
     assert r.returncode == 0, r.stderr
     out = parse_json(r)
-    assert out["count"] == 44  # 44 since the 365 distill-engine card (hybrid-distill, T1); 43 since wave-2 distillation (cipher_identify, js_obfuscation_detect, js_env_diagnose, sign_candidate_verify — all T1); 39 since #46 (ida-decompile, T1); 38 since #866-b (ghidra_diff); 37 since #884 (jsvmp-triage); 36 since #728
+    assert out["count"] == 43  # 43 since the artifact sweep (legacy PROVEN audit CLI retired); 44 since the 365 distill-engine card (hybrid-distill, T1); 43 since wave-2 distillation (cipher_identify, js_obfuscation_detect, js_env_diagnose, sign_candidate_verify — all T1); 39 since #46 (ida-decompile, T1); 38 since #866-b (ghidra_diff); 37 since #884 (jsvmp-triage); 36 since #728
 
 
 # ---------------------------------------------------------------------------
@@ -92,7 +92,7 @@ def test_cost_max_cheap_excludes_deep():
     r = run_cli("--cost-max", "cheap", "--json")
     assert r.returncode == 0, r.stderr
     out = parse_json(r)
-    assert out["count"] == 36  # 36 = 32 + wave-2 distillation (32 = 31 + the 365 distill-engine registration, cheap) (3 cheap + 1 probe, inclusive semantics); 31 since #46 (ida-decompile, cheap); 30 since #884 (jsvmp-triage, cheap); 29 since #728
+    assert out["count"] == 35  # 35 since the artifact sweep (legacy PROVEN audit CLI retired); 36 = 32 + wave-2 distillation (32 = 31 + the 365 distill-engine registration, cheap) (3 cheap + 1 probe, inclusive semantics); 31 since #46 (ida-decompile, cheap); 30 since #884 (jsvmp-triage, cheap); 29 since #728
     assert all(t["cost_tier"] in ("probe", "cheap") for t in out["tools"])
     names = {t["name"] for t in out["tools"]}
     assert not (names & DEEP_TOOLS)

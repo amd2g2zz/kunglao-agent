@@ -34,7 +34,7 @@ for p in (str(ROOT), str(SCRIPTS)):
 
 from rlvr import belief  # noqa: E402
 from rlvr import l1_planner as lp  # noqa: E402
-from rlvr import l1_value as lv  # noqa: E402
+from rlvr import l1_cells as lv  # noqa: E402
 from rlvr import state  # noqa: E402
 
 

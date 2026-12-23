@@ -89,7 +89,7 @@ DEFAULT_N_MIN = 2
 # independent settled observations behind it — the SAME fixed constant
 # the multi-signal doctrine and DEFAULT_N_MIN already use (no tunable
 # parameter enters; the graded funnel is a later wave).
-CARD_MIN_BACKING_ROWS = 2
+CARD_MIN_BACKING_ROWS = 3
 # injection budget: at most this many cards ride one strategy object
 DEFAULT_TOP_K = 4
 # settlements a card stays fresh without re-derivation
@@ -424,6 +424,36 @@ def _card_text(kind: str, family: str, bands: Sequence[str],
             f"check the cited rows before re-entry")
 
 
+def row_direction(row: dict) -> tuple[str, str] | None:
+    """The card direction of one settled row: (kind, band) or None.
+
+    The v1 polarity bands map directly. The blind-settlement production
+    band ``TRAJECTORY`` (scalar.apply_trajectory_settlement) carries its
+    direction in the tier/reward the same writer stamps: RED/TRACE are
+    failed outcomes (dead_path), GOLD/SILVER/BRONZE positive outcomes
+    (success_recipe), NEUTRAL no direction. A tier-less TRAJECTORY row
+    falls back to the reward sign (<= 0 failure, > 0 success)."""
+    band = str(row.get("band") or "")
+    if band in ("SETTLED_RED", "ADVERSE"):
+        return "dead_path", band
+    if band in ("SETTLED_GREEN", "HELPED"):
+        return "success_recipe", band
+    if band != "TRAJECTORY":
+        return None
+    st = row.get("settlement") or {}
+    tier = str(st.get("tier") or "").strip().upper()
+    if tier in ("RED", "TRACE"):
+        return "dead_path", band
+    if tier in ("GOLD", "SILVER", "BRONZE"):
+        return "success_recipe", band
+    if tier == "NEUTRAL":
+        return None
+    reward = st.get("reward", row.get("reward"))
+    if isinstance(reward, bool) or not isinstance(reward, (int, float)):
+        return None
+    return ("dead_path" if float(reward) <= 0.0 else "success_recipe"), band
+
+
 def refresh_cards(ws, *, tick: int) -> dict:
     """Accumulate cards from settlement events (the issue-429 settlement
     clock feeds the card bank). Groups settled task rows by (kind,
@@ -441,15 +471,18 @@ def refresh_cards(ws, *, tick: int) -> dict:
     rows = rl.settled(ws, kind="task")
     total = len(rl.settled(ws))
     fp = state_signature.signature_hash(state_signature.snapshot(ws))
+    # the settlement-stream position of every task row (append order) —
+    # a promoted card's backing rows must be CONSECUTIVE settlements in
+    # one direction, never three same-direction rows scattered through
+    # opposite ones.
+    row_pos = {str(row.get("rollout_id")): i
+               for i, row in enumerate(rows)}
     groups: dict[tuple[str, str], dict] = {}
     for row in rows:
-        band = str(row.get("band") or "")
-        if band in ("SETTLED_RED", "ADVERSE"):
-            kind = "dead_path"
-        elif band in ("SETTLED_GREEN", "HELPED"):
-            kind = "success_recipe"
-        else:
+        direction = row_direction(row)
+        if direction is None:
             continue  # neutral bands reflect nothing
+        kind, band = direction
         key = (kind, method_family_of_row(row))
         entry = groups.setdefault(key, {"refs": [], "bands": [],
                                         "rules": [], "rows": []})
@@ -469,6 +502,17 @@ def refresh_cards(ws, *, tick: int) -> dict:
                 f"{kind}/{family}: {len(entry['refs'])} observation(s) "
                 f"below the curation floor "
                 f"({CARD_MIN_BACKING_ROWS}) — candidate held back")
+            continue
+        positions = sorted(row_pos[r] for r in entry["refs"]
+                           if r in row_pos)
+        consecutive = (len(positions) == len(entry["refs"])
+                       and positions
+                       and positions[-1] - positions[0] + 1
+                       == len(positions))
+        if not consecutive:
+            out["held_back"].append(
+                f"{kind}/{family}: the backing rows are not CONSECUTIVE "
+                f"settlements in one direction — candidate held back")
             continue
         _mint_group_card(ws, out, by_group, tick, total, fp,
                          kind, family, entry)
@@ -757,7 +801,8 @@ def _cold_sections(ws: Path, snap: dict) -> dict:
     try:
         from rlvr import priors as _priors
         lead = _priors.intake_prior_lead(_priors.read_intake_prior(ws))
-    except Exception as exc:  # noqa: BLE001 — never breaks compose, loud (#275)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open, loud — never breaks compose
         warn("compose.cold_seed_lead",
              f"{type(exc).__name__}: {exc} (fail-open: full silence)")
         lead = None
@@ -778,7 +823,10 @@ def _debt_face(ws: Path) -> dict:
     try:
         from rlvr import verification_debt
         return verification_debt.debt(ws)
-    except Exception as exc:  # noqa: BLE001 — the face never breaks compose
+    # the face never breaks compose (the leaf's register/deps reads may
+    # carry deeply-nested YAML: RecursionError escapes its own guard)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError, yaml.YAMLError) as exc:
         warn("compose.debt_face",
              f"{type(exc).__name__}: {exc} (fail-open: zero debt)")
         return {"D": 0.0, "per_claim": {}, "slope": None, "top": None,
@@ -793,7 +841,8 @@ def _refutation_face(ws: Path) -> dict:
     try:
         from rlvr import refutation_fold
         return refutation_fold.fold(ws)
-    except Exception as exc:  # noqa: BLE001 — the face never breaks compose
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the face never breaks compose
         warn("compose.refutation_face",
              f"{type(exc).__name__}: {exc} (fail-open: zero fold)")
         return {"buckets": {}, "rates": {},
@@ -955,7 +1004,8 @@ def _predictions_section(ws: Path) -> dict | None:
         line = (f"open predictions: {b['count']} "
                 f"(oldest {b['max_age_hours']:.0f}h): {items}")
         return {"title": "open-predictions", "body": line}
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud per the house rule
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open, loud (the house rule)
         warn("compose.predictions", f"{type(exc).__name__}: {exc}")
         return None
 
@@ -1063,7 +1113,10 @@ def _growth_sections(ws: Path) -> list[dict]:
                     f"entropy and refuses one-candidate questions "
                     f"(idempotent by pq_id; re-proposal mints nothing)."),
             })
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    # fail-open, loud (the trigger leaf reads the register itself: its
+    # own cage absorbs YAML faults, RecursionError stays covered here)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError, yaml.YAMLError) as exc:
         warn("compose.growth_mint_claim", f"{type(exc).__name__}: {exc}")
     try:
         import mint_oracle_case as _moc
@@ -1086,7 +1139,10 @@ def _growth_sections(ws: Path) -> list[dict]:
                     f"authors. Recomputing the trigger surface mints "
                     f"nothing."),
             })
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    # fail-open, loud (the trigger leaf reads register YAML through its
+    # own guarded faces; RecursionError stays covered here)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError, yaml.YAMLError) as exc:
         warn("compose.growth_mint_oracle", f"{type(exc).__name__}: {exc}")
     return out
 
@@ -1097,10 +1153,10 @@ def write_seam(ws, obj: dict) -> dict:
     sections}`` — ``round`` carries the strategy's tick (the round axis
     the object was composed at). Byte-idempotent and self-healing: the
     write face re-emits on every compose, so a deleted or corrupt seam
-    is repaired by the next decision event. Fail-open with the module's
-    own broad cage (the W2 review MEDIUM-1: a corrupt non-UTF-8 seam or
-    a malformed on-disk card must WARN + skip, never raise out of the
-    write face — the versioned tick write must always land)."""
+    is repaired by the next decision event. Fail-open with a loud warn
+    (the W2 review MEDIUM-1: a corrupt non-UTF-8 seam or a malformed
+    on-disk card must WARN + skip, never raise out of the write face —
+    the versioned tick write must always land)."""
     ws = Path(ws)
     path = ws / SEAM_REL
     try:
@@ -1114,7 +1170,10 @@ def write_seam(ws, obj: dict) -> dict:
             return {"written": False, "path": path}
         _atomic_write_text(path, text)
         return {"written": True, "path": path}
-    except Exception as exc:  # noqa: BLE001 — the seam never breaks the write
+    # the seam never breaks the write (the card-library read may carry
+    # deeply-nested YAML: RecursionError escapes read_yaml's own guard)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError, yaml.YAMLError) as exc:
         warn("write_seam", f"{type(exc).__name__}: {exc}")
         return {"written": False, "path": path}
 

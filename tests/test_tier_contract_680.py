@@ -21,7 +21,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 HOOKS = ROOT / "hooks"
 sys.path.insert(0, str(SCRIPTS))
-sys.path.insert(0, str(HOOKS))
 
 import priority_ratio as pr  # noqa: E402
 

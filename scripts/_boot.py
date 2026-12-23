@@ -64,13 +64,13 @@ def force_utf8() -> None:
     _APPLIED = True
     try:
         os.environ.setdefault("PYTHONUTF8", "1")
-    except Exception as exc:  # noqa: BLE001
+    except OSError as exc:
         warn("force_utf8", f"{type(exc).__name__}: {exc}")
     for stream in (sys.stdout, sys.stderr):
         try:
             if hasattr(stream, "reconfigure"):
                 stream.reconfigure(encoding="utf-8", errors="replace")
-        except Exception as exc:  # noqa: BLE001
+        except (AttributeError, OSError, ValueError) as exc:
             warn("force_utf8_2", f"{type(exc).__name__}: {exc}")
 
 

@@ -35,13 +35,12 @@ Usage:
   uv run --project <skill_root> <skill_root>/scripts/hook_activation.py <workspace> --renew          # refresh expiry (kunglao-agent Phase 0)
   uv run --project <skill_root> <skill_root>/scripts/hook_activation.py <workspace> --is-active dispatch_gate
   uv run --project <skill_root> <skill_root>/scripts/hook_activation.py <workspace> --wire-up        # register hooks in <workspace>/.claude/settings.json (PROJECT-level, #258)
-  uv run --project <skill_root> <skill_root>/scripts/hook_activation.py <workspace> --heartbeat-off  # stop heartbeat after CONVERGED (issue #237)
 
-T-2 split (2026-08-11): the --wire-up / --reconcile / --heartbeat-* jobs now
-live in wire_up_settings.py / reconcile_workers.py / heartbeat.py; main()
-dispatches to them. The public API below (read_state, write_state,
-is_active_strict, update_state, renew) is unchanged — 7 gate scripts + hooks
-import this module as `ha`.
+T-2 split (2026-08-11): the --wire-up / --reconcile jobs now live in
+wire_up_settings.py / reconcile_workers.py; main() dispatches to them. The
+retired --heartbeat-* face died with the heartbeat cron. The public API
+below (read_state, write_state, is_active_strict, update_state, renew) is
+unchanged — 7 gate scripts + hooks import this module as `ha`.
 
 Issue #258 (2026-08-12): --wire-up deploys to the PROJECT-level
 <workspace>/.claude/settings.json — never the user-global ~/.claude/settings.json
@@ -271,7 +270,8 @@ def _emit_surface_incident(ws: Path) -> None:
                    + (f" (+{len(missing) - 20} more)" if len(missing) > 20
                       else ""),
             exit=1)
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("_emit_surface_incident", f"{type(exc).__name__}: {exc}")
 
 
@@ -309,10 +309,10 @@ def update_state(workspace: Path, tier: str, phase: str,
 
 def renew(workspace: Path, ttl_minutes: int = DEFAULT_TTL_MINUTES) -> dict:
     """Refresh the activation expiry WITHOUT changing tier/phase/hook sets.
-    Called by the orchestrator (never a subagent) at Phase 0 and every heartbeat
-    tick. If the activation has expired, this re-activates with the current sets.
-    Also refreshes .heartbeat.json last_tick_ts — a renewing tick IS the proof
-    the heartbeat is alive (--heartbeat-check keys off this)."""
+    Called by the orchestrator (never a subagent) at Phase 0 and on every
+    wake. If the activation has expired, this re-activates with the current
+    sets. No heartbeat file is written — liveness is the event-loop listener
+    process (event_loop.listening), not a tick timestamp."""
     state = read_state(workspace)
     if not state:
         # no prior activation — activate the default set
@@ -336,7 +336,8 @@ def renew(workspace: Path, ttl_minutes: int = DEFAULT_TTL_MINUTES) -> dict:
         kunglao_log.emit(workspace, "orchestrator", "renew",
                          detail=f"was_expired={str(was_expired).lower()};"
                                 f"expiry_gap_s={gap_s};ttl_min={ttl_minutes}")
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("renew", f"{type(exc).__name__}: {exc}")
     state["ts"] = utc_now()
     state["expires_at"] = (datetime.now(tz=timezone.utc) + timedelta(minutes=ttl_minutes)).isoformat(timespec="seconds").replace("+00:00", "Z")
@@ -356,7 +357,7 @@ DISPATCH_HOOKS = ("dispatch_gate", "worker_pulse")
 
 def dispatch_linkage(workspace: Path,
                      ttl_minutes: int = DEFAULT_TTL_MINUTES) -> dict:
-    """#461: one call, four lifecycle effects — invoked by
+    """#461: one call, three lifecycle effects — invoked by
     hooks/worker_budget.pre_check AFTER every gate passes (the PreToolUse
     approval point). Reuses the existing primitives only (update_state /
     write_state / renew) — no new activation mechanism, no fourth liveness
@@ -372,8 +373,6 @@ def dispatch_linkage(workspace: Path,
       3. flip phase   — phase=DISPATCH, the state machine's vocabulary for
                         the issue's "IDLE→RUNNING" (workers in flight while
                         the state said IDLE was the 2026-08-18 field report)
-      4. heartbeat    — renew()'s existing side effect: last_tick_ts refresh
-                        (a dispatching orchestrator IS alive)
 
     Cold state (no .hook_state.json — the 2026-08-18 field state, 2/10
     hooks): update_state bootstraps the full tier-"none" set first.
@@ -397,7 +396,7 @@ def dispatch_linkage(workspace: Path,
                               or overrides.get(h) == "off"]
     linked["phase"] = "DISPATCH"
     write_state(workspace, linked)
-    # renew re-reads from disk: stamps the fresh TTL + heartbeat tick
+    # renew re-reads from disk: stamps the fresh TTL
     return renew(workspace, ttl_minutes=ttl_minutes)
 
 
@@ -491,7 +490,7 @@ def _framework_project_root(workspace: Path | None = None) -> Path | None:
     candidates: list[Path] = []
     try:
         candidates.append(Path(canonical_install_root()))
-    except Exception as exc:  # noqa: BLE001 — resolver must never raise at wire time
+    except (OSError, RuntimeError, ValueError) as exc:
         print(f"hook_activation: WARN (fail-open) canonical install root "
               f"probe failed: {type(exc).__name__}: {exc}", file=sys.stderr)
     candidates.extend(reversed(Path(__file__).resolve().parents))
@@ -1015,7 +1014,8 @@ def register_statusline(workspace: Path) -> dict:
     if target.exists():
         try:
             existing = json.loads(target.read_text(encoding="utf-8"))
-        except Exception:  # unparseable settings — rebuild our key alone
+        except (OSError, ValueError) as exc:
+            warn("statusline_settings_read", f"{type(exc).__name__}: {exc}")
             existing = {}
     if not isinstance(existing, dict):
         existing = {}
@@ -1046,7 +1046,8 @@ def _register_statusline_warn(ws: Path | None) -> None:
             warn("statusline_register_selfcheck",
                  f"statusline registration self-check failed "
                  f"({res.get('target')})")
-    except Exception as exc:  # noqa: BLE001 — cosmetic, never blocks wiring
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("statusline_register", f"statusline registration failed ({exc})")
 
 
@@ -1090,7 +1091,9 @@ def register_hooks_deployed(ws: Path) -> int:
     if settings_path.exists():
         try:
             existing = json.loads(settings_path.read_text(encoding="utf-8"))
-        except Exception:
+        except (OSError, ValueError) as exc:
+            warn("register_hooks_deployed_settings",
+                 f"{type(exc).__name__}: {exc}")
             existing = {}
 
     hooks = existing.setdefault("hooks", {})
@@ -1206,7 +1209,8 @@ def register_hooks(workspace: Path | None = None,
     if settings_path.exists():
         try:
             existing = json.loads(settings_path.read_text(encoding="utf-8"))
-        except Exception:
+        except (OSError, ValueError) as exc:
+            warn("register_hooks_settings", f"{type(exc).__name__}: {exc}")
             existing = {}
 
     hooks = existing.get("hooks") or {}
@@ -1268,7 +1272,8 @@ def register_hooks(workspace: Path | None = None,
     pre, added = _ensure(pre, "Agent", "recall_inject.py")
     count += added
     # heartbeat_touch on matcher=Bash — ANY tool activity refreshes
-    # last_tick_ts, decoupling heartbeat liveness from orchestrator cognition.
+    # the statusline snapshot, decoupling cockpit freshness from
+    # orchestrator cognition.
     pre, added = _ensure(pre, "Bash", "heartbeat_touch.py")
     count += added
     # orchestrator_tool_guard (#608): PreToolUse/Bash WARN on analysis
@@ -1467,7 +1472,7 @@ def main() -> int:
                         help="rebuild [active_workers] from the GROUND TRUTH — worker status "
                              "files in every .wt-*/ worktree (last status line == in-progress). Removes "
                              "zombie entries that accumulate when PostToolUse remove_worker never fires "
-                             "(hooks not wired). Call at Phase 0 and every heartbeat tick.")
+                             "(hooks not wired). Call at Phase 0 and on every wake.")
     parser.add_argument("--force", action="store_true",
                         help="generic override flag (kept for operator scripts)")
     args = parser.parse_args()

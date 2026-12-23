@@ -41,7 +41,7 @@ append + fail-open reads; no dispatch, gate, settlement, or promotion
 face imports this module (the 396 freeze-wall posture). Two GRADUATED
 seams exist: (a) #690's completion-grain step-record/2 rows (the settle
 face's own rows, hash-only like the rest) plus ``read_step_grains``,
-consumed by rlvr.step_grain — the step grain is the settlement grain;
+consumed by rlvr.step_settle — the step grain is the settlement grain;
 (b) the dispatch gates' execution-evidence probe (plan-first /
 granularity arming) reads ``read_step_grains`` only, never the
 step-record/1 shadow rows. step-record/1 (the per-tool-call shadow rows)
@@ -210,7 +210,7 @@ def build_step_grain_row(*, session_id: str, claim_ref: str, step_id: str,
     subagent completion, aggregating the session's per-tool-call rows.
     ``call_ids`` are step-record/1 call_id hashes (hash-only preserved —
     no content-bearing field exists in the whitelist); ``claim_ref`` rides
-    via the dispatch-launch mapping (rlvr.step_grain.settle_step)."""
+    via the dispatch-launch mapping (rlvr.step_settle.settle_step)."""
     ids = [str(c) for c in (call_ids or [])]
     row = {
         "schema": STEP_SCHEMA_V2,

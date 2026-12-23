@@ -816,7 +816,7 @@ class TestPromotionGateHonored:
 # ---------------------------------------------------------------------------
 
 class TestDispatchRequest:
-    def test_serializes_the_v1_envelope(self, tmp_path):
+    def test_serializes_the_v2_action_tuple_envelope(self, tmp_path):
         req = model.DispatchRequest(
             claim="C-004", workspace=str(tmp_path), prompt_file="p.md",
             run_id="r1")
@@ -826,6 +826,13 @@ class TestDispatchRequest:
         assert doc["tier"] == 1
         assert doc["agent"] == "kunglao-worker"
         assert json.loads(json.dumps(doc))["tools"] == ["grep", "python3"]
+        # every lawful emitter path ships the v2 action tuple.
+        env = doc["kunglao_dispatch"]
+        assert env["version"] == 2
+        for field in ("action_type", "context_recipe",
+                      "verification_mode", "control"):
+            assert str(env.get(field) or "").strip(), (
+                f"DispatchRequest omitted {field}")
 
 
 # ---------------------------------------------------------------------------
@@ -1354,7 +1361,7 @@ class TestUnifiedAuditTrail:
         # a run configured with a method family: envelope carries it and
         # the dispatch act leaves a method_family_recorded event
         ctx = self._ctx(stub_repo, tmp_path)
-        ctx.state.method_family = "mod-crypto-js"
+        ctx.state.method_family = "crypto-core-identification"
         detail: dict = {"acts": []}
         terminal = _run_dispatch_act(ctx, "C-004", set(), detail)
         assert terminal is None
@@ -1373,6 +1380,12 @@ class TestUnifiedAuditTrail:
         from e2e.checkpoints import _run_dispatch_act
         ctx = self._ctx(stub_repo, tmp_path)
         assert ctx.state.method_family == ""  # nothing declared
+        # the sampler draws from RECORDED proposals only (a cold store has
+        # no support — the honest cold start); seed one dispatch proposal
+        from rlvr import q_cells
+        q_cells.append_observation(
+            Path(ctx.ws), "abcdabcdabcd", "static-decompile", None,
+            source="dispatch")
         detail: dict = {"acts": []}
         terminal = _run_dispatch_act(ctx, "C-004", set(), detail)
         assert terminal is None
@@ -1394,20 +1407,19 @@ class TestUnifiedAuditTrail:
         # the DTS receipt rides the row (the deterministic sampler face)
         assert rec["envelope"]["schema"] == "q-cell-sample/1"
         assert fam in rec["envelope"]["candidates"]
-        # declared runs ride the sampler score face now (#545 WS2: the
-        # bypass is closed — the declared family wins the envelope and
-        # the receipt records propensity 1.0, the OPE record the old
-        # envelope-less skip never produced)
+        # a declaration never grants itself support (the unified
+        # dispatch decision): the declared family wins the envelope, and
+        # the receipt enumerates the CURRENT authorized support only
         ctx2 = self._ctx(stub_repo, tmp_path, ws=tmp_path / "ws-declared")
         ctx2.state.method_family = "static-decompile"
+        from rlvr import q_cells as _qc
+        _qc.append_observation(
+            Path(ctx2.ws), "abcdabcdabcd", "static-decompile", None,
+            source="dispatch")
         _run_dispatch_act(ctx2, "C-005", set(), {"acts": []})
         rec2 = json.loads(self._rows(ctx2.ws)[0]["detail"])
         assert rec2["method_family"] == "static-decompile"
-        env2 = rec2["envelope"]
-        assert env2 is not None
-        assert env2["propensity"] == 1.0
-        assert env2.get("declared") is True
-        assert "static-decompile" in env2["candidates"]
+        assert "static-decompile" in rec2["envelope"]["candidates"]
 
     def test_dispatch_envelope_sampler_failure_stays_fail_open(
             self, stub_repo, tmp_path, monkeypatch, capsys):
@@ -1457,21 +1469,18 @@ class TestUnifiedAuditTrail:
             "retired tokens never ride the prior"
         assert receipt["schema"] == "q-cell-sample/1"
         assert "zz-retired-token" not in receipt["candidates"]
-        # outcome rows never enter any prior: five settlement rows for
-        # the registered family must not inflate its share (the shared
-        # proposal-channel definition — review MEDIUM)
+        # outcome rows never enter any prior (proposal-prior counts
+        # PROPOSALS, never outcomes): five settlement rows for the
+        # registered family must not move its proposal share, and the
+        # retired token still never rides.
         for _ in range(5):
             q_cells.observe(Path(ctx.ws), "abcdabcdabcd",
                             "static-decompile", 1.0)
         fam2, receipt2 = _sample_envelope_family(Path(ctx.ws))
-        # #524 supersedes the #429 separation: settled outcomes now feed
-        # the hierarchical proposal pool (the warm-start). The invariants
-        # that REMAIN: retired tokens never ride (asserted above), and
-        # PENDING (unsettled) rows move nothing — the weight shift here
-        # comes from the five settled rows pulling the pooled mean off
-        # the flat 1.0 toward the evidence mean (0.857 = (5+1)/(5+2))
-        w2 = receipt2["candidates"]["static-decompile"]["p_llm"]
-        assert w2 == pytest.approx(6.0 / 7.0, abs=0.02), w2
+        assert fam2 == "static-decompile"
+        assert "zz-retired-token" not in receipt2["candidates"]
+        assert receipt2["candidates"]["static-decompile"]["p_llm"] == \
+            pytest.approx(1.0, abs=0.02)
 
     # -- the stats reader is tolerant --------------------------------------
 

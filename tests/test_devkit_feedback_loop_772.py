@@ -99,7 +99,7 @@ def _live_ws(tmp_path: Path) -> Path:
             json.dumps({"action": "rollup_sweep", "claim": "C-001",
                         "actor": "rollup"}) + "\n" +
             json.dumps({"action": "warn", "actor": "telemetry",
-                        "detail": "hooks: incremental_reward."
+                        "detail": "hooks: launch_stash."
                                   "sweep_orphan_launches: 1 orphan launch "
                                   "stash(es) with no transitions row"})
             + "\n")
@@ -264,18 +264,20 @@ def _live_ws(tmp_path: Path) -> Path:
     # check) is the per-check fingerprints' evidence; the closure
     # faces prove themselves on their own artifacts.
     checks = ",".join(sorted(
-        ["stepsettled", "workers", "max_retries", "cap", "branchbudget",
-         "tools", "hostchan", "deadline", "envelope", "tiercons", "tier",
-         "selfcap", "heartbeat", "drift", "health", "envfresh",
-         "envpremise", "backtrack", "zerooutput", "plan", "granularity",
-         "toolfirst", "toolsearch", "handroll", "rotation",
+        ["costbreaker", "stepsettled", "workers", "max_retries", "cap",
+         "branchbudget", "tools", "hostchan", "deadline", "envelope",
+         "tiercons", "tier", "selfcap", "heartbeat", "drift", "health",
+         "envfresh", "envpremise", "backtrack", "zerooutput", "plan",
+         "granularity", "toolfirst", "toolsearch", "handroll", "rotation",
          "methodfamily", "priority", "snapshot"]))
     (ws / "runs" / "gate-telemetry.jsonl").write_text(
         json.dumps({"gate": "worker_battery", "rc": 0, "msg": checks})
         + "\n", encoding="utf-8")
-    (ws / "runs" / "step-ledger.jsonl").write_text(
-        json.dumps({"schema": "step-record/2", "claim_ref": "C-001",
-                    "outcome": "completed"}) + "\n", encoding="utf-8")
+    with (ws / "runs" / "experience.jsonl").open("a",
+                                                 encoding="utf-8") as fh:
+        fh.write(json.dumps({"schema": "step-record/2",
+                             "claim_ref": "C-001",
+                             "outcome": "completed"}) + "\n")
     strategy = ws / "runs" / "round-strategy"
     strategy.mkdir(parents=True)
     (strategy / "tick-0001.yaml").write_text(

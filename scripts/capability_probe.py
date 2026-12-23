@@ -109,7 +109,8 @@ def probe_host_frida(run=None) -> tuple[str, str]:
     runner = run or _default_run
     try:
         rc, out, err = runner(list(HOST_FRIDA_ARGV))
-    except Exception as exc:  # exec outage is no evidence of absence
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # exec outage is no evidence of absence
         return ("skip", f"probe crashed: {type(exc).__name__}: {exc}")
     version = (out or "").strip().splitlines()[0][:40] if (out or "").strip() \
         else ""
@@ -133,7 +134,8 @@ def probe_device_root(run=None, adb: str | None = None) -> tuple[str, str]:
     argv = [adb, *DEVICE_ROOT_ARGV_TAIL]
     try:
         rc, out, err = runner(argv)
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         return ("skip", f"probe crashed: {type(exc).__name__}: {exc}")
     reply = (out or "").strip()
     if rc == 0 and "uid=0" in reply:
@@ -159,7 +161,8 @@ def probe_host_docker(run=None) -> tuple[str, str]:
     argv = list(DOCKER_VERSION_ARGV)
     try:
         rc, out, err = runner(argv)
-    except Exception as exc:  # exec outage is no evidence of absence
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # exec outage is no evidence of absence
         return ("skip", f"probe crashed: {type(exc).__name__}: {exc}")
     first = (out or "").strip().splitlines()
     if rc == 0:
@@ -177,7 +180,8 @@ def probe_iv8_module(run=None) -> tuple[str, str]:
     argv = [sys.executable, *IV8_IMPORT_TAIL]
     try:
         rc, out, err = runner(argv)
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         return ("skip", f"probe crashed: {type(exc).__name__}: {exc}")
     if rc == 0:
         version = (out or "").strip().splitlines()[0][:40] \

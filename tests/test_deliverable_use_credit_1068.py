@@ -237,8 +237,8 @@ def test_armed_use_requires_completed_orchestrator_checker(tmp_path, monkeypatch
     # FROZEN (trajectory freeze): the transition face refuses service;
     # the sanctioned barrier lifter is the mechanical settle face, which
     # consumes the launch stash without scoring or banking credit.
-    from rlvr import step_grain
-    step_grain.settle_step(ws, session_id="maker")
+    from rlvr import step_settle
+    step_settle.settle_step(ws, session_id="maker")
     seed_verifier_dispatch(ws, "C-1")
     kunglao_log.emit(ws, "hook:worker_budget", "dispatch", claim="C-1",
                      detail="tier=1 tools=Read agent=kunglao-redteam")

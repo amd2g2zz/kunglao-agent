@@ -24,7 +24,7 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, SyntaxError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -33,6 +33,8 @@ import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import yaml
 
 try:  # normal load paths (hook subprocess: script dir; pytest: pythonpath)
     from _path_hygiene import ensure_scripts_path, on_path  # #671 authority
@@ -430,6 +432,32 @@ def read_targets_status(meta: dict | None,
 # gate) must agree on that identity or the honest path deadlocks again.
 VERIFIER_REMEDIATION_AGENTS = ("kunglao-redteam", "verdict-scorer")
 
+# Agent-family markers for the verifier-role dispatch distinction (the
+# single source; rt_read_barrier consumes these for its blind-read
+# barrier). Verifier-role is role-only — unlike the remediation predicate
+# it does not require a PROVEN claim.
+REDTEAM_AGENT_MARKERS = ("kunglao-redteam", "redteam", "red-team", "red_team")
+SETTLER_AGENT_MARKERS = ("kunglao-settler", "settler")
+VERIFIER_ROLE_AGENTS = (VERIFIER_REMEDIATION_AGENTS
+                        + REDTEAM_AGENT_MARKERS + SETTLER_AGENT_MARKERS)
+
+
+def is_verifier_role_agent(agent: str) -> bool:
+    """True when an agent NAME belongs to the verifier role (red-team /
+    verdict-scorer / settler families). Role-only — no claim-status
+    intersection."""
+    low = str(agent or "").lower()
+    return any(m in low for m in VERIFIER_ROLE_AGENTS)
+
+
+def is_verifier_role_dispatch(payload: dict, prompt_text: str = "") -> bool:
+    """Role-only check: a dispatch to a red-team / verdict-scorer / settler
+    agent never rides the producer dispatch transaction (no
+    OPEN->IN_PROGRESS claim flip, no launch stash, no producer committed
+    dispatch count)."""
+    return is_verifier_role_agent(
+        resolve_dispatch_agent(payload or {}, prompt_text or "") or "")
+
 
 def resolve_dispatch_agent(payload: dict, prompt_text: str) -> str | None:
     """Dispatched agent identity from the Agent tool payload or v1 meta.
@@ -476,10 +504,12 @@ def is_verifier_remediation_dispatch(ws, claim_id: str,
     if not any(m in agent for m in VERIFIER_REMEDIATION_AGENTS):
         return False
     try:
-        import yaml
         reg = yaml.safe_load(
             (Path(ws) / "claim-register.yaml").read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001 — register unreadable -> no pass-through
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            yaml.YAMLError, RecursionError) as exc:
+        # register unreadable -> no pass-through (the legacy gate applies)
+        warn("is_verifier_remediation_dispatch", f"{type(exc).__name__}: {exc}")
         return False
     target = next((c for c in (reg.get("claims") or [])
                    if c.get("id") == claim_id), None)
@@ -558,10 +588,12 @@ def is_stalled_remedy_dispatch(ws, claim_id, payload=None, prompt_text="",
     if int(remedy_depth or 0) >= STALLED_REMEDY_MAX_DEPTH:
         return False  # escalation: follow-through channel closed
     try:
-        import yaml
         reg = yaml.safe_load(
             (Path(ws) / "claim-register.yaml").read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001 — register unreadable -> no pass-through
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            yaml.YAMLError, RecursionError) as exc:
+        # register unreadable -> no pass-through (the legacy block applies)
+        warn("is_stalled_remedy_dispatch", f"{type(exc).__name__}: {exc}")
         return False
     target = next((c for c in (reg.get("claims") or [])
                    if isinstance(c, dict) and c.get("id") == cid), None)
@@ -649,7 +681,7 @@ def is_active(ws: Path, hook_name: str, ttl_minutes: int = 30) -> bool:
         return False
     try:
         state = json.loads(state_file.read_text(encoding="utf-8"))
-    except Exception as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         from kunglao_log import warn  # noqa: PLC0415 — the canonical face
         warn("activation_state_read",
              f"{type(exc).__name__}: {exc} — reads as NOT active")
@@ -975,10 +1007,9 @@ def scan_done_artifact_violations(workspace: Path, states: list | None = None) -
             continue
         declared = s["artifacts"]
         if not declared:
-            # #550: bare done is a violation, full stop (user ruling 2026-08-25:
-            # no legacy-compat path). The production hole (C-400: done trusted,
-            # no facts file) lived exactly here — a done worker must declare
-            # what it delivered.
+            # bare done is a violation, full stop. The production hole
+            # (done trusted, no facts file) lived exactly here — a done
+            # worker must declare what it delivered.
             violations.append({"worker": s["file"].stem,
                                "kind": "done-undeclared", "missing": []})
             continue
@@ -1175,7 +1206,10 @@ def fresh_worker_for(ws, cid, fresh_minutes: int = 10) -> bool:
             mt = s.get("mtime")
             if mt is not None and (datetime.now(tz=timezone.utc) - mt) < timedelta(minutes=fresh_minutes):
                 return True
-    except Exception:  # noqa: BLE001 — unknown -> conservative (treat as live)
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # unknown/unreadable -> conservative (treat as live)
+        warn("fresh_worker_for", f"{type(exc).__name__}: {exc}")
         return True
     return False
 
@@ -1205,5 +1239,8 @@ def reopen_claim_no_worker(ws, cid, fresh_minutes: int = 10) -> bool:
                 p.write_text(_wsy.canonical_dump(doc), encoding="utf-8")
                 return True
         return False
-    except Exception:  # noqa: BLE001 — fail-open: never change the verdict
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        # fail-open: never change the gate verdict
+        warn("reopen_claim_no_worker", f"{type(exc).__name__}: {exc}")
         return False

@@ -24,6 +24,8 @@ from rlvr import expansion as ex  # noqa: E402
 
 SRC = (ROOT / "scripts" / "e2e" / "checkpoints.py").read_text(
     encoding="utf-8")
+ENV_SRC = (ROOT / "scripts" / "e2e" / "envelopes.py").read_text(
+    encoding="utf-8")
 
 
 # ------------------------------------------------------ source pins
@@ -34,7 +36,11 @@ def test_the_move_is_wired_into_the_tick_tail():
 
 
 def test_the_prompt_carries_the_v2_expand_envelope_and_budget():
-    assert '"action_type": "expand"' in SRC
+    # the v2 action tuple is owned by the shared emitter face; the
+    # checkpoint prompt must reference it (the action tuple cannot be
+    # inlined here without reviving the per-path emitter defect)
+    assert 'action_type="expand"' in ENV_SRC
+    assert "_expand_envelope" in SRC
     assert "expansion-hypotheses" in SRC
     assert "ACT BUDGET" in SRC.split("_maybe_expand")[1]
     assert "expansion-hypotheses/1" in SRC

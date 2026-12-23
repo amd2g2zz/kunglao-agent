@@ -39,7 +39,7 @@ for _p in (SCRIPTS,):
 
 from rlvr import compose  # noqa: E402
 from rlvr import feature_prior as fp  # noqa: E402
-from rlvr import incremental_reward as ir  # noqa: E402
+from rlvr import transition_ledger as ir  # noqa: E402
 from rlvr import refutation_fold as rf  # noqa: E402
 from rlvr import strategy_store as ss  # noqa: E402
 import convergence_check as cc  # noqa: E402

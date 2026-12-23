@@ -459,7 +459,8 @@ def _item_agents_refresh(ws: Path, dry: bool) -> str:
             + f" unchanged={unchanged}"
         _emit(ws, "agents_refresh", detail)
         return f"agents_refresh({detail})"
-    except Exception as exc:  # noqa: BLE001 — WARN-only item posture (#755 D0)
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — WARN-only item posture (#755 D0)
         why = f"{type(exc).__name__}: {exc}"
         _warn(f"kunglao-upgrade: WARN — agents refresh skipped ({why})",
               why, "agents_refresh", ws)
@@ -534,7 +535,8 @@ def _build_current_frame(ws: Path, old_text: str,
         if vm_req is not None and not vm_req[0]:
             type_section = em.conditionalize_vm_required(type_section,
                                                          vm_req[1])
-    except Exception as exc:  # noqa: BLE001 — parity best-effort, frame still renders
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — parity best-effort, frame still renders
         warn("_build_current_frame", f"{type(exc).__name__}: {exc}")
 
     venv_candidate = ws / ".venv"
@@ -556,7 +558,9 @@ def _build_current_frame(ws: Path, old_text: str,
     lane = None
     try:
         lane = init.lane_spec.declared(ws)
-    except Exception:  # noqa: BLE001 — parity best-effort, frame still renders
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — parity best-effort, frame still renders
+        warn("_build_current_frame.lane", f"{type(exc).__name__}: {exc}")
         lane = None
     params = {
         "type_section": type_section,
@@ -638,7 +642,8 @@ def _pending_merge_diff(ws: Path, current: str, reason: str,
     try:
         incoming = claudemd_frame.wrap_frame(
             _build_current_frame(ws, current, req_block))
-    except Exception as exc:  # noqa: BLE001 — report survives, marker rules
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — report survives, marker rules
         return head + f"(incoming frame render failed: {exc})\n"
     version = template_version.read_skill_version()
     lines = difflib.unified_diff(
@@ -688,7 +693,9 @@ def pending_merge_record(ws: Path) -> dict | None:
         return None
     try:
         data = yaml.safe_load(p.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 — presence beats parse failures
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, yaml.YAMLError) as exc:  # presence beats parse failures
+        warn("pending_merge_record", f"{type(exc).__name__}: {exc}")
         return {"reason": "(unreadable pending-merge marker)"}
     if not isinstance(data, dict):
         return {"reason": "(malformed pending-merge marker)"}
@@ -862,45 +869,6 @@ def migrate_to_0_1_6(ws: Path, dry: bool) -> list[str]:
     ]
 
 
-def _item_heartbeat_retire_report(ws: Path, dry: bool) -> str:
-    """The heartbeat-topology retirement report (#1130/#1129 — event-
-    wakeup is the only monitoring face). Rides the universal carry tail:
-    rc3-era workspaces upgrading past rc4 carry frozen heartbeat state
-    and possibly an armed host cron; post-rc4 workspaces report clean.
-
-    REPORT-ONLY by design: every face it inspects is either an
-    iron-rule dir (runs/) or host state outside the workspace
-    (crontab), neither of which a migration may mutate. The deployed
-    script copies themselves (heartbeat_tick.py, loop_scheduler.py,
-    the cron wrapper) are pruned by the session-boot deploy refresh —
-    manifest-unknown after the demolition.
-    """
-    if dry:
-        return "heartbeat_retire_report(dry)"
-    notes: list[str] = []
-    for name in (".heartbeat.json", ".cadence-advice.json"):
-        f = ws / "runs" / name
-        if f.exists():
-            notes.append(f"{name} frozen (legacy read; the topology that "
-                         "wrote it is retired)")
-    import subprocess  # noqa: PLC0415 — lazy leaf import
-    try:
-        crontab = subprocess.run(["crontab", "-l"], capture_output=True,
-                                 text=True, timeout=10)
-        hits = [ln for ln in crontab.stdout.splitlines()
-                if "heartbeat_tick" in ln or "loop_scheduler" in ln]
-    except (OSError, subprocess.SubprocessError):
-        hits = []
-    for ln in hits:
-        notes.append(f"host cron still armed: {ln.strip()[:120]}")
-    if notes:
-        _warn("kunglao-upgrade: heartbeat topology retired — action "
-              "needed on these faces (upgrade never touches them)",
-              "; ".join(notes), "heartbeat_retire", ws)
-        return f"heartbeat_retire_report({len(notes)} findings — loud)"
-    return "heartbeat_retire_report(clean)"
-
-
 #: the five analysis specialists retired by the single-worker topology
 #: (#1135): their method guidance moved BYTE-IDENTICAL to
 #: references/methods/ playbooks — which is exactly why the orphan
@@ -946,7 +914,8 @@ def _item_retired_agents_sweep(ws: Path, dry: bool) -> str:
     try:
         import deploy_manifest as _dm
         declared = {str(e["dest"]) for e in _dm.build_entries()}
-    except Exception as exc:  # noqa: BLE001 — item posture: never raise
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — item posture: never raise
         why = f"{type(exc).__name__}: {exc}"
         _warn("kunglao-upgrade: WARN — retired-agent sweep skipped "
               f"(manifest unavailable: {why}); the retired specialist "
@@ -1017,7 +986,6 @@ def _carry_tail(ws: Path, dry: bool) -> list[str]:
 
     The stamp face always rides the plan — the G4 tail gate trusts it."""
     return [
-        _item_heartbeat_retire_report(ws, dry),   # standing retire report
         _item_retired_agents_sweep(ws, dry),     # rc5: specialists -> playbooks
         _item_claudemd_merge(ws, dry),            # G3/T2/A3 carry
         _item_template_stamp_refresh_quiet(ws, dry),  # G4-gated carry
@@ -1271,7 +1239,8 @@ def _emit(ws: Path, action: str, detail: str) -> None:
     try:
         from kunglao_log import emit
         emit(ws, actor="kunglao_upgrade", action=action, detail=detail)
-    except Exception as exc:  # noqa: BLE001 — telemetry must never block migration
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry must never block migration
         warn("_emit", f"{type(exc).__name__}: {exc}")
 
 
@@ -1400,7 +1369,9 @@ def _deploy_drift_now(ws: Path) -> bool:
     try:
         import deploy_manifest as _dm
         return bool(_dm.deploy_drift(ws).get("drift"))
-    except Exception:  # noqa: BLE001 — fail towards the refresh
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — fail towards the refresh
+        warn("deploy_drift", f"{type(exc).__name__}: {exc}")
         return True
 
 
@@ -1413,7 +1384,9 @@ def _identity_status_now(ws: Path) -> dict:
     try:
         import deploy_manifest as _dm
         return _dm.identity_status(ws)
-    except Exception:  # noqa: BLE001 — fail towards the refresh
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — fail towards the refresh
+        warn("identity_status", f"{type(exc).__name__}: {exc}")
         return {"changed": True, "basis": "none", "recorded_head": None,
                 "current_head": None, "recorded_digest": None,
                 "current_digest": None}
@@ -1787,7 +1760,8 @@ def _tx_deploy_files(ws: Path) -> str:
     env-import gap; copy+skip semantics, identical-sha targets skip)."""
     try:
         report = deploy_workspace_copy(ws)
-    except Exception as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RuntimeError) as exc:
         _emit_event("tx-deploy", "fail", f"{type(exc).__name__}: {exc}")
         raise
     detail = (f"tx_deploy copied={report['copied']} "
@@ -1925,7 +1899,8 @@ def _item_mcp_refresh(ws: Path, dry: bool) -> str:
         detail = "created(init-parity scaffold)"
         _emit(ws, "mcp_scaffold_refresh", detail)
         return f"mcp_refresh({detail})"
-    except Exception as exc:  # noqa: BLE001 — WARN-only posture
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — WARN-only posture
         why = f"{type(exc).__name__}: {exc}"
         _warn_line(f"kunglao-upgrade: WARN — .mcp.json refresh skipped ({why})")
         _emit(ws, "mcp_scaffold_refresh", f"warn:{why}")
@@ -1938,13 +1913,16 @@ def _resolve_channel_for_backfill(ws: Path):
     try:
         import init_channel_default as icd
         return icd.resolve_init_channel(ws)
-    except Exception as exc:  # noqa: BLE001 — fail-open to local
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — fail-open to local
         try:
             import init_channel_default as icd
             return icd.ChannelDecision(
                 selected=icd.LOCAL, defaulted_to_local=True, probes={},
                 warn_reason=f"channel resolve error: {exc}")
-        except Exception:  # noqa: BLE001 — import-defect last resort
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # noqa: BLE001 — import-defect last resort
+            warn("resolve_channel.import_defect", f"{type(exc).__name__}: {exc}")
             raise
 
 
@@ -2213,7 +2191,8 @@ def _statusline_heal(ws: Path, items_out: list | None = None) -> bool:
     from hook_activation import register_statusline
     try:
         res = register_statusline(ws)
-    except Exception as exc:  # noqa: BLE001 — cosmetic face, never fails upgrade
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — cosmetic face, never fails upgrade
         _warn_line(f"kunglao-upgrade: WARN statusline self-heal failed ({exc})")
         return False
     print(f"kunglao-upgrade: statusline: self-healed -> {res.get('command')}")
@@ -2617,7 +2596,8 @@ def upgrade(ws: Path, dry_run: bool = False,
                     "action": ("applied" if sweep["status"] == "rewired"
                                else "noop"),
                     "detail": _sweep_detail(sweep)})
-        except Exception as sweep_exc:  # noqa: BLE001 — fail-open by design
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as sweep_exc:  # noqa: BLE001 — fail-open by design
             _emit(ws, "install_reference_scan",
                   f"error:{type(sweep_exc).__name__}")
             _warn_line(f"kunglao-upgrade: WARN - install-reference sweep "

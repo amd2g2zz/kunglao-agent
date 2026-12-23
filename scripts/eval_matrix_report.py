@@ -175,7 +175,7 @@ def read_transitions(ws: Path) -> list[dict]:
     # fallback is retired — the consolidated read face is the ONE face
     # (a missing rlvr core is an ImportError LOUD, never a silent
     # stale read).
-    from rlvr import incremental_reward as _ir  # noqa: PLC0415
+    from rlvr import transition_ledger as _ir  # noqa: PLC0415
     return _ir.read_transitions(ws)
 
 

@@ -24,7 +24,7 @@ entry for an artifact it does not have.
 | 1 | `id` | `<FNNN>-<slug>`; unique in the whole project; the file is `facts/<id>.md` for new facts |
 | 2 | `type` | `fact` |
 | 3 | `title` | Human-readable, unicode allowed |
-| 4 | `status` | Claim strength: `PROVEN`/`INFERRED`/`NEGATIVE`/`REFUTED`/`VERIFIED`/`OPEN`/`DEFERRED`. Workflow states (`PARTIALLY-VERIFIED`, `STAMP`) are NOT legal here — see `references/schemas/state-mapping.md` |
+| 4 | `status` | Claim strength: `PROVEN`/`INFERRED`/`NEGATIVE`/`REFUTED`/`VERIFIED`/`OPEN`/`DEFERRED`. The maker writes `VERIFIED` (direct, high-confidence evidence) or `INFERRED` (medium); `PROVEN` (+ `confidence_band: PROVEN-FULL`) is the verifier-side post-verification shape, never the maker's token. Workflow states (`PARTIALLY-VERIFIED`, `STAMP`) are NOT legal here — see `references/schemas/state-mapping.md` |
 | 5 | `created` | ISO date the node was first written. Never backdate |
 | 6 | `last_reviewed` | ISO date of last audit; ≥ `created` |
 | 7 | `source` | 8-value enum (below) |
@@ -194,9 +194,18 @@ fields — per the schema pin discipline, adding them is NOT a
 `schema_rev` bump.
 
 Plus the verifier gate: `verify_status` ∈ `pending`/`partial`/`passes`/`fails`/`stale`
-(schema Layer-4 field). Two-layer mapping: `references/schemas/state-mapping.md`.
+(schema Layer-4 field). It is a separate field and is never inherited: a
+maker fact stays `pending` until the verifier signs off. Two-layer mapping
+(fact status ↔ claim-register workflow state ↔ verify_status):
+`references/schemas/state-mapping.md`.
 
-## Complete example (passes lint_facts.py on first write)
+## Complete example — verifier-side shape (passes lint_facts.py on first write)
+
+The example below is the VERIFIER-side shape (post-verification):
+`status: PROVEN` + `verify_status: passes`; the verifier also records the
+`confidence_band: PROVEN-FULL` that C0a grades on the fact the claim links.
+A maker writes `status: VERIFIED` (direct, high-confidence evidence) or
+`INFERRED` (medium) and leaves `verify_status: pending`.
 
 ```yaml
 ---
@@ -204,7 +213,7 @@ id: F999-example-c2-endpoint
 type: fact
 schema_rev: 2
 title: "C2 endpoint extraction from XOR-encoded config"
-status: PROVEN
+status: PROVEN  # verifier-side post-verification shape — the maker writes VERIFIED
 verify_status: passes
 created: 2026-08-13
 last_reviewed: 2026-08-14

@@ -77,10 +77,11 @@ def _all_transitions(ws: Path) -> list[dict]:
     """The mission's transition rows, read ONCE (per-claim filtering
     happens in memory — a per-claim re-read would scan the append-only
     ledger once per claim)."""
-    from rlvr import incremental_reward as ir  # noqa: PLC0415 — lazy
+    from rlvr import transition_ledger as ir  # noqa: PLC0415 — lazy
     try:
         return ir.read_transitions(ws)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the verdict
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the verdict
         warn("rlvr.disposition_producer", f"transitions unreadable: {exc}")
         return []
 
@@ -94,7 +95,8 @@ def _settled_rows(ws: Path) -> list[dict]:
     from rlvr import ledger as _ledger  # noqa: PLC0415 — lazy
     try:
         return _ledger.settled(ws)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the verdict
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the verdict
         warn("rlvr.disposition_producer", f"settlement read failed: {exc}")
         return []
 
@@ -152,9 +154,9 @@ def _evidence_refs(ws: Path, ledger_ref: str | None,
     return refs
 
 
-#: the mission-terminal trust mirror's own marker (episode_settle writes
-#: it from the register stamp when no real record exists — projecting the
-#: stamp is not a pass)
+#: the retired mission-terminal trust mirror's own marker (the frozen
+#: settlement projected it from the register stamp when no real record
+#: exists — projecting the stamp is not a pass)
 _TRUST_MIRROR_MARKER = "mission-terminal trust mirror"
 
 
@@ -180,7 +182,8 @@ def _oracle_evidence(ws: Path, claim: str,
         import verifier_integrity  # noqa: PLC0415 — scripts face, lazy
         passed, _word, detail = verifier_integrity.resolve_verification(
             ws, claim, "")
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the verdict
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the verdict
         warn("rlvr.disposition_producer",
              f"{claim}: verification resolve failed: {exc}")
         passed, detail = False, ""
@@ -217,7 +220,8 @@ def _strategic_rows(ws: Path) -> list[dict]:
     """The strategic-action rows, read ONCE per mission."""
     try:
         return strategic_action.read(ws)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the verdict
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the verdict
         warn("rlvr.disposition_producer", f"strategic read failed: {exc}")
         return []
 
@@ -229,7 +233,8 @@ def _strategic(rows: list[dict], claim: str) -> dict:
         if str(row.get("claim") or "") == claim:
             try:
                 return strategic_action.disposition_fields(row)
-            except Exception as exc:  # noqa: BLE001 — malformed row
+            except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                # malformed row (StrategicActionError is a ValueError)
                 warn("rlvr.disposition_producer",
                      f"{claim}: strategic row unusable: {exc}")
                 return {}
@@ -319,7 +324,8 @@ def produce(ws) -> dict:
                                   ts=_claim_ts(claim, transitions,
                                                settled_rows))
             summary["written"] += 1
-        except Exception as exc:  # noqa: BLE001 — one claim's cage
+        except (OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:  # one claim's cage
             summary["failed"].append(
                 f"{claim}: {type(exc).__name__}: {exc}")
             warn("rlvr.disposition_producer", f"{claim}: {exc}")

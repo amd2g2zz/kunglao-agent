@@ -83,7 +83,8 @@ def _tcp_connect(host: str, port: int, timeout: int = 2) -> tuple[bool, str]:
     try:
         from toolchain import _tcp_connect as _tc
         return _tc(host, port, timeout=timeout)
-    except Exception:  # noqa: BLE001 — probe fail-open, never raise
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError):  # probe fail-open, never raise
         return False, f"no route {host}:{port}"
 
 
@@ -210,7 +211,8 @@ def resolve_init_channel(ws: Path) -> ChannelDecision:  # noqa: ARG001 — ws fo
 def _probe_dispatch(name: str, probes: dict[str, str]) -> tuple[bool, str]:
     try:
         ok, reason = _PROBES[name]()
-    except Exception as exc:  # noqa: BLE001 — a probe crash is unavailability
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # a probe crash is unavailability
         ok, reason = False, f"probe crashed: {exc}"
     probes[name] = reason
     return ok, reason

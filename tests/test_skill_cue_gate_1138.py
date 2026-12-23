@@ -27,8 +27,7 @@ from pathlib import Path
 
 import pytest
 
-import skill_cue_gate  # pytest.ini pythonpath = . hooks scripts ...
-from skill_cue_gate import evaluate
+from skill_cue_gate import evaluate  # pytest.ini pythonpath = . hooks scripts ...
 
 REPO = Path(__file__).resolve().parents[1]
 SKILL_GATE = REPO / "hooks" / "skill_cue_gate.py"
@@ -257,7 +256,8 @@ def test_gate_package_root_constant_pins_the_deploy_manifest():
         import deploy_manifest  # noqa: PLC0415
     finally:
         sys.path.remove(str(REPO / "scripts"))
-    assert skill_cue_gate._PRODUCT_PACKAGE_ROOT_NAME == Path(
+    from rlvr import skill_exemption  # noqa: PLC0415
+    assert skill_exemption.PRODUCT_PACKAGE_ROOT_NAME == Path(
         deploy_manifest.SKILL_PACKAGE_DEST).name
 
 

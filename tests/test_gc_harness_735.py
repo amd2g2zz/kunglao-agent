@@ -19,6 +19,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 REPO = Path(__file__).resolve().parent.parent
 HARNESS = REPO / "devkit" / "gc"
 
@@ -307,8 +309,11 @@ def test_json_report_shape(tmp_path: Path) -> None:
     payload = json.loads(r.stdout)
     assert set(payload) == {
         "leg", "generated", "head", "scopes", "candidates", "counts",
-        "keepalive"}
+        "keepalive", "index"}
     assert payload["leg"] == "code_gc"
+    # the scanned fixture carries no .gitnexus metadata: the report must say
+    # so explicitly (a non-fresh index never yields an unlabelled verdict)
+    assert payload["index"]["status"] == "missing"
     assert payload["generated"]
     assert len(payload["head"]) == 40
     assert payload["scopes"] == ["scripts", "tools", "hooks", "devkit/gc"]
@@ -371,3 +376,28 @@ def test_report_only_no_apply_no_mutation(tmp_path: Path) -> None:
     assert _snapshot(repo) == before
     help_text = _harness(repo, "scan", "--help")
     assert "--apply" not in help_text.stdout + help_text.stderr
+
+
+# ---------- shipped config truthfulness ----------
+
+def _shipped_seeds() -> list[str]:
+    cfg = yaml.safe_load(
+        (REPO / "devkit" / "gc" / "config.yaml").read_text(encoding="utf-8"))
+    code = (cfg or {}).get("code") or {}
+    return [str(s) for s in (code.get("dead_seeds") or [])]
+
+
+def test_shipped_dead_seeds_all_resolve() -> None:
+    """The shipped seed table must mirror the tree: a seed is a demolition
+    target that still exists. An absent path in the table is stale config,
+    and the scanner silently skipping it is not a pass."""
+    missing = [rel for rel in _shipped_seeds() if not (REPO / rel).is_file()]
+    assert not missing, f"shipped dead_seeds names absent files: {missing}"
+
+
+def test_shipped_dead_seeds_do_not_name_a_registered_hook() -> None:
+    """A hook the runtime actually installs is not a demolition seed; the
+    seed face reports live edges as 'the edge list to cut', so seeding a
+    retained face would keep proposing its removal."""
+    seeds = _shipped_seeds()
+    assert "hooks/heartbeat_touch.py" not in seeds, seeds

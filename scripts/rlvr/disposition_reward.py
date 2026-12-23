@@ -37,9 +37,10 @@ second classifier:
       strategy verdict re-derived from the mapping at validation time.
       One episode settles one signal (a replay is a no-op).
 
-``settle_workspace`` sweeps an existing ``runs/disposition/`` set; it is
-the mission-terminal settlement call site (rlvr.episode_settle). The
-pure faces carry no clock; the writer stamps ``ts``. Fail-open reads,
+``settle_workspace`` sweeps an existing ``runs/disposition/`` set; the
+mission-terminal settlement that hosted it was retired with the frozen
+trajectory-credit layer. The pure faces carry no clock; the writer
+stamps ``ts``. Fail-open reads,
 fail-closed vocabulary: an unknown disposition word settles nothing.
 """
 from __future__ import annotations

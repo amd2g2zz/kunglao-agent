@@ -20,10 +20,26 @@ TDD RED phase: written BEFORE the notice exists (2026-09-04).
 """
 from __future__ import annotations
 
+import io
+import sys
+from pathlib import Path
+
 import session_start as ss  # pytest.ini pythonpath includes hooks/
 
 NOTICE_MARK = "kunglao hooks are NOT active"
 ACTIVATE_MARK = "/kunglao-agent:init"
+
+
+def test_main_ignores_argv_workspace(tmp_path, monkeypatch):
+    """The entry consumes the stdin payload only; a positional workspace
+    argument no longer starts a session."""
+    called: list[Path] = []
+    monkeypatch.setattr(ss, "session_start",
+                        lambda ws: called.append(ws) or 0)
+    monkeypatch.setattr(sys, "argv", ["session_start.py", str(tmp_path)])
+    rc = ss.main(stdin_stream=io.StringIO(""))
+    assert rc == 0
+    assert called == []
 
 
 def test_non_workspace_session_emits_notice(tmp_path, capsys):

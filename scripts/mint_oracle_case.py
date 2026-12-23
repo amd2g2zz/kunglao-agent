@@ -57,7 +57,12 @@ def _register_claims(ws: Path) -> list[dict]:
         return []
     try:
         return claims_of(load_register_doc(ws)[0])
-    except Exception:  # noqa: BLE001 — a trigger surface never raises
+    except (ImportError, OSError, yaml.YAMLError, RecursionError,
+            ValueError, KeyError, TypeError, AttributeError) as exc:
+        # noqa: BLE001 — a trigger surface never raises
+        print(f"[kunglao-agent] mint_oracle_case WARN (fail-open): "
+              f"claim register unread ({type(exc).__name__}: {exc})",
+              file=sys.stderr)
         return []
 
 
@@ -74,7 +79,12 @@ def pending(ws) -> list[dict]:
         targeted = {
             str((doc or {}).get("target_pq") or "").strip()
             for doc in oca.load_case_docs(cases_dir(ws)).values()}
-    except Exception:  # noqa: BLE001 — no bank / unreadable bank pends all
+    except (ImportError, OSError, yaml.YAMLError, RecursionError,
+            ValueError, KeyError, TypeError, AttributeError) as exc:
+        # noqa: BLE001 — no bank / unreadable bank pends all
+        print(f"[kunglao-agent] mint_oracle_case WARN (fail-open): "
+              f"case bank unread, pends all "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
         targeted = set()
     for c in _register_claims(ws):
         status = str((c or {}).get("status") or "").upper()
@@ -148,7 +158,9 @@ def mint(ws, doc, *, actor: str = "orchestrator") -> dict:
              claim=cid,
              detail=json.dumps({"actor": actor, "path": str(target)},
                                sort_keys=True, ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — observability never gates arming
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        # noqa: BLE001 — observability never gates arming
         print(f"[kunglao-agent] mint_oracle_case WARN (fail-open): "
               f"arming event emit failed ({type(exc).__name__}: {exc})",
               file=sys.stderr)
@@ -156,7 +168,9 @@ def mint(ws, doc, *, actor: str = "orchestrator") -> dict:
         import event_loop
         event_loop._emit_quiet(ws, "mint.oracle", {"case": cid},
                                log_actor="event_loop", log_action="info")
-    except Exception as exc:  # noqa: BLE001 — observability never gates
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        # noqa: BLE001 — observability never gates
         print(f"[kunglao-agent] mint_oracle_case WARN (fail-open): "
               f"mint.oracle emit failed ({type(exc).__name__}: {exc})",
               file=sys.stderr)

@@ -5,7 +5,7 @@ of the learning-loop live-wire program).
 A closed-loop mock harness over synthetic fixture workspaces (no real
 sessions): the simulator in experiments/learning-loop/loop_sim drives
 the REAL faces — step/1 records (validate_step), rolling step
-settlement (step_reward), the deviation window (segment_view), the
+settlement (the sim's phi-contraction step reward), the deviation window (segment_view), the
 timeout triage (classify_timeout), terminal settlement (settle_mission),
 the derived value table (pool_indexer.value_table), and the two-level
 scheduler (task_value / pick_next / reprice_scope / retire_reasons /
@@ -101,60 +101,6 @@ def test_tool_learning_expected_cost_declines_across_laps(tmp_path):
     ends = [lap["expected_cost_fam_a"] for lap in report["laps"]]
     assert ends[0] > ends[1] > ends[2], ends
 
-
-# ------------------------------------------- assertion 2: attribution (P3)
-
-def test_attribution_lands_on_method_memory(tmp_path):
-    """ATTRIBUTION LANDS (P3 live): the lap-1 fam-a trajectory (the
-    planted wrong-tool deviation, real step/1 records) driven through
-    review_windows.attribute_mission + land_attributions lands a
-    METHOD ledger row whose signals carry the STEP rewards and a
-    STRATEGY row carrying the MISSION reward — the two ledgers never
-    cross (no mission reward rides the method face, no step reward
-    rides the strategy face)."""
-    from rlvr import episode_pool
-    from rlvr import episode_schema
-    from rlvr import ledger
-    from rlvr import review_windows
-    report, ws = _run(tmp_path)
-    steps = report["trajectory_steps"]["a1"]
-    episode, _body = episode_schema.read_episode_file(
-        episode_pool.episode_path(ws, "C-A1"))
-    attribution = review_windows.attribute_mission(steps, episode)
-    out = review_windows.land_attributions(ws, attribution, family="fam-a")
-    assert out["written"] == 2, out
-    step_rewards = [float(s["reward"]["value"]) for s in steps]
-    ep_reward = episode["reward"]
-    mission_reward = float(
-        ep_reward["r"] if isinstance(ep_reward, dict) else ep_reward)
-    rows = ledger.read(ws)
-    method = [r for r in rows if r.get("kind") == "method_memory"]
-    strategy = [r for r in rows if r.get("kind") == "strategy_memory"]
-    assert method and strategy, rows
-    method_values = [float(s["value"]) for r in method for s in r["signals"]]
-    strategy_values = [float(s["value"])
-                       for r in strategy for s in r["signals"]]
-    # the METHOD face eats step rewards only: every method signal is one
-    # of the trajectory's settled step rewards (the non-neutral steps)
-    assert method_values
-    for mv in method_values:
-        assert any(abs(mv - sr) < 1e-9 for sr in step_rewards), \
-            (mv, step_rewards)
-    # the STRATEGY face eats the mission reward only
-    assert strategy_values == [pytest.approx(mission_reward)]
-    # neither crosses: no mission_attribution on the method row, no
-    # step-typed signal on the strategy row, and the mission reward is
-    # not any step's reward re-filed
-    assert all(s.get("type") != "mission_attribution"
-               for r in method for s in r["signals"])
-    assert all(str(s.get("type", "")).startswith("step_")
-               for r in method for s in r["signals"])
-    assert [s.get("type") for s in strategy[0]["signals"]] == \
-        ["mission_attribution"]
-    assert all(abs(mv - mission_reward) > 1e-9 for mv in method_values)
-
-
-# ------------------------------------- assertion 3: mastered zero-write
 
 def test_mastered_family_retires_with_zero_new_writes(tmp_path):
     """NO REPEAT LEARNING: the mastered family's leftover tasks retire

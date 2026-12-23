@@ -118,7 +118,7 @@ class _ContractKillRunner(ScriptedRunner):
 def _rows(ws: Path) -> list[dict]:
     # #721: the production read face — the consolidated experience file
     # plus the legacy archive (never a direct path read)
-    from rlvr import incremental_reward as _ir
+    from rlvr import transition_ledger as _ir
     return _ir.read_transitions(ws)
 
 
@@ -305,11 +305,6 @@ def test_timeout_with_facts_still_moves_the_progress_face(stub_repo,
                                    claim="C-005", mode="auto",
                                    outcome="TIMEOUT", detail={}),
                                d2, {"acts": []})
-    # #1105 FROZEN: the row is gone; the Φ movement itself is pinned
-    # through the ALIVE potential face (facts bank progress through Φ)
-    from rlvr import incremental_reward as _irl  # noqa: PLC0415
-    assert _irl.potential(str(ctx.ws)) > 0.0, \
-        "the certified PROVEN facts move Φ"
 
 
 def test_observed_error_with_facts_keeps_continuous_credit(stub_repo,

@@ -410,7 +410,7 @@ flowchart TD
 | `rlvr/belief.py` | belief.py — the POMDP b: per-claim observation ingestion. | record_belief(), read_rows(), read_belief(), belief_face(), declared_unknown_present() | 4/2 |
 | `rlvr/censored_review.py` | rlvr/censored_review.py — the censored-outcome fairness review | find_transition_files(), read_ledger(), review(), main() | 1/1 |
 | `rlvr/compose.py` | compose.py — the strategy compose single-point (kernel W2-T3, issue 431). | MintGateError, SegmentError, StrategyStore, IdentityStore, load_store() | 3/5 |
-| `rlvr/consolidated_ledger.py` | rlvr/consolidated_ledger.py — the 4-file ledger consolidation core (#721). | family_path(), legacy_path(), append(), read(), liveness() | 6/5 |
+| `rlvr/consolidated_ledger.py` | rlvr/consolidated_ledger.py — the 4-file ledger consolidation core (#721). | family_path(), migration_source_path(), append(), read(), liveness() | 6/5 |
 | `rlvr/constants_ref.py` | rlvr.constants_ref — the reference hash constant tables (entropy | reference_words(), classify() | 1/2 |
 | `rlvr/crystallize.py` | crystallize.py — the settlement writes knowledge back. | resolve_method(), crystallize_settlement(), revoke_claim() | 3/1 |
 | `rlvr/expansion.py` | rlvr/expansion.py — the discovery-layer operator (issue #546, WS4 / | loop_stalled(), trigger(), novelty(), score(), admit() | 1/5 |

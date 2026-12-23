@@ -133,11 +133,11 @@ def run_sim(rollouts: int = 200, seed: int = 1001) -> dict:
                 assert close["learned"], f"round close learned none {rid}"
             else:
                 deadline = now + timedelta(minutes=budget)
-                wake = rollout_timer_host.deadline_wake_face(
+                wake = rollout_timer_host.deadline_fire_face(
                     ws, rid, now=deadline)
                 assert wake, f"wake lost {rid}"
-                assert wake["stop"]["stop_reason"] == "deadline"
-                stop_records.append(wake["stop"])
+                assert wake["fired"] is True
+                stop_records.append(wake["row"])
                 outcome = "timeout"
                 actual = budget
                 late_finish = rng.random() < LATE_FINISH_SHARE

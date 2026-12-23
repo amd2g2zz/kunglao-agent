@@ -15,8 +15,10 @@ narrative and the policy learning faces are refused BY CONSTRUCTION,
 before any read) and parks it at ``runs/settlement-input-<claim>.json``
 as canonical bytes. Deterministic: same arguments -> same bytes; a
 re-park of identical bytes is a no-op, and once the settler has ruled
-(a verdict doc exists) a CHANGED re-park refuses — the ruling window is
-closed, a blindside re-blinding would invalidate the ruling in flight.
+(a verdict doc exists) a CHANGED re-park refuses — unless the prior
+signed review completed and the new snapshot carries new evidence (a
+scoped re-open) — the ruling window is closed, a blindside re-blinding
+would invalidate the ruling in flight.
 
 THE CONSUMER — ``settle_parked`` loads the parked doc + the settler's
 verdict doc and settles over EXACTLY what was blinded: every artifact's
@@ -39,7 +41,7 @@ the blind grader's identity.
 
 THE STOP FACE IS BLIND-ONLY. The production stop face has no unblinded
 mode: the unblinded ``settle_step`` judgment survives only as
-``rlvr.step_grain.settle_step``'s library face for direct callers
+``rlvr.step_settle.settle_step``'s library face for direct callers
 (eval harnesses); no environment value can steer a production stop back
 into it. The liveness fingerprint rides the ``settlement-wire/1`` rows
 in the consolidated settlement ledger: a blind settlement event always
@@ -65,7 +67,10 @@ field passes through.
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime, timezone
+
+import yaml
 from pathlib import Path
 
 from kunglao_log import warn
@@ -102,9 +107,9 @@ _DEFAULT_RULES = (Path(__file__).resolve().parents[2]
 def _safe_claim(claim) -> str:
     """A parked path component must be a single safe token (claims are
     worker-writable — the same traversal defense as the launch stash)."""
-    from rlvr import incremental_reward as _ir  # noqa: PLC0415 — lazy
+    from rlvr import launch_stash as _ir  # noqa: PLC0415 — lazy
     claim = str(claim or "").strip()
-    if not _ir._safe_stash_token(claim):
+    if not _ir.safe_stash_token(claim):
         raise ValueError(
             f"settlement wire: unsafe claim token {claim!r} — not a "
             f"parkable path component")
@@ -212,30 +217,35 @@ def claim_question(ws, claim) -> str:
 # ------------------------------------------------------------ the writer
 
 def _scan_window(ws: Path, since_ts: str, until: datetime) -> list[str]:
-    """Raw candidate artifact paths for a step window: files under
-    evidence/ whose mtime falls in (since_ts, until]. Mechanical and
-    producer-blind by construction (names + bytes, never content).
-    Read errors degrade to an empty window — the park is caged."""
+    """Raw candidate artifact paths for a step window: files under the
+    EXPLICIT artifact surface (evidence/, runs/, scripts/) whose mtime
+    falls in (since_ts, until]. Mechanical and producer-blind by
+    construction (names + bytes, never content). The scorer's exclusion
+    wall filters the result (the single filter point — housekeeping faces
+    like logs/settlement machinery/plans are excluded there). Read errors
+    degrade to an empty window — the park is caged."""
     try:
         since = _epoch(since_ts)
         if since is None or not isinstance(until, datetime):
             return []
         until_epoch = until.timestamp()
-        root = Path(ws) / "evidence"
-        if not root.is_dir():
-            return []
+        base = Path(ws)
         out: list[str] = []
-        for p in sorted(root.rglob("*")):
-            if not p.is_file():
+        for rel_root in ("evidence", "runs", "scripts"):
+            root = base / rel_root
+            if not root.is_dir():
                 continue
-            try:
-                mtime = p.stat().st_mtime
-            except OSError:
-                continue
-            if since < mtime <= until_epoch:
-                out.append(p.relative_to(Path(ws)).as_posix())
-        return out
-    except Exception as exc:  # noqa: BLE001 — the window is telemetry
+            for p in sorted(root.rglob("*")):
+                if not p.is_file():
+                    continue
+                try:
+                    mtime = p.stat().st_mtime
+                except OSError:
+                    continue
+                if since < mtime <= until_epoch:
+                    out.append(p.relative_to(base).as_posix())
+        return sorted(out)
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
         warn("rlvr.settlement_wire._scan_window",
              f"{type(exc).__name__}: {exc}")
         return []
@@ -264,6 +274,26 @@ def step_window_artifacts(ws, since_ts: str,
     until = until or datetime.now(timezone.utc)
     return [a for a in _scan_window(Path(ws), since_ts, until)
             if bss.excluded_face(a) is None]
+
+
+def _completed_scoped_review(ws, claim, previous, candidate):
+    from rlvr import ledger
+    if not previous or not _seal.verify_row(previous)[0]:
+        return False
+    members = previous.get("dispatch_ids") or []
+    if len(members) < 2 or not set(members).issubset(candidate.get("dispatch_ids", [])):
+        return False
+    known = {artifact["sha256"] for artifact in previous["artifacts"]}
+    if all(artifact["sha256"] in known for artifact in candidate["artifacts"]):
+        return False  # Additional dispatches or renamed files alone do not open a new review.
+    rollouts = {f"task/{claim}", *(f"task/{claim}/member/{d}" for d in members)}
+    for row in ledger.read(ws):
+        if row.get("rollout_id") not in rollouts or not row.get("settlement"):
+            continue
+        if (_seal.verify_row(row)[0] and
+                row["settlement"].get("review_id") == previous.get("review_id")):
+            return True
+    return False
 
 
 def park_blind_input(ws, claim, artifact_paths, *,
@@ -312,21 +342,28 @@ def park_blind_input(ws, claim, artifact_paths, *,
                             artifact_paths=list(artifact_paths or ()),
                             question=str(question or ""),
                             rules_path=rules_path)
+    import claims_store
+    members = claims_store.committed_dispatch_ids(ws, claim)
+    if members:
+        doc["dispatch_ids"] = members
     p = ws / rel
+    if len(members) > 1:
+        doc["review_id"] = _seal.record_sha(doc)
+    if members:
+        doc = _seal.sign_row(doc)
+    if len(members) > 1 and not _seal.verify_row(doc)[0]:
+        raise ValueError("attribution: a multi-dispatch assignment requires a valid host seal")
+    previous = load_parked(ws, claim)
+    if previous and _seal.record_sha(previous) == _seal.record_sha(doc):
+        return {"claim": str(claim), "path": rel, "doc": previous,
+                "parked": False, "reason": "unchanged"}
+    if p.is_file() and (ws / verdict_rel(claim)).is_file():
+        if not _completed_scoped_review(ws, str(claim), previous, doc):
+            return {"claim": str(claim), "path": rel, "doc": doc,
+                    "parked": False, "reason": "verdict-present: the ruling window is closed"}
+    from _common import atomic_write_text
     blob = json.dumps(doc, ensure_ascii=False, sort_keys=True) + "\n"
-    if p.is_file():
-        if p.read_text(encoding="utf-8") == blob:
-            return {"claim": str(claim), "path": rel, "doc": doc,
-                    "parked": False, "reason": "unchanged"}
-        if (ws / verdict_rel(claim)).is_file():
-            return {"claim": str(claim), "path": rel, "doc": doc,
-                    "parked": False,
-                    "reason": "verdict-present: the ruling window is "
-                              "closed — a changed re-park would "
-                              "invalidate the ruling in flight"}
-    tmp = p.with_suffix(".json.tmp")
-    tmp.write_text(blob, encoding="utf-8")
-    tmp.replace(p)
+    atomic_write_text(p, blob, unique=True)
     return {"claim": str(claim), "path": rel, "doc": doc,
             "parked": True, "reason": ""}
 
@@ -343,7 +380,15 @@ def _load_json(p: Path) -> dict | None:
 
 def load_parked(ws, claim) -> dict | None:
     p = Path(ws) / blind_input_rel(claim)
-    return _load_json(p) if p.is_file() else None
+    doc = _load_json(p) if p.is_file() else None
+    if doc and ("review_id" in doc or "seal" in doc):
+        ok, why = _seal.verify_row(doc)
+        if not ok:
+            warn("rlvr.settlement_wire.load_parked",
+                 f"{blind_input_rel(claim)} refused: not a harness-written "
+                 f"assignment ({why}) — nothing is read from it")
+            return None
+    return doc
 
 
 def load_verdict(ws, claim) -> dict | None:
@@ -358,6 +403,9 @@ def load_verdict(ws, claim) -> dict | None:
     doc = _load_json(p) if p.is_file() else None
     if doc is None:
         return None
+    parked = load_parked(ws, claim)
+    if parked and parked.get("review_id") != doc.get("review_id"):
+        return None  # A prior signed ruling belongs to a different evidence snapshot.
     if not _seal.armed():
         return doc
     ok, why = _seal.verify_row(doc)
@@ -398,6 +446,9 @@ def write_sealed_verdict(ws, claim, doc) -> dict:
         raise ValueError(
             "verdict doc carries no grader identity — nothing settles "
             "from an anonymous ruling")
+    parked = load_parked(ws, claim)
+    if parked and parked.get("review_id") != doc.get("review_id"):
+        raise ValueError("verdict review_id differs from the current assignment")
     body = {k: v for k, v in doc.items() if k != "seal"}
     sealed = _seal.sign_row(body)
     blob = json.dumps(sealed, ensure_ascii=False, sort_keys=True) + "\n"
@@ -447,7 +498,8 @@ def pending_settlements(ws) -> list[dict]:
                      f"unparseable parked input {p.name} — skipped")
                 continue
             ruled = load_verdict(ws, claim) is not None
-        except Exception as exc:  # noqa: BLE001 — one bad doc is ONE warn
+        except (OSError, ValueError, KeyError, TypeError,
+                AttributeError, RecursionError) as exc:  # one bad doc is ONE warn
             warn("rlvr.settlement_wire.pending_settlements",
                  f"{p.name}: {type(exc).__name__}: {exc} — skipped")
             continue
@@ -479,11 +531,23 @@ def _producing_dispatch(ws: Path, claim: str) -> str:
         led = _cs.latest_committed_dispatch(ws, claim)
         if led:
             return str(led.get("dispatch_id") or claim)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the settle
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the settle
         warn("rlvr.settlement_wire.bank",
              f"dispatch-ledger resolve failed: "
              f"{type(exc).__name__}: {exc}")
     return claim
+
+
+def _settlement_route(ws: Path, claim: str, act_outcome: str):
+    """The censoring/pending route for one claim — the single route face
+    shared by the member bank and the group finalizer. None = the
+    outcome settles; a tuple = censored/pending (banks nothing)."""
+    from rlvr import scalar as _sc  # noqa: PLC0415 — lazy sibling
+    return _sc.settlement_route(
+        _claim_status(ws, claim), str(act_outcome or ""),
+        [a for a in _sc.fact_artifacts(ws)
+         if str(a.get("claim_id") or "") == claim])
 
 
 def _bank_settled_verdict(ws: Path, claim: str, res: dict, *,
@@ -512,10 +576,7 @@ def _bank_settled_verdict(ws: Path, claim: str, res: dict, *,
     try:
         from rlvr import q_cells as _qc  # noqa: PLC0415 — lazy sibling
         from rlvr import scalar as _sc  # noqa: PLC0415 — lazy sibling
-        route = _sc.settlement_route(
-            _claim_status(ws, claim), str(act_outcome or ""),
-            [a for a in _sc.fact_artifacts(ws)
-             if str(a.get("claim_id") or "") == claim])
+        route = _settlement_route(ws, claim, act_outcome)
         if route is not None:
             return {"appended": False, "matched": False,
                     "route": route[0], "class": route[1].get("class"),
@@ -534,6 +595,11 @@ def _bank_settled_verdict(ws: Path, claim: str, res: dict, *,
                     "dispatch_id": target, "beta_updated": False}
         reward = float(settlement.get("reward") or 0.0)
         value = _sc.clamp_credit(reward)
+        if settlement.get("review_id"):
+            actions = settlement["trajectory_actions"]
+            if len(actions) != 1 or actions[0]["action_id"] != target:
+                return None  # No individual result bound to this dispatch.
+            value = _sc.clamp_credit(actions[0]["credit"])
         step_sum, step_n = _qc.step_credit_totals(ws, target)
         if step_n > 0:
             d_s, d_f = _sc._calibration_delta(
@@ -553,10 +619,11 @@ def _bank_settled_verdict(ws: Path, claim: str, res: dict, *,
             # option: no mass landed, so the companion legs stay with
             # whichever face's bank eventually carries the mass
             return dict(bank, route=None)
-        # the bank's companion legs follow the bank (the same satellites
+        # the bank's companion leg follows the bank (the same satellite
         # the round-credit bank drives — its one-bank-per-dispatch guard
-        # hands their ownership to this face): the cross-task store row
-        # and the claim-terminal rollout return. Fail-open telemetry.
+        # hands its ownership to this face): the cross-task store row.
+        # The claim-terminal rollout-return leg was retired with the
+        # frozen trajectory-credit layer.
         try:
             from rlvr import strategy_store as _store  # noqa: PLC0415
             _store.append_store_row(
@@ -565,19 +632,41 @@ def _bank_settled_verdict(ws: Path, claim: str, res: dict, *,
                 credit=value, dispatch_id=target, claim=str(claim),
                 arm_key=bank.get("arm_key"),
                 fingerprint=bank.get("fingerprint"), facts_citing=0)
-        except Exception as exc:  # noqa: BLE001 — telemetry, never settle
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # telemetry, never settle
             warn("rlvr.settlement_wire.bank.store",
                  f"{target}: {type(exc).__name__}: {exc}")
-        try:
-            from rlvr import l1_value as _l1  # noqa: PLC0415
-            _l1.record_terminal_return(ws, str(claim), reward,
-                                       signature=bank.get("signature_hash"))
-        except Exception as after_exc:  # noqa: BLE001 — telemetry
-            warn("rlvr.settlement_wire.bank.l1",
-                 f"{claim}: {type(after_exc).__name__}: {after_exc}")
         return dict(bank, route=None)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never settlement
         warn("rlvr.settlement_wire.bank",
+             f"{claim}: {type(exc).__name__}: {exc}")
+        return None
+
+
+def _a1_reward_leg(ws: Path, claim: str, target: str | None) -> dict | None:
+    """The MACRO reward leg of the blind settlement: a settled verdict
+    computes and banks the claim's A1 episode reward (the claim-cell
+    selection feed), stamped with the rubric version in force. A routed
+    (censored/pending) settlement banks neither ladder nor macro mass —
+    the caller never reaches here for those. Fail-open: a leg failure is
+    ONE warn, never a settlement break."""
+    try:
+        from rlvr import reward_signal as _rs  # noqa: PLC0415 — lazy
+        status = _claim_status(ws, claim)
+        receipt = _rs.settle_claim_reward(
+            ws, claim, dispatch_id=target or claim, status=status)
+        bank = receipt.get("bank") or {}
+        if receipt.get("duplicate") or bank.get("appended"):
+            return {"claim": claim, "reward": receipt.get("reward"),
+                    "duplicate": bool(receipt.get("duplicate"))}
+        if bank.get("matched") is False:
+            warn("rlvr.settlement_wire.reward",
+                 f"{claim}: A1 reward not banked ({bank.get('reason')})")
+        return receipt
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never settlement
+        warn("rlvr.settlement_wire.reward",
              f"{claim}: {type(exc).__name__}: {exc}")
         return None
 
@@ -609,7 +698,8 @@ def _bank_or_defer(ws: Path, claim: str, res: dict, *, target: str,
                                   json.dumps(credit, ensure_ascii=False), unique=True)
                 return {**bank, "reason": "execution-unconfirmed"}
             return bank
-    except Exception as exc:  # noqa: BLE001 — attribution cannot undo verification
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # attribution cannot undo verification
         warn("rlvr.settlement_wire.defer", f"{target}: {type(exc).__name__}: {exc}")
         return None
 
@@ -637,7 +727,8 @@ def bank_confirmed_dispatch(ws, claim: str, dispatch_id: str) -> bool:
             return True
     except FileNotFoundError:
         return True  # no credit to retry or another callback already handled it
-    except Exception as exc:  # noqa: BLE001 — attribution cannot undo verification
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # attribution cannot undo verification
         warn("rlvr.settlement_wire.confirm", f"{dispatch_id}: {type(exc).__name__}: {exc}")
         return False
 
@@ -673,7 +764,9 @@ def _verification_ref(ws, claim: str, explicit: str | None) -> str:
         return str(explicit)
     try:
         import verifier_integrity as _vi  # noqa: PLC0415 — lazy sibling
-    except Exception:  # noqa: BLE001 — resolver unavailable: empty ref
+    except ImportError as exc:  # resolver unavailable: empty ref
+        warn("rlvr.settlement_wire.verification_ref",
+             f"{claim}: {type(exc).__name__}: {exc}")
         return ""
     for rel in _vi.canonical_records(claim):
         if (Path(ws) / rel).is_file():
@@ -695,6 +788,10 @@ def _claim_transition(ws, claim: str, identity: str, *, settled: bool,
         return {"ok": False, "from": None, "to": None, "reason": ""
                 if settled else "settlement refused — no mint",
                 "event": event or ""}
+    target = {"settle_proven": "PROVEN", "settle_refuted": "REFUTED"}.get(event)
+    if target and str(_claim_status(ws, claim)).strip().upper() == target:
+        return {"ok": True, "from": target, "to": target, "event": event,
+                "reason": "already-applied"}
     if event == "settle_proven":
         verification = _verification_ref(ws, claim, verification)
         if not verification:
@@ -709,7 +806,11 @@ def _claim_transition(ws, claim: str, identity: str, *, settled: bool,
                         evidence=f"blind-settlement {WIRE_SCHEMA}",
                         verification=str(verification or ""),
                         verification_ts=None)
-    except Exception as exc:  # noqa: BLE001 — fail-closed, never a raise
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, yaml.YAMLError,
+            RecursionError) as exc:  # fail-closed, never a raise
+        warn("rlvr.settlement_wire.claim_transition",
+             f"{claim}: {type(exc).__name__}: {exc}")
         return {"ok": False, "from": None, "to": None, "event": event,
                 "reason": f"claims_store fault {type(exc).__name__}: {exc}"}
     return {"ok": bool(res.ok), "from": res.from_status, "to": res.to_status,
@@ -737,6 +838,17 @@ def _wire_row(ws, *, claim: str, identity: str, input_path: str,
                                 "reason": str(mint.get("reason") or "")}}
     if _wire_row_seen(ws, str(claim), row):
         return
+    # the reward-regime stamp: every settlement row records the rubric
+    # version in force (the version is metadata, not part of the event
+    # digest — a later revision never re-opens a recorded settlement).
+    try:
+        from rlvr import rubric as _rubric  # noqa: PLC0415 — lazy
+        row["rubric_version"] = _rubric.current_version(ws)
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # the row still lands
+        warn("rlvr.settlement_wire.wire_row",
+             f"{claim}: {type(exc).__name__}: {exc}")
+        row["rubric_version"] = None
     if not cl.append(ws, "settlement", row):
         warn("rlvr.settlement_wire", "wire row not appended (loud)")
 
@@ -758,16 +870,21 @@ def _wire_row_seen(ws: Path, claim: str, row: dict) -> bool:
             if str(prior.get("digest") or "") == digest:
                 return True
         return False
-    except Exception:  # noqa: BLE001 — an unreadable ledger appends
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # an unreadable ledger appends
+        warn("rlvr.settlement_wire.wire_row_seen",
+             f"{claim}: {type(exc).__name__}: {exc}")
         return False
 
 
 def _ensure_rollout(ws: Path, rollout_id: str, claim: str,
-                    oracle_verdict: str, now) -> None:
+                    oracle_verdict: str, now, kind: str = "task") -> None:
     """The rollout identity row for the claim (unsettled), created once —
     the ledger settles only known rollout ids. Signals carry the oracle
     verdict face when decisive (the same machine-signal shape the reward
-    adapters emit). Fail-loud result, never a raise into the settle."""
+    adapters emit). ``kind`` keeps a member-credit component apart from
+    the claim's task rollout (the claim-level readers count task rows).
+    Fail-loud result, never a raise into the settle."""
     try:
         from rlvr import ledger as rl  # noqa: PLC0415 — lazy sibling
         if rl.fold(ws, rollout_id) is not None:
@@ -779,13 +896,196 @@ def _ensure_rollout(ws: Path, rollout_id: str, claim: str,
             signals = [{"type": "oracle_verdict",
                         "source": "settlement_wire",
                         "value": str(oracle_verdict), "ts": ts}]
-        rl.record(ws, kind="task", anchor=str(claim), signals=signals,
+        rl.record(ws, kind=kind, anchor=str(claim), signals=signals,
                   rollout_id=rollout_id,
                   ts=(now or datetime.now(timezone.utc)).strftime(
                       "%Y-%m-%dT%H:%M:%SZ"))
-    except Exception as exc:  # noqa: BLE001 — the settle below says why
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # the settle below says why
         warn("rlvr.settlement_wire._ensure_rollout",
              f"{rollout_id}: {type(exc).__name__}: {exc}")
+
+
+def _rollout_kind(target, input_doc) -> str:
+    """The component kind for a member-bound settlement; the claim's task
+    kind everywhere else (single-dispatch claims keep their old shape)."""
+    from rlvr import ledger as _rl  # noqa: PLC0415 — lazy sibling
+
+    if target is not None and input_doc.get("review_id"):
+        return _rl.KIND_MEMBER_CREDIT
+    return _rl.KIND_TASK
+
+
+def _verdict_precheck(ws, input_doc, verdict_doc, oracle_verdict,
+                      has_reproducible_evidence: bool) -> dict:
+    """The validator's verdict BEFORE any rollout identity is written: a
+    refused verdict must never strand a fresh (group/member) rollout that
+    nothing could settle later. Same deterministic stack the settlement
+    itself runs, so the two verdicts agree."""
+    from rlvr import scalar as _sc  # noqa: PLC0415 — lazy sibling
+
+    artifacts = bss.assigned_artifacts(input_doc)
+    return _sc.validate_verdict_doc(
+        verdict_doc, _sc.resolvable_registry(ws) | set(artifacts),
+        oracle_verdict, has_reproducible_evidence,
+        assigned_dispatch_ids=input_doc.get("dispatch_ids") or (),
+        assigned_artifacts=artifacts)
+
+
+def _member_target(ws, claim, members, verdict, artifacts):
+    from rlvr import ledger
+    actions = verdict.get("actions")
+    if isinstance(actions, list) and len(actions) == 1 and isinstance(actions[0], dict):
+        target = actions[0].get("action_id")
+        refs = actions[0].get("evidence")
+        group_hashes = set()
+        for row in ledger.read(ws):
+            if row.get("anchor") == claim and _seal.verify_row(row)[0]:
+                group_hashes.update((row.get("settlement") or {}).get(
+                    "group_evidence_hashes", {}).values())
+        if (target in members and isinstance(refs, list)
+                and any(isinstance(ref, str) and ref in artifacts
+                        and artifacts[ref] not in group_hashes for ref in refs)):
+            return target
+    raise ValueError("attribution: multiple producers require individual evidence or a group")
+
+
+def _credit_target(ws, claim, input_doc, verdict_doc):
+    """Bind individual credit to an eligible original dispatch, group credit to no member."""
+    import claims_store
+    committed = claims_store.committed_dispatch_ids(ws, claim)
+    pinned = input_doc.get("dispatch_ids")
+    members = pinned if pinned is not None else committed
+    if (len(committed) > 1 and not _seal.verify_row(input_doc)[0]):
+        raise ValueError("attribution: multiple producers require a signed evidence assignment")
+    if not isinstance(members, list) or any(did not in committed for did in members):
+        raise ValueError("attribution: assigned dispatch is no longer eligible")
+    if "attribution" in verdict_doc:
+        group = verdict_doc["attribution"]
+        artifacts = bss.assigned_artifacts(input_doc)
+        evidence = group.get("evidence") if isinstance(group, dict) else None
+        if (not isinstance(group, dict) or group.get("scope") != "group"
+                or not input_doc.get("review_id") or not pinned
+                or len(members) < 2 or len(set(members)) != len(members)
+                or group.get("dispatch_ids") != members
+                or verdict_doc.get("actions")
+                or not isinstance(evidence, list) or not evidence
+                or not all(isinstance(path, str) and path in artifacts
+                           for path in evidence)):
+            raise ValueError("attribution: group must match the parked dispatch assignment")
+        return None
+    if len(members) > 1:
+        if not input_doc.get("review_id"):
+            raise ValueError("attribution: multiple producers require a sealed assignment")
+        return _member_target(ws, claim, members, verdict_doc,
+                              bss.assigned_artifacts(input_doc))
+    return members[0] if members else _producing_dispatch(ws, claim)
+
+
+def _settlement_rollout(claim, target, input_doc):
+    if target is None:
+        # The verified group is the claim's task outcome: it rides the
+        # canonical claim rollout (one task settlement per claim — the
+        # row-counting readers count it once); membership rides the
+        # settlement's attribution block, keyed by the review id.
+        return f"task/{claim}"
+    if input_doc.get("review_id"):
+        return f"task/{claim}/member/{target}"
+    return f"task/{claim}"
+
+
+def _prepared_rollout(ws, claim, input_doc, verdict_doc, oracle_verdict,
+                      target, has_reproducible_evidence: bool, now) -> str:
+    """Resolve the rollout id and, when the verdict pre-validates, write
+    its identity row. A refused ruling writes no fresh group/member
+    identity that nothing could settle later."""
+    rollout_id = _settlement_rollout(claim, target, input_doc)
+    precheck = _verdict_precheck(ws, input_doc, verdict_doc, oracle_verdict,
+                                 has_reproducible_evidence)
+    if precheck["ok"]:
+        _ensure_rollout(ws, rollout_id, str(claim), oracle_verdict, now,
+                        kind=_rollout_kind(target, input_doc))
+    return rollout_id
+
+
+def _blinded_signed_credit(res: dict) -> float:
+    """The settlement's OWN blinded credit in [0, 1] mapped onto the
+    (-1, 1) micro band: the micro signal is the settler's ruling over
+    the blinded artifacts, never a producer fact read."""
+    settlement = res.get("settlement") or {}
+    credit = settlement.get("reward")
+    actions = settlement.get("trajectory_actions")
+    if settlement.get("review_id") and isinstance(actions, list) \
+            and len(actions) == 1 and isinstance(actions[0], dict):
+        value = actions[0].get("credit")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            credit = value
+    if isinstance(credit, bool) or not isinstance(credit, (int, float)) \
+            or not math.isfinite(float(credit)):
+        credit = 0.0
+    credit = max(0.0, min(1.0, float(credit)))
+    return round(2.0 * credit - 1.0, 6)
+
+
+def _micro_credit(ws, identity, claim, signed) -> None:
+    """The blind settle leg's micro feed: bank the settlement's own
+    BLINDED signed credit (envelope-gated) and calibrate the cumulative
+    chain mass onto that blinded credit — never onto a producer fact
+    read (the blind settlement wall). Fail-open telemetry."""
+    try:
+        from rlvr import q_cells as _qc  # noqa: PLC0415 — lazy sibling
+        from rlvr import scalar as _sc  # noqa: PLC0415 — lazy sibling
+        from rlvr import step_credit as _scredit  # noqa: PLC0415
+        credit, _why = _scredit.gated_signed_credit(ws, str(claim), signed)
+        _qc.observe_signed_step_credit(ws, str(identity or claim), credit,
+                                       reason="blind-settlement")
+        _sc.bank_micro_calibration(ws, identity, claim, endpoint=credit)
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never settlement
+        warn("rlvr.settlement_wire.micro_credit",
+             f"{claim}: {type(exc).__name__}: {exc}")
+
+
+def _finalize_settlement(ws, claim, res, *, target: str | None,
+                         awaiting_execution: bool) -> dict:
+    """The learner/reward tail of one settled claim: the ladder bank
+    (serialized with the host execution callback), the blinded micro
+    credit + its calibration, and the MACRO A1 reward leg — skipped
+    when the ladder route censored the act (a censored/pending outcome
+    is not an observation on either feed). The receipts ride ``res``;
+    fail-open inside each leg."""
+    if target is None:
+        # the verified group belongs to its rollout; no member bank or
+        # deferral — the MACRO reward and the blinded micro credit still
+        # book on the claim, through the SAME censoring route as the
+        # target branch (a censored/pending outcome banks nothing)
+        if res.get("settled"):
+            route = _settlement_route(ws, str(claim),
+                                      load_act_outcome(ws, claim))
+            if route is not None:
+                res["q_cell_bank"] = {
+                    "appended": False, "matched": False,
+                    "route": route[0], "class": route[1].get("class"),
+                    "reason": str(route[1].get("reason") or route[0]),
+                    "dispatch_id": None, "beta_updated": False}
+                return res
+            _micro_credit(ws, str(claim), str(claim),
+                          _blinded_signed_credit(res))
+            a1 = _a1_reward_leg(ws, str(claim), None)
+            if a1 is not None:
+                res["a1_reward"] = a1
+        return res
+    bank = _bank_or_defer(ws, str(claim), res, target=target,
+                          act_outcome=load_act_outcome(ws, claim),
+                          awaiting_execution=awaiting_execution)
+    if bank is not None:
+        res["q_cell_bank"] = bank
+    if res.get("settled") and not (bank and bank.get("route")):
+        _micro_credit(ws, target, str(claim), _blinded_signed_credit(res))
+        a1 = _a1_reward_leg(ws, str(claim), target)
+        if a1 is not None:
+            res["a1_reward"] = a1
+    return res
 
 
 def settle_parked(ws, claim, *, oracle_verdict: str | None = None,
@@ -847,20 +1147,29 @@ def settle_parked(ws, claim, *, oracle_verdict: str | None = None,
         return _refuse(drift)
     from rlvr import q_cells as _qc  # noqa: PLC0415 — lazy learner boundary
 
-    target = _producing_dispatch(ws, str(claim))
-    awaiting_execution = _qc.dispatch_observation_pending(ws, target)
+    try:
+        target = _credit_target(ws, str(claim), input_doc, verdict_doc)
+    except ValueError as exc:
+        return _refuse(str(exc))
+    awaiting_execution = target is not None and _qc.dispatch_observation_pending(ws, target)
     verdict = str(oracle_verdict) if oracle_verdict is not None else None
     if verdict is None:
         try:
             from rlvr import reward as _rw  # noqa: PLC0415 — lazy sibling
             verdict = _rw._oracle_verdict(ws) or ""
-        except Exception:  # noqa: BLE001 — unmeasured settles creditless
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # unmeasured settles creditless
+            warn("rlvr.settlement_wire.oracle_verdict",
+                 f"{claim}: {type(exc).__name__}: {exc}")
             verdict = ""
     # the claim-grained rollout anchor (issue-800: settlement rows are
     # claim-grained): ensure the identity row exists — the parked input
-    # IS the production event (the step ran; its artifacts are pinned)
-    rollout_id = f"task/{claim}"
-    _ensure_rollout(ws, rollout_id, str(claim), verdict, now_dt)
+    # IS the production event (the step ran; its artifacts are pinned).
+    # The verdict is validated FIRST: a refused ruling must not strand a
+    # fresh group/member rollout identity that nothing could settle.
+    rollout_id = _prepared_rollout(
+        ws, str(claim), input_doc, verdict_doc, verdict, target,
+        bool(has_reproducible_evidence), now_dt)
     res = bss.settle_blind(
         ws, rollout_id, verdict_doc, input_doc=input_doc,
         oracle_verdict=verdict,
@@ -869,8 +1178,8 @@ def settle_parked(ws, claim, *, oracle_verdict: str | None = None,
         cost_seconds=float(cost_seconds), attempt_id=str(attempt_id),
         now=now_dt.strftime(_TS_FMT))  # the ledger's identity-ts string
     mint = _claim_transition(ws, str(claim), identity, settled=bool(
-        res.get("settled")), oracle_verdict=verdict,
-        verification=verification, now=now_dt)
+        res.get("settled") or res.get("duplicate")),
+        oracle_verdict=verdict, verification=verification, now=now_dt)
     res["claim_transition"] = mint
     _wire_row(ws, claim=str(claim), identity=identity,
               input_path=input_path, verdict_path=verdict_path,
@@ -879,12 +1188,9 @@ def settle_parked(ws, claim, *, oracle_verdict: str | None = None,
     # the learner feed: the settled verdict banks on the producing
     # dispatch's arm, censored by the act outcome the stop face parked
     # (fail-open telemetry — never the settle receipt)
-    bank = _bank_or_defer(ws, str(claim), res, target=target,
-                         act_outcome=load_act_outcome(ws, claim),
-                         awaiting_execution=awaiting_execution)
-    if bank is not None:
-        res["q_cell_bank"] = bank
-    return res
+    return _finalize_settlement(
+        ws, claim, res, target=target,
+        awaiting_execution=awaiting_execution)
 
 
 def settle_face(ws, *, oracle_verdict: str | None = None,
@@ -907,7 +1213,9 @@ def settle_face(ws, *, oracle_verdict: str | None = None,
                 ws, claim, oracle_verdict=oracle_verdict,
                 has_reproducible_evidence=has_reproducible_evidence,
                 verification=verification, now=now))
-        except Exception as exc:  # noqa: BLE001 — one cage per claim
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RecursionError,
+                yaml.YAMLError) as exc:  # one cage per claim
             warn("rlvr.settlement_wire.settle_face",
                  f"{claim}: {type(exc).__name__}: {exc}")
     return receipts

@@ -32,7 +32,7 @@ for _p in (ROOT / "scripts", ROOT / "experiments" / "learning-loop"):
         sys.path.insert(0, str(_p))
 
 import ledger_frame  # noqa: E402
-from rlvr import l1_value, q_cells  # noqa: E402
+from rlvr import l1_cells, q_cells  # noqa: E402
 
 _SIG = "a" * 12
 # the spec-legal probe params (issue 924): the potential-based comparison
@@ -53,8 +53,8 @@ def _seed_qcell_obs(ws) -> None:
 
 
 def _seed_l1(ws) -> None:
-    l1_value.record_observation(ws, _SIG, "dispatch", 1.0, claim="C-001")
-    l1_value.record_observation(ws, _SIG, "dispatch", 0.0, claim="C-002")
+    l1_cells.record_observation(ws, _SIG, "dispatch", 1.0, claim="C-001")
+    l1_cells.record_observation(ws, _SIG, "dispatch", 0.0, claim="C-002")
 
 
 # ------------------------------------------------- state snapshot cols
@@ -202,9 +202,9 @@ def test_value_table_identical_with_v2_rows_present(tmp_path):
     q_cells.append_result(ws_mixed, rollout_id="ro-1", step_id="s-1",
                           r_t=0.9, verified=True, R_t=0.7, A_t=0.2)
     # value_table embeds the workspace path — compare the CELLS payload
-    assert (l1_value.value_table(ws_old)["cells"]
-            == l1_value.value_table(ws_mixed)["cells"])
-    assert l1_value.value_table(ws_mixed)["cells"]  # non-empty: real fold
+    assert (l1_cells.value_table(ws_old)["cells"]
+            == l1_cells.value_table(ws_mixed)["cells"])
+    assert l1_cells.value_table(ws_mixed)["cells"]  # non-empty: real fold
 
 
 # ------------------------------------------------ archive posture

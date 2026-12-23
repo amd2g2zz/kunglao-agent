@@ -114,7 +114,10 @@ def waiting_workers_for_claim(ws: Path, claim_id: str) -> list[str]:
     try:
         from _hooks_path import load_hooks_lib
         pool = load_hooks_lib().scan_waiting_workers(ws)
-    except Exception as exc:  # noqa: BLE001 — fail-open disposal
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # fail-open disposal
+        # RuntimeError: the lib loader's env-layout probe raises it on a
+        # broken install (hooks/lib_kunglao._env_layout)
         warn("waiting_pool", f"{type(exc).__name__}: {exc}")
         return []
     ids = {s.removeprefix("worker-status-") for s in pool}
@@ -123,7 +126,8 @@ def waiting_workers_for_claim(ws: Path, claim_id: str) -> list[str]:
     try:
         from kunglao_log import _all_rows
         rows = _all_rows(ws)
-    except Exception as exc:  # noqa: BLE001 — fail-open disposal
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open disposal
         warn("dispatch_rows", f"{type(exc).__name__}: {exc}")
         return []
     latest: dict[str, str] = {}  # agent (bare) -> claim of its LAST dispatch
@@ -160,7 +164,8 @@ def dispose_waiting_pool(ws: Path, claim_id: str, to_status: str) -> int:
     waiting / nothing landed). Never raises."""
     try:
         workers = waiting_workers_for_claim(ws, claim_id)
-    except Exception as exc:  # noqa: BLE001 — disposal never blocks settle
+    except (ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # disposal never blocks settle
         warn("dispose", f"{type(exc).__name__}: {exc}")
         return 0
     if not workers:
@@ -181,7 +186,8 @@ def dispose_waiting_pool(ws: Path, claim_id: str, to_status: str) -> int:
             try:
                 from dispatch_context import build_redo_context
                 redo = build_redo_context(Path(ws), diff)
-            except Exception as exc:  # noqa: BLE001 — slice failure -> stop
+            except (ImportError, ValueError, KeyError, TypeError,
+                    AttributeError) as exc:  # slice failure -> stop
                 warn("redo_context", f"{type(exc).__name__}: {exc}")
                 redo = None
             if redo is None or redo.get("error") is not None:
@@ -216,6 +222,9 @@ def dispose_waiting_pool(ws: Path, claim_id: str, to_status: str) -> int:
                          {"worker": worker_id, "settle": to_status,
                           "reason": "settlement-confirmed dismissal (#244)"},
                          ensure_ascii=False))
-        except Exception as exc:  # noqa: BLE001 — logging never breaks settle
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as exc:
+            # emit face (kunglao_log.emit + detail JSON build); RuntimeError
+            # covers injected/mock telemetry seams
             warn("dispose_emit", f"{type(exc).__name__}: {exc}")
     return written

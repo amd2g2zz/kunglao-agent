@@ -144,9 +144,9 @@ def _read_spec(ws) -> tuple[dict, str]:
     """(document, state) — the raw contract read ({} on absent/corrupt).
 
     Non-UTF-8 bytes are CORRUPT here, not a crash: `read_text(encoding=...)`
-    raises UnicodeDecodeError (a ValueError, not an OSError), and the
-    intake must fall back to the legacy default + let the existing
-    unreadable-contract faces fail closed — never a traceback out of init."""
+    raises UnicodeDecodeError (a ValueError, not an OSError); callers see
+    STATE_CORRUPT and apply the unreadable-contract policy — never a
+    traceback out of init."""
     path = Path(ws) / TASK_SPEC_FILENAME
     if not path.exists():
         return {}, STATE_ABSENT

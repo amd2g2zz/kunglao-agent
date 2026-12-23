@@ -33,7 +33,7 @@ if str(SCRIPTS) not in sys.path:
 import pytest
 
 from rlvr import consolidated_ledger as cl
-from rlvr import incremental_reward as ir
+from rlvr import transition_ledger as ir
 from rlvr import policy_compare as pc
 from rlvr import q_cells
 from rlvr import strategy_store as ss
@@ -96,7 +96,16 @@ def test_dispatch_override_row_is_self_consistent(tmp_path):
         "sampled_propensity": 0.402,
         "prior_source": "history", "round_lead": "obfuscation-peeling"})
     assert row["method_family"] == DISPATCHED
-    assert row["arm_key"] == ARM
+    # the key records the EFFECTIVE arm: the envelope context_recipe /
+    # verification mode and the dispatch receipt's tier; the tool-chain
+    # recipe id stays on its own column (K20 namespace split).
+    parts = row["arm_key"].split("|")
+    assert parts[0] == DISPATCHED
+    assert parts[1] == "facts_snapshot"
+    assert row["recipe_id"] != parts[1]
+    assert row["recipe_source"] == "sampled"
+    assert parts[2] == "red_team"
+    assert parts[3] == str(row["tier"])
     assert row["sampled_family"] == DRAW
     assert row["propensity"] is None, (
         "the bare propensity must never pair a draw with a foreign arm")

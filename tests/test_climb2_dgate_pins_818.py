@@ -472,24 +472,19 @@ class TestToolsRackJudgment:
         assert dg._agent_frontmatter("no-such-agent") is None
         assert dg._agent_frontmatter(None) is None
 
-    def test_wildcard_and_casefree_matching(self) -> None:
+    def test_write_floor_judgment_only(self, agent_dir) -> None:
+        """The declared rack is never re-validated against allowedTools
+        (tool selection belongs to the chain); only the §1c write floor
+        remains, as a WARN observation."""
         import dispatch_gate as dg
-        assert dg._tool_matches_allowed("mcp__kunglao__*", "mcp__kunglao__re")
-        assert not dg._tool_matches_allowed(
-            "mcp__kunglao__*", "mcp__other__re")
-        assert dg._tool_matches_allowed("grep", "GREP")
-        assert not dg._tool_matches_allowed("grep", "grepx")
-
-    def test_subset_violation_and_write_floor(self, agent_dir) -> None:
-        import dispatch_gate as dg
-        bad = dg._tools_contract_violation(["Read", "NoSuchTool"],
-                                           "w-fixture")
-        assert bad and "NoSuchTool" in bad
-        floor = dg._tools_contract_violation(["Read", "Grep"], "w-fixture")
+        floor = dg._write_floor_observation(["Read", "Grep"], "w-fixture")
         assert floor and "write-capable" in floor
-        assert dg._tools_contract_violation(
+        # an ungranted name alongside a writer is clean — subset gone
+        assert dg._write_floor_observation(
+            ["Read", "NoSuchTool", "Write"], "w-fixture") is None
+        assert dg._write_floor_observation(
             ["Read", "Write"], "w-fixture") is None
-        assert dg._tools_contract_violation([], "w-fixture") is None
+        assert dg._write_floor_observation([], "w-fixture") is None
 
 
 # ---------------- 11. lane faces (#208/#342) ----------------

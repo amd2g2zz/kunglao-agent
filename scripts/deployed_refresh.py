@@ -48,7 +48,8 @@ def refresh(ws: Path, *, dry: bool = False,
     try:
         import deploy_manifest as dm
         entries = {e["dest"]: e for e in dm.build_entries()}
-    except Exception as exc:  # noqa: BLE001 — degraded detail only
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # degraded detail only
         return f"deployed_refresh(skipped: manifest unavailable {exc!r})"
 
     # the workspace runtime env is part of the deployed surface —
@@ -137,7 +138,10 @@ def refresh(ws: Path, *, dry: bool = False,
         carrier = dm.write_carrier(ws, list(entries.values()))
         carrier_digest = carrier["deployed_digest"]
         carrier_head = carrier.get("source_head")
-    except Exception as exc:  # noqa: BLE001 — WARN-only posture
+    # no ImportError: dm already imported above (failure returned early);
+    # source_head guards its own subprocess face (OSError, ValueError)
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # WARN-only posture
         warn("carrier_write", f"carrier write failed ({exc!r})")
 
     parts = [f"manifest={len(entries)}"]
@@ -249,7 +253,8 @@ def _dep_gap_detail(ws: Path | None = None) -> str:
             return ("; ".join(gaps)
                     + " — update the skill package at that root")
         return ""
-    except Exception as exc:  # noqa: BLE001 — never raises into the migration
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # never raises into the migration
         warn("dep_surface_gate", f"gate check failed ({exc!r})")
         return ""
 

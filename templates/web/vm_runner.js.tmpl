@@ -1,0 +1,83 @@
+// vm_runner — captured-VM stage runner template (web lane).
+// consume: adapt
+// Scenario: execute a decoded second-stage VM offline with the session
+// inputs captured alongside it (timestamp, seed cookie, fingerprint stubs),
+// then let the caller replay the carrying request with the generated value.
+// How: copy to <ws>/scripts/vm_runner.js and run
+//   node vm_runner.js <stage.js> <inputs.json>
+// <stage.js> is the decoded stage persisted under evidence/runtime-scripts/;
+// <inputs.json> carries the captured session inputs. The stage runs in an
+// isolated node:vm context with explicit stubs only — no network, no host
+// filesystem, no child process. Expected outcome: ONE JSON line on stdout,
+// {"ok":true,"value":"<dynamic value>"} or {"ok":false,"error":"..."}.
+// Known-variance regions: sandbox stub set (browser globals the stage needs),
+// the export name the stage publishes, and the session-input keys.
+'use strict';
+
+const fs = require('fs');
+const vm = require('node:vm');
+
+function finish(payload, code) {
+  process.stdout.write(JSON.stringify(payload) + '\n');
+  process.exit(code);
+}
+
+function readInputs(path) {
+  try {
+    return JSON.parse(fs.readFileSync(path, 'utf8'));
+  } catch (exc) {
+    finish({ ok: false, error: 'inputs unreadable: ' + exc.message }, 1);
+  }
+}
+
+function main() {
+  const stagePath = process.argv[2];
+  const inputsPath = process.argv[3];
+  if (!stagePath || !inputsPath) {
+    finish({ ok: false, error: 'usage: vm_runner.js <stage.js> <inputs.json>' },
+           1);
+  }
+  let stage;
+  try {
+    stage = fs.readFileSync(stagePath, 'utf8');
+  } catch (exc) {
+    finish({ ok: false, error: 'stage unreadable: ' + exc.message }, 1);
+  }
+  const inputs = readInputs(inputsPath);
+  // Known-variance region: extend this stub set with the browser globals the
+  // captured stage actually touches; never add a network/host channel.
+  const sandbox = {
+    console: { log: function () {}, warn: function () {}, error: function () {} },
+    navigator: {
+      userAgent: String(inputs.user_agent || ''),
+      webdriver: false
+    },
+    document: { cookie: String(inputs.seed_cookie || '') },
+    location: { href: String(inputs.url || '') },
+    setTimeout: setTimeout,
+    clearTimeout: clearTimeout
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  try {
+    vm.runInContext(stage, sandbox, { filename: stagePath, timeout: 5000 });
+  } catch (exc) {
+    finish({ ok: false, error: 'stage threw: ' + exc.message }, 1);
+  }
+  const entry = sandbox.__stage_export;
+  if (!entry || typeof entry.compute !== 'function') {
+    finish({ ok: false, error: 'stage did not expose __stage_export.compute' },
+           1);
+  }
+  let value;
+  try {
+    value = entry.compute(inputs);
+  } catch (exc) {
+    finish({ ok: false, error: 'compute threw: ' + exc.message }, 1);
+  }
+  finish({ ok: true, value: String(value) }, 0);
+}
+
+main();

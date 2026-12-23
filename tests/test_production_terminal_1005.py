@@ -227,22 +227,23 @@ def test_verified_negative_terminal_is_recorded_as_failure(tmp_path):
 
 
 def test_durable_retry_recovers_after_derived_view_failure(tmp_path, monkeypatch):
-    """FROZEN (trajectory freeze): the refusal precedes every derived
-    face — even a poisoned derived_views never changes the refusal's
-    shape, and restoring the face does not unlock the settlement."""
-    from rlvr import episode_settle, production_terminal
+    """The refusal precedes every derived face: an injected settlement-face
+    failure still lands a retried checkpoint, and restoring the face does
+    not unlock the settlement — the stable refusal stays."""
+    from rlvr import production_terminal
 
     ws = terminal_workspace(tmp_path)
-    original = episode_settle.derived_views
-    monkeypatch.setattr(episode_settle, "derived_views",
+    original = production_terminal._require_mission_settlement
+    monkeypatch.setattr(production_terminal, "_require_mission_settlement",
                         lambda _: (_ for _ in ()).throw(OSError("injected")))
-    with pytest.raises(episode_settle.MissionSettleFrozen):
+    with pytest.raises(OSError):
         production_terminal.settle_stop(ws)
     checkpoint = ws / "runs" / "production-terminal.json"
     assert json.loads(checkpoint.read_text())["status"] == "retry"
     assert len(episode_pool.list_episodes(ws)) == 0
     before = ledger.read(ws)
-    monkeypatch.setattr(episode_settle, "derived_views", original)
+    monkeypatch.setattr(production_terminal, "_require_mission_settlement",
+                        original)
     stopped = invoke_stop(ws, profile=tmp_path / "profile")
     assert stopped.returncode == 2, stopped.stdout
     assert json.loads(checkpoint.read_text())["status"] == "retry"

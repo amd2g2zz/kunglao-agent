@@ -202,7 +202,9 @@ def scan_gate_count_claims() -> list[dict]:
 
 def _check_references_pins() -> list[str]:
     """Sub-check (b). Returns HARD_PAUSE reasons (empty = ok / N/A)."""
-    staged = _staged_files()
+    # ACMR: a deleted references file has no staged bytes to pin — exclusion
+    # also keeps the deletion case from reading as "new file, pin missing".
+    staged = _staged_files(["--diff-filter=ACMR"])
     ref_md = [p for p in staged
               if p.startswith("references/") and p.endswith(".md")
               and "archive/" not in p]
@@ -269,7 +271,9 @@ def _registry_note() -> str:
         import quality_gates as _qg
         return (f"gate count is registry-derived "
                 f"(devkit/quality_gates.py GATES: {len(_qg.GATES)} registered)")
-    except Exception:
+    except (ImportError, AttributeError):
+        # degraded note is itself the loud channel (logging-arch: no raw
+        # stderr WARN prints outside the skip set)
         return "gate count is registry-derived (devkit/quality_gates.py GATES)"
 
 

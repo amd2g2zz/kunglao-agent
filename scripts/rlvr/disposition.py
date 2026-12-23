@@ -150,9 +150,6 @@ DISPOSITIONS = (
 #: the strategic vocabulary recorded before termination (the strategic face)
 STRATEGIC_ACTIONS = ("FIGHT", "BYPASS", "INVEST")
 
-#: the legacy session ladder classes the mapping table accepts
-LEGACY_CLASSES = ("terminal", "censored_env", "agent_death")
-
 
 def _result(disposition: str, gate: str) -> dict:
     """The classifier's return shape: the disposition plus the gate that
@@ -246,23 +243,6 @@ def classify_episode(record: dict) -> dict:
 
     # 7. SURRENDER — in-scope, unfinished, no earlier gate met.
     return _result("SURRENDER", "unfinished")
-
-
-def legacy_disposition(session_class: str, oracle_pass: bool) -> str:
-    """The published legacy map (session ladder -> disposition).
-
-    terminal + pass -> SOLVED; terminal without a pass -> FAILED
-    (unverified completion); censored_env -> CENSORED_ENV; agent_death ->
-    FAILED. Unknown classes raise (fail closed).
-    """
-    cls = str(session_class or "").strip().lower()
-    if cls == "terminal":
-        return "SOLVED" if oracle_pass is True else "FAILED"
-    if cls == "censored_env":
-        return "CENSORED_ENV"
-    if cls == "agent_death":
-        return "FAILED"
-    raise ValueError(f"unknown legacy session class: {session_class!r}")
 
 
 # ---------- the row object ----------

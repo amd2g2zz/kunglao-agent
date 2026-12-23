@@ -255,6 +255,47 @@ def test_marketplace_plugin_entry_matches_plugin_json():
     assert entry["license"] == m["license"]
 
 
+# ---------- marketplace skills path form ----------
+
+MARKETPLACE_SKILL_PATH = re.compile(r"^\./skills/[A-Za-z0-9._-]+$")
+EXPECTED_MARKETPLACE_SKILLS = {"init", "analysis", "resume", "upgrade", "help",
+                               "kunglao-agent"}
+
+
+def test_marketplace_skills_are_plugin_relative_paths():
+    """Claude Code 2.1.270 rejects bare skill names in a marketplace entry.
+
+    Each `skills` entry must be a plugin-root-relative path of the form
+    "./skills/<name>" that resolves to a real skill directory carrying
+    SKILL.md; bare names and absolute paths fail the marketplace schema.
+    """
+    entry = _marketplace()["plugins"][0]
+    skills = entry["skills"]
+    assert isinstance(skills, list) and skills, \
+        "plugins[0].skills must be a non-empty list"
+    for item in skills:
+        assert isinstance(item, str), f"skills entry must be a string: {item!r}"
+        assert MARKETPLACE_SKILL_PATH.match(item), (
+            f"skills entry {item!r} is not a plugin-root-relative "
+            f'"./skills/<name>" path — bare names and absolute paths are '
+            f"rejected by the marketplace schema"
+        )
+    names = [Path(item).name for item in skills]
+    for name, item in zip(names, skills):
+        skill_dir = ROOT / item
+        assert skill_dir.is_dir(), (
+            f"skills entry {item!r} does not resolve to an existing "
+            f"directory under the plugin root"
+        )
+        assert (skill_dir / "SKILL.md").is_file(), (
+            f"skills entry {item!r} does not contain SKILL.md"
+        )
+    assert set(names) == EXPECTED_MARKETPLACE_SKILLS, (
+        f"marketplace skills {sorted(names)} != "
+        f"{sorted(EXPECTED_MARKETPLACE_SKILLS)}"
+    )
+
+
 def test_marketplace_declared_in_release_manifest():
     """Declaration-scan contract: shipped assets get receipt digests. The
     marketplace catalog is shipped knowledge, declared under assets.knowledge

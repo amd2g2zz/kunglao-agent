@@ -5,9 +5,9 @@ RED: init_complete() keyed on a text substring in claim-register.yaml — any
 rewrite (formatter/linter/write_guard shadow/手工) of that line silently
 dropped completeness with no recovery (worse: re-init overwrote operator
 claims without backup). Adjudicated fix (方案 A): a dedicated
-.kunglao-init.json state file is the PRIMARY truth (state_hash / type /
-seed_count / ts); the YAML comment marker stays as a legacy fallback
-(double-read for one version window).
+.kunglao-init.json state file is the ONLY completeness truth (state_hash /
+type / seed_count / ts); the YAML comment is an init artifact, never a
+completeness source.
 """
 from __future__ import annotations
 
@@ -39,11 +39,13 @@ def test_state_file_is_primary_truth(tmp_path):
     assert ok, f"state file must carry completeness past YAML edits: {detail}"
 
 
-def test_yaml_marker_still_fallback(tmp_path):
-    """No state file (legacy workspace) + intact YAML marker → complete (back-compat)."""
+def test_yaml_marker_alone_no_longer_completes(tmp_path):
+    """No state file + intact YAML marker → incomplete: the state file is
+    the only completeness source."""
     ws = _ws_with_yaml_marker(tmp_path)
-    ok, _ = init_state.init_complete(ws)
-    assert ok
+    ok, detail = init_state.init_complete(ws)
+    assert not ok
+    assert "state file" in detail
 
 
 def test_neither_source_fails_clean(tmp_path):

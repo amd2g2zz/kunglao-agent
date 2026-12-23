@@ -45,7 +45,7 @@ stderr). The judge acts in its own agent context, distinct from the
 worker's (maker-checker): the identity rides every grading row and the
 banked credit row's reason column.
 
-stdlib only.
+stdlib + yaml (the claim-register read face).
 """
 from __future__ import annotations
 
@@ -54,6 +54,8 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Callable
+
+import yaml  # module-level: the except tuple must stay evaluable
 
 if __package__ in (None, ""):
     # direct-path execution: the package parent (scripts/) is NOT on
@@ -163,7 +165,6 @@ def bonus_resolvable_ids(ws) -> set[str]:
     ws = Path(ws)
     ids = {str(a["id"]) for a in scalar.fact_artifacts(ws) if a.get("id")}
     try:
-        import yaml  # noqa: PLC0415 — lazy (the read face only)
         reg = (yaml.safe_load(
             (ws / "claim-register.yaml").read_text(encoding="utf-8"))
             or {}).get("claims") or []
@@ -175,7 +176,8 @@ def bonus_resolvable_ids(ws) -> set[str]:
         # (the silent-handler discipline: no bare swallow, no pass)
         _warn(f"claim register read degraded to empty: "
               f"{type(exc).__name__}: {exc}")
-    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+    except (yaml.YAMLError, RecursionError, AttributeError,
+            TypeError) as exc:  # malformed register shape — still loud
         _warn(f"claim register read failed: {type(exc).__name__}: {exc}")
     return ids
 

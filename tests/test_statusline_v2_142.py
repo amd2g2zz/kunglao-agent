@@ -170,9 +170,9 @@ class TestProducerSchema142:
         assert snap["v_oracle_gap"] is None
         assert snap["baseline_inv_k"] is None
         # #412: the health set extends with component activation truth —
-        # hooks armed / MCP ok / scheduler fresh (never green when broken).
+        # hooks armed / MCP ok (never green when broken).
         assert set(snap["health"]) == {"oracle", "retro", "dormant",
-                                       "hooks", "mcp", "scheduler"}
+                                       "hooks", "mcp"}
         assert set(snap["now"]) == {"claim", "op"}
 
     def test_v_hist_last_8_normalized_points(self, tmp_path):

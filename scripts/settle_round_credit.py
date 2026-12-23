@@ -58,6 +58,8 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
 from kunglao_log import warn  # canonical warn: ONE implementation
 
 
@@ -72,7 +74,9 @@ def _register_claims(ws: Path) -> list[dict]:
             (ws / "claim-register.yaml").read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):
         return []
-    return [c for c in (doc or {}).get("claims") or []
+    if not isinstance(doc, dict):
+        return []
+    return [c for c in doc.get("claims") or []
             if isinstance(c, dict) and c.get("id")]
 
 
@@ -302,7 +306,8 @@ def _revoke_derived_rows(ws: Path, claim: str, revoked: list[str]) -> None:
         if (removed.get("negatives_removed")
                 or removed.get("broadcasts_removed")):
             revoked.append(claim)
-    except Exception as exc:  # noqa: BLE001 — never the flip
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("case_amendment_revoke",
              f"{claim}: {type(exc).__name__}: {exc}")
 
@@ -400,6 +405,74 @@ def _amend_pair_entries(ws: Path, entries: list[tuple[str, str, bool, bool]],
         return landed, refused, landed_claims
 
 
+def _emit_verdict_delivered(ws: Path, entries, landed_claims) -> None:
+    """The loop's ``verdict.delivered`` event per LANDED amendment
+    (entries still in flight but refused write nothing and emit
+    nothing). Telemetry only, fail-open loud: an emit failure never
+    touches the settlement result."""
+    try:
+        from event_loop import VERDICT_DELIVERED_KIND, _emit_quiet
+    except ImportError as exc:
+        warn("settlement.verdict_emit", f"{type(exc).__name__}: {exc}")
+        return
+    landed = set(landed_claims or ())
+    for _cid, claim, _effective, target in entries:
+        if claim not in landed:
+            continue
+        _emit_quiet(ws, VERDICT_DELIVERED_KIND,
+                    {"claim": claim,
+                     "verdict": "VERIFIED" if target else "NEGATIVE"},
+                    log_actor="settle_round_credit",
+                    log_action="verdict_delivered")
+
+
+def _environment_update_admits(ws: Path, claim: str, target) -> bool:
+    """The looper's environment-update gate (the gatekeeper duty): a
+    settlement flip only enters the transaction when the evidence-DAG
+    gate ADMITS the increment. The gate is fail-open-loud itself; this
+    seam only guards against the import/attribute edge and treats a
+    crash as a REFUSAL so a broken gate never silently flips belief."""
+    try:
+        from event_loop import environment_update_gate
+        verdict = "VERIFIED" if target else "NEGATIVE"
+        ruling = environment_update_gate(ws, claim, verdict)
+        if not ruling.get("admit"):
+            # never silent: a refused/unbacked gate leaves an audit trail
+            # so a broken gate that blocks every flip is diagnosable
+            warn("settlement.env_update_refused",
+                 f"{claim}: {ruling.get('reason') or 'refused'}")
+        return bool(ruling.get("admit"))
+    except (ImportError, OSError, ValueError, TypeError, KeyError,
+            AttributeError) as exc:
+        warn("settlement.env_update_gate", f"{type(exc).__name__}: {exc}")
+        return False
+
+
+def _pair_entries(ws: Path, eff, status_map, known_cases) -> list:
+    """The admitted amendment entries: pairs whose decisive target differs
+    from the fold's effective outcome, a known case, and the looper's
+    environment-update gate admits."""
+    entries = []
+    for (cid, claim), (orig, amended) in eff.items():
+        effective = orig if amended is None else amended
+        target = status_map.get(claim)
+        if target is None or target == effective or cid not in known_cases:
+            continue
+        entry = _admitted_pair_entry(ws, cid, claim, effective, target)
+        if entry is not None:
+            entries.append(entry)
+    return entries
+
+
+def _admitted_pair_entry(ws: Path, cid: str, claim: str,
+                         effective, target):
+    """The pair entry, or None when the looper's environment-update gate
+    refuses the increment (no flip this pass)."""
+    if not _environment_update_admits(ws, claim, target):
+        return None
+    return (cid, claim, effective, target)
+
+
 def reconcile_case_settlements(ws: Path,
                                skip: set[str] | None = None) -> dict:
     """The pair-amendment face: when a claim's CURRENT decisive register
@@ -434,14 +507,7 @@ def reconcile_case_settlements(ws: Path,
                        _cases_by_pq(ws, armed_only=False).values()
                        for c in ids}
         eff = _effective_pair_outcomes(ws)
-        entries = []
-        for (cid, claim), (orig, amended) in eff.items():
-            effective = orig if amended is None else amended
-            target = status_map.get(claim)
-            if target is None or target == effective or cid not in (
-                    known_cases):
-                continue
-            entries.append((cid, claim, effective, target))
+        entries = _pair_entries(ws, eff, status_map, known_cases)
         # every claim whose amendment has landed — the revoke-retry
         # population, independent of this pass's entries (a converged
         # fold must still sweep, or a failed revoke never retries).
@@ -463,6 +529,9 @@ def reconcile_case_settlements(ws: Path,
                 out["case_amendments_error"] = (
                     f"{refused} amendment row(s) refused — the belief is "
                     f"untouched, the flip re-fires next pass")
+            # delivered event per LANDED amendment (no-op entries emit
+            # nothing — the fold's own convergence is the dedupe)
+            _emit_verdict_delivered(ws, entries, freshly_landed)
         # the revoke-retry sweep: re-attempt while derived rows still
         # match, then re-discover — whatever still matches is what the
         # telemetry sees (the accurate failure test, rewrite included)
@@ -483,7 +552,9 @@ def reconcile_case_settlements(ws: Path,
         except OSError as exc:
             out["case_revocations_error"] = f"knowledge revocation unavailable: {exc}"
         out["revoked_claims"] = revoked_claims
-    except Exception as exc:  # noqa: BLE001 - telemetry, never a pass break
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:
         out["case_amendments_error"] = f"{type(exc).__name__}: {exc}"
     return out
 
@@ -575,7 +646,9 @@ def _apply_case_observations(ws: Path, entries: list[tuple[str, str, bool]],
             out["case_observations_error"] = (
                 f"{len(entries) - landed} observation row(s) refused")
         return out
-    except Exception as exc:  # noqa: BLE001 - telemetry, never a pass break
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:
         warn("case_settlements", f"{type(exc).__name__}: {exc}")
         out["case_observations_error"] = f"{type(exc).__name__}: {exc}"
         return out
@@ -613,7 +686,9 @@ def record_case_settlements(ws: Path, banked: list[str]) -> dict:
             claim_set, _cases_by_pq(ws, armed_only=False),
             _observed_pairs(ws))
         return _apply_case_observations(ws, entries, source="fresh")
-    except Exception as exc:  # noqa: BLE001 - telemetry, never a pass break
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:
         warn("case_settlements", f"{type(exc).__name__}: {exc}")
         out = _empty_obs()
         out["case_observations_error"] = f"{type(exc).__name__}: {exc}"
@@ -649,7 +724,9 @@ def amend_case_settlements(ws: Path,
         entries = _observation_entries(
             claims, index, _observed_pairs(ws))
         return _apply_case_observations(ws, entries, source="late-arm")
-    except Exception as exc:  # noqa: BLE001 - telemetry, never a pass break
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:
         warn("case_settlements", f"{type(exc).__name__}: {exc}")
         out = _empty_obs()
         out["case_observations_error"] = f"{type(exc).__name__}: {exc}"
@@ -715,10 +792,49 @@ def _bridge_pool_admission(ws: Path, banked: list[str]) -> dict:
                 warn("settle_round_credit.pool_bridge",
                      f"{cid}: posterior-store credit row refused "
                      f"({row.get('reason')})")
-    except Exception as exc:  # noqa: BLE001 - telemetry, never a pass break
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:
         warn("settle_round_credit.pool_bridge",
              f"{type(exc).__name__}: {exc}")
         out["pool_bridge_error"] = f"{type(exc).__name__}: {exc}"
+    return out
+
+
+def _a1_reward_leg(ws: Path, dispatches: list[dict],
+                   banked: list[str]) -> dict:
+    """The MACRO reward leg: for every FIRST-settlement claim, compute
+    the A1 episode reward (completion + verified milestones - cost) and
+    bank it as the ``a1`` selection-feed row. The claim's settled status
+    and the measured spend are the production inputs; a pool episode,
+    when one exists, supplies the milestone list (the episode schema is
+    the one doc source — nothing is invented). Fail-open: a leg failure
+    is a counted error field, never a pass break."""
+    out: dict = {"a1_rewards": 0, "a1_reward_error": None}
+    if not banked:
+        return out
+    try:
+        from rlvr import reward_signal as _rs  # noqa: PLC0415
+        by_id = {str(d.get("dispatch_id") or ""): d
+                 for d in (dispatches or [])}
+        for cid in banked:
+            row = by_id.get(str(cid)) or {}
+            receipt = _rs.settle_claim_reward(
+                ws, str(cid), dispatch_id=str(cid),
+                status=str(row.get("status") or ""))
+            bank = receipt.get("bank") or {}
+            if receipt.get("duplicate") or bank.get("appended"):
+                out["a1_rewards"] += 1
+            elif bank.get("matched") is False:
+                warn("settle_round_credit.a1_reward",
+                     f"{cid}: A1 reward not banked "
+                     f"({bank.get('reason')})")
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:
+        warn("settle_round_credit.a1_reward",
+             f"{type(exc).__name__}: {exc}")
+        out["a1_reward_error"] = f"{type(exc).__name__}: {exc}"
     return out
 
 
@@ -745,19 +861,29 @@ def _round_credit_pass(ws: Path, dispatches: list[dict], *,
                     "rewards": [r.get("r") for r in doc.get("rows") or []]}
         from rlvr.scalar import settle_round_credit
         res = settle_round_credit(ws, dispatches, artifacts, [])
-    except Exception as exc:  # noqa: BLE001 - telemetry face, never a gate
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:
         return {"settled": 0, "rounds": len(dispatches),
                 "error": f"{type(exc).__name__}: {exc}"}
-    return {"settled": int(res.get("settled") or 0),
-            "rounds": len(dispatches), "artifacts": len(artifacts),
-            "untraced": len(res.get("untraced") or []),
-            "unattributed_waste": res.get("unattributed_waste", 0),
-            # the first-settled dispatch ids (the case-posterior leg's
-            # key set; run() consumes it and reports the count)
-            "banked": [str(d) for d in (res.get("banked") or [])],
-            # the corrected/repaired dispatch ids (run() consumes
-            # it and reports the count)
-            "amended": [str(d) for d in (res.get("amended") or [])]}
+    # the MACRO reward leg rides the same first-settlement set: the A1
+    # episode reward becomes the claim-cell selection feed.
+    a1 = _a1_reward_leg(ws, dispatches,
+                        [str(d) for d in (res.get("banked") or [])])
+    out = {"settled": int(res.get("settled") or 0),
+           "rounds": len(dispatches), "artifacts": len(artifacts),
+           "untraced": len(res.get("untraced") or []),
+           "unattributed_waste": res.get("unattributed_waste", 0),
+           # the first-settled dispatch ids (the case-posterior leg's
+           # key set; run() consumes it and reports the count)
+           "banked": [str(d) for d in (res.get("banked") or [])],
+           # the corrected/repaired dispatch ids (run() consumes
+           # it and reports the count)
+           "amended": [str(d) for d in (res.get("amended") or [])],
+           "a1_rewards": a1["a1_rewards"]}
+    if a1.get("a1_reward_error"):
+        out["a1_reward_error"] = a1["a1_reward_error"]
+    return out
 
 
 def _pending_tier_rows(ws: Path) -> int:
@@ -783,7 +909,9 @@ def _settle_episode_tiers(ws: Path) -> dict:
     try:
         from rlvr.scalar import settle_workspace_scalars
         res = settle_workspace_scalars(ws)
-    except Exception as exc:  # noqa: BLE001 - telemetry face, never a gate
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:
         return {"tiers_error": f"{type(exc).__name__}: {exc}"}
     return {"tiers_seen": int(res.get("seen") or 0),
             "tiers_settled": int(res.get("settled") or 0),
@@ -809,7 +937,8 @@ def _settle_case_legs(ws: Path, banked: list[str],
                                        recent_credits)
         _frozen = freeze_if_degenerate(
             ws, recent_credits(ws, 5))
-    except Exception as _sg_exc:  # noqa: BLE001 — fail-open
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as _sg_exc:
         warn("settle_round_credit.signal_guard",
              f"{type(_sg_exc).__name__}: {_sg_exc}")
     if _frozen:
@@ -844,7 +973,9 @@ def _settle_case_legs(ws: Path, banked: list[str],
             import claims_store as _cstore8
             out["missing_rollouts"] = len(
                 _cstore8.audit_missing_rollouts(ws))
-        except Exception as _mr_exc:  # noqa: BLE001 — fail-open
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError, RecursionError,
+                yaml.YAMLError) as _mr_exc:
             warn("settle_round_credit.missing_rollout_audit",
                  f"{type(_mr_exc).__name__}: {_mr_exc}")
         out["case_observations"] = (
@@ -918,7 +1049,8 @@ def _classify_terminal_claims(
         try:
             import claims_store as _cstore8
             _led = _cstore8.latest_committed_dispatch(ws, cid)
-        except Exception as _did_exc:  # noqa: BLE001 — fail-open read
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as _did_exc:
             warn("settle_round_credit.dispatch_id",
                  f"ledger read failed for {cid} "
                  f"({type(_did_exc).__name__}: {_did_exc})")
@@ -984,16 +1116,12 @@ def run(ws: Path, *, dry_run: bool = False) -> dict:
         if not dry_run:
             out["banked"] = len(banked)
             out["amended"] = len(amended)
-            # Fresh leg first, so the attribution stays meaningful: the
-            # fresh run reports what THIS pass's bank list observed and
-            # the amendment reports the back-fill. Both dedup against
-            # the ledger, so the reverse order would still be
-            # double-count safe — it would just credit every observation
-            # to the amendment and report the fresh leg as a no-op.
-            # #773 Gate C: the degeneracy breaker — a dead signal freezes
-            # the posterior-moving legs (contract rl-signal-contract/1 §3).
-            # Fail-open: a guard failure never blocks settlement
-            # bookkeeping; the signal_degenerate blocker is the loud face.
+            # Fresh leg first: it reports what THIS pass banked; the
+            # amendment back-fills and both dedup against the ledger, so
+            # the reverse order stays double-count safe. The degeneracy
+            # breaker freezes the posterior-moving legs on a dead signal
+            # (rl-signal-contract/1 §3), fail-open: a guard failure never
+            # blocks settlement bookkeeping — the blocker is the loud face.
             out.update(_settle_case_legs(ws, banked, amended,
                                          skip=set(routes)))
     else:
@@ -1021,12 +1149,12 @@ def run(ws: Path, *, dry_run: bool = False) -> dict:
             # is ONE canonical warn — never silent, never a blocked
             # settle pass.
             _rc_relay.mark_settled_for_claim(ws, cid)
-            # #1138 5.2: retirement rides the same wire — a failed or
-            # refuted settled outcome demotes every active skill whose
-            # use evidence names this claim (fail-open inside the store
-            # face: one canonical warn, never a settle-pass death)
-            _skill_store.demote_failed_uses(ws, cid,
-                                            str(d.get("status") or ""))
+            # K21: attribute pending skill uses from the settled outcome,
+            # then the failed-use retirement sweep (fail-open inside)
+            _skill_store.settle_claim_skills(
+                ws, cid, str(d.get("status") or ""))
+        # promotion executor: evidence-gated, after the demotions
+        out["skill_promotions"] = _skill_store.promote_staged(ws)
     from rlvr import scalar as _sc
     out["censored"] = sorted(cid for cid, route in routes.items()
                              if route[0] == _sc.ROUTE_CENSORED)

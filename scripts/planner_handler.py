@@ -16,10 +16,9 @@ mechanism). Three layers stay separated:
       context exposes no sampler surface (the structural capability
       decay pinned by the loop's own tests).
   DTS (the loop's ThompsonPolicy) samples the (updated) arm space; new
-      arms enter at default priors; the authorized-stall exploration
-      floor is the sampler-side bet (policy.arm_explore_floor), armed
-      by the stall event under the KUNGLAO_EXPLORE_FLOOR switch — not
-      by this module.
+      arms enter at default priors. A stall is THIS module's correction
+      face (monitor.stale -> replan) — the reasoning layer never arms
+      sampler surfaces.
   ledger (q_cells / settlement) banks outcomes; history enters this
       module only through the SELECTIVE-DISTILLATION bar.
 
@@ -62,6 +61,8 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+
+import yaml
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -115,8 +116,52 @@ def handle_chain_terminal(ctx) -> dict:
 
 def handle_monitor_stale(ctx) -> dict:
     """HANDLERS row for ``monitor.stale``: the loop declared an
-    alive-but-stuck stall — same planner body, stall-flavored trigger."""
+    alive-but-stuck stall — the mechanical correction route decides:
+    an environment anomaly on the in-flight dispatch holds the replan
+    (the open chain relays on its own once the environment recovers);
+    any other cause routes to the planner's full replan (the resample
+    leg)."""
+    ws = current_workspace()
+    route = correction_route(ws)
+    if route["route"] == "retry":
+        import kunglao_log
+        kunglao_log.emit(ws, actor="hook:planner_handler",
+                         action="correction_route",
+                         claim=route["claim"] or None,
+                         detail=f"hold: {route['cause']} — the open chain "
+                                f"relays without a replan")
+        return {"route": "retry", "cause": route["cause"],
+                "claim": route["claim"]}
     return _respond(ctx)
+
+
+def correction_route(ws: Path) -> dict:
+    """The mechanical stuck/stale routing: the timeout-attribution
+    snapshot's cause decides. ``env_anomaly`` = a known active worker's
+    status file is absent — the environment never let it report, so the
+    in-flight chain needs the environment back, not a new plan (retry:
+    hold the replan, the relay continues the chain). Any other cause —
+    ``budget_too_small``, ``unattributed``, or no open chain to
+    attribute — is a genuine direction stall and routes to the full
+    replan. Mechanical end to end: no LLM judgment, no new arm, no
+    credit movement (env dynamics route on the state plane, never the
+    reward channel)."""
+    from rlvr import rollout_relay  # noqa: PLC0415 — lazy (cycle)
+    from rlvr.rollout_timer_host import _attribution_snapshot
+    relay = None
+    try:
+        relay = rollout_relay.relay_plan(ws)
+    except (OSError, ValueError) as exc:
+        _warn(f"relay read degraded: {type(exc).__name__}: {exc}")
+    claim = str((relay or {}).get("claim") or "").strip()
+    if not claim:
+        return {"route": "replan", "claim": "",
+                "cause": "no-inflight-claim"}
+    from harness_common import utc_now_z
+    snap = _attribution_snapshot(ws, claim, utc_now_z())
+    cause = str(snap.get("cause") or "unattributed")
+    return {"route": "retry" if cause == "env_anomaly" else "replan",
+            "claim": claim, "cause": cause}
 
 
 def handle_planner_alarm(ctx) -> dict:
@@ -208,7 +253,8 @@ def selective_distillation(ws: Path) -> dict:
              "family": str(r.get("method_family")),
              "claim": str(r.get("claim") or "")}
             for r in obstacles.read(ws)]
-    except Exception as exc:  # noqa: BLE001 — one input face never the plan
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # one input face never the plan
         _warn(f"obstacles read degraded: {type(exc).__name__}: {exc}")
 
     verified = []
@@ -242,7 +288,8 @@ def selective_distillation(ws: Path) -> dict:
         escapes = [{"family": str(r.get("method_family")),
                     "restored_ts": str(r.get("ts"))}
                    for r in restores[-8:]]
-    except Exception as exc:  # noqa: BLE001 — read face degradation
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # read face degradation
         _warn(f"escape-pattern read degraded: {type(exc).__name__}: {exc}")
 
     return {"obstacles": obs_rows, "tried_failed": eligible,
@@ -384,7 +431,8 @@ def planner_review(ws: Path, trigger: dict | None = None) -> dict:
         import mint_oracle_case
         oracle_requests = mint_oracle_case.pending(ws)[
             :ORACLE_REQUESTS_MAX]
-    except Exception as exc:  # noqa: BLE001 — staging face degradation
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # staging face degradation
         _warn(f"oracle staging degraded: {type(exc).__name__}: {exc}")
 
     text = _render_plan(trigger, state, history, candidates,
@@ -486,7 +534,10 @@ def _mint_arms(ws: Path, *, step_ref: str) -> list[dict]:
     _mint_siblings(ws, claims, step_ref=step_ref, minted=minted)
     try:
         _mint_family_arms(ws, claims, step_ref=step_ref, minted=minted)
-    except Exception as exc:  # noqa: BLE001 — one mint face never the plan
+    # one mint face never the plan (the register/hypothesis reads may
+    # carry deeply-nested YAML: RecursionError rides with YAMLError)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError, yaml.YAMLError) as exc:
         _warn(f"family-arm mint degraded: {type(exc).__name__}: {exc}")
     return minted
 
@@ -638,7 +689,8 @@ def detect_stale_plans(ws: Path) -> list[dict]:
     claims = _register_claims(ws)
     try:
         warns = find_stale_plan_on_new_evidence(ws, plan, claims)
-    except Exception as exc:  # noqa: BLE001 — the detector never sinks
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the detector never sinks
         _warn(f"stale-plan detector faulted: {type(exc).__name__}: {exc}")
         return []
     return [{"plan": PLAN_REL,
@@ -658,7 +710,10 @@ def detector_pass(ws: Path, seen: dict) -> list[dict]:
                      detect_stale_plans):
         try:
             findings.extend(detector(ws))
-        except Exception as exc:  # noqa: BLE001 — one detector never
+        # one detector never sinks the pass (the register/fact reads may
+        # carry deeply-nested YAML: RecursionError rides with YAMLError)
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RecursionError, yaml.YAMLError) as exc:
             _warn(f"{detector.__name__} faulted: "
                   f"{type(exc).__name__}: {exc}")
 

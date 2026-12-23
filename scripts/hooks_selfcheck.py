@@ -40,14 +40,6 @@ import wire_up_settings
 # same shape as the state_hash contract).
 import template_version  # noqa: E402
 
-# #412: liveness thresholds are single-sourced in liveness_policy — the
-# scheduler-freshness derivation and the component-source staleness budget
-# both derive from the tick cadence.
-from liveness_policy import (  # noqa: E402
-    SCHEDULER_STALE_TICKS,
-    TICK_INTERVAL_DEFAULT_MIN,
-)
-
 # #863 Family C: workspace resolution is single-sourced in ws_layout
 # (the #228 strict family: arg wins, probe, exit 2 — never guess).
 from ws_layout import resolve_strict as _resolve_ws  # noqa: E402
@@ -110,7 +102,9 @@ def check_settings(settings_path: Path) -> dict:
         return {"exists": False, "hooks_segment": False, "present": [], "missing": list(KONG_HOOK_FILES)}
     try:
         s = json.loads(settings_path.read_text(encoding="utf-8"))
-    except Exception as exc:
+    except (OSError, ValueError) as exc:
+        warn("hooks_selfcheck_settings_parse",
+             f"{settings_path}: {type(exc).__name__}: {exc}")
         return {"exists": True, "hooks_segment": False, "parse_error": str(exc), "present": [], "missing": list(KONG_HOOK_FILES)}
     hooks = s.get("hooks")
     if not hooks:
@@ -121,7 +115,10 @@ def check_settings(settings_path: Path) -> dict:
     try:
         import wire_up_settings as _wus
         shape_issues = _wus.registration_shape_issues(s)
-    except Exception:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("hooks_selfcheck_shape_issues",
+             f"{settings_path}: {type(exc).__name__}: {exc}")
         shape_issues = []
     cmds = []
     for ev, entries in hooks.items():
@@ -148,7 +145,10 @@ def rebuild_project_level(workspace: Path) -> dict:
             capture_output=True, text=True, timeout=30, encoding="utf-8", errors="replace",
         )
         return {"rebuilt": True, "rc": r.returncode, "stdout_tail": r.stdout.strip()[-200:]}
-    except Exception as exc:
+    except (OSError, ValueError, subprocess.TimeoutExpired,
+            subprocess.SubprocessError) as exc:
+        warn("hooks_selfcheck_rebuild_project_level",
+             f"{script}: {type(exc).__name__}: {exc}")
         return {"rebuilt": False, "error": str(exc)}
 
 
@@ -160,7 +160,10 @@ def check_statusline(settings_path: Path) -> dict:
     unparseable settings -> not ok (repair face rewrites the key)."""
     try:
         from hook_activation import STATUSLINE_RENDER_FILE, STATUSLINE_SETTINGS_KEY
-    except Exception as exc:  # noqa: BLE001 — keep-alive never crashes the tick
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("hooks_selfcheck_statusline_constants",
+             f"{type(exc).__name__}: {exc}")
         return {"present": False, "ok": True, "command": None,
                 "detail": f"statusline constants unavailable (fail-open): {exc}"}
     try:
@@ -182,7 +185,10 @@ def repair_statusline(ws: Path) -> dict:
     try:
         from hook_activation import register_statusline
         return register_statusline(ws)
-    except Exception as exc:  # noqa: BLE001 — keep-alive never crashes the tick
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        warn("hooks_selfcheck_repair_statusline",
+             f"{type(exc).__name__}: {exc}")
         return {"ok": False, "error": str(exc)}
 
 
@@ -309,86 +315,9 @@ def check_component_hooks(ws: Path) -> dict:
     return row
 
 
-def check_component_scheduler(ws: Path,
-                              now: datetime | None = None) -> dict:
-    """scheduler last-tick freshness: runs/.heartbeat.json `last_tick_ts`.
-
-    Threshold derivation (#412): SCHEDULER_STALE_TICKS x interval_min,
-    interval_min = the heartbeat file's interval_min, else
-    TICK_INTERVAL_DEFAULT_MIN. A quiet non-looping workspace legitimately
-    has no fresh tick — advisory (yellow), never a blocker: the
-    alive/dead verdict stays the heartbeat_mtime HARD probe's domain.
-    """
-    from harness_common import utc_now_z as utc_now  # family F single source
-
-    now = now or datetime.now(timezone.utc)
-    hb = ws / "runs" / ".heartbeat.json"
-    state = None
-    try:
-        state = json.loads(hb.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        state = None
-    if not isinstance(state, dict):
-        return {"ok": False, "state": "never",
-                "detail": "no heartbeat state — the scheduler has never "
-                          "ticked here",
-                "threshold_min": SCHEDULER_STALE_TICKS
-                * TICK_INTERVAL_DEFAULT_MIN,
-                "interval_min": TICK_INTERVAL_DEFAULT_MIN,
-                "remediation": {
-                    "kind": "advisory",
-                    "command": "uv run --project <skill_root> "
-                               "scripts/event_loop.py <ws> register --session <id>",
-                    "file": str(hb),
-                    "detail": "never green until a real tick lands",
-                },
-                "ts": utc_now()}
-    interval = state.get("interval_min")
-    try:
-        interval = int(interval)
-        if interval <= 0:
-            raise ValueError
-    except (TypeError, ValueError):
-        interval = TICK_INTERVAL_DEFAULT_MIN
-    threshold_min = SCHEDULER_STALE_TICKS * interval
-    last_tick = _parse_iso(state.get("last_tick_ts"))
-    age_min = None
-    if last_tick is not None:
-        age_min = max(0.0, (now - last_tick).total_seconds() / 60.0)
-    if last_tick is None or age_min > threshold_min:
-        return {"ok": False, "state": "stale" if last_tick is not None
-                else "never",
-                "detail": (f"scheduler last tick {age_min:.0f}min ago "
-                           f"> {threshold_min}min budget "
-                           f"({SCHEDULER_STALE_TICKS} ticks x {interval}min)"
-                           if last_tick is not None else
-                           "heartbeat state carries no last_tick_ts"),
-                "last_tick_ts": state.get("last_tick_ts"),
-                "age_min": round(age_min, 1) if age_min is not None else None,
-                "threshold_min": threshold_min,
-                "interval_min": interval,
-                "remediation": {
-                    "kind": "advisory",
-                    "command": "uv run --project <skill_root> "
-                               "scripts/event_loop.py <ws> register --session <id>",
-                    "file": str(hb),
-                    "detail": "never green until a real tick lands",
-                },
-                "ts": utc_now()}
-    return {"ok": True, "state": "fresh",
-            "detail": (f"scheduler tick fresh ({age_min:.0f}min <= "
-                       f"{threshold_min}min)") if age_min is not None
-            else "scheduler tick fresh",
-            "last_tick_ts": state.get("last_tick_ts"),
-            "age_min": round(age_min, 1) if age_min is not None else None,
-            "threshold_min": threshold_min,
-            "interval_min": interval,
-            "ts": utc_now()}
-
-
 def check_component_mcp(ws: Path, project_type: str | None = None) -> dict:
-    """MCP registered-and-approved per the #408 face (workspace .mcp.json +
-    plugin-carried ONLY — the deleted user-global surface is never read).
+    """MCP registered-and-approved per the mcp_probe face (workspace
+    .mcp.json + plugin-carried + user-scope ~/.claude.json; no override path).
 
     ok               = every applicable HARD manifest item registered AND no
                        workspace-scope entry hangs pending approval.
@@ -471,7 +400,10 @@ def check_component_oracle(ws: Path) -> dict:
     try:
         from oracle_anchors import oracle_registered
         ok = bool(oracle_registered(ws))
-    except Exception as exc:  # noqa: BLE001 — a face never crashes the check
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # a face never crashes the check
+        warn("hooks_selfcheck_component_oracle",
+             f"{type(exc).__name__}: {exc}")
         return {"ok": False, "state": "unregistered",
                 "detail": f"oracle face unavailable: {exc}",
                 "remediation": {
@@ -538,18 +470,16 @@ def _read_project_type_local(ws: Path) -> str | None:
     return None
 
 
-def component_table(ws: Path, project_type: str | None = None,
-                    now: datetime | None = None) -> tuple[dict, list[dict]]:
+def component_table(ws: Path,
+                    project_type: str | None = None) -> tuple[dict, list[dict]]:
     """The #412 component activation table: {name: row} + flat blockers.
 
     A blocker is a RED state (partial/unwired hooks, missing/pending MCP,
     unregistered oracle) that strict mode gates on. Advisory rows (dormant
-    hooks, stale/never scheduler, absent ledger) are yellow — surfaced with
-    a named remediation, never green, never strict-gating (#412: dormant is
-    yellow at best)."""
+    hooks, absent ledger) are yellow — surfaced with a named remediation,
+    never green, never strict-gating (#412: dormant is yellow at best)."""
     comps = {
         "hooks": check_component_hooks(ws),
-        "scheduler": check_component_scheduler(ws, now=now),
         "mcp": check_component_mcp(ws, project_type),
         "oracle": check_component_oracle(ws),
         "ledger": check_component_ledger(ws),
@@ -674,7 +604,8 @@ def main(argv: list[str] | None = None) -> int:
     mcp_repairs: dict = {}
     try:
         mcp_repairs = apply_mcp_repairs(ws)
-    except Exception as exc:  # noqa: BLE001 — repair never kills the check
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # repair never kills the check
         warn("mcp_repairs", f"{type(exc).__name__}: {exc}")
         mcp_repairs = {"error": str(exc)}
 
@@ -683,7 +614,8 @@ def main(argv: list[str] | None = None) -> int:
     # discipline as the hook rebuild above).
     try:
         components, blockers = component_table(ws)
-    except Exception as exc:  # noqa: BLE001 — a component crash must not
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # a component crash must not
         # kill the tick's step 0; degrade to an unknown-components report.
         warn("component_table", f"{type(exc).__name__}: {exc}")
         components, blockers = {}, [{"component": "components",
@@ -712,7 +644,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    except Exception as exc:
+    except (OSError, TypeError, ValueError) as exc:
         warn("main", f"{type(exc).__name__}: {exc}")
 
     proj_ok = proj_check.get("hooks_segment") and not proj_check.get("missing")

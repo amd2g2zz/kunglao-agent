@@ -77,7 +77,7 @@ from _common import utc_now_z
 from kunglao_log import warn  # canonical warn: ONE implementation
 
 from rlvr import consolidated_ledger as _cl
-# (the rlvr.incremental_reward import is CUT with the transition face —
+# (the retired transition-face import is CUT —
 # #1105: the trajectory ledger is frozen, prediction settles write only
 # their own ledger history row)
 

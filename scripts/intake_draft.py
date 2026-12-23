@@ -39,6 +39,7 @@ stdlib + yaml only.
 """
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import yaml
@@ -92,13 +93,18 @@ def _classification_echo(ws: Path) -> dict:
             import lane_spec
             declared = lane_spec.declared(Path(ws))
             lane = declared if isinstance(declared, str) else None
-    except Exception as exc:  # noqa: BLE001 — degrade to a raw echo, loudly
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        # degrade to a raw echo, loudly
         print(f"intake-draft: WARN (fail-open) classification probe failed "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
     exact = True
     try:
         prof, exact = lane_profile.profile_for(lane)
-    except Exception:  # noqa: BLE001 — registry unreadable: empty echo
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        # registry unreadable: empty echo, loudly
+        print(f"intake-draft: WARN (fail-open) lane profile probe failed "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
         prof = {}
     return {
         "lane": str(lane) if lane else None,
@@ -117,7 +123,11 @@ def _goal_verbatim(ws: Path) -> str:
                 if spec_path.is_file() else None)
         goal = spec.get("goal_verbatim") if isinstance(spec, dict) else None
         return str(goal) if goal else "(goal_verbatim not yet anchored)"
-    except Exception:  # noqa: BLE001 — unreadable contract: placeholder
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            yaml.YAMLError, RecursionError) as exc:
+        # unreadable contract: placeholder, loudly
+        print(f"intake-draft: WARN (fail-open) goal_verbatim probe failed "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
         return "(goal_verbatim not yet anchored)"
 
 
@@ -228,6 +238,12 @@ def _confirm_task_spec(ws: Path, answers: dict, report: dict) -> None:
                 yaml.safe_dump(spec, allow_unicode=True, sort_keys=False),
                 encoding="utf-8")
             report["task_spec"] = spec_path
+    if report.get("task_spec") is not None:
+        # the candidate-support feeder: a confirmed task spec seeds the
+        # weak multi-family prior once, so the sampler's proposal support
+        # is non-degenerate from the first decision (fail-open writer).
+        from rlvr import priors  # noqa: PLC0415 — lazy leaf
+        priors.ensure_intake_prior(ws)
 
 
 def _confirm_goal_op(ws: Path, fields: dict, answers: dict, ts: str,
@@ -355,12 +371,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         raw = args.confirm.read_text(encoding="utf-8")
-        answers = json.loads(raw)
-        if not isinstance(answers, dict):
+        try:
+            answers = json.loads(raw)
+        except ValueError:
             answers = yaml.safe_load(raw)
     except (OSError, ValueError, yaml.YAMLError) as exc:
         print(f"intake-draft: ERROR unreadable answers file: {exc}",
               file=sys.stderr)
+        return 2
+    if not isinstance(answers, dict):
+        print(f"intake-draft: ERROR answers must be a mapping, got "
+              f"{type(answers).__name__}", file=sys.stderr)
         return 2
     try:
         report = confirm(ws, answers)

@@ -1,0 +1,602 @@
+{
+  "schema": "test-inventory/1",
+  "issue": 807,
+  "generated_at": "2026-12-17T10:13:51+00:00",
+  "totals": {
+    "files": 979,
+    "test_functions": 14474
+  },
+  "classes": {
+    "dead_code_pin": {
+      "count": 26,
+      "items": [
+        {
+          "file": "tests/test_climb4_acceptance_receipt_pins_818.py",
+          "test": "TestAcceptanceOrchestrator.test_progress_bar_renders_ascii",
+          "line": 45,
+          "detail": "dead subjects: _progress"
+        },
+        {
+          "file": "tests/test_climb4_eval_release_render_pins_818.py",
+          "test": "TestRungDispatch.test_unknown_rung_refuses_with_the_valid_list",
+          "line": 36,
+          "detail": "dead subjects: render_release"
+        },
+        {
+          "file": "tests/test_climb4_eval_release_render_pins_818.py",
+          "test": "TestRungDispatch.test_l0_is_readable_with_the_plain_digest_core",
+          "line": 40,
+          "detail": "dead subjects: render_release"
+        },
+        {
+          "file": "tests/test_climb4_eval_release_render_pins_818.py",
+          "test": "TestRungDispatch.test_l1_carries_decoys_and_hex_ids_without_comments",
+          "line": 47,
+          "detail": "dead subjects: render_release"
+        },
+        {
+          "file": "tests/test_climb4_eval_release_render_pins_818.py",
+          "test": "TestSeamFaces.test_every_release_artifact_carries_its_seam",
+          "line": 87,
+          "detail": "dead subjects: render_release"
+        },
+        {
+          "file": "tests/test_climb4_query_reformulation_pins_818.py",
+          "test": "TestPrimitives.test_baseline_terms_are_the_token_and_its_words",
+          "line": 33,
+          "detail": "dead subjects: fragment_baseline_terms"
+        },
+        {
+          "file": "tests/test_dispatch_executor_773.py",
+          "test": "test_w1_compiler_arms_one_case_per_question",
+          "line": 179,
+          "detail": "dead subjects: compile_cases"
+        },
+        {
+          "file": "tests/test_dispatch_executor_773.py",
+          "test": "test_w1_compiler_refuses_blank_anchors",
+          "line": 200,
+          "detail": "dead subjects: compile_cases"
+        },
+        {
+          "file": "tests/test_distill_schema_365.py",
+          "test": "TestBlockLint.test_json_schema_covers_field_table",
+          "line": 107,
+          "detail": "dead subjects: json_schema"
+        },
+        {
+          "file": "tests/test_distill_schema_365.py",
+          "test": "TestEpisodeProjection.test_item_from_episode",
+          "line": 132,
+          "detail": "dead subjects: item_from_episode"
+        },
+        {
+          "file": "tests/test_hook_battery_registry_805.py",
+          "test": "TestFingerprintJoin.test_every_registered_face_joins_a_real_fingerprint",
+          "line": 211,
+          "detail": "dead subjects: coverage_audit"
+        },
+        {
+          "file": "tests/test_hypothesis_view_584.py",
+          "test": "test_view_projects_the_seven_field_shape",
+          "line": 59,
+          "detail": "unwired modules: hypothesis_view"
+        },
+        {
+          "file": "tests/test_hypothesis_view_584.py",
+          "test": "test_facts_without_uncertainty_are_invisible",
+          "line": 81,
+          "detail": "unwired modules: hypothesis_view"
+        },
+        {
+          "file": "tests/test_hypothesis_view_584.py",
+          "test": "test_view_is_read_only_over_the_workspace",
+          "line": 91,
+          "detail": "unwired modules: hypothesis_view"
+        },
+        {
+          "file": "tests/test_hypothesis_view_584.py",
+          "test": "test_human_face_names_identity_and_counter",
+          "line": 105,
+          "detail": "unwired modules: hypothesis_view"
+        },
+        {
+          "file": "tests/test_hypothesis_view_584.py",
+          "test": "test_empty_workspace_yields_empty_view",
+          "line": 115,
+          "detail": "unwired modules: hypothesis_view"
+        },
+        {
+          "file": "tests/test_hypothesis_view_584.py",
+          "test": "test_view_output_carries_schema_rev",
+          "line": 123,
+          "detail": "unwired modules: hypothesis_view"
+        },
+        {
+          "file": "tests/test_lane_profile_791.py",
+          "test": "TestLaneProfileRegistry.test_capability_vocabulary_includes_device_root",
+          "line": 84,
+          "detail": "dead subjects: lane_capabilities"
+        },
+        {
+          "file": "tests/test_planner_handler_1130.py",
+          "test": "TestDetectorGrid.test_a8_any_zero_is_fail_loud",
+          "line": 524,
+          "detail": "dead subjects: spine_liveness_assert"
+        },
+        {
+          "file": "tests/test_render_rl_visuals_818.py",
+          "test": "test_cycle_post_pass_adds_win_and_decays_loser",
+          "line": 43,
+          "detail": "dead subjects: cycle_post"
+        },
+        {
+          "file": "tests/test_render_rl_visuals_818.py",
+          "test": "test_cycle_post_fail_banks_the_loss",
+          "line": 54,
+          "detail": "dead subjects: cycle_post"
+        },
+        {
+          "file": "tests/test_render_rl_visuals_818.py",
+          "test": "test_draw_samples_designated_winner_is_max",
+          "line": 62,
+          "detail": "dead subjects: draw_samples"
+        },
+        {
+          "file": "tests/test_state_anchor_measured_818.py",
+          "test": "test_anchor_outcome_rows_are_events_never_snapshots",
+          "line": 85,
+          "detail": "dead subjects: build_anchor_payload"
+        },
+        {
+          "file": "tests/test_state_anchor_measured_818.py",
+          "test": "test_payload_shape_round_decision_open_ids",
+          "line": 159,
+          "detail": "dead subjects: build_anchor_payload"
+        },
+        {
+          "file": "tests/test_supply_hypothesis_794.py",
+          "test": "test_mint_modules_stay_off_the_writer_offender_list",
+          "line": 189,
+          "detail": "dead subjects: writer_scan_offenders"
+        },
+        {
+          "file": "tests/test_web_chain_793.py",
+          "test": "TestLaneProfileJoin.test_web_capabilities_carry_the_chain_supplies",
+          "line": 224,
+          "detail": "dead subjects: lane_capabilities"
+        }
+      ]
+    },
+    "generated_golden": {
+      "count": 34,
+      "items": [
+        {
+          "file": "tests/test_artifact_demolition_1182.py",
+          "test": "test_manifests_and_reference_pins_drop_the_deleted_paths",
+          "line": 131,
+          "detail": "pins regenerated artifact: deploy-manifest.yaml"
+        },
+        {
+          "file": "tests/test_canonical_chain_752.py",
+          "test": "test_upgrade_rewires_stale_refs_and_reports",
+          "line": 481,
+          "detail": "pins regenerated artifact: .claude/scripts/"
+        },
+        {
+          "file": "tests/test_dedup_319.py",
+          "test": "test_single_tracked_precommit_gate",
+          "line": 77,
+          "detail": "pins regenerated artifact: .claude/hooks/"
+        },
+        {
+          "file": "tests/test_dedup_319.py",
+          "test": "test_no_reference_to_legacy_precommit_path",
+          "line": 93,
+          "detail": "pins regenerated artifact: .claude/hooks/"
+        },
+        {
+          "file": "tests/test_deploy_closure_810.py",
+          "test": "test_data_assets_deployed",
+          "line": 41,
+          "detail": "pins regenerated artifact: _INDEX.ext.yaml"
+        },
+        {
+          "file": "tests/test_deploy_closure_810.py",
+          "test": "test_completeness_report",
+          "line": 75,
+          "detail": "pins regenerated artifact: .claude/scripts/"
+        },
+        {
+          "file": "tests/test_deploy_closure_810.py",
+          "test": "test_activation_writes_env_incident_on_incomplete",
+          "line": 94,
+          "detail": "pins regenerated artifact: .claude/scripts/"
+        },
+        {
+          "file": "tests/test_deploy_inversion_783.py",
+          "test": "test_register_invokes_ws_local_when_copies_materialized",
+          "line": 29,
+          "detail": "pins regenerated artifact: .claude/hooks/"
+        },
+        {
+          "file": "tests/test_deploy_lifecycle_783.py",
+          "test": "test_manifest_digest_matches_yaml_contract_and_is_order_stable",
+          "line": 148,
+          "detail": "pins regenerated artifact: deploy-manifest.yaml"
+        },
+        {
+          "file": "tests/test_deploy_lifecycle_783.py",
+          "test": "test_lifecycle_init_drift_upgrade_current",
+          "line": 391,
+          "detail": "pins regenerated artifact: .claude/hooks/"
+        },
+        {
+          "file": "tests/test_deploy_local_783.py",
+          "test": "test_deploy_local_e2e",
+          "line": 27,
+          "detail": "pins regenerated artifact: .claude/hooks/"
+        },
+        {
+          "file": "tests/test_ext_index.py",
+          "test": "TestShippedExtIndex.test_index_file_exists",
+          "line": 75,
+          "detail": "pins regenerated artifact: _INDEX.ext.yaml"
+        },
+        {
+          "file": "tests/test_ext_index.py",
+          "test": "TestExtScan.test_check_detects_stale_index",
+          "line": 212,
+          "detail": "pins regenerated artifact: _INDEX.ext.yaml"
+        },
+        {
+          "file": "tests/test_ext_index.py",
+          "test": "TestExtScan.test_check_non_utf8_tampered_index_exits_clean",
+          "line": 224,
+          "detail": "pins regenerated artifact: _INDEX.ext.yaml"
+        },
+        {
+          "file": "tests/test_ext_index.py",
+          "test": "TestIndexToolNamesExt.test_fail_closed_on_broken_ext_yaml",
+          "line": 418,
+          "detail": "pins regenerated artifact: _INDEX.ext.yaml"
+        },
+        {
+          "file": "tests/test_ext_index.py",
+          "test": "TestMcpWiring.test_committed_repo_index_stays_environment_free",
+          "line": 562,
+          "detail": "pins regenerated artifact: _INDEX.ext.yaml"
+        },
+        {
+          "file": "tests/test_function_kg_530.py",
+          "test": "test_ext_index_no_longer_enumerates_function_kg",
+          "line": 48,
+          "detail": "pins regenerated artifact: _INDEX.ext.yaml"
+        },
+        {
+          "file": "tests/test_gc_harness_735.py",
+          "test": "test_deploy_manifest_does_not_clear_liveness",
+          "line": 234,
+          "detail": "pins regenerated artifact: deploy-manifest.yaml"
+        },
+        {
+          "file": "tests/test_gc_harness_735.py",
+          "test": "test_keepalive_attribution_excludes_the_wrong_witnesses",
+          "line": 340,
+          "detail": "pins regenerated artifact: deploy-manifest.yaml"
+        },
+        {
+          "file": "tests/test_harness_common_863g.py",
+          "test": "test_scan_target_excludes_sibling_worktrees_and_deployed_scaffolds",
+          "line": 176,
+          "detail": "pins regenerated artifact: .claude/scripts/"
+        },
+        {
+          "file": "tests/test_init_deploy_env.py",
+          "test": "test_l2_core_agents_deployed",
+          "line": 149,
+          "detail": "pins regenerated artifact: .claude/agents/"
+        },
+        {
+          "file": "tests/test_mcp_env_e2e.py",
+          "test": "test_mock_mcp_face_artifact_to_evidence_e2e",
+          "line": 85,
+          "detail": "pins regenerated artifact: _INDEX.ext.yaml"
+        },
+        {
+          "file": "tests/test_project_skill_deploy_1002.py",
+          "test": "test_deep_install_refs_map_to_the_runtime_surface",
+          "line": 151,
+          "detail": "pins regenerated artifact: .claude/scripts/"
+        },
+        {
+          "file": "tests/test_statusline_assembly_212.py",
+          "test": "TestDeployedDataPlane.test_init_deploys_snapshot_script_with_manifest_sha",
+          "line": 234,
+          "detail": "pins regenerated artifact: deploy-manifest.yaml"
+        },
+        {
+          "file": "tests/test_statusline_assembly_212.py",
+          "test": "TestDeployedDataPlane.test_hook_invokes_the_deployed_copy",
+          "line": 263,
+          "detail": "pins regenerated artifact: .claude/scripts/"
+        },
+        {
+          "file": "tests/test_statusline_v2_142.py",
+          "test": "TestStatuslineRegistration142.test_deploy_manifest_carries_the_renderer",
+          "line": 633,
+          "detail": "pins regenerated artifact: .claude/scripts/"
+        },
+        {
+          "file": "tests/test_statusline_v2_142.py",
+          "test": "TestStatuslineRegistration142.test_committed_manifest_matches_build_entries",
+          "line": 641,
+          "detail": "pins regenerated artifact: deploy-manifest.yaml"
+        },
+        {
+          "file": "tests/test_subagent_injection.py",
+          "test": "TestExtNameResolution.test_broken_ext_yaml_keeps_internal_names",
+          "line": 480,
+          "detail": "pins regenerated artifact: _INDEX.ext.yaml"
+        },
+        {
+          "file": "tests/test_subagent_injection.py",
+          "test": "TestExtNameResolution.test_real_repo_ext_citations_resolve",
+          "line": 487,
+          "detail": "pins regenerated artifact: _INDEX.ext.yaml"
+        },
+        {
+          "file": "tests/test_upgrade_016_sweep.py",
+          "test": "test_hook_wiring_runs_in_framework_env",
+          "line": 568,
+          "detail": "pins regenerated artifact: .claude/hooks/"
+        },
+        {
+          "file": "tests/test_upgrade_rc5_agents_retire.py",
+          "test": "TestSweep.test_manifest_declared_name_is_never_removed",
+          "line": 129,
+          "detail": "pins regenerated artifact: .claude/agents/"
+        },
+        {
+          "file": "tests/test_upgrade_transaction_774.py",
+          "test": "test_prune_removes_planted_orphan_git_restorable",
+          "line": 215,
+          "detail": "pins regenerated artifact: .claude/hooks/"
+        },
+        {
+          "file": "tests/test_v012_milestone_audit.py",
+          "test": "test_no_legacy_precommit_reference",
+          "line": 51,
+          "detail": "pins regenerated artifact: .claude/hooks/"
+        },
+        {
+          "file": "tests/test_ws_layout_delegation_863c.py",
+          "test": "test_scan_target_excludes_sibling_worktrees_and_deployed_scaffolds",
+          "line": 88,
+          "detail": "pins regenerated artifact: .claude/scripts/"
+        }
+      ]
+    },
+    "param_redundant": {
+      "count": 36,
+      "items": [
+        {
+          "file": "tests/test_blocker_evidence_gate_340.py",
+          "test": "TestEnvAttributionEvidenceGate.test_every_pattern_phrasing_rejected_without_evidence",
+          "line": 139,
+          "detail": "9 cases, branch-free, 1 assert(s)"
+        },
+        {
+          "file": "tests/test_completion_gate.py",
+          "test": "test_agent_identifiers_all_rejected",
+          "line": 186,
+          "detail": "14 cases, branch-free, 1 assert(s)"
+        },
+        {
+          "file": "tests/test_decision_context_slice.py",
+          "test": "test_build_slice_refuses_invalid_claim_names_loudly",
+          "line": 482,
+          "detail": "7 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_distill_schema_365.py",
+          "test": "TestBlockLint.test_bad_fields_are_red",
+          "line": 83,
+          "detail": "6 cases, branch-free, 1 assert(s)"
+        },
+        {
+          "file": "tests/test_dynamic_channel_698.py",
+          "test": "test_channel_enum_known_values",
+          "line": 93,
+          "detail": "7 cases, branch-free, 1 assert(s)"
+        },
+        {
+          "file": "tests/test_eval_matrix_ws5.py",
+          "test": "test_malformed_registry_refuses",
+          "line": 211,
+          "detail": "7 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_lint_facts_532.py",
+          "test": "test_index_row_shape",
+          "line": 150,
+          "detail": "7 cases, branch-free, 1 assert(s)"
+        },
+        {
+          "file": "tests/test_model_contract_824.py",
+          "test": "TestEpisodeSchema.test_bad_fields_are_red",
+          "line": 113,
+          "detail": "7 cases, branch-free, 1 assert(s)"
+        },
+        {
+          "file": "tests/test_probe_features_581.py",
+          "test": "TestEntropyTokens.test_fixed_edge_bands",
+          "line": 93,
+          "detail": "9 cases, branch-free, 1 assert(s)"
+        },
+        {
+          "file": "tests/test_probe_features_581.py",
+          "test": "TestConstantDensityTokens.test_fixed_edge_density_bands",
+          "line": 127,
+          "detail": "7 cases, branch-free, 1 assert(s)"
+        },
+        {
+          "file": "tests/test_probe_features_581.py",
+          "test": "TestFeatureTableAdditiveBump.test_malformed_floss_face_rejected",
+          "line": 236,
+          "detail": "7 cases, branch-free, 1 assert(s)"
+        },
+        {
+          "file": "tests/test_reproduction_oracle_248.py",
+          "test": "test_generation_language_is_detected",
+          "line": 42,
+          "detail": "7 cases, branch-free, 1 assert(s)"
+        },
+        {
+          "file": "tests/test_rl_v2_action_params_924.py",
+          "test": "test_slots_out_of_range_refused",
+          "line": 175,
+          "detail": "7 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_rl_v2_channel_pins_904.py",
+          "test": "test_fail_closed_rejects",
+          "line": 117,
+          "detail": "7 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_rl_v2_core_types_878.py",
+          "test": "test_parse_action_reject_pins",
+          "line": 116,
+          "detail": "14 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_rl_v2_distill_action_938.py",
+          "test": "test_distill_max_depth_rails_refuse",
+          "line": 193,
+          "detail": "7 cases, branch-free, 1 assert(s)"
+        },
+        {
+          "file": "tests/test_rl_v2_distill_action_938.py",
+          "test": "test_distill_budget_scale_rails_refuse",
+          "line": 231,
+          "detail": "6 cases, branch-free, 1 assert(s)"
+        },
+        {
+          "file": "tests/test_rl_v2_terminator_882.py",
+          "test": "test_check_rejects_garbage_coverage",
+          "line": 299,
+          "detail": "6 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_rl_v2_terminator_882.py",
+          "test": "test_check_rejects_garbage_scalars",
+          "line": 314,
+          "detail": "6 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_rl_v2_terminator_882.py",
+          "test": "test_check_rejects_garbage_rows",
+          "line": 332,
+          "detail": "6 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_rl_v2_terminator_882.py",
+          "test": "test_watchdog_deadline_reject_pins",
+          "line": 352,
+          "detail": "13 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_rl_v2_terminator_882.py",
+          "test": "test_watchdog_check_reject_pins",
+          "line": 372,
+          "detail": "8 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_rl_v2_worker_885.py",
+          "test": "test_spawn_rejects_structural_garbage",
+          "line": 158,
+          "detail": "19 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_rl_v2_worker_885.py",
+          "test": "test_brief_rejects_structural_garbage",
+          "line": 245,
+          "detail": "12 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_rl_v2_worker_885.py",
+          "test": "test_capture_boundary_rejects_structural_garbage",
+          "line": 318,
+          "detail": "8 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_rl_v2_worker_885.py",
+          "test": "test_budget_report_rejects_garbage_budget",
+          "line": 419,
+          "detail": "6 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_rl_v2_worker_885.py",
+          "test": "test_budget_report_rejects_structural_garbage_rows",
+          "line": 436,
+          "detail": "6 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_runtime_fact_gate_341.py",
+          "test": "test_volatile_pattern_hits_subject_words",
+          "line": 140,
+          "detail": "10 cases, branch-free, 1 assert(s)"
+        },
+        {
+          "file": "tests/test_seven_arm_569.py",
+          "test": "test_multisample_validation_refuses",
+          "line": 319,
+          "detail": "8 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_skill_store_1138.py",
+          "test": "test_invalid_names_refused_loudly",
+          "line": 258,
+          "detail": "6 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_step_record.py",
+          "test": "TestSchemaFaces.test_missing_required_field_is_rejected",
+          "line": 132,
+          "detail": "11 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_step_record.py",
+          "test": "TestSchemaFaces.test_illegal_confidence_is_rejected",
+          "line": 201,
+          "detail": "6 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_step_record.py",
+          "test": "TestSchemaFaces.test_illegal_reward_is_rejected",
+          "line": 234,
+          "detail": "6 cases, branch-free, 0 assert(s)"
+        },
+        {
+          "file": "tests/test_subagent_injection.py",
+          "test": "TestRealShelfResolvability.test_real_citation_resolves",
+          "line": 564,
+          "detail": "11 cases, branch-free, 1 assert(s)"
+        },
+        {
+          "file": "tests/test_validate_index.py",
+          "test": "TestPass.test_every_category_id_passes",
+          "line": 115,
+          "detail": "6 cases, branch-free, 1 assert(s)"
+        },
+        {
+          "file": "tests/test_validate_index.py",
+          "test": "TestFail.test_missing_required_field_fails",
+          "line": 144,
+          "detail": "7 cases, branch-free, 1 assert(s)"
+        }
+      ]
+    }
+  }
+}

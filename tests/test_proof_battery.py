@@ -73,8 +73,8 @@ def test_e1b_endogenous_step_reward_spread():
     """Same hypotheses, same tokens — only the conclusion's contraction
     quality differs, and the settled step reward follows it: kill+
     confirm > confirm-only > no-checkpoint (exactly 0, the zero gate).
-    The recorded values ARE the real step_reward face's output, not
-    constants. (step/1's own contract refuses a contraction-quiet
+    The recorded values ARE the real phi-contraction step reward's output,
+    not constants. (step/1's own contract refuses a contraction-quiet
     conclusion outright, so the bottom rung is the gate, not theater.)"""
     hyps = [loop_sim._hyp("HX", "the checksum family is md5"),
             loop_sim._hyp("HY", "the constants are plain sha256")]
@@ -91,13 +91,13 @@ def test_e1b_endogenous_step_reward_spread():
     assert strong["reward"]["value"] > middle["reward"]["value"] \
         > gated["reward"]["value"] == 0.0
     for step in (strong, middle):
-        face = reward_signal.step_reward(hyps, step["conclusion"], True,
-                                         True, 1000, 0.0)
+        face = loop_sim._step_reward(hyps, step["conclusion"], True,
+                                     True, 1000, 0.0)
         assert step["reward"]["value"] == pytest.approx(face)
     # the zero gate on the face itself: a conclusion that decides
     # nothing scores exactly 0 — activity theater dies
-    assert reward_signal.step_reward(hyps, "the scan produced output",
-                                     True, True, 1000, 0.0) == 0.0
+    assert loop_sim._step_reward(hyps, "the scan produced output",
+                                 True, True, 1000, 0.0) == 0.0
     # the live fixture's own steps already ride this spread (the a1
     # trajectory's three settled rewards are three distinct values,
     # including the planted deviation's zero — its unclosed checkpoint
@@ -109,8 +109,8 @@ def test_e1b_endogenous_step_reward_spread():
     rewards = [s["reward"]["value"] for s in steps]
     assert len(set(rewards)) == len(rewards), rewards
     for s, (tokens, closed) in zip(steps, declared):
-        face = reward_signal.step_reward(s["hypotheses"], s["conclusion"],
-                                         True, closed, tokens, 0.0)
+        face = loop_sim._step_reward(s["hypotheses"], s["conclusion"],
+                                     True, closed, tokens, 0.0)
         assert s["reward"]["value"] == pytest.approx(face)
 
 

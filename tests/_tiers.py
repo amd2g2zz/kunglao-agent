@@ -29,7 +29,7 @@ from __future__ import annotations
 FAST_MODULES = frozenset({
     "test_boot", "test_report_render", "test_absorb_settle_597", "test_adversarial_gate_909", "test_adversarial_loop_909", "test_agent_contract_sync_344", "test_agents_hygiene", "test_algorithm_event_log_157",
     "test_anomaly_detector", "test_apk_mem_gate", "test_approach_demotion_302", "test_ask_for_direction_charter", "test_ask_for_direction_v2",
-    "test_assembly_history_700", "test_attribution_playbook_826", "test_audit_guard_reviewgate_799", "test_audit_legacy_proven", "test_audit_traceability",
+    "test_assembly_history_700", "test_attribution_playbook_826", "test_audit_guard_reviewgate_799",
     "test_bash_fact_guard_809", "test_bench_analyze", "test_bench_grade", "test_bench_intake",
     "test_bench_redteam", "test_bench_runner", "test_bench_safety", "test_bench_tokens",
     "test_stalled_remedy_249",
@@ -121,6 +121,17 @@ SLOW_MODULES = frozenset({
     "test_load_lock",    # nested pytest probes of the machine-local lock
     "test_dispatch_gate_237_passthrough",  # #237 D2 hook-interaction (subprocess dispatch_gate runs)
     "test_stalled_remedy_full_cycle_249",  # issue-249 pinned full cycle (real detector CLI + pre_check + mint)
+})
+
+#: the closure-bench end-to-end experiment — RED by design until the rc6
+#: closure fixes land. It is NOT part of the default gate
+#: tiers: the root conftest marks its items ``bench`` and skips them
+#: unless the dedicated release-check job exports
+#: ``KUNGLAO_CLOSURE_BENCH=1``. The module itself is still tier-eligible
+#: (integration by default) so the census sees it; the skip keeps the
+#: default legs green without dropping it from the gate chain evidence.
+BENCH_MODULES = frozenset({
+    "test_closure_bench",
 })
 
 # routing tag only — see module docstring

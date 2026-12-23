@@ -4,7 +4,7 @@ The 18 failure modes are split into 3 domain files (progressive disclosure):
 
 | Domain | F-rows | File |
 |---|---|---|
-| Lifecycle (dispatch / heartbeat / single worker / playbook) | F1-F6 | [`failure-modes-lifecycle.md`](failure-modes-lifecycle.md) |
+| Lifecycle (dispatch / wake / single worker / playbook) | F1-F6 | [`failure-modes-lifecycle.md`](failure-modes-lifecycle.md) |
 | Monitoring (worker help / self-doubt / state discipline) | F7-F13 | [`failure-modes-monitoring.md`](failure-modes-monitoring.md) |
 | State (plan-files / blockers / drift) | F14-F18 | [`failure-modes-state.md`](failure-modes-state.md) |
 
@@ -21,7 +21,7 @@ The 18 failure modes are split into 3 domain files (progressive disclosure):
 | ID | Symptom | Domain | Self-check question | Blocker |
 |----|---------|--------|---------------------|---------|
 | F1 | Idles with slots free, never dispatches next claim | are you idling with slots free? (slots<3 and open_claims>0 -> dispatch now) | - | B1a |
-| F2 | Never self-schedules /loop | did you schedule /loop? (>=1 worker in flight or >=1 OPEN claim -> heartbeat required) | - | B1a |
+| F2 | Never registers the event-loop listener | did you register the listener? (>=1 worker in flight or >=1 OPEN claim -> a live listener process required; a dispatch is REJECTED unless `event_loop.listening(ws)`) | - | B1a |
 | F3 | Only pings last-dispatched worker | did you check ALL registered workers, not just last-dispatched? (for worker in registry, no short-circuit) | - | B1d |
 | F4 | Doesn't re-plan based on subagent return | did you re-read worker output + re-run priority_ratio.py? (every worker return -> re-plan) | - | B1b |
 | F5 | Dead-worker / zombie wait | did you cross-check worker_budget active_workers + TaskList? (dead worker = post_check missing + liveness gone) | - | B1c |
@@ -35,11 +35,11 @@ The 18 failure modes are split into 3 domain files (progressive disclosure):
 | F13 | Orchestrator fan-wen (should I dispatch?) | are you about to ask user? (NO - see F-13: just decide) | - | B1k (self-redirect) |
 | F14 | Stale blockers not pruned | is this blocker still active? (closed claim -> stale_blocker_prune.py) | - | B1n |
 | F15 | OPEN claims hours old, equal priority | is this claim STALE? (>24h no activity -> claim_expiry.py) | - | (priority demote) |
-| F16 | No visual progress indicator | did you emit progress_report.py? (visual progress at each heartbeat) | - | - |
+| F16 | No visual progress indicator | did you emit progress_report.py? (visual progress on each wake) | - | - |
 | F17 | Plan vs reality drift | is plan in sync with reality? (5 drift types -> plan_drift_detector.py) | - | B1o |
-| F18 | State management overall | did you run F14-F17 heartbeat? (integrated state management) | - | - |
+| F18 | State management overall | did you run F14-F17 on each wake? (integrated state management) | - | - |
 
-## Run all enforcement gates (orchestrator /loop heartbeat)
+## Run all enforcement gates (orchestrator wake loop)
 
 ```bash
 python scripts/progress_report.py <ws> && \

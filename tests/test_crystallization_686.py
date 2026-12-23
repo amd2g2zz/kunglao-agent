@@ -245,11 +245,12 @@ def test_store_stays_readable_after_a_revoke_and_an_append_when_its_last_line_ha
     assert crystallize.revoke_claim(ws, "C-007")["negatives_removed"] == 1
     assert cl.append(ws, "knowledge", appended)
 
-    assert cl.read(ws, "knowledge") == [survivor, appended]
+    rows = [r for r in cl.read(ws, "knowledge")
+            if str(r.get("schema") or "") != cl.REVOCATION_SCHEMA]
+    assert rows == [survivor, appended]
 
 
 def test_worker_outcome_reads_retry_suffixed_log(tmp_path):
-    sys.path.insert(0, str(ROOT / "hooks"))
     import round_closure as rc
     ws = _ws(tmp_path)
     runs = ws / "runs"
@@ -283,14 +284,14 @@ def test_legacy_rows_without_provenance_still_read(tmp_path):
 def test_settle_step_wires_the_writeback(tmp_path):
     ws = _ws(tmp_path)
     _usage(ws, "C-007")
-    from rlvr import step_grain
+    from rlvr import step_settle
     (ws / "runs" / "dispatch-launch-1.json").write_text(
         json.dumps({"schema": "dispatch-launch/1", "claim": "C-007",
                     "action_type": "dispatch", "attempt_id": "a1",
                     "ts": "2026-10-17T00:00:00Z"}), encoding="utf-8")
-    receipt = step_grain.settle_step(ws, "sess-1", outcome="blocked")
+    receipt = step_settle.settle_step(ws, "sess-1", outcome="blocked")
     assert receipt is not None
-    expected_step = step_grain.step_id_for("sess-1", 0)
+    expected_step = step_settle.step_id_for("sess-1", 0)
     rows = _neg_rows(ws)
     assert len(rows) == 1
     assert rows[0]["step_ref"] == expected_step
@@ -356,7 +357,6 @@ def test_flipped_register_withholds_rebroadcast(tmp_path):
 # ---- 6. the production outcome derivation -----------------------------------
 
 def test_worker_outcome_derives_from_status_log(tmp_path):
-    sys.path.insert(0, str(ROOT / "hooks"))
     import round_closure as rc
     ws = _ws(tmp_path)
     runs = ws / "runs"

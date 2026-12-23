@@ -305,7 +305,8 @@ def park_claim(ws, claim_id: str, reason_code: str) -> dict:
                              {"mass": mass, "reason": str(reason_code),
                               "prior_status": prior_status},
                              ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — never breaks the park
+    except (ImportError, TypeError, ValueError) as exc:
+        # never breaks the park
         warn("rlvr.parking", f"claim_park emit failed: {exc}")
     return {"claim_id": claim_id, "mass": mass,
             "reason_code": str(reason_code),
@@ -350,7 +351,8 @@ def unpark_claim(ws, claim_id: str) -> dict:
                              {"restored_mass": row["mass"],
                               "restored_status": restored_status},
                              ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — never breaks the unpark
+    except (ImportError, TypeError, ValueError) as exc:
+        # never breaks the unpark
         warn("rlvr.parking", f"claim_unpark emit failed: {exc}")
     return {"claim_id": claim_id, "restored_mass": row["mass"],
             "restored_status": restored_status}

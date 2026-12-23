@@ -475,7 +475,9 @@ def load_workspace_state(ws) -> dict:
     try:
         state["provider_failures"] = _provider_health_mod() \
             .recent_failures(Path(ws))
-    except Exception:  # noqa: BLE001 - fail-open: no memory, no crash
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("load_workspace_state_3", f"{type(exc).__name__}: {exc}")
         state["provider_failures"] = {}
     return state
 
@@ -823,7 +825,10 @@ def _web_route(features: dict, claim_text: str, tools: list[dict],
             try:
                 emit(ws, "orchestrator", web_chain.ROUTE_ABSTAINED,
                      detail=f"lane=web reason={reason}")
-            except Exception as exc:  # noqa: BLE001 — telemetry never gates
+            except RuntimeError as exc:
+                # emit is never-raise by contract (its write face guards
+                # OSError internally); RuntimeError is the injected
+                # contract-violation face — telemetry never gates
                 warn("route_web_emit", f"{type(exc).__name__}: {exc}")
         return result
 
@@ -1060,7 +1065,12 @@ def main(argv: list[str] | None = None) -> int:
         try:
             import lane_spec  # sibling vocabulary (lazy: declared only)
             lane = lane_spec.declared(ws_path)
-        except Exception as exc:  # noqa: BLE001 — lane read fails open
+        # RecursionError escapes lane_spec._read_spec's own yaml guard
+        # (deeply-nested task_spec.yaml); the module-level yaml import
+        # keeps the tuple evaluable even when the lazy lane_spec import
+        # itself fails
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RecursionError, yaml.YAMLError) as exc:
             warn("route_lane_read", f"{type(exc).__name__}: {exc}")
         result = route(features, claim_text, index_path,
                        Path(args.agents_dir) if args.agents_dir else None,

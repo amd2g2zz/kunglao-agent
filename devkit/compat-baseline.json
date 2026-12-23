@@ -1,0 +1,39 @@
+{
+  "files": {
+    "scripts/eval_chain_render.py": {
+      "matches": {
+        "legacy_identifier": 34
+      },
+      "total": 34
+    },
+    "scripts/eval_chain_targets.py": {
+      "matches": {
+        "legacy_identifier": 9
+      },
+      "total": 9
+    },
+    "scripts/eval_misdirection.py": {
+      "matches": {
+        "legacy_identifier": 5
+      },
+      "total": 5
+    },
+    "scripts/kunglao_log.py": {
+      "matches": {
+        "legacy_identifier": 7
+      },
+      "total": 7
+    }
+  },
+  "patterns": [
+    "backcompat",
+    "legacy_identifier",
+    "legacy_branch",
+    "deprecated_since",
+    "old_fallback",
+    "old_path_marker",
+    "compat_shim"
+  ],
+  "policy": "shrink-only ratchet: a file above its recorded count fails; new files start at zero; re-record deliberately after burn-down",
+  "schema": "compat-residue/1"
+}

@@ -77,7 +77,7 @@ try:
     from _path_hygiene import ensure_scripts_path as _esp406
     _esp406()
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, OSError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -91,14 +91,15 @@ from _path_hygiene import load_hooks_lib, scripts_on_path  # sys.path hygiene au
 
 #: the red-team agent family — substring-matched against agent_type /
 #: dispatch meta.agent (mirrors blind_gate.VERIFIER_AGENT_MARKERS'
-#: redteam member across plugin-namespaced and bare agent ids).
-REDTEAM_AGENT_MARKERS = ("kunglao-redteam", "redteam", "red-team", "red_team")
+#: redteam member across plugin-namespaced and bare agent ids). Single
+#: source: lib_kunglao (shared with the verifier-role dispatch check).
+REDTEAM_AGENT_MARKERS = tuple(load_hooks_lib().REDTEAM_AGENT_MARKERS)
 
 #: the settlement agent family (issue-687) — the blind settler rides the
 #: same barrier. Deliberately NOT a blind_gate.VERIFIER_AGENT_MARKERS
 #: member: those classify verifier-remediation dispatches (a different
 #: contract), while this marker only ever RESTRICTS reads here.
-SETTLER_AGENT_MARKERS = ("kunglao-settler", "settler")
+SETTLER_AGENT_MARKERS = tuple(load_hooks_lib().SETTLER_AGENT_MARKERS)
 
 #: armed-session store (machine channel: runs/).
 ARM_FILE_REL = ("runs", ".rt-blind-arm.json")
@@ -431,7 +432,7 @@ def _emit(ws: Path | None, face: str, tool: str, detail: str) -> None:
                 kunglao_log.emit(ws, "hook:rt_read_barrier", "rt_read_blocked",
                                  tool=tool or None, detail=detail, exit=2,
                                  matched_rule=face)
-    except Exception as exc:  # noqa: BLE001
+    except (ImportError, OSError, RuntimeError) as exc:
         warn("_emit", f"{type(exc).__name__}: {exc}")
 
 
@@ -488,7 +489,8 @@ def main_face_user_prompt(payload: dict) -> int:
         agent = str((meta or {}).get("agent") or "")
         if _blind_family(agent):
             arm_session(ws, sid, claim=claim or "", agent=agent)
-    except Exception as exc:  # noqa: BLE001 — recorder, never blocks
+    except (ImportError, OSError, SyntaxError, ValueError, TypeError,
+            KeyError, AttributeError) as exc:  # recorder, never blocks
         warn("rt_read_barrier.arm", f"{type(exc).__name__}: {exc}")
     return 0
 

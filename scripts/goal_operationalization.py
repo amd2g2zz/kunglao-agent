@@ -300,7 +300,7 @@ def validate(doc: dict) -> dict:
     if doc.get("schema") != SCHEMA_ID:
         raise GoalOpError(
             f"schema mismatch: expected {SCHEMA_ID!r}, got {doc.get('schema')!r} "
-            "— refusing an unknown format (no-backcompat policy)")
+            "— refusing an unknown format")
     bit = doc.get("generalization")
     if bit not in GENERALIZATION_VALUES:
         raise GoalOpError(

@@ -25,6 +25,37 @@ the process IS the unregister. The retired faces (heartbeat cron, tick
 continuity, durable /loop registrar, runs/.heartbeat-tick.json) are
 documented in `docs/design/loop-engineering.md` v3.
 
+### Wake-cadence alarm (one-shot contract, #1197)
+
+The one-shot wake sources are the SubagentStop closure
+(`settle.appended` / `worker.completed`) and the fired deadline
+(`worker.reap-window`). `scripts/wake_contract.py` measures the decision
+loop around them — it schedules nothing:
+
+- every decision turn appends ONE `decision_turn` metric row
+  (`runs/.wake-metrics.jsonl`) plus the canonical klog row;
+- an inter-turn gap > 5 minutes **while dispatchable work exists**, or a
+  consumed wake event whose event→decision latency > 5 minutes,
+  appends a `gap_alarm` metric row and emits `wake_gap_alarm` (loud,
+  never silent).
+
+A turn that consumed the event inside the bound stays silent. There is
+no periodic tick, no cron and no renewal: a >5-minute gap is the alarm,
+not a schedule.
+
+### Control-plane cost breaker (#1197)
+
+The cockpit face (`runs/.cockpit-ratio.json`) measures machine input
+(orchestrator rows) over analysis SPEND (worker rows: input + cache +
+output). A sample with no worker spend is `analysis_blind` and never
+alarms. Dispatch admission enforces `machine <= analysis × k` with the
+recorded constant `k = 2.0` (runtime override
+`KUNGLAO_COST_BREAKER_K`); a tripped breaker refuses with
+`REJECT costbreaker`, lands the durable dispatch-reject row, and names
+the escape `KUNGLAO_COST_BREAKER=0` (an operator decision). Absent,
+stale (>30 min) or blind samples fail open — the breaker never
+deadlocks a cold start.
+
 ## Active workers heartbeat (the tick loop)
 
 The orchestrator is a daemon (convergence-loop behavior #4). **Workers are
@@ -132,17 +163,18 @@ Mechanical aid: `hooks/worker_pulse.py` injects a
 `TASKSTOP: W-<n> delivered — TaskStop now` reminder at the delivery moment
 (PostToolUse on Agent, when the completed dispatch's worker status file shows
 a final state). Slot accounting self-heals: `scripts/reconcile_workers.py`
-excludes `done` workers from `[active_workers]`.
+excludes `done` workers — and workers silent beyond the death line — from
+`[active_workers]`.
 
 ## kunglao-monitor runs in the background
 
 `scripts/kunglao-monitor.py` (M5 MONITOR) runs as a BACKGROUND process. Its
-output (TickOutput) is advisory: it never blocks the loop's scheduled tick
-actions — re-dispatch / verify / TaskStop NEVER wait on monitor output. The
-tick proceeds on file state (`worker-status-*.md` freshness,
-`.heartbeat.json`), and the monitor's `next` verdict is a suggestion, not a
-gate. Do not design the tick loop around monitor results, and never block a
-scheduled action waiting for the monitor process to produce output.
+output (TickOutput) is advisory: it never blocks the loop's wake actions —
+re-dispatch / verify / TaskStop NEVER wait on monitor output. The wake
+proceeds on file state (`worker-status-*.md` freshness + the event that
+fired) and the monitor's `next` verdict is a suggestion, not a gate. Do not
+design the wake loop around monitor results, and never block a scheduled
+action waiting for the monitor process to produce output.
 
 ## Liveness thresholds single source (#597)
 
@@ -372,3 +404,70 @@ independent verifier blind-checks it against the sample's own artifacts. A
 worker that reports "I can't" without lookup evidence = failure (W-27).
 Workers MUST mark uncertain evidence `confidence: low` + `unverified-part` —
 silent conclusions are forbidden (anti analysis-error).
+
+## Rollout deadline timer (one-shot wake)
+
+The rollout this timer guards is one chain. EVERY registered dispatch arms
+a ONE-SHOT deadline (`runs/rollout-timer-wake.json` carries one wake
+contract per armed rollout). A claim-transition dispatch arms its timer at
+the dispatch commit (rollout id = the dispatch ledger id); a dispatch that
+does not transition a claim (redteam / remediation / probe) arms at worker
+registration with a worker-derived rollout id. One dispatch owns exactly
+one timer — the registration face reuses an already-armed dispatch id
+instead of arming a second one. MUSTs:
+
+- the loop arms each deadline itself (`_arm_timer_from_file` ->
+  `call_later`) — no operator or orchestrator cron exists; the
+  event-wakeup topology is the only wake channel;
+- a worker finishing early → the round-closure hook cancels the timer
+  and learns the outcome; the worker terminal hook cancels any
+  registration timer, so no orphan wake survives;
+- at the deadline the loop settles the timeout in-process
+  (`rlvr.rollout_timer_host.deadline_fire_face`: fire → cancel →
+  learn the coefficient, excluded from strategic learning) and emits
+  the reap-window event. The settle NEVER starts, dispatches, resumes,
+  or expands any claim.
+
+## Over-envelope worker — settle (kill) then reconcile
+
+The tier-envelope gate (`hooks/worker_budget_gates.py`,
+`check_tier_envelope`) audits every ACTIVE worker against its own recorded
+tier's caps (wall since `dispatched_at` / tool calls / USD spend). An
+over-envelope worker REJECTS the next dispatch with `TIER ENVELOPE TIMEOUT`.
+The gate has already landed the worker's ONE `envelope_timeout` terminal row
+(actual spend/calls — cost honesty) and evaluated the sizing discipline (a
+zero-output TIMEOUT is a granularity fault; repeated faults surface the
+forced-split marker).
+
+Settlement procedure:
+
+1. `TaskStop` the over-envelope worker (killing the process IS the stop).
+2. Run the sanctioned settle face:
+   `uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/reconcile_workers.py <WORKSPACE> --settle-over-envelope`
+   (or `--settle <worker_id>` for a named zombie). It lands or keeps the
+   gate's ONE `envelope_timeout` terminal row, runs the timeout triage
+   (`scripts/rlvr/timeout_triage.py`), removes the worker's
+   `analysis_state.txt [active_workers]` entry — the SAME ledger the
+   admission gate reads — and prints what it settled.
+3. Re-dispatch. The triage feeds on the terminal row:
+   `scripts/rlvr/timeout_triage.py` classifies the timeout into exactly one
+   of `granularity_fault` (sizing record), `envelope_too_tight` (pricing
+   update only), or `method_fail` (the only verdict that feeds method memory
+   a negative).
+
+The every-turn rebuild (`hook_activation.py <WORKSPACE> --reconcile`, or
+`reconcile_workers.py <WORKSPACE>`) rewrites the same ledger from worker
+status files and EXCLUDES a worker whose status file is silent beyond
+`liveness_policy.DEAD_WORKER_MINUTES` — a dead worker never keeps a slot.
+
+Repeated zero-output TIMEOUTs flip the forced-split marker
+(`runs/.granularity-faults.json`); decompose the oversized claim at plan
+review via `claim_granularity --split` before re-dispatching.
+
+## Manual fallback (no script)
+
+When the convergence check script is unavailable: scan
+`claim-register.yaml` for OPEN/PARTIALLY-VERIFIED, confirm
+`active_workers < 3`, scan `facts/_INDEX.md` for PARTIAL facts. DISPATCH and
+DISPATCH_VERIFIER act before the turn ends — background launches, never
+awaited inline.

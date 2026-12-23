@@ -1,124 +1,74 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""q_cells.py — the #429 §4 action-value layer: Q cells + DTS call site 2.
+"""q_cells.py — the #429 §4 action-value layer: Q cells + the DTS draw.
 
 The RL kernel's round-layer Q table. Cells are keyed by the plan
-contract's binary tuple **(signature_hash, method_family)** — the two
-dimensions the kernel already owns on dev:
+contract's binary tuple **(signature_hash, method_family)**:
 
-  - ``signature_hash``  scripts/state_signature.py (issue 396) — the
-    canonical DISCRETIZED pre-dispatch state, sha256[:12];
-  - ``method_family``   scripts/method_families.py (issue 432) — the
-    closed approach vocabulary (the Q key's action half; a token names
-    the APPROACH, never the tool chain).
+  - signature_hash  scripts/state_signature.py — the canonical
+    discretized pre-dispatch state, sha256[:12];
+  - method_family   scripts/method_families.py — the closed approach
+    vocabulary (the Q key's action half; the tool chain rides as a
+    feature, never a key dim).
 
-## Hierarchical shrinkage toward the global anchor (层级收缩向全局锚)
+## Hierarchical shrinkage toward the global anchor
 
-A cell is sparse — #432 exists precisely because per-claim cells
-fragment into powder. So every cell borrows strength from its family's
-GLOBAL posterior (the aggregate over all OTHER signatures,
-leave-one-out so a family observed only in one cell never self-echoes):
+Every cell borrows strength from its family's GLOBAL posterior (the
+aggregate over all OTHER signatures, leave-one-out so a family observed
+only in one cell never self-echoes):
 
     anchor(f | sig) = family totals − this cell's own counts
-    m_f    = (BASE_ALPHA + s_anchor) / (BASE_ALPHA + BASE_BETA
-                                      + s_anchor + f_anchor)
-    w_f    = min(SHRINK_CAP, s_anchor + f_anchor)     (borrowed weight)
+    m_f = (BASE_ALPHA + s_anchor) / (BASE_ALPHA + BASE_BETA + n_anchor)
+    w_f = min(SHRINK_CAP, n_anchor)
     cell posterior = Beta(BASE_ALPHA + w_f·m_f + s_local,
-                          BASE_BETA  + w_f·(1−m_f) + f_local)
+                          BASE_BETA + w_f·(1−m_f) + f_local)
 
-  - 1-sample cell + strong anchor -> the posterior mean follows the
-    anchor (borrowed strength; the sample alone cannot move it);
-  - local evidence diverges once its mass outgrows the CAPPED anchor
-    weight (SHRINK_CAP = the cap that lets cells specialize);
-  - a family observed NOWHERE stays the wide Beta(1,1) — cold families
-    still rank, exactly through the LLM prior (below).
+SHRINK_CAP (8.0) is a documented policy constant, not a fitted
+parameter: a cell needs ~8 settled rounds before its own signal
+outweighs the family aggregate. Changing it follows the ADR-001
+governance pattern (replay evidence + pins).
 
-SHRINK_CAP is a documented policy constant (8.0), not a fitted
-parameter: a cell needs ~8 settled rounds of local evidence before its
-own signal outweighs the family aggregate. Changing it follows the
-ADR-001 governance pattern (replay evidence + pins; never runtime
-self-tuning).
+## The DTS draw (call site 2)
 
-## DTS call site 2 — envelope method-family sampling (day-one ruling)
+Envelope synthesis samples ∝ P_LLM(proposal) ⊗ Q:
 
-Call site 1 is priority_ratio's claim ordering (untouched here). THIS
-module is call site 2: envelope SYNTHESIS time, per #429 §8's online
-day-one ruling — the LLM is the PRIOR, sampling ∝
-P_LLM(proposal) ⊗ Q:
+    theta_f ~ Beta(cell posterior)     weight_f = P_LLM(f) · theta_f
 
-    theta_f    ~ Beta(cell posterior)          (DTS draw)
-    weight_f   =  P_LLM(f) · theta_f
-    selection  ~ weight / Σ weight             (proportional draw)
+Day one every posterior is the wide Beta(1,1) and the draw degenerates
+to the pure LLM prior — Q is the learned ADJUSTMENT, never the
+proposal channel. The SHIPPED γ default is the posterior store's
+adaptive DTS schedule (floor 0.8 / EMA λ 0.9); an explicit number
+selects a constant-γ calibration face. Age = append-order distance
+from the end of the credit stream (machine-independent, no wall clock);
+rows are append-only and never rewritten.
 
-Day one (no credits banked) every posterior is the wide Beta(1,1) and
-the selection degenerates to the pure LLM prior — Q is the learned
-ADJUSTMENT, it never overrides the proposal channel.
+## Recording face
 
-## γ discount — the DTS read face (owner ruling 2026-09-29)
+``runs/experience.jsonl`` (the consolidated append-only substrate):
+rows {schema: q-cell-obs/1, ts, source: dispatch|settlement,
+signature_hash, method_family, arm_key, claim, agent, credit}. Dispatch
+rows carry credit=None (pending, never posterior mass); settlement rows
+carry the rail-clamped round credit. The dispatch ALLOW tail records
+via ``record_dispatch_observation``; the signature is computed here, so
+the decision faces stay import-clean. Recording is fail-open.
 
-γ applies to the whole posterior tree uniformly (#429 §4) at the FOLD
-read face; raw observation rows are append-only and NEVER rewritten
-(the posterior-store design, #428). Age = append-order distance from
-the end of the credit stream (machine-independent; no wall clock — the
-#251 lesson). DTS REPLACES TS as the system's one engine: the SHIPPED
-default is the #428 store's EX-2-calibrated adaptive schedule
-(``posteriors.default_schedule()`` — floor 0.8 / EMA λ 0.9, imported,
-never duplicated here). There is no plain-TS default and no
-activation-pending shim: a bare fold discounts. An explicit number
-selects a constant-γ schedule (the EX-2 calibration grid face); an
-explicit schedule object selects that schedule. Each observation row is
-decayed once per LATER row, at THAT row's event-time γ (the no-peeking
-recurrence: γ is emitted before the row's own credit is folded in) —
-for a constant γ this is exactly the γ^age weight.
+## Stores and the offline index
 
-## Recording face (the sampler's data spine)
-
-``runs/experience.jsonl`` (the consolidated WHAT-HAPPENED file, #721;
-the single substrate, #804 de-compat) — append-only rows
-{schema: q-cell-obs/1, ts, source: dispatch|settlement, signature_hash,
-method_family, claim, agent, credit}. Dispatch rows carry credit=None
-(pending — structural cell mass, never posterior mass); settlement rows
-carry the rail-clamped round credit r_r ∈ [0,1]. The dispatch-gate
-ALLOW tail records every declared dispatch via
-``record_dispatch_observation`` (hooks/worker_budget_sinks.py); the
-hook NEVER imports state_signature itself (the #396 freeze pins the
-decision faces import-clean) — the signature is computed here, inside
-the module. Recording is fail-open: telemetry never turns an ALLOW
-into anything else, and the #432 gate stays the sole ENFORCEMENT face
-of the vocabulary.
-
-## Store protocol
-
-The posterior store proper is a parallel maker's
-scripts/rlvr/posteriors.py (#428, W2-T1). This module consumes ANY
-object exposing ``observations() -> list[row]`` (the QCellStore
-protocol). ``default_store`` prefers ``posteriors.q_cell_store(ws)``
-when that factory exists (lazy import), else the JSONL face above.
-
-## Offline index
-
-``reindex(root)`` — the deterministic offline index over dispatch
-history: face 1 the consolidated observation log (exact signatures —
-since the #804 usage merge it also carries the usage-ledger columns,
-so it is the only live (family, cell) source), face 2 the unified-log
-dispatch rows (no historical signature recoverable — keyed under the
-workspace's CURRENT signature, flagged as approximated and counted
-pending only; credits join through the observe() face, the W2-T4
-settlement wiring).
+The posterior store is rlvr.posteriors; this module consumes any object
+exposing ``observations() -> list[row]``. ``reindex(root)`` rebuilds the
+offline index from the consolidated log plus the unified dispatch log
+(the latter keyed under the current signature and flagged approximate).
 
 ## Zero-decision posture
 
-Reading and recording only. The sampler is a PURE function
-(store fold + candidates + rng -> receipt); nothing here gates,
-settles, or moves a dispatch decision on its own — the compose face
-(#431, W2-T3) is the sole consumer of the sampler.
+Reading and recording only: nothing here gates, settles, or moves a
+dispatch decision on its own.
 
 ## CLI
 
-  python scripts/rlvr/q_cells.py --reindex <root>   # offline cell index
-  python scripts/rlvr/q_cells.py --cells <ws>       # cell table report
+  python scripts/rlvr/q_cells.py --reindex <root>
+  python scripts/rlvr/q_cells.py --cells <ws>
   python scripts/rlvr/q_cells.py --sample <ws> --prior fam-a:0.6,fam-b:0.4
-  (equivalently PYTHONPATH=scripts python -m rlvr.q_cells ...)
 """
 from __future__ import annotations
 
@@ -147,6 +97,8 @@ from rlvr import action_params as _action_params  # noqa: E402 — the issue-924
 from rlvr import state as ssig  # the package face (issue 420 Phase 2)
 from rlvr import learning_seal as _seal  # #799: the seal
 from rlvr import consolidated_ledger as _cl  # #721: the consolidated files
+from rlvr import settlement_feed as _feed  # the settlement spend + loop-event face
+from rlvr import route_arms as _route_arms  # K20 route-component arms (lazy-safe)
 
 SCHEMA_TAG = "q-cells/1"
 OBS_SCHEMA = "q-cell-obs/1"
@@ -218,8 +170,30 @@ CREDIT_KIND_CREDIT_AMENDMENT = "credit_amendment"
 #: the oracle-anchored ladder value. It owns no settlement mass of its
 #: own: the terminal round-credit bank must never be pre-empted by it.
 CREDIT_KIND_JUDGE_BONUS = "judge_bonus"
+#: the claim-terminal MICRO residual (signed deltas over the signed step
+#: mass). A DISTINCT kind from the legacy ladder residual
+#: (``step_calibration``) so an audit-only judge bonus / ladder path can
+#: never move the micro posterior.
+CREDIT_KIND_MICRO_CALIBRATION = "micro_calibration"
 SIGNED_CREDIT_KINDS = (CREDIT_KIND_STEP_CALIBRATION,
-                       CREDIT_KIND_CREDIT_AMENDMENT)
+                       CREDIT_KIND_CREDIT_AMENDMENT,
+                       CREDIT_KIND_MICRO_CALIBRATION)
+
+#: THE macro reward source: an A1 reward row (completion + verified
+#: milestones - cost, claim/arm attributed). It is the ONLY feed of the
+#: claim-cell DTS selection (``selection_fold``); the [0,1] scalar
+#: ladder rows are audit-only on that face.
+A1_SOURCE = "a1"
+CREDIT_KIND_A1_REWARD = "a1_reward"
+
+#: THE micro credit kind: signed step evidence in (-1, 1)
+#: (``step_credit.signed_step_credit``). It is the ONLY credit feed of
+#: the arm-grain DTS (``micro_fold``); the claim-terminal residual rides
+#: the dedicated ``micro_calibration`` signed-delta kind. The legacy
+#: ladder residual (``step_calibration``) stays audit-only on this face.
+CREDIT_KIND_SIGNED_STEP = "signed_step"
+MICRO_CREDIT_KINDS = (CREDIT_KIND_SIGNED_STEP,
+                      CREDIT_KIND_MICRO_CALIBRATION)
 
 
 
@@ -316,7 +290,8 @@ def default_store(ws) -> QCellStore:
         return JSONLQStore(ws)
     except ImportError:
         return JSONLQStore(ws)
-    except Exception as exc:  # noqa: BLE001 — degrade, loudly
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — degrade, loudly
         warn("q_cells.default_store",
              f"posterior bank unusable ({type(exc).__name__}: {exc}) "
              f"— JSONL fallback")
@@ -445,6 +420,13 @@ def _credit_of(row: dict):
     return float(c)
 
 
+def _is_a1_row(row: dict) -> bool:
+    """A macro reward row (``source: a1``) belongs to the claim-cell
+    selection face ONLY — the audit/micro folds never bank it (its signed
+    reward is not a step observation)."""
+    return str(row.get("source") or "") == A1_SOURCE
+
+
 def _phi_delta_of(row: dict) -> float:
     """The row's Φ movement (the #548 tiebreaker raw material); absent or
     non-numeric fields fail open to 0.0 (the bit-identity wall)."""
@@ -568,6 +550,11 @@ def _decay_weights(rows: list[dict], schedule) -> list[float]:
     return weights
 
 
+# rc6 K15 AUDIT-FACE BOUNDARY: this legacy fold is read-only telemetry
+# (cell_table / reindex / rl_digest display). DECISION faces never read
+# it — claim selection / decision seeds read ``selection_fold`` (A1 rows
+# only) and the arm-grain sampler reads ``micro_fold`` (signed step
+# credit only).
 def fold(store: QCellStore, gamma: float | GammaSchedule | None = None
          ) -> Fold:
     """DTS-discounted fold over the credit stream. The SHIPPED default
@@ -628,7 +615,7 @@ def fold(store: QCellStore, gamma: float | GammaSchedule | None = None
     obs = _seal.trusted_rows(store.observations(), op="q_cells.fold")
     rows = [r for r in obs
             if isinstance(r, dict) and _credit_of(r) is not None
-            and _admits_to_posterior(r)]
+            and _admits_to_posterior(r) and not _is_a1_row(r)]
     weights = _decay_weights(rows, schedule)
     cells: dict[tuple[str, str], CellCounts] = {}
     unkeyed = 0
@@ -709,7 +696,8 @@ def cell_posterior(fold_view: Fold, signature_hash: str,
                    family: str, *,
                    feature_pool=None, warm_pool=None,
                    arm_key: str | None = None,
-                   negative_pool=None) -> tuple[float, float]:
+                   negative_pool=None,
+                   macro_mean: float = 0.5) -> tuple[float, float]:
     """The SHRUNK Beta posterior used for sampling — (alpha, beta).
 
     Anchor = the family's global aggregate LEAVE-ONE-OUT (this cell's
@@ -778,6 +766,11 @@ def cell_posterior(fold_view: Fold, signature_hash: str,
         return (BASE_ALPHA + s_local, BASE_BETA + f_local)
     m = (BASE_ALPHA + s_anchor) / (
         BASE_ALPHA + BASE_BETA + n_anchor)
+    # ECPO calibration: a context anchor below the noise floor falls
+    # back to the macro reward mean instead of steering the draw on a
+    # handful of rows.
+    from rlvr import ecpo  # noqa: PLC0415 — the calibration leaf
+    m = ecpo.anchor_fallback(m, n_anchor, float(macro_mean))
     w = min(SHRINK_CAP, n_anchor)
     return (BASE_ALPHA + w * m + s_local,
             BASE_BETA + w * (1.0 - m) + f_local)
@@ -841,7 +834,9 @@ def _feature_pools(features, feature_table,
             return {}
         return _fp.pools_for_candidates(feature_table, features,
                                         prior.keys())
-    except Exception:  # noqa: BLE001 — fail-open by design
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — fail-open by design
+        warn("q_cells.feature_pools", f"{type(exc).__name__}: {exc}")
         return {}
 
 
@@ -945,7 +940,9 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
     sig = _coerce_signature(state_signature)
     prior = _normalize_prior(candidates_with_llm_prior)
     schedule = _resolve_schedule(gamma)
-    fold_view = fold(store, gamma=schedule)
+    from rlvr import ecpo  # noqa: PLC0415 — the calibration leaf
+    macro = ecpo.macro_mean(store.observations())
+    fold_view = micro_fold(store, gamma=schedule)
     pools = _feature_pools(features, feature_table, prior)
     if rng is None:
         rng = random.Random(0)  # anchor-deterministic default
@@ -969,17 +966,22 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
         alpha, beta = cell_posterior(
             fold_view, sig, family,
             feature_pool=pools.get(family) if pools else None,
-            warm_pool=warm, arm_key=ak, negative_pool=neg)
+            warm_pool=warm, arm_key=ak, negative_pool=neg,
+            macro_mean=macro)
         child = random.Random(f"qcell/{base}/{family}")
         theta = child.betavariate(alpha, beta)
         multiplier, death_doc = _death_multiplier(death, family)
-        weights[family] = prior[family] * theta * multiplier
+        authority = _credit_authority(store, family)
+        # the prior fades out with authority; theta always carries weight
+        weights[family] = ((prior[family] ** max(0.0, 1.0 - authority))
+                           * theta * multiplier)
         cand = {
             "p_llm": prior[family],
             "alpha": alpha,
             "beta": beta,
             "theta": round(theta, 6),
             "weight": weights[family],  # decision data must retain positive support
+            "credit_authority": round(authority, 3),
         }
         if ak is not None:
             # additive field — no arm_context, no field (byte identity)
@@ -1036,36 +1038,35 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
 
 def q_cells_seed_state(ws) -> tuple[random.Random, int]:
     """THE shared per-round seed source for call site 2 — the #251
-    contract f(store state, round): sha256 over the canonical fold
-    payload PLUS the round axis mixed INSIDE the hashed doc
-    (priority_ratio.round_index, the convergence ledger's RAW
+    contract f(store state, round): sha256 over the canonical A1
+    selection-fold payload PLUS the round axis mixed INSIDE the hashed
+    doc (priority_ratio.round_index, the convergence ledger's RAW
     snapshot-row count — single source, lazily imported to keep this
     module's import cost off every recorder call). The sample moves
-    when evidence moves OR the round advances — including the
+    when A1 evidence moves OR the round advances — including the
     evidence-free cold workspace (distinct rounds produce distinct
     seeds; the #251 per-round-cold-start property, 462 design-review
     MEDIUM-1: the round used to be computed and returned but never
     hashed, freezing the cold draw); no wall clock anywhere.
 
-    The M3 (unit, round) anchor face: KUNGLAO_EVAL_ROUND_SEED
-    — the eval matrix launcher's frozen per-(unit, round) pairing
-    anchor, read through the registered int switch — mixes into the
-    hashed payload as ONE more axis when present (a positive int).
-    ABSENT (unset, empty, or malformed-to-default) = the payload is
-    byte-identical to the pre-anchor face: production runs never set
-    it, so their streams are provably unchanged. PRESENT = the draw
-    stream moves with the (unit, round) anchor — the matrix's N rounds
-    of one unit decorrelate (variance honesty for pass@k), units of
-    the same round never collide on an empty fold, and the same
-    anchor + same fold + same round pairs the arms' streams. The fold
-    axis STAYS in the hash either way (the anti-degeneracy half of the
-    per-round seed contract: a stalled round must not repeat one draw
-    forever)."""
+    rc6 K15: the fold axis is ``selection_fold`` (A1 rows ONLY) — the
+    legacy ladder / signed-step / judge rows are audit-only and CANNOT
+    move a decision seed.
+
+    The M3 (unit, round) anchor face: KUNGLAO_EVAL_ROUND_SEED — the eval
+    matrix launcher's frozen per-(unit, round) pairing anchor, read
+    through the registered int switch — mixes into the hashed payload as
+    ONE more axis when present (a positive int). ABSENT (unset, empty, or
+    malformed-to-default) = the byte-identical pre-anchor payload;
+    PRESENT = the stream moves with the (unit, round) anchor (the matrix's
+    N rounds decorrelate; equal anchor + fold + round pairs the arms'
+    streams). The fold axis STAYS in the hash either way (a stalled round
+    must not repeat one draw forever)."""
     from priority_ratio import round_index  # noqa: PLC0415
     rnd = round_index(ws)
     store = default_store(ws)
     schedule = _resolve_schedule(None)   # the shipped DTS default
-    fold_view = fold(store, gamma=schedule)
+    fold_view = selection_fold(store, gamma=schedule)
     payload = {
         "cells": sorted(
             [sig, fam, round(c.success, 9), round(c.failure, 9),
@@ -1194,24 +1195,34 @@ def _recipe_cols(recipe_id, recipe_propensity,
                  f"foreign recipe_source dropped: {recipe_source!r}")
     return rid_out, rprop_out, rsrc_out
 def _coerce_credit(credit, credit_kind, failure_delta):
-    """The append boundary's #712 credit validation: verdict credits
+    """The append boundary's credit validation: verdict credits
     clamp into [0,1] (the #429 §4 rail — the boundary never trusts
     input), a "step_calibration" credit is taken SIGNED with finite-only
-    validation (the clawback's job is to be negative), and
-    failure_delta is legal ONLY on a calibration row (ONE warn, else
-    dropped). Returns ``(credit, failure_delta)``; invalid input drops
-    to None."""
-    is_calibration = str(credit_kind or "") in SIGNED_CREDIT_KINDS
+    validation (the clawback's job is to be negative), an A1 reward row
+    takes the signed episode reward verbatim (the macro signal is
+    R = completion + milestones - cost in [-1, 2]), a "signed_step"
+    micro credit takes the signed sigmoid value and enforces the
+    documented (-1, 1) band, and failure_delta is legal ONLY on a
+    calibration row (ONE warn, else dropped). Returns
+    ``(credit, failure_delta)``; invalid input drops to None."""
+    kind = str(credit_kind or "")
+    is_calibration = kind in SIGNED_CREDIT_KINDS
+    is_signed = is_calibration or kind in (CREDIT_KIND_A1_REWARD,
+                                           CREDIT_KIND_SIGNED_STEP)
     credit_out = None
     if credit is not None:
         if isinstance(credit, bool) or not isinstance(credit, (int, float)):
             warn("q_cells.append", f"non-numeric credit dropped: {credit!r}")
-        elif is_calibration:
-            if not math.isfinite(float(credit)):
+        elif is_signed:
+            value = float(credit)
+            if not math.isfinite(value):
                 warn("q_cells.append",
-                     f"non-finite calibration credit dropped: {credit!r}")
+                     f"non-finite signed credit dropped: {credit!r}")
+            elif kind == CREDIT_KIND_SIGNED_STEP and not -1.0 <= value <= 1.0:
+                warn("q_cells.append",
+                     f"out-of-band signed step credit dropped: {credit!r}")
             else:
-                credit_out = float(credit)
+                credit_out = value
         else:
             credit_out = max(0.0, min(1.0, float(credit)))
     failure_delta_out = None
@@ -1361,6 +1372,36 @@ def _apply_attribution(row: dict, family: str, view: dict | None,
     row.update(attr)
 
 
+def _apply_cost_cols(row: dict, cost_t, cost_source,
+                     arm_defaulted) -> None:
+    """The settled spend + loud default marker (supplied keys only)."""
+    cost_out, cost_src = _feed.coerce_cost(cost_t, cost_source)
+    if cost_out is not None:
+        row["cost_t"] = cost_out
+        if cost_src:
+            row["cost_source"] = cost_src
+    if arm_defaulted:
+        row["arm_defaulted"] = True
+
+
+def _apply_reward_cols(row: dict, reward_block, rubric_version,
+                       rubric_triggers, evidence_refs,
+                       redteam_ref) -> None:
+    """The A1/regime columns at the append boundary: emitted only when
+    supplied (the additive-column discipline — legacy rows stay
+    byte-identical)."""
+    if isinstance(reward_block, dict):
+        row["reward_block"] = dict(reward_block)
+    if rubric_version is not None:
+        row["rubric_version"] = int(rubric_version)
+    if rubric_triggers:
+        row["rubric_triggers"] = [str(t) for t in rubric_triggers]
+    if evidence_refs:
+        row["evidence_refs"] = [str(e) for e in evidence_refs]
+    if redteam_ref:
+        row["redteam_ref"] = str(redteam_ref)
+
+
 def append_observation(ws, signature_hash: str, method_family: str,
                        credit: float | None = None, *, source: str,
                        claim: str | None = None,
@@ -1379,9 +1420,15 @@ def append_observation(ws, signature_hash: str, method_family: str,
                        reason: str | None = None,
                        reward: float | None = None,
                        confidence_band: str | None = None,
-                       tier=None, tools=None,
+                       tier=None, tools=None, route_props=None,
                        sampler_view: dict | None = None,
-                       override_reason: str | None = None) -> dict:
+                       override_reason: str | None = None,
+                       cost_t=None, cost_source=None, arm_defaulted=None,
+                       reward_block: dict | None = None,
+                       rubric_version: int | None = None,
+                       rubric_triggers: list | None = None,
+                       evidence_refs: list | None = None,
+                       redteam_ref: str | None = None) -> dict:
     """Append one observation row (the data spine). Credit clamps into
     [0,1] at this boundary (r_r is rail-clamped per #429 §4; the clamping
     belongs to the caller's rails but the boundary never trusts input).
@@ -1408,7 +1455,6 @@ def append_observation(ws, signature_hash: str, method_family: str,
     validation, and may carry ``failure_delta`` (the signed Δfailure the
     fold applies verbatim). failure_delta outside a calibration row is
     dropped with ONE warn — the column has exactly one legal home.
-
     Attribution: when ``sampler_view`` reports a draw for a family other
     than ``method_family``, the row carries ``family_override`` plus the
     override source (and the recorded-reason slot) and the bare
@@ -1449,23 +1495,22 @@ def append_observation(ws, signature_hash: str, method_family: str,
         "phi_delta": phi_out,
     }
     # #705 agent-level credit: the column is emitted ONLY for
-    # "verification" — the solve path's row stays byte-identical to
-    # pre-#705 (no key at all, not even a null).
+    # "verification"; the solve path's row stays byte-identical.
     if credit_kind:
         row["credit_kind"] = str(credit_kind)
     # #695: the recipe triple rides TOGETHER, only when the view names
-    # a recipe (the none-gap row — no recipe_id — stays byte-identical
-    # to pre-#695; review-1: source "none" must NOT trip the gate).
+    # a recipe (the none-gap row stays byte-identical; "none" never trips).
     if rid_out is not None:
         row["recipe_id"] = rid_out
         row["recipe_propensity"] = rprop_out
         row["recipe_source"] = rsrc_out
+    _feed.apply_route_props(row, route_props)
     # #712: the signed Δfailure rides only a calibration row (the guard
     # above already refused every other home).
     if failure_delta_out is not None:
         row["failure_delta"] = failure_delta_out
-    # the amendment audit reason — emitted ONLY when set (the
-    # the established emission discipline: absent = byte-identical row).
+    # the amendment audit reason — emitted only when set (absent = the
+    # byte-identical legacy row).
     if reason:
         row["reason"] = str(reason)
     # #799 R2b: the event-stream documentation columns — the settlement
@@ -1476,6 +1521,9 @@ def append_observation(ws, signature_hash: str, method_family: str,
         row["reward"] = round(float(reward), 6)
     if confidence_band:
         row["confidence_band"] = str(confidence_band)
+    # the A1 reward row's decomposition + the settlement regime stamp
+    _apply_reward_cols(row, reward_block, rubric_version, rubric_triggers,
+                       evidence_refs, redteam_ref)
     # #804 usage merge: the usage-ledger columns ride the dispatch row
     # additively — defaults/absence keep the row byte-identical.
     tier_out, tools_out, usage_triple = _usage_cols(
@@ -1490,6 +1538,7 @@ def append_observation(ws, signature_hash: str, method_family: str,
     # marks the row explicitly and keeps the two probabilities labelled.
     _apply_attribution(row, str(method_family), sampler_view,
                        override_reason)
+    _apply_cost_cols(row, cost_t, cost_source, arm_defaulted)
     row = _seal.sign_row(row)  # #799: every q-cell row seals at write
     appended = _cl.append(ws, "experience", row)
     return {"appended": appended, "row": row}
@@ -1762,7 +1811,8 @@ def observe_settlement(ws, dispatch_id: str, credit,
                        credit_kind: str = "solve",
                        reward: float | None = None,
                        confidence_band: str | None = None,
-                       reason: str | None = None) -> dict:
+                       reason: str | None = None,
+                       cost_t=None) -> dict:
     import asyncio as _asyncio
     try:
         _t = _asyncio.current_task()
@@ -1792,33 +1842,13 @@ def observe_settlement(ws, dispatch_id: str, credit,
     honest gap: no row, never a fabricated bucket. Fail-open: telemetry
     never breaks settlement.
 
-    #545: the matched dispatch row's ``arm_key`` rides the settlement
-    row (keyed consumption — the banked credit lands in the arm cell
-    the dispatch opened, family fallback for legacy rows) and
-    ``phi_delta`` threads to the row (the #548 tiebreaker raw
-    material). The result carries ``arm_key``/``fingerprint`` so the
-    cross-task store's write face (rlvr.strategy_store) can key its row
-    without a second scan.
-
-    #705 agent-level credit: ``credit_kind`` decomposes the settlement
-    into "solve" (produced new evidence — the DEFAULT, bit-identical to
-    the pre-#705 path) and "verification" (confirmed existing knowledge
-    — the row is still recorded for the audit trail but the fold marks
-    it inadmissible, so the Beta posterior never moves). The result
-    carries ``beta_updated: bool`` reporting the decomposition.
-
-    #695 recipe arms: the matched dispatch row's recipe triple
-    (``recipe_id``/``recipe_propensity``/``recipe_source``) rides the
-    settlement row and the result — the credit banks against the
-    DISPATCH-RECORDED recipe (ITT via the #678 trusted chain); no
-    worker narrative is ever read here (the #881 ``steps:`` pattern
-    stays dead).
-
-    #799 R2b: the optional ``reward`` / ``confidence_band`` columns ride
-    the sealed settlement row when the caller supplies them — the event
-    stream self-documents what reward banked and at which band (both had
-    zero presence in the stream); absent when not supplied (the
-    byte-identical legacy row)."""
+    The matched dispatch row's ``arm_key``/``fingerprint``/recipe triple
+    ride the settlement row and the result, so the credit banks against
+    the DISPATCH-RECORDED arm with no second scan (#545, #695); the
+    ``credit_kind`` decomposition (#705) keeps verification rows out of
+    the Beta while ``beta_updated`` reports it. The optional ``reward``
+    / ``confidence_band`` columns (#799) self-document the settled band
+    when supplied; absent keeps the legacy row byte-identical."""
     did = str(dispatch_id or "")
     kind = "verification" if str(credit_kind or "").strip() == \
         "verification" else "solve"
@@ -1831,6 +1861,7 @@ def observe_settlement(ws, dispatch_id: str, credit,
             return {"appended": False, "matched": False,
                     "reason": "unmatched", "dispatch_id": did,
                     "credit_kind": kind, "beta_updated": False}
+        bank_cost, cost_src = _feed.bank_cost(ws, match, cost_t)
         out = append_observation(ws, str(match.get("signature_hash")),
                                  str(match.get("method_family")), credit,
                                  source="settlement",
@@ -1861,12 +1892,28 @@ def observe_settlement(ws, dispatch_id: str, credit,
                                  # the owning settlement face's marker
                                  # (emitted only when set — the default
                                  # row stays byte-identical)
-                                 reason=reason)
+                                 reason=reason,
+                                 cost_t=bank_cost,
+                                 cost_source=cost_src)
+        _feed.emit_bank_events(
+            ws, out.get("row") if out.get("appended") else None)
+        # the #1236 env reference rides the RECEIPT (never the reward
+        # math): the claim's provenance-verified evidence mass at
+        # settlement — a reference reading for the ruling faces
+        try:
+            from evidence_dag import claim_evidence_ratio  # noqa: PLC0415
+            env_reading = claim_evidence_ratio(
+                ws, str(match.get("claim") or ""))
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # noqa: BLE001 — a reference, never the bank
+            warn("q_cells.env_reading", f"{type(exc).__name__}: {exc}")
+            env_reading = None
         return {"appended": out["appended"], "matched": True,
                 "reason": None if out["appended"] else "write-failed",
                 "dispatch_id": did,
                 "credit_kind": kind,
                 "beta_updated": bool(out["appended"] and kind == "solve"),
+                "env": env_reading,
                 "signature_hash": match.get("signature_hash"),
                 "method_family": match.get("method_family"),
                 "arm_key": match.get("arm_key"),
@@ -1874,7 +1921,8 @@ def observe_settlement(ws, dispatch_id: str, credit,
                 "recipe_id": match.get("recipe_id"),
                 "recipe_propensity": match.get("recipe_propensity"),
                 "recipe_source": match.get("recipe_source")}
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the producer
         warn("q_cells.observe_settlement", f"{type(exc).__name__}: {exc}")
         return {"appended": False, "matched": False,
                 "reason": f"error:{type(exc).__name__}",
@@ -1929,6 +1977,7 @@ def _bank_matched(ws, did: str, match: dict, credit, *,
     above-floor credit needs a valid evidence seal when armed."""
     if kind == CREDIT_KIND_STEP:
         credit = _step_ceiling(did, credit, evidence_seal)
+    bank_cost, cost_src = _feed.settle_cost(ws, match)
     out = append_observation(ws, str(match.get("signature_hash")),
                              str(match.get("method_family")), credit,
                              source=("credit-amendment"
@@ -1941,7 +1990,9 @@ def _bank_matched(ws, did: str, match: dict, credit, *,
                              arm_key_col=match.get("arm_key"),
                              credit_kind=kind,
                              failure_delta=failure_delta,
-                             reason=reason)
+                             reason=reason,
+                             cost_t=bank_cost,
+                             cost_source=cost_src)
     return {"appended": out["appended"], "matched": True,
             "reason": None if out["appended"] else "write-failed",
             "dispatch_id": did,
@@ -1950,7 +2001,8 @@ def _bank_matched(ws, did: str, match: dict, credit, *,
             "signature_hash": match.get("signature_hash"),
             "method_family": match.get("method_family"),
             "arm_key": match.get("arm_key"),
-            "fingerprint": match.get("fingerprint")}
+            "fingerprint": match.get("fingerprint"),
+            "row": out["row"]}
 
 
 def _match_banked_row(ws, dispatch_id: str) -> dict | None:
@@ -2010,9 +2062,10 @@ def banked_mass(ws, dispatch_id: str) -> tuple[float, float, int] | None:
             if c is None:
                 continue
             if str(row.get("credit_kind") or "") in (
-                    CREDIT_KIND_STEP, CREDIT_KIND_JUDGE_BONUS):
-                continue          # step/bonus mass: step_credit_totals
-                                  # owns that leg
+                    CREDIT_KIND_STEP, CREDIT_KIND_JUDGE_BONUS,
+                    CREDIT_KIND_SIGNED_STEP, CREDIT_KIND_MICRO_CALIBRATION):
+                continue          # step/bonus/signed micro mass: the micro
+                                  # feed owns that leg (signed_step_mass)
             if not _admits_to_posterior(row):
                 continue          # verification: never banked, never read
             if not attribution_consistent(row):
@@ -2027,7 +2080,8 @@ def banked_mass(ws, dispatch_id: str) -> tuple[float, float, int] | None:
             t = tiebroken_credit(c, row.get("phi_delta"))
             s += t
             f += 1.0 - t
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the settle
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the settle
         warn("q_cells.banked_mass", f"{type(exc).__name__}: {exc}")
         return None
     return round(s, 6), round(f, 6), n
@@ -2093,7 +2147,8 @@ def amend_settlement(ws, dispatch_id: str, target_credit,
                     "credit_kind": kind, "beta_updated": False}
         return _bank_matched(ws, did, match, d_s, kind=kind,
                              failure_delta=d_f, reason=reason)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the producer
         warn("q_cells.amend_settlement", f"{type(exc).__name__}: {exc}")
         return {"appended": False, "matched": False,
                 "reason": f"error:{type(exc).__name__}",
@@ -2179,8 +2234,35 @@ def observe_step_credit(ws, dispatch_id: str, credit, *,
         if step_ref:
             out["step_ref"] = str(step_ref)
         return out
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the producer
         warn("q_cells.observe_step_credit", f"{type(exc).__name__}: {exc}")
+        return {"appended": False, "matched": False,
+                "reason": f"error:{type(exc).__name__}",
+                "dispatch_id": did,
+                "credit_kind": kind, "beta_updated": False}
+
+
+def _observe_calibration(ws, dispatch_id, credit, kind, failure_delta,
+                         reason) -> dict:
+    """The shared signed-residual bank: match the pending dispatch row,
+    then append ONE signed mass-delta row of ``kind``. Fail-open
+    telemetry: an unmatched identity is the honest gap."""
+    did = str(dispatch_id or "")
+    try:
+        match = _match_pending_dispatch(ws, did)
+        if match is None:
+            warn("q_cells.observe_calibration",
+                 f"no pending dispatch row for {did!r} — calibration not "
+                 f"banked (the honest gap)")
+            return {"appended": False, "matched": False,
+                    "reason": "unmatched", "dispatch_id": did,
+                    "credit_kind": kind, "beta_updated": False}
+        return _bank_matched(ws, did, match, credit, kind=kind,
+                             failure_delta=failure_delta, reason=reason)
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the producer
+        warn("q_cells.observe_calibration", f"{type(exc).__name__}: {exc}")
         return {"appended": False, "matched": False,
                 "reason": f"error:{type(exc).__name__}",
                 "dispatch_id": did,
@@ -2198,26 +2280,27 @@ def observe_step_calibration(ws, dispatch_id: str, credit, *,
     (1 − ladder) after the provisional step rows. Claims with no step
     credit never reach this face — scalar._bank_q_cell_credit keeps them
     on observe_settlement (byte-identical legacy rows). Fail-open."""
-    did = str(dispatch_id or "")
-    kind = CREDIT_KIND_STEP_CALIBRATION
-    try:
-        match = _match_pending_dispatch(ws, did)
-        if match is None:
-            warn("q_cells.observe_step_calibration",
-                 f"no pending dispatch row for {did!r} — calibration not "
-                 f"banked (the honest gap)")
-            return {"appended": False, "matched": False,
-                    "reason": "unmatched", "dispatch_id": did,
-                    "credit_kind": kind, "beta_updated": False}
-        return _bank_matched(ws, did, match, credit, kind=kind,
-                             failure_delta=failure_delta, reason=reason)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
-        warn("q_cells.observe_step_calibration",
-             f"{type(exc).__name__}: {exc}")
-        return {"appended": False, "matched": False,
-                "reason": f"error:{type(exc).__name__}",
-                "dispatch_id": did,
-                "credit_kind": kind, "beta_updated": False}
+    return _observe_calibration(ws, dispatch_id, credit,
+                                CREDIT_KIND_STEP_CALIBRATION,
+                                failure_delta, reason)
+
+
+def observe_micro_calibration(ws, dispatch_id: str, credit, *,
+                              failure_delta: float = 0.0,
+                              reason: str | None = None) -> dict:
+    """The claim-terminal MICRO residual: ONE signed mass-delta row that
+    corrects the cumulative SIGNED step mass onto the terminal signed
+    evidence endpoint (negative = over-credit clawback, positive =
+    under-credit top-up; ``failure_delta`` is its failure-side twin).
+    A DISTINCT kind from the legacy ladder residual, so the micro fold
+    consumes only this face and the ladder/judge path can never move
+    the arm-grain posterior. Claims with no signed step row never reach
+    this face. Fail-open."""
+    res = _observe_calibration(ws, dispatch_id, credit,
+                               CREDIT_KIND_MICRO_CALIBRATION,
+                               failure_delta, reason)
+    _feed.emit_calibration_event(ws, res, credit, failure_delta, reason)
+    return res
 
 
 def observe_judge_bonus(ws, dispatch_id: str, credit, *,
@@ -2248,13 +2331,351 @@ def observe_judge_bonus(ws, dispatch_id: str, credit, *,
                     "credit_kind": kind, "beta_updated": False}
         out = _bank_matched(ws, did, match, credit, kind=kind, reason=reason)
         return out
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the producer
         warn("q_cells.observe_judge_bonus",
              f"{type(exc).__name__}: {exc}")
         return {"appended": False, "matched": False,
                 "reason": f"error:{type(exc).__name__}",
                 "dispatch_id": did,
                 "credit_kind": kind, "beta_updated": False}
+
+
+# ---------------------------------------------------------------------------
+# the TWO learning feeds (each with its own fold face)
+# ---------------------------------------------------------------------------
+
+def pending_dispatch(ws, identity: str) -> dict | None:
+    """The latest PENDING dispatch row carrying the identity (claim id
+    or dispatch_id) — the shared match face's public read (the reward
+    and credit faces derive the cell address and cost inputs from it)."""
+    return _match_pending_dispatch(ws, identity)
+
+
+def _reward_reject(did: str, reason: str, detail: str = "") -> dict:
+    """The A1 face's refusal receipt (ONE warn, the honest gap)."""
+    warn("q_cells.observe_reward",
+         f"{did}: {reason}{f' ({detail})' if detail else ''} — not banked")
+    return {"appended": False, "matched": False, "reason": reason,
+            "dispatch_id": did, "credit_kind": CREDIT_KIND_A1_REWARD}
+
+
+def _append_reward_row(ws, match: dict, did: str, block: dict,
+                       rubric_version: int, rubric_triggers, evidence_refs,
+                       redteam_ref, reason, claim=None) -> dict:
+    """Append the A1 row on the matched dispatch's cell address."""
+    return append_observation(
+        ws, str(match.get("signature_hash")),
+        str(match.get("method_family")), block.get("r"),
+        source=A1_SOURCE, claim=match.get("claim") or claim,
+        agent=match.get("agent"), dispatch_id=did,
+        fingerprint=match.get("fingerprint"),
+        arm_key_col=match.get("arm_key"),
+        credit_kind=CREDIT_KIND_A1_REWARD, reward=float(block["r"]),
+        reward_block=block, rubric_version=rubric_version,
+        rubric_triggers=rubric_triggers, evidence_refs=evidence_refs,
+        redteam_ref=redteam_ref, reason=reason)
+
+
+def observe_reward(ws, identity, reward_block, *, rubric_version: int,
+                   claim: str | None = None,
+                   rubric_triggers=None, evidence_refs=None,
+                   redteam_ref=None, reason: str | None = None) -> dict:
+    """THE macro reward row (A1): bank one settled claim's episode reward
+    as an ``a1`` source observation, claim/arm attributed through the
+    pending-dispatch match (the same identity face every settlement bank
+    uses). ``reward_block`` is the A1 decomposition
+    (completion/milestone_progress/cost_term/r); its signed ``r`` rides
+    the credit column verbatim (the boundary accepts the A1 band). The
+    row is the ONLY feed of the claim-cell DTS selection
+    (``selection_fold``); fail-open — an unmatched identity is the honest
+    gap, never a fabricated bucket."""
+    did = str(identity or "")
+    try:
+        match = _match_pending_dispatch(ws, did)
+        if match is None:
+            return _reward_reject(did, "unmatched",
+                                  "no pending dispatch row")
+        block = dict(reward_block or {})
+        r = block.get("r")
+        if isinstance(r, bool) or not isinstance(r, (int, float)):
+            return _reward_reject(did, "invalid-reward",
+                                  "reward block carries no numeric r")
+        out = _append_reward_row(ws, match, did, block, rubric_version,
+                                 rubric_triggers, evidence_refs,
+                                 redteam_ref, reason, claim)
+        emitted = (bool(_feed.emit_bank_events(ws, out.get("row")))
+                   if out["appended"] else False)
+        return {"appended": out["appended"], "matched": True,
+                "reason": None if out["appended"] else "write-failed",
+                "dispatch_id": did,
+                "credit_kind": CREDIT_KIND_A1_REWARD,
+                "signature_hash": match.get("signature_hash"),
+                "method_family": match.get("method_family"),
+                "arm_key": match.get("arm_key"),
+                "row": out["row"],
+                "event_emitted": emitted,
+                "reward": block}
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the settle
+        warn("q_cells.observe_reward", f"{type(exc).__name__}: {exc}")
+        return {"appended": False, "matched": False,
+                "reason": f"error:{type(exc).__name__}",
+                "dispatch_id": did,
+                "credit_kind": CREDIT_KIND_A1_REWARD}
+
+
+def observe_signed_step_credit(ws, dispatch_id: str, credit, *,
+                               method_family: str | None = None,
+                               reason: str | None = None) -> dict:
+    """THE micro credit bank: ONE signed step-evidence observation
+    (``credit_kind: signed_step``, value in (-1, 1)) on the dispatch's
+    own arm cell — the only credit feed of the arm-grain DTS
+    (``micro_fold``). The pool-bridge fallback (no matchable dispatch
+    row, a caller-resolved family) admits at the family key like
+    ``observe_step_credit``; fail-open telemetry."""
+    did = str(dispatch_id or "")
+    kind = CREDIT_KIND_SIGNED_STEP
+    try:
+        match = _match_pending_dispatch(ws, did)
+        if match is None:
+            fam = str(method_family or "").strip()
+            if fam:
+                key = arm_key(fam, "facts_snapshot", "none", 0)
+                out = append_observation(ws, _current_sig(ws), fam, credit,
+                                         source="settlement", claim=did,
+                                         dispatch_id=did,
+                                         arm_key_col=key,
+                                         credit_kind=kind,
+                                         reason=reason or "pool-bridge")
+                emitted = (bool(_feed.emit_bank_events(ws, out.get("row")))
+                           if out["appended"] else False)
+                return {"appended": out["appended"], "matched": False,
+                        "reason": ("bridged" if out["appended"]
+                                   else "write-failed"),
+                        "dispatch_id": did, "credit_kind": kind,
+                        "bridged": True, "method_family": fam,
+                        "arm_key": key, "event_emitted": emitted}
+            warn("q_cells.observe_signed_step",
+                 f"no pending dispatch row for {did!r} — signed step "
+                 f"credit not banked (the honest gap)")
+            return {"appended": False, "matched": False,
+                    "reason": "unmatched", "dispatch_id": did,
+                    "credit_kind": kind}
+        bank = _bank_matched(ws, did, match, credit, kind=kind,
+                             reason=reason)
+        bank["event_emitted"] = (
+            bool(_feed.emit_bank_events(ws, bank.get("row")))
+            if bank.get("appended") else False)
+        return bank
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the producer
+        warn("q_cells.observe_signed_step", f"{type(exc).__name__}: {exc}")
+        return {"appended": False, "matched": False,
+                "reason": f"error:{type(exc).__name__}",
+                "dispatch_id": did, "credit_kind": kind}
+
+
+def signed_step_mass(ws, dispatch_id: str
+                     ) -> tuple[float, float, int] | None:
+    """(Σ positive, Σ negative, n SIGNED-STEP rows) over the identity's
+    micro feed — the claim-terminal micro calibration's operand, read
+    from the same append-only log the micro fold consumes. A
+    ``step_calibration`` residual contributes its signed deltas verbatim
+    to the sums but is NOT counted in ``n``: n == 0 means the claim
+    never banked signed step evidence (no calibration is due), while a
+    re-run after a calibration reads the corrected sums and converges to
+    a zero residual. ``None`` = the log could not be read (callers skip
+    the pass, never correct against a fabricated read); fail-open."""
+    did = str(dispatch_id or "")
+    pos = neg = 0.0
+    n = 0
+    try:
+        for row in _seal.trusted_rows(JSONLQStore(ws).observations(),
+                                      op="q_cells.signed_step_mass"):
+            if not isinstance(row, dict):
+                continue
+            kind = str(row.get("credit_kind") or "")
+            if kind not in MICRO_CREDIT_KINDS:
+                continue
+            if not (did and (str(row.get("claim") or "") == did
+                             or str(row.get("dispatch_id") or "") == did)):
+                continue
+            credit = _credit_of(row)
+            if credit is None:
+                continue
+            if not attribution_consistent(row):
+                continue
+            if kind == CREDIT_KIND_SIGNED_STEP:
+                pos += max(credit, 0.0)
+                neg += max(-credit, 0.0)
+                n += 1
+            else:
+                pos += credit
+                neg += _failure_delta_of(row)
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the settle
+        warn("q_cells.signed_step_mass", f"{type(exc).__name__}: {exc}")
+        return None
+    return round(pos, 6), round(neg, 6), n
+
+
+def _fold_face(store: QCellStore, schedule: GammaSchedule, *,
+               op: str, admit, signed_add,
+               pending_admit=None) -> Fold:
+    """One feed face's fold: the admitted rows decay on the same
+    append-order γ chain (``_decay_weights``) and bank through the
+    face's own signed add. ``pending_admit`` (micro only) counts the
+    pending dispatch rows the face still owes an outcome for."""
+    obs = _seal.trusted_rows(store.observations(), op=op)
+    rows = [r for r in obs if isinstance(r, dict) and admit(r)]
+    weights = _decay_weights(rows, schedule)
+    cells: dict[tuple[str, str], CellCounts] = {}
+    unkeyed = inconsistent = 0
+    for i, row in enumerate(rows):
+        action = _action_key_of(row)
+        if action is None:
+            unkeyed += 1
+            continue
+        if not attribution_consistent(row):
+            inconsistent += 1
+            continue
+        key = (str(row.get("signature_hash") or ""), action)
+        cell = cells.get(key) or CellCounts(key[0], key[1])
+        s_add, f_add = signed_add(row, weights[i])
+        cells[key] = CellCounts(key[0], key[1],
+                                cell.success + s_add,
+                                cell.failure + f_add,
+                                cell.n_pending)
+    if pending_admit is not None:
+        for row in obs:
+            if not isinstance(row, dict) or _credit_of(row) is not None:
+                continue
+            if not pending_admit(row):
+                continue
+            action = _action_key_of(row)
+            if action is None:
+                unkeyed += 1
+                continue
+            if not attribution_consistent(row):
+                inconsistent += 1
+                continue
+            key = (str(row.get("signature_hash") or ""), action)
+            cell = cells.get(key) or CellCounts(key[0], key[1])
+            cells[key] = CellCounts(cell.signature_hash, cell.family,
+                                    cell.success, cell.failure,
+                                    cell.n_pending + 1)
+    return Fold(cells, unkeyed=unkeyed, inconsistent=inconsistent)
+
+
+def _credit_authority(store: QCellStore, family: str) -> float:
+    """Data-gated credit authority (#1241): 0 while the family's settled
+    ROUND COUNT is below KUNGLAO_CREDIT_AUTHORITY_K (the LLM prior
+    dominates the family draw), ramping linearly to 1 over
+    KUNGLAO_CREDIT_AUTHORITY_M more rounds (the credit theta takes over
+    the draw weight) — the 0.34/0.40 static sampler cap becomes a
+    data-following ratio. The count is of settled rounds, never of
+    γ-discounted mass: a constant stream must still register its
+    failures."""
+    import runtime_switches  # noqa: PLC0415 — the switch leaf
+    k = runtime_switches.get_int("KUNGLAO_CREDIT_AUTHORITY_K")
+    m = max(1, runtime_switches.get_int("KUNGLAO_CREDIT_AUTHORITY_M"))
+    n = 0
+    for r in _seal.trusted_rows(store.observations(),
+                                op="q_cells.credit_authority"):
+        if _credit_of(r) is None:
+            continue
+        # both credit feeds count: the a1 macro rows (claim selection)
+        # and the signed micro step rows (the family draw's own feed)
+        is_credit_row = (_is_a1_row(r)
+                         or str(r.get("credit_kind") or "")
+                         in MICRO_CREDIT_KINDS)
+        if not is_credit_row:
+            continue
+        if family_of_action(str(r.get("arm_key") or "")) == family:
+            n += 1
+    return max(0.0, min(1.0, (n - float(k)) / float(m)))
+
+
+def selection_fold(store: QCellStore,
+                   gamma: float | GammaSchedule | None = None) -> Fold:
+    """THE claim-cell selection fold: ``source: a1`` rows ONLY (the
+    macro reward feed). The signed reward banks ABSOLUTE —
+    ``success += max(r, 0)``, ``failure += max(-r, 0)`` — so a reward of
+    exactly zero banks NOTHING (a fact-mass-only episode can never raise
+    a claim's selection mass) and a failed episode banks failure mass.
+    Scalar ladder rows, step credits and judge bonuses are AUDIT rows.
+
+    #1241: the relative advantage (credit as a deviation from the
+    neutral baseline) is a CONSUMPTION-FACE derivation — the claim
+    selection face (dispatch_selection.claim_cell_mass) applies it to
+    its own read; the revival/death pricing (#461 wall) and the
+    termination face read this fold ABSOLUTE. One store, per-consumer
+    derivations — never a shared relative banking."""
+    schedule = _resolve_schedule(gamma)
+
+    def _add(row, weight):
+        credit = _credit_of(row)
+        if credit == 0.0:
+            return (0.0, 0.0)
+        return (weight * max(credit, 0.0), weight * max(-credit, 0.0))
+
+    return _fold_face(store, schedule, op="q_cells.selection_fold",
+                      admit=lambda r: _is_a1_row(r)
+                      and _credit_of(r) is not None,
+                      signed_add=_add)
+
+def selection_fold_rows(store: QCellStore,
+                        gamma: float | GammaSchedule | None = None
+                        ) -> list[tuple[float, float]]:
+    """The row-level variant of the selection fold (#1241): the admitted
+    a1 rows' (credit, γ-weight) pairs in append order — the ADVANTAGE
+    arithmetic (deviation-from-mean masses) consumes these pairs
+    WITHOUT altering the sealed rows (the #799 seal rejects altered
+    copies). The γ chain is the shipped selection fold's schedule."""
+    schedule = _resolve_schedule(gamma)
+
+    def _admit(r):
+        return _is_a1_row(r) and _credit_of(r) is not None
+
+    rows = [r for r in _seal.trusted_rows(store.observations(),
+                                          op="q_cells.selection_fold_rows")
+            if isinstance(r, dict) and _admit(r)]
+    weights = _decay_weights(rows, schedule)
+    out = []
+    for r, w in zip(rows, weights):
+        credit = _credit_of(r)
+        if credit is None:
+            continue
+        out.append((float(credit), float(w)))
+    return out
+
+
+def micro_fold(store: QCellStore,
+               gamma: float | GammaSchedule | None = None) -> Fold:
+    """THE arm-grain micro fold: signed step evidence ONLY
+    (``signed_step`` rows and their ``step_calibration`` residuals). A
+    signed credit banks as ``success += max(c, 0)`` and
+    ``failure += max(-c, 0)`` under the row's γ weight; the calibration
+    residual applies its signed deltas verbatim (the in-chain clawback).
+    Pending dispatch rows still count toward ``n_pending``. The claim
+    ladder and the judge bonus are AUDIT rows here: they never enter
+    this face."""
+    schedule = _resolve_schedule(gamma)
+
+    def _add(row, weight):
+        credit = _credit_of(row)
+        if str(row.get("credit_kind") or "") in SIGNED_CREDIT_KINDS:
+            return weight * credit, weight * _failure_delta_of(row)
+        return (weight * max(credit, 0.0), weight * max(-credit, 0.0))
+
+    return _fold_face(store, schedule, op="q_cells.micro_fold",
+                      admit=lambda r: str(r.get("credit_kind") or "")
+                      in MICRO_CREDIT_KINDS
+                      and _credit_of(r) is not None,
+                      signed_add=_add,
+                      pending_admit=lambda r: str(r.get("source") or "")
+                      == "dispatch")
 
 
 def step_credit_totals(ws, dispatch_id: str) -> tuple[float, int]:
@@ -2297,7 +2718,8 @@ def step_credit_totals(ws, dispatch_id: str) -> tuple[float, int]:
                 continue          # information option — zero mass, no operand
             total += credit
             count += 1
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the settle
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the settle
         warn("q_cells.step_credit_totals", f"{type(exc).__name__}: {exc}")
         return 0.0, 0
     return round(total, 6), count
@@ -2316,29 +2738,6 @@ def declared_family(envelope_meta, prompt_text: str) -> str | None:
     return None
 
 
-#: the #695 recipe-view gap — the honest none (explicit nulls; the
-#: dispatch row stays byte-identical to pre-#695 on any miss).
-_RECIPE_GAP = {"recipe_id": None, "propensity": None, "source": "none",
-               "sampled_recipe": None, "deviates": False,
-               "registered": None, "reason": None}
-
-
-def _recipe_view(ws, family: str, meta: dict, prompt: str | None,
-                 agent: str | None, claim: str | None) -> dict:
-    """#695: the recipe-arms view at the ALLOW tail (lazy import — the
-    decision faces stay import-clean). Fail-open to the none gap with
-    one rate-limited warn: a recipe failure never breaks the dispatch
-    observation itself."""
-    try:
-        from rlvr import recipe_arms as _ra695  # noqa: PLC0415 — lazy
-        return _ra695.record_dispatch_recipe(
-            ws, family=family, envelope_meta=meta, prompt=prompt,
-            agent=agent, claim=claim)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
-        warn("q_cells.recipe_view", f"{type(exc).__name__}: {exc}")
-        return dict(_RECIPE_GAP)
-
-
 def task_open_signature(ws: str | Path) -> str:
     """The task-open learning-key signature — the SINGLE cell-address
     source every learning face shares (the write side keys its dispatch
@@ -2349,7 +2748,9 @@ def task_open_signature(ws: str | Path) -> str:
     try:
         from rlvr import key_freeze  # noqa: PLC0415 — lazy (import-clean)
         frozen = key_freeze.task_signature(ws)
-    except Exception:  # noqa: BLE001 — fail-open by design
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — fail-open by design
+        warn("q_cells.task_signature", f"{type(exc).__name__}: {exc}")
         frozen = None
     if frozen:
         return str(frozen)
@@ -2415,14 +2816,13 @@ def record_dispatch_observation(ws, prompt: str, *,
         # an envelope-declared agent_type appends the 5th dim so the
         # dispatch opens the AGENT's own cell.
         meta = envelope_meta if isinstance(envelope_meta, dict) else {}
-        recipe = str(meta.get("context_recipe") or "facts_snapshot")
-        verif = str(meta.get("verification_mode") or "none")
-        meta_tier = meta.get("tier", 0)   # the arm key's tier dim
-
-        # #695 recipe arms: the dispatch-time recipe view (envelope
-        # declaration reconciled against the gate's own arm sampler —
-        # rlvr.recipe_arms, fail-open to the none gap on any miss)
-        view = _recipe_view(ws, family, meta, prompt, agent, claim)
+        view, route = _route_arms.dispatch_views(
+            ws, family, meta, prompt=prompt, agent=agent, claim=claim)
+        ctx_recipe, verif, real_tier, defaulted = _feed.effective_arm_dims(meta, tier)
+        if defaulted:
+            warn("q_cells.arm_defaulted",
+                 f"dispatch arm record defaulted fields {defaulted} — "
+                 f"the v2 envelope must declare the action tuple")
         # #804 usage merge: the usage-ledger columns ride THIS row —
         # tier/tools from the dispatch shape, the #691 sampler
         # reconciliation triple from the gate's view (additive; absence
@@ -2431,21 +2831,23 @@ def record_dispatch_observation(ws, prompt: str, *,
                                  claim=claim, agent=agent,
                                  fingerprint=fingerprint,
                                  dispatch_id=dispatch_id,
-                                 arm_key_col=arm_key(family, recipe,
-                                                     verif, meta_tier,
+                                 arm_key_col=arm_key(family, ctx_recipe,
+                                                     verif, real_tier,
                                                      meta.get("agent_type")),
+                                 arm_defaulted=bool(defaulted),
                                  action_type=str(meta.get("action_type")
                                                  or "dispatch"),
                                  recipe_id=view.get("recipe_id"),
                                  recipe_propensity=view.get("propensity"),
                                  recipe_source=view.get("source"),
                                  tier=tier, tools=tools,
-                                 sampler_view=sampler_view,
+                                 sampler_view=sampler_view, route_props=route,
                                  override_reason=_dispatch_reason(prompt))
         return {"appended": out["appended"], "reason": None,
                 "family": family, "signature_hash": sig,
                 "recipe": view}
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — telemetry, never the producer
         warn("q_cells.record_dispatch",
              f"{type(exc).__name__}: {exc}")
         return {"appended": False, "reason": f"error:{type(exc).__name__}",
@@ -2475,7 +2877,9 @@ def _current_sig(ws) -> str:
     workspace; a bare/unreadable ws keeps a canonical cold signature)."""
     try:
         return ssig.signature_hash(ssig.snapshot(ws))
-    except Exception:  # noqa: BLE001 — approximation degrades to a key
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — approximation degrades to a key
+        warn("q_cells.current_sig", f"{type(exc).__name__}: {exc}")
         return ""
 
 

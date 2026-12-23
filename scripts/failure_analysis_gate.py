@@ -200,7 +200,8 @@ def _emit_failure_blocked(workspace: Path, d: dict) -> None:
                  claim=d.get("claim_id"),
                  detail=f"status={d.get('status')} "
                         f"red_settlements={red_total}")
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("_emit_failure_blocked", f"{type(exc).__name__}: {exc}")
 
 
@@ -215,7 +216,8 @@ def _emit_analysis_recorded(workspace: Path, claim_id: str, entry: dict) -> None
              claim=claim_id,
              detail=f"source={entry.get('next_method_source')} "
                     f"candidates={len(entry.get('candidates') or [])}")
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("_emit_analysis_recorded", f"{type(exc).__name__}: {exc}")
 
 
@@ -231,7 +233,8 @@ def _emit_guard_refusal(workspace: Path, claim_id: str, reason: str) -> None:
         from kunglao_log import emit
         emit(workspace, actor="orchestrator", action=action, claim=claim_id,
              detail=reason)
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("_emit_guard_refusal", f"{type(exc).__name__}: {exc}")
 
 
@@ -253,7 +256,8 @@ def _load_analysis(workspace: Path, claim_id: str):
         return None
     try:
         return yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-    except Exception:
+    except (OSError, ValueError, yaml.YAMLError, RecursionError) as exc:
+        warn("_load_analysis", f"{type(exc).__name__}: {exc}")
         return None
 
 
@@ -281,7 +285,10 @@ def linked_fail_settlements(ws: Path, claim: dict) -> dict[str, int]:
     for p in sorted(cdir.glob("*.yaml")):
         try:
             doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-        except Exception:  # noqa: BLE001 — unreadable case is not evidence
+        except (OSError, ValueError, yaml.YAMLError,
+                RecursionError) as exc:
+            warn("linked_fail_settlements",
+                 f"{p.name}: {type(exc).__name__}: {exc}")
             continue
         if not isinstance(doc, dict):
             continue
@@ -301,7 +308,10 @@ def linked_fail_settlements(ws: Path, claim: dict) -> dict[str, int]:
         raise  # the version wall: a wrong-schema ledger must never be
         # silently read as "no settlements" — that would un-arm the gate
         # exactly when the ledger is untrustworthy (#146 review r1-1)
-    except Exception:  # noqa: BLE001 — missing ledger degrades, not blocks
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        warn("linked_fail_settlements",
+             f"posterior ledger load: {type(exc).__name__}: {exc}")
         return {}
     for case_id in linked:
         cp = led.cases.get(case_id)
@@ -602,7 +612,8 @@ def record_analysis(workspace: Path, claim_id: str, assumption: str,
                 str(candidates[0].get("file") or "").removeprefix("lesson-")
                 .removesuffix(".md"),
                 workspace=workspace)
-        except Exception as exc:  # noqa: BLE001 — lessons counting never blocks a record
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, yaml.YAMLError, RecursionError) as exc:
             warn("record_analysis", f"{type(exc).__name__}: {exc}")
     return {"recorded": True, "entry": entry, "obstacle_claim": promotion}
 
@@ -619,7 +630,9 @@ def _ladder_candidates(query: str, library: Path | None,
     try:
         return _score_lessons(
             query, Path(library) if library else lessons_dir(workspace))
-    except Exception:  # noqa: BLE001 — #495 hard constraint: fail-open
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        warn("_ladder_candidates", f"{type(exc).__name__}: {exc}")
         return []
 
 
@@ -703,7 +716,10 @@ def _promote_obstacle_claim(workspace: Path, claim_id: str, obstacle: str,
             loaded = yaml.safe_load(deps_path.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
                 deps = loaded
-        except Exception:
+        except (OSError, ValueError, yaml.YAMLError,
+                RecursionError) as exc:
+            warn("_promote_obstacle_claim",
+                 f"claim_deps.yaml: {type(exc).__name__}: {exc}")
             deps = {}  # unreadable deps file — rebuild from the edge below
     edges = deps.get("depends_on")
     if not isinstance(edges, dict):
@@ -881,7 +897,10 @@ def aggregate_lessons(workspace: Path, library: Path | None = None,
         for p in sorted(adir.glob("failure-*.yaml")):
             try:
                 entry = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-            except Exception:
+            except (OSError, ValueError, yaml.YAMLError,
+                    RecursionError) as exc:
+                warn("aggregate_lessons",
+                     f"{p.name}: {type(exc).__name__}: {exc}")
                 continue  # unreadable / malformed analysis — skip, no crash
             if not isinstance(entry, dict):
                 continue
@@ -984,7 +1003,8 @@ def _lesson_meta(path: Path) -> dict:
             parsed = yaml.safe_load(parts[1])
             if isinstance(parsed, dict):
                 meta = parsed
-        except Exception:
+        except (ValueError, yaml.YAMLError, RecursionError) as exc:
+            warn("_lesson_meta", f"{path.name}: {type(exc).__name__}: {exc}")
             meta = {}
     return {"path": path, "text": text,
             "stage": str(meta.get("stage", "")),
@@ -1030,7 +1050,9 @@ def _failure_modes_recall() -> tuple[str, ...]:
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "hooks"))
         from recall_inject import recall_files
         return recall_files("failure modes")
-    except Exception:  # noqa: BLE001 — recall is guidance, never a blocker
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        warn("_failure_modes_recall", f"{type(exc).__name__}: {exc}")
         return ()
 
 
@@ -1157,7 +1179,8 @@ def promote_lesson(lesson_path: Path, workspace: Path,
              artifact=p.name,
              detail=(f"draft→active promoted_by={promoted_by} "
                      f"evidence={evidence}"))
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
         warn("promote_lesson", f"{type(exc).__name__}: {exc}")
 
     return {"promoted": True, "from_stage": "draft", "to_stage": "active",

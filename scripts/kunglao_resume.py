@@ -66,6 +66,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import yaml  # module level: referenced by main()'s timeline render cage
+
 from _common import scripts_bootstrap
 
 SCRIPT_DIR = scripts_bootstrap()
@@ -319,7 +321,9 @@ def _heartbeat_health(ws: Path, now: datetime) -> dict:
     try:
         import event_loop
         armed = bool(event_loop.armed(ws))
-    except Exception:  # noqa: BLE001 — unprovable liveness reads as dead
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("_heartbeat_health", f"{type(exc).__name__}: {exc}")
         armed = False
     return {
         "status": "ALIVE" if armed else "STALE",
@@ -441,7 +445,9 @@ def _open_hypotheses(ws: Path) -> dict:
         return {"open_count": len(hyps),
                 "pointers": [{"claim_id": h.claim_id, "hyp_id": h.id}
                              for h in hyps]}
-    except Exception:  # noqa: BLE001 — degrade, never block the brief
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("_open_hypotheses", f"{type(exc).__name__}: {exc}")
         return {"open_count": 0, "pointers": []}
 
 
@@ -817,8 +823,10 @@ def main(argv: list[str] | None = None) -> int:
                 # observable for any future skip shape that does not self-warn.
                 print(f"[kunglao-agent] progress timeline view not refreshed: "
                       f"{render_state.get('reason')}", file=sys.stderr)
-        except Exception as exc:  # noqa: BLE001 — fail-open, never silent: a
-            # render-face crash leaves the brief intact, observed on stderr.
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as exc:
+            # fail-open, never silent: a render-face crash leaves the brief
+            # intact, observed on stderr.
             print(f'[kunglao-agent] progress timeline render skipped: {exc!r}',
                   file=sys.stderr)
         # the structured progress face renders here too (render-then-read):
@@ -830,7 +838,9 @@ def main(argv: list[str] | None = None) -> int:
             if tstate.get("status") == "skipped":
                 print(f"[kunglao-agent] timeline projection not refreshed: "
                       f"{tstate.get('reason')}", file=sys.stderr)
-        except Exception as exc:  # noqa: BLE001 — fail-open, never silent
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError, yaml.YAMLError,
+                RecursionError) as exc:
             print(f'[kunglao-agent] timeline projection render skipped: '
                   f'{exc!r}', file=sys.stderr)
     # Review F4 boundary: a resume tool failure is NOT a workspace verdict.

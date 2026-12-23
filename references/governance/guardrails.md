@@ -146,15 +146,14 @@ JSON, frida NativeFunction, VM channel). Copy the matching row into the
 worker's `[T<N> tools=...]` prompt. `kunglao-worker` agent already has these
 baked in, so dispatch-side prescription is only for one-off overrides.
 
-### 6b. Active monitoring — the continuous ping loop (heartbeat)
+### 6b. Active monitoring — the wake loop (no periodic tick)
 
 The orchestrator is a continuous monitor. Its job is NOT "watch one
 worker until done". It tracks ALL in-flight workers simultaneously.
-When no worker notification or user message arrives, the orchestrator
-MUST still run a watchdog check — it is its own heartbeat.
+Wakes arrive as consumed events (worker completion, settlement rows,
+due timers); a quiet period has no wake and costs zero LLM turns.
 
-**The heartbeat protocol** (at least every 5 min, when a `/loop` is
-active):
+**The wake protocol** (on every consumed event):
 
 ```
 1. Read ALL worker-status-*.md files (not just the "active" one).
@@ -166,10 +165,10 @@ active):
      TaskStop + log + redispatch.
 ```
 
-The orchestrator executes this as a parallel loop — the 5-min check
-happens for ALL workers together, not sequentially. The orchestrator
-never says "W-45 is my only active worker" when W-46 is also in
-the registry.
+The orchestrator executes this as a parallel pass on every wake — the
+check happens for ALL workers together, not sequentially. The orchestrator
+never says "W-45 is my only active worker" when W-46 is also
+in the registry.
 
 **Common failure mode (observed in-session)**: the orchestrator pings
 only the last-dispatched worker while ignoring the others. The fix:
@@ -233,44 +232,43 @@ The registry prevents pathological single-focus.
 3. For each active worker, run the state-machine above
 4. Remove any worker whose status reached terminal
 
-### 6b.2 Orchestrator-as-daemon — self-schedule `/loop`
+### 6b.2 Orchestrator-as-listener — the event wake topology
 
-The orchestrator is a turn-driven session with no process of its own
-between turns. When the user stops sending messages and no notification
-arrives, the orchestrator effectively "exits". A real orchestrator should
-be a long-running daemon that stays alive while any claim is OPEN and any
-worker is in flight. The only mechanism to keep the session "running"
-between turns is the `/loop` slash command.
+The orchestrator is a turn-driven session; between turns it is kept
+alive by the event-loop listener it registers at entry
+(`scripts/event_loop.py <ws> register --session <id>`). Material state
+changes (worker terminal events, settlement rows, due rollout timers)
+are consumed from the loop's event registry and wake the session; quiet
+periods have no wake and cost zero LLM turns. There is NO `/loop`, no
+self-scheduled prompt, and no OS cron — the tick face died with the
+heartbeat cron.
 
-**Rule** — the orchestrator must self-schedule a `/loop` at the END of
-every turn where (1) ≥1 worker is in flight, OR (2) ≥1 claim is OPEN, OR
-(3) a periodic check is needed.
-
-```
-# Write monitor.sh at project root (template inline in SKILL.md §6b.2)
-# Schedule: /loop <interval> bash <project-root>/monitor.sh && <monitor prompt>
-```
-
-Interval: 15 min T3 (VM/x64dbg/frida), 5 min T2 (Qiling/emulation),
-2 min T1 (grep/strings).
+**Rule** — register the listener at Phase 0 and keep it for the
+session's life; a dispatch is rejected unless
+`event_loop.listening(ws)` is true. The listener exits on refs-empty +
+empty queue (Node empty-set semantics) — that exit IS the stop
+condition.
 
 Stop the loop when all workers are `done`/`blocked` AND all claims are
 PROVEN/REFUTED or have B1b blockers AND converge-checklist C0-C7 pass
-(or each failing C has a documented reason).
+(or each failing C has a documented reason). Killing the listener
+process IS the unregister.
 
-Without self-scheduled `/loop`, the orchestrator is a one-shot. Workers
-keep running in the background but nobody watches them — the user becomes
-the human monitor.
+### 6c. Guarantee event-driven monitoring
 
-### 6c. Guarantee periodic monitoring
-
-"Check the status file every few turns" is not guaranteed. Use `/loop`
-to schedule a monitoring prompt at a fixed interval. Preparation:
-1. A monitor script at project root: `monitor-<task>.sh` (self-contained
-   bash, checks report + status + VM port liveness, prints one-line action).
-2. Worker told to write status to `worker-status-<task>.md`.
-3. `/loop` prompt is short (reads 2 files + decides action).
-4. Interval scales: 15 min T3, 5 min T2, 2 min T1.
+"Check the status file every few turns" is not guaranteed. The
+event-loop registration is: the dispatch gate probes
+`event_loop.listening(ws)` before every dispatch, and each wake
+enumerates ALL worker status files. Preparation:
+1. Worker told to write status to `worker-status-<task>.md` on every
+   step, so a silent worker is visible at the next wake.
+2. Register the session as the listener at Phase 0
+   (`scripts/event_loop.py <ws> register --session <id>`); the
+   registration itself is visible in the event stream.
+3. On each wake, read the files the event names + decide the action.
+4. Liveness check: `scripts/event_loop.py <ws> armed` — rc 0 = a live
+   listener AND refs non-empty; rc 1 = re-register before continuing
+   (dispatch itself only requires the live listener, not refs).
 
 ### 6d. Converge-driven loop — don't idle on open claims
 
@@ -428,14 +426,11 @@ working path. See `method-constraints.md` for Go-specific frida rules.
 
 
 
-- **§6.1 — heartbeat loop (mandatory, start at first dispatch).** The moment
-  the first worker is dispatched, arm the wake GATE: run
-  `scripts/heartbeat_wake_gate.py <ws> --print-registration` and install the
-  emitted OS-cron line (it carries `--wake-gate` — a QUIET verdict injects
-  nothing, a WAKE verdict injects the /loop prompt once), and keep the durable
-  /loop watchdog (`/loop 5m <poll prompt>` or CronCreate `*/5 * * * *`) as the
-  armed carrier, so worker state is polled every 5
-  minutes WITHOUT relying on notifications. Each heartbeat tick: (1) read ALL
+- **§6.1 — wake loop (mandatory, start at first dispatch).** The moment
+  the first worker is dispatched, register the session as the event-loop
+  listener (`scripts/event_loop.py <ws> register --session <id>`) and consume
+  the wake queue (`scripts/event_loop.py <ws> listen`) — events wake the loop;
+  there is no periodic tick, no `/loop`, and no OS cron. Each wake: (1) read ALL
   `runs/worker-status-*.md` in every worker worktree (`.wt-*/`), record last
   update time; (2) worker silent >5 min → run `scripts/active_intervention.py`,
   silent >20 min → `scripts/backtrack_gate.py`, dead → B1c blocker + redispatch;
@@ -444,13 +439,12 @@ working path. See `method-constraints.md` for Go-specific frida rules.
   checklist FIRST — if any item is unmet, continue the session (dispatch
   verifier / write notes / re-score verdict / write report) instead of
   declaring done; only stop the loop after the checklist is green
-  (`ScheduleWakeup stop:true` / CronDelete); (4) completed worker → verify
+  (the listener exits on refs-empty + empty queue); (4) completed worker → verify
   facts → merge worktree branch → update claim-register.yaml + `_INDEX.md`;
-  (5) renew hooks: `hook_activation.py <ws> --renew` (30-min TTL) — this
-  tick also refreshes `.heartbeat.json` `last_tick_ts` (v1.9.25: a renewing
-  tick IS the proof the heartbeat is alive); (6) **PING
+  (5) renew hooks: `hook_activation.py <ws> --renew` (30-min TTL) — the
+  event loop's liveness is its listener process, not a tick file; (6) **PING
   every worker (v1.9.20, active liveness)** — status-file timestamps are
-  worker-written and lag; TaskOutput only says running/not_ready. Each tick,
+  worker-written and lag; TaskOutput only says running/not_ready. Each wake,
   for EVERY active worker: `SendMessage(to=<worker>, "[heartbeat ping HH:MM]
   report: current step / blocker / eta remaining")` and `TaskOutput(task_id, block=false)`
   as liveness cross-check. Pings are cheap (one message); they surface
@@ -459,20 +453,16 @@ working path. See `method-constraints.md` for Go-specific frida rules.
   on notifications alone — a silent worker is a signal to intervene, not a
   reason to idle.
 
-- **§6.1b — heartbeat must be REGISTERED, not claimed (v1.9.25/26, anti-spoofed-startup).**
-  "Monitoring started" is a claim the orchestrator currently
-  cannot self-verify. **Heartbeat registration is fused into /loop itself
-  (v1.9.26)**: Phase 0 generates a unified heartbeat prompt —
-  `python scripts/heartbeat_loop_prompt.py <ws>` — whose first action is
-  `hook_activation.py <ws> --heartbeat-on` (writes `<ws>/runs/.heartbeat.json`),
-  and every subsequent tick has reconcile / status poll / smart ping /
-  convergence / renew built in. One `/loop 5m <prompt>` registers + monitors +
-  verifies at the same time, with no separate steps. Each heartbeat tick's
-  `--renew` refreshes `last_tick_ts` automatically; **before declaring
-  CONVERGED you MUST run `--heartbeat-check`** — exit 0 = monitoring is really
-  running; exit 1 (file missing / not refreshed for >35 min) = monitoring
-  never started or has stopped; start it before continuing. Start/stop is
-  file state, not self-declaration.
+- **§6.1b — wake loop must be REGISTERED, not claimed (anti-spoofed-startup).**
+  "Monitoring started" is a claim the orchestrator cannot self-verify.
+  **Registration is the event-loop listener row**: Phase 0 registers the
+  session (`scripts/event_loop.py <ws> register --session <id>`) and every
+  wake runs reconcile / status poll / smart ping / convergence / renew. The
+  dispatch gate (`check_heartbeat_alive`, name kept) probes
+  `event_loop.listening(ws)` before every dispatch; **before declaring
+  CONVERGED run `scripts/event_loop.py <ws> armed`** — rc 0 = a live listener
+  with a non-empty ref set; rc 1 = monitoring never started or has stopped.
+  Start/stop is process state (the listener row), not self-declaration.
 
 - **§6.1a — smart ping protocol (v1.9.21).** Pings must be SHORT and
   STRUCTURED (`[ping HH:MM] step? stuck? eta?` → `step=<x> | stuck=<none|what> | eta=<min>`),

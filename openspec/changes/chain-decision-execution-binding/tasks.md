@@ -1,7 +1,5 @@
 # Tasks
 
-> Re-execution note (2026-12-09): the first draft of this change lived in a `/private/tmp` worktree that was deleted before any commit; all tasks below are reset to unexecuted and must be re-verified against the rc4 tip.
-
 ## 1. Decision persistence
 
 - [x] 1.1 Write failing tests: a chain decision leaves `runs/.chain-decisions/pending-<claim>.json` (schema `chain-decision-pending/1`, `decision_id`, claim, family, `prior_chains`, signature) **before** the dispatch executor is invoked; verify RED with `uv run pytest tests/test_event_loop.py -q -k chain_decision`.
@@ -36,8 +34,8 @@
 - [x] 6.2 Move the five analysis specialists to `references/methods/`, add `_INDEX.md`, rewrite `agents/kunglao-worker.md` as the rollout-chain executor, and update the instruction surface (SKILL.md / rules / convergence-loop / guardrails / dispatch-protocol / operational-mechanics / downstream-contract / xml example) to the single-worker/playbook topology.
 - [x] 6.3 Retire specialist claim routing: exclude role agents in `route_capability.load_specialist_table` (agent_type None), rewrite `test_route_capability.py` / `test_specialist_gate.py` to the retirement contract.
 - [x] 6.4 Update `kunglao-init.ROLE_DISPATCH` to the new roster and repoint the agent-contract tests (`test_agents_lint`, `test_agents_hygiene`, `test_agent_contract_sync_344`, `test_lane_routing_208`, `test_specialist_contract_expansion`).
-- [x] 6.5 Re-run the affected suites and record the result: event_loop 52, rollout_chain 55 (107 passed), worker_budget+battery 143+34, topology/route/agent-contract 226, lane 266, golden/renderer 161 — all green.
-- [x] 6.6 Regenerate `deploy-manifest.yaml` after the topology edits (agent files moved, scripts changed) and verify with `--verify` (672 entries verified).
+- [x] 6.5 Re-run the affected suites and record the result: event_loop 50, rollout_chain 44, worker_budget+battery 123, topology/route/agent-contract 304, lane 36 (1 skip), golden/renderer 29 — all green.
+- [x] 6.6 Regenerate `deploy-manifest.yaml` after the topology edits (agent files moved, scripts changed) and verify with `--verify` (671 entries verified).
 - [x] 6.7 Regenerate the four CLAUDE.md goldens through the documented sentinel renderer (role-table diff only per fixture).
 - [x] 6.8 Retire the agenttype battery entry end to end (battery.yaml, checks tuple, REJECT_FIXES, battery registry test list, liveness fingerprint) — the gate was hollow once routing retired.
 
@@ -45,10 +43,3 @@
 
 - Add a CHANGELOG bullet at the next release cut.
 - Archive the change after review approval and CI is green.
-
-## 7. Relay handoff (owner ruling 2026-12-05: the loop is a relay)
-
-- [x] 7.1 Write failing tests for `scripts/rlvr/rollout_relay.py`: `runs/rollouts/<rollout-id>.json` (schema `rollout-relay/1`); opening a chain opens its relay; a segment handoff is written by rollout id and read back; `relay_plan` returns continue / verify / settle for the open chain states; settlement marks the relay settled; two relays cannot own one rollout id. Verify RED.
-- [x] 7.2 Implement the relay module (atomic writes, one record per rollout id) and verify 7.1 green.
-- [x] 7.3 Wire `decide_chain` to consult `relay_plan` first: an open chain emits the relay step (continue/verify/settle) instead of a new decision; a new chain opens its relay and hands the plan to `run_chain`. Verify with `tests/test_event_loop.py`.
-- [x] 7.4 Mark the relay settled from `settle_round_credit` after the close face (fail-open with a canonical warning on persistence failure) and verify with the settlement suite.

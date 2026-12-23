@@ -29,7 +29,7 @@ for p in (str(ROOT), str(SCRIPTS)):
         sys.path.insert(0, p)
 
 from rlvr import consolidated_ledger as cl  # noqa: E402
-from rlvr import incremental_reward as ir  # noqa: E402
+from rlvr import launch_stash as ir  # noqa: E402
 from rlvr import ledger as rl  # noqa: E402
 from rlvr import rollout_chain as rc  # noqa: E402
 
@@ -490,7 +490,7 @@ class TestDispatchWire:
         ws = _bare_ws(tmp_path)
 
         def _boom(*a, **k):
-            raise RuntimeError("chain face down")
+            raise OSError("chain face down")
 
         monkeypatch.setattr(rc, "open", _boom)
 
@@ -536,8 +536,8 @@ class TestStopWire:
 
         # Assert (the arrange ran inside the helper)
         assert rcval == 0
-        from rlvr import step_grain
-        expected = step_grain.step_id_for("sess-chain", 0)
+        from rlvr import step_settle
+        expected = step_settle.step_id_for("sess-chain", 0)
         (view,) = rc.chains(ws)
         assert view["steps"] == [expected]
 
@@ -880,11 +880,11 @@ def test_pending_write_is_one_record_per_claim_newest_wins(tmp_path):
     replaces the first atomically, carrying the superseded decision id."""
     ws = _bare_ws(tmp_path)
     first = rc.write_pending(ws, decision_id="dec-1", claim="C-001",
-                             family="aes-kdf", prior_chains=[],
+                             family="aes-kdf",
                              signature="sig-1")
     assert first["written"] is True and first["superseded"] is None
     second = rc.write_pending(ws, decision_id="dec-2", claim="C-001",
-                              family="strings-first", prior_chains=[],
+                              family="strings-first",
                               signature="sig-2")
     assert second["written"] is True
     assert second["superseded"] == "dec-1"
@@ -1013,7 +1013,7 @@ def _decision_log_row(ws: Path, claim: str = "C-001",
     """One unified-log chain_decision row carrying the plan detail the
     loop emits (decision_id=None writes the rc4-era id-less shape)."""
     plan = {"schema": "chain-decision/1", "claim": claim,
-            "family": "aes-kdf", "prior_chains": [],
+            "family": "aes-kdf",
             "signature": "sig-1", "receipt": {}}
     if decision_id is not None:
         plan["decision_id"] = decision_id

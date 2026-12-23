@@ -31,6 +31,9 @@ from pathlib import Path
 
 import yaml
 
+# canonical warn: ONE implementation (process-wide dedupe + ledger face)
+from kunglao_log import warn
+
 PRESCAN_TOOLS = ("apkid", "die")
 JAVA_FRONTENDS = ("jadx", "baksmali", "apktool")
 OBLIGATION = ["evidence/apkid.json", "evidence/die.json"]
@@ -111,7 +114,9 @@ def _prescan(report, ws: Path, lane: str | None = None) -> dict:
     try:
         import lane_profile
         battery = lane_profile.prescan_probes(lane)
-    except Exception:  # noqa: BLE001 — registry unreadable: fail-open wide
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # registry unreadable: fail-open wide
+        warn("prescan_registry", f"{type(exc).__name__}: {exc}")
         battery = PRESCAN_TOOLS
     for tool in PRESCAN_TOOLS:
         if tool not in battery:
@@ -209,7 +214,9 @@ def build(report, task_spec, ws) -> dict:
     try:
         import lane_profile
         binary_face = lane_profile.has_binary_face(lane)
-    except Exception:  # noqa: BLE001 — registry unreadable: fail-open wide
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # registry unreadable: fail-open wide
+        warn("binary_face_registry", f"{type(exc).__name__}: {exc}")
         binary_face = True
     if binary_face:
         promise["obfuscation_prior"] = _obfuscation_prior(ws)
@@ -244,7 +251,9 @@ def _obligation_lane(task_spec, ws: Path) -> str:
             resolved = (declared.strip()
                         if isinstance(declared, str) and declared.strip()
                         else "malware")
-        except Exception as exc:  # noqa: BLE001 — fail-open to the legacy default
+        except (ImportError, yaml.YAMLError, OSError, ValueError, KeyError,
+                TypeError, AttributeError, RecursionError) as exc:
+            # yaml parse via lane_spec: deeply-nested YAML raises RecursionError
             print(f"intake-promise: WARN (fail-open) lane probe failed "
                   f"({type(exc).__name__}: {exc}) — defaulting to the "
                   f"malware lane obligation", file=sys.stderr)
@@ -260,7 +269,8 @@ def _obligation_lane(task_spec, ws: Path) -> str:
                   f"{resolved!r} is not in the lane registry; the binary "
                   f"battery applies (fail-open to the legacy yaml)",
                   file=sys.stderr)
-    except Exception as exc:  # noqa: BLE001 — the WARN never blocks the promise
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # the WARN never blocks the promise
         print(f"intake-promise: WARN (fail-open) lane_profile probe failed "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
     return resolved
@@ -276,10 +286,10 @@ def _predict_before_try_on() -> bool:
 def _prescan_obligation(task_spec, ws: Path) -> dict:
     lane = _obligation_lane(task_spec, ws)
     if _predict_before_try_on():
-        # #669 retirement (#460 Part B): probes are cost_tier=probe
-        # ARMS ranked by the feature prior's expected-information-gain
-        # ordering — no fixed first-claim rule. Fail-open: a broken
-        # feature_prior import falls back to the legacy memo below.
+        # probes are cost_tier=probe ARMS ranked by the feature prior's
+        # expected-information-gain ordering — no fixed first-claim rule.
+        # Fail-open: a broken feature_prior import uses the obligation
+        # memo below.
         try:
             from rlvr import feature_prior as _fp
             features = _fp.features_from_workspace(ws)
@@ -291,14 +301,17 @@ def _prescan_obligation(task_spec, ws: Path) -> dict:
                         "feature prior (predict-before-try, #460 / #669 "
                         "retirement) - no fixed first-claim rule",
             }
-        except Exception as exc:  # noqa: BLE001 — fail-open to legacy
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # fail-open to the memo
             print(f"intake-promise: WARN (fail-open) probe-arm ranking "
-                  f"unavailable ({type(exc).__name__}: {exc}) - legacy "
+                  f"unavailable ({type(exc).__name__}: {exc}) - "
                   f"obligation memo", file=sys.stderr)
     try:
         import lane_profile
         artifacts = list(lane_profile.obligation_artifacts(lane))
-    except Exception:  # noqa: BLE001 — registry unreadable: legacy floor
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # registry unreadable: fixed floor
+        warn("obligation_registry", f"{type(exc).__name__}: {exc}")
         artifacts = list(OBLIGATION) if lane in NATIVE_OBLIGATION_LANES else []
     if artifacts:
         return {

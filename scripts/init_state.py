@@ -21,9 +21,8 @@ from pathlib import Path
 # class-dump presence probes, no VM channel; openspec/changes/issue-760-dispatch-tools).
 VALID_TYPES = ("windows", "linux", "android", "web", "macos")
 MARKER = "[initialized]"
-# #625: the dedicated state file is the PRIMARY init-completeness truth —
-# a text-editor rewrite of the YAML comment can no longer silently drop it.
-# The YAML marker stays as a legacy fallback for pre-#625 workspaces.
+# #625: the dedicated state file is the init-completeness truth — a
+# text-editor rewrite of the YAML comment cannot drop it.
 STATE_FILE = ".kunglao-init.json"
 
 
@@ -73,44 +72,26 @@ def read_project_type(ws: Path) -> str | None:
 
 
 def init_complete(ws: Path) -> tuple[bool, str]:
-    """#304 predicate: initialized (marker) AND valid project_type declared.
+    """#304 predicate: the state file exists and declares a valid type.
 
-    #625: PRIMARY truth is .kunglao-init.json (survives YAML rewrites); the
-    YAML `[initialized]` comment is the legacy fallback (one version window).
-    Returns (complete, detail). When incomplete, detail names the missing
-    piece and the fix (run kunglao-init.py <ws> --type <type>).
+    #625: .kunglao-init.json is the ONLY completeness source (it survives
+    YAML rewrites). Returns (complete, detail). When incomplete, detail
+    names the missing piece and the fix (run kunglao-init.py <ws>
+    --type <type>).
     """
     marker = _read_init_marker(ws)
-    if marker is not None:
-        ptype = marker.get("project_type")
-        if ptype not in VALID_TYPES:
-            return False, (
-                f"invalid project_type={ptype!r} — "
-                "run kunglao-init.py <ws> --type <windows|linux|android|web|macos>"
-            )
-        return True, f"init complete: project_type={ptype} (state file)"
-    reg = ws / "claim-register.yaml"
-    if not reg.exists():
+    if marker is None:
         return False, (
-            "claim-register.yaml missing — run kunglao-init.py <ws> --type <type>"
+            "init state file missing — "
+            "run kunglao-init.py <ws> --type <windows|linux|android|web|macos>"
         )
-    if MARKER not in reg.read_text(encoding="utf-8", errors="replace"):
-        return False, (
-            "workspace not initialized (no [initialized] marker) — "
-            "run kunglao-init.py <ws> --type <type>"
-        )
-    ptype = read_project_type(ws)
-    if ptype is None:
-        return False, (
-            "project_type not declared in analysis_state.txt — "
-            "run kunglao-init.py <ws> --type <type>"
-        )
+    ptype = marker.get("project_type")
     if ptype not in VALID_TYPES:
         return False, (
             f"invalid project_type={ptype!r} — "
             "run kunglao-init.py <ws> --type <windows|linux|android|web|macos>"
         )
-    return True, f"init complete: project_type={ptype}"
+    return True, f"init complete: project_type={ptype} (state file)"
 
 
 def is_init_complete(ws: Path) -> bool:

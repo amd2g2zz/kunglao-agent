@@ -230,18 +230,16 @@ def test_cli_ledger_at_legacy_name_exits_defect(tmp_path, capsys):
     assert "env-facts.yaml" in err
 
 
-def test_legacy_valid_manifest_still_loads(tmp_path):
-    """A version-carrying manifest written under the pre-rename name
-    (branch-era file) still resolves — the fallback is for facts, the
-    rejection is for ledger content only."""
+def test_pre_rename_facts_name_is_not_a_facts_source(tmp_path):
+    """A facts-shaped file under the deployment ledger's filename
+    (env-manifest.yaml) is not loaded: env-facts.yaml is the only facts
+    carrier."""
     import env_manifest as em
     ws = _make_ws(tmp_path)
     (ws / "env-manifest.yaml").write_text(
         yaml.safe_dump({"version": 1, "needs_vm": False}, sort_keys=False),
         encoding="utf-8")
-    m = em.resolve(ws)
-    assert m.source == "manifest-file"
-    assert m.needs_vm is False
+    assert em.load_manifest(ws) is None
 
 
 def test_new_name_wins_over_legacy_facts_file(tmp_path):

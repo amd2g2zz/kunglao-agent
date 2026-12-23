@@ -5,12 +5,9 @@
 | File | Tool | Responsibility |
 |---|---|---|
 | `sanitize.py` | `sanitize-text` | prompt-injection sanitization CLI for sample-derived text (#307/#333, see below) |
-| `audit_legacy_proven.py` | `audit-legacy-proven` | legacy PROVEN claim audit (BLIND signature dimension + index traceability; homed here from the tools/ root layer since #340) |
 | `capture_golden.py` | `capture-golden` | golden master baseline capture (homed here since #340) |
 | `measure_blind_coverage.py` | `measure-blind-coverage` | BLIND blind-verification coverage measurement (homed here since #340) |
 | `measure_cold_start.py` | `measure-cold-start` | cold-start token baseline measurement (homed here since #340) |
-
-`audit_legacy_proven.py` lazily reuses the index builder from `tools/pipelines/build_evidence_index.py` (cross-category import; it adds `tools/pipelines/` to `sys.path` itself).
 
 ### sanitize.py — sample-derived text sanitization CLI (#307 / #333)
 

@@ -81,12 +81,17 @@ def _record_deaths(ws: Path, kind: str, family: str, n: int) -> None:
 
 
 def _settle(ws: Path, family: str, credit: float, sig: str = "aaaabbbbcccc", ts: str = TS) -> None:
-    """One q-cell settlement observation (the real append face).
-    #804 regen: the keyed shape — the fold banks arm_key-carrying rows
-    only, and the goldens pin the same masses through the family part."""
-    out = q_cells.append_observation(ws, sig, family, credit,
-                                     source="settlement", ts=ts,
-                                     arm_key_col=f"{family}|facts_snapshot|none|0")
+    """One A1 macro reward observation (the CURRENT selection feed).
+    The 461 goldens were computed against a legacy settlement row's
+    success mass; a 1.0 A1 success mass is the same mass on the current
+    face (the legacy row shape is not a reader here anymore)."""
+    out = q_cells.append_observation(
+        ws, sig, family, credit, source=q_cells.A1_SOURCE, ts=ts,
+        credit_kind=q_cells.CREDIT_KIND_A1_REWARD, claim="C-461",
+        reward_block={"completion": credit, "milestone_progress": 0.0,
+                      "cost_term": 0.0, "r": credit},
+        rubric_version=1,
+        arm_key_col=f"{family}|facts_snapshot|none|0")
     assert out["appended"], out
 
 

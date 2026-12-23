@@ -87,7 +87,7 @@ if __package__ in (None, ""):
 from _common import utc_now_z
 from kunglao_log import warn  # canonical warn: ONE implementation
 from rlvr import q_cells as _qc
-from rlvr.incremental_reward import read_transitions
+from rlvr.transition_ledger import read_transitions
 
 MIN_DECISIONS = 40          # below this: underpowered, no verdict
 # the behavior-propensity source tags the weighted join admits: the two
@@ -226,7 +226,8 @@ def _qcell_attribution(ws: Path) -> dict[tuple, list[dict]]:
                 out.setdefault(("dispatch", did), []).append(row)
             if claim and fam:
                 out.setdefault(("claim", claim, fam), []).append(row)
-    except Exception as exc:  # noqa: BLE001 — attribution is telemetry
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # attribution is telemetry
         warn("policy_compare.attribution", f"{type(exc).__name__}: {exc}")
     return out
 

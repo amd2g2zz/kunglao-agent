@@ -1,24 +1,21 @@
 # -*- coding: utf-8 -*-
 """Rollout-timer host wiring: dispatch arm, round-close cancel+learn,
-deadline wake, and the wake-state contract surface.
+deadline fire, and the wake-state contract surface.
 
 The policy core (rlvr.rollout_timer) is pure; these pins cover the
 production host faces around it:
 
   - the dispatch-commit face arms the rollout's one-shot timer with the
-    claim's kind + difficulty family and publishes the wake contract;
+    claim's kind + difficulty family and publishes the deadline;
   - the round-closure face cancels the finished rollout's timer and
     learns its outcome from the run's actuals (a deadline-fired rollout
     is censored: cancel only, never learn);
-  - the one-shot deadline wake fires, records the settlement-facing
-    deadline stop, cancels, learns the timeout, and never starts a
-    rollout.
+  - the in-loop deadline fire face fires, cancels, learns the timeout
+    coefficient, and never starts a rollout.
 """
 from __future__ import annotations
 
 import json
-import re
-import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -104,13 +101,15 @@ def test_dispatch_commit_arms_the_rollout_timer(ws):
 
     wake = _wake_map(ws)[committed.journal_id]
     assert wake["rollout_id"] == committed.journal_id
-    assert wake["once"] is True
-    fields = wake["cron"].split()
-    assert len(fields) == 5
-    minute, hour, day, month = (int(f) for f in fields[:4])
-    assert minute not in (0, 30)  # off the early-fire window
-    assert 1 <= day <= 31 and 1 <= month <= 12  # one-shot, not */5
-    assert wake["may_start_rollout"] is False
+    assert wake["deadline_ts"] == row["deadline_ts"]
+    assert wake["claim"] == "C-1"
+    assert wake["kind"] == "claim"
+    assert wake["difficulty"] == "hard"
+    # the cron-era contract payload is gone: the loop reads only the
+    # deadline fields (#1235)
+    assert "cron" not in wake
+    assert "prompt" not in wake
+    assert "may_start_rollout" not in wake
 
 
 def test_dispatch_carries_method_family_and_difficulty_feed(ws):
@@ -249,7 +248,7 @@ def test_a_deadline_fired_rollout_is_censored_from_learning(ws):
     deadline = datetime.strptime(
         _folded(ws, committed.journal_id)["deadline_ts"],
         rollout_timer._TS_FORMAT).replace(tzinfo=timezone.utc)
-    timer_host.deadline_wake_face(ws, committed.journal_id, now=deadline)
+    timer_host.deadline_fire_face(ws, committed.journal_id, now=deadline)
     receipt = timer_host.round_close_face(ws, {
         "claim": "C-1", "outcome": "completed",  # a late finish
         "duration_ms": 40 * 60000, "wall_s": 2400,
@@ -257,7 +256,7 @@ def test_a_deadline_fired_rollout_is_censored_from_learning(ws):
     assert receipt["censored"] is True
     assert receipt["learned"] is False
     budget_rows = _budget_rows(ws)
-    assert len(budget_rows) == 1  # only the wake's timeout audit row
+    assert len(budget_rows) == 1  # only the timeout audit row
     assert budget_rows[0]["outcome"] == "timeout"
     state = _folded(ws, committed.journal_id)
     assert state["state"] == "canceled"
@@ -265,21 +264,18 @@ def test_a_deadline_fired_rollout_is_censored_from_learning(ws):
     assert not (ws / WAKE_FILE).exists()
 
 
-# ---------- the one-shot deadline wake face ----------
+# ---------- the in-loop deadline fire face ----------
 
-def test_the_deadline_wake_fires_records_cancels_and_learns(ws):
+def test_the_deadline_fire_face_fires_cancels_and_learns_the_timeout(ws):
     committed = _dispatch(ws, "C-1")
     rid = committed.journal_id
     deadline = datetime.strptime(
         _folded(ws, rid)["deadline_ts"],
         rollout_timer._TS_FORMAT).replace(tzinfo=timezone.utc)
-    receipt = timer_host.deadline_wake_face(ws, rid, now=deadline)
-    assert receipt["stop"]["stop_reason"] == "deadline"
-    assert receipt["stop"]["excluded_from_strategy_learning"] is True
-    assert receipt["stop"]["claim"] == "C-1"
-    assert receipt["stop"]["budget_min"] == 30.0
-    assert receipt["learned"] is True
+    receipt = timer_host.deadline_fire_face(ws, rid, now=deadline)
+    assert receipt["fired"] is True
     assert receipt["canceled"] is True
+    assert receipt["learned"] is True
 
     state = _folded(ws, rid)
     assert state["state"] == "canceled"  # fired, then wrap-up cleanup
@@ -295,56 +291,49 @@ def test_the_deadline_wake_fires_records_cancels_and_learns(ws):
     assert row["coeff_after"] == 1.25
     assert row["completed"] is False
 
-    wake = _wake_map(ws)[rid]
-    assert wake["kind"] == "graceful-stop"
-    assert wake["stop"]["stop_reason"] == "deadline"
-    assert wake["may_start_rollout"] is False
+    # the fire face clears the deadline entry (no cron-era contract
+    # lands back on the map — #1235)
+    assert _wake_map(ws) == {}
 
 
-def test_the_wake_refuses_a_pre_deadline_fire(ws):
+def test_the_fire_face_refuses_a_pre_deadline_fire(ws):
     committed = _dispatch(ws, "C-1")
     deadline = datetime.strptime(
         _folded(ws, committed.journal_id)["deadline_ts"],
         rollout_timer._TS_FORMAT).replace(tzinfo=timezone.utc)
-    receipt = timer_host.deadline_wake_face(
+    receipt = timer_host.deadline_fire_face(
         ws, committed.journal_id, now=deadline - timedelta(minutes=5))
     assert receipt is None
     assert _folded(ws, committed.journal_id)["state"] == "armed"
     assert _budget_rows(ws) == []
 
 
-def test_the_wake_refuses_an_already_canceled_timer(ws):
+def test_the_fire_face_refuses_an_already_canceled_timer(ws):
     committed = _dispatch(ws, "C-1")
     timer_host.round_close_face(ws, {
         "claim": "C-1", "outcome": "completed",
         "duration_ms": 60000, "wall_s": 60,
     })
-    assert timer_host.deadline_wake_face(
+    assert timer_host.deadline_fire_face(
         ws, committed.journal_id,
         now=NOW + timedelta(minutes=60)) is None
     fired = [r for r in _timer_rows(ws) if r.get("state") == "fired"]
     assert fired == []
 
 
-def test_the_wake_cli_executes_the_contract(ws):
+def test_the_deadline_fire_face_executes_the_timeout_settlement(ws):
     committed = _dispatch(ws, "C-1")
     rid = committed.journal_id
     deadline = datetime.strptime(
         _folded(ws, rid)["deadline_ts"],
         rollout_timer._TS_FORMAT).replace(tzinfo=timezone.utc)
-    proc = subprocess.run(
-        [sys.executable, str(SCRIPTS / "rollout_timer_wake.py"),
-         str(ws), "--wake", rid, "--now", deadline.strftime(
-             rollout_timer._TS_FORMAT)],
-        capture_output=True, text=True, timeout=120)
-    assert proc.returncode == 0, proc.stderr
-    receipt = json.loads(proc.stdout)
-    assert receipt["stop"]["stop_reason"] == "deadline"
+    receipt = timer_host.deadline_fire_face(ws, rid, now=deadline)
+    assert receipt["fired"] is True
     assert receipt["learned"] is True
     assert _folded(ws, rid)["state"] == "canceled"
     assert _budget_rows(ws)[0]["outcome"] == "timeout"
 
-    # a canceled-NEVER-fired timer refuses the wake outright
+    # a canceled-NEVER-fired timer refuses the fire outright
     second = _dispatch(ws, "C-2")
     timer_host.round_close_face(ws, {
         "claim": "C-2", "outcome": "completed",
@@ -352,48 +341,8 @@ def test_the_wake_cli_executes_the_contract(ws):
     })
     canceled_id = second.journal_id
 
-    refused = subprocess.run(
-        [sys.executable, str(SCRIPTS / "rollout_timer_wake.py"),
-         str(ws), "--wake", canceled_id],
-        capture_output=True, text=True, timeout=120)
-    assert refused.returncode == 3  # canceled, never fired: nothing to fire
-
-
-# ---------- the wrap-up prompt contract ----------
-
-_STEPS_ORDER = (r"persist evidence[\s\S]*settle[\s\S]*cancel[\s\S]*"
-                r"update coefficient[\s\S]*arm")
-_FORBIDDEN_STARTS = (
-    r"start a new rollout", r"begin a new rollout",
-    r"dispatch a new claim", r"you may start",
-    r"launch a (new )?rollout", r"resume a new rollout",
-)
-
-
-def _assert_wrap_up_contract(prompt: str) -> None:
-    assert re.search(_STEPS_ORDER, prompt), prompt
-    lowered = prompt.lower()
-    for pattern in _FORBIDDEN_STARTS:
-        assert not re.search(pattern, lowered), pattern
-
-
-def test_the_armed_wake_contract_only_wraps_up(ws):
-    committed = _dispatch(ws, "C-1")
-    wake = _wake_map(ws)[committed.journal_id]
-    assert wake["steps"] == list(rollout_timer.GRACEFUL_STEPS)
-    assert wake["may_start_rollout"] is False
-    _assert_wrap_up_contract(wake["prompt"])
-
-
-def test_the_stop_contract_only_wraps_up(ws):
-    committed = _dispatch(ws, "C-1")
-    deadline = datetime.strptime(
-        _folded(ws, committed.journal_id)["deadline_ts"],
-        rollout_timer._TS_FORMAT).replace(tzinfo=timezone.utc)
-    timer_host.deadline_wake_face(ws, committed.journal_id, now=deadline)
-    wake = _wake_map(ws)[committed.journal_id]
-    assert wake["steps"] == list(rollout_timer.GRACEFUL_STEPS)
-    _assert_wrap_up_contract(wake["prompt"])
+    refused = timer_host.deadline_fire_face(ws, canceled_id)
+    assert refused is None  # canceled, never fired: nothing to fire
 
 
 # ---------- cold start, the continuous run, the bucket floor ----------
@@ -424,14 +373,8 @@ def test_one_continuous_run_arms_learns_and_arms_the_next(ws):
     assert second_fold["coeff"] == 0.9  # the learned chain carries over
     assert second_fold["base_min"] == 12.0  # the family median learned
     assert second_fold["budget_min"] == 15.0  # 12 x 0.9 clamps to the floor
-    # every deadline this run produced was one-shot, off :00/:30 (never */5)
-    for row in _timer_rows(ws):
-        moment = datetime.strptime(row["deadline_ts"],
-                                   rollout_timer._TS_FORMAT).replace(
-            tzinfo=timezone.utc)
-        cron = rollout_timer.deadline_cron(moment).split()
-        assert int(cron[0]) not in (0, 30)  # the early-fire window
-        assert cron[4] == "*" and all(f != "*" for f in cron[:4])
+    # every deadline this run produced is an exact one-shot timestamp the
+    # loop arms via call_later (no scheduler rounding face to pin)
 
 
 def test_no_bucket_split_below_the_sample_floor(ws):
@@ -477,14 +420,14 @@ def test_two_armed_rollouts_do_not_clobber_each_others_wake(ws):
     deadline = datetime.strptime(
         _folded(ws, first.journal_id)["deadline_ts"],
         rollout_timer._TS_FORMAT).replace(tzinfo=timezone.utc)
-    timer_host.deadline_wake_face(ws, first.journal_id, now=deadline)
+    timer_host.deadline_fire_face(ws, first.journal_id, now=deadline)
     timer_host.round_close_face(ws, {
         "claim": "C-1", "outcome": "failed",
         "duration_ms": None, "wall_s": None,
     })
     wake_map = _wake_map(ws)
     assert set(wake_map) == {second.journal_id}
-    assert wake_map[second.journal_id]["once"] is True
+    assert wake_map[second.journal_id]["deadline_ts"]
     assert _folded(ws, second.journal_id)["state"] == "armed"
 
 
@@ -514,7 +457,7 @@ def test_round_close_bails_to_the_censor_path_when_the_wake_flips(
     real_timer_state = rollout_timer.timer_state
     calls = {"n": 0}
 
-    def _fire_after_first(workspace, rollout_id):
+    def _fire_after_first(workspace, rollout_id, **_kw):
         calls["n"] += 1
         state = real_timer_state(workspace, rollout_id)
         if calls["n"] == 1:

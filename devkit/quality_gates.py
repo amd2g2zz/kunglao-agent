@@ -5,7 +5,7 @@
 Runs the registered quality gates (Requirement Correctness / Regression
 Safety / Engineering Quality / Test Effectiveness / Subagent Review /
 Agents Contract / Doc Sync / Governance Binding / Discovery Face /
-Liveness) against the current working tree. The GATES registry
+Liveness / Hygiene Battery) against the current working tree. The GATES registry
 below is the single source of truth for the gate count — docstrings and
 hook templates must not hardcode a number that can drift (G-class
 lesson, #498). Exit 0 only if all gates pass. Fault-injection fixtures
@@ -32,7 +32,15 @@ Gate semantics:
   2. Regression Safety — `pytest -q` must exit 0. Baseline failures
      are tracked separately (devkit/docs/defect_escape_rate.md).
   3. Engineering Quality — `pytest --collect-only -q` must succeed
-     (import errors, syntax errors, missing modules all fail).
+     (import errors, syntax errors, missing modules all fail), and three
+     devkit checks must pass: the structure ratchet
+     (devkit/structure_audit.py, Issue 1093 —) — maintainability + reuse
+     findings are ranked report-only while NEW debt beyond
+     devkit/structure-baseline.json fails; the compat-residue ratchet
+     (devkit/compat_residue.py) — no file may rise above its recorded
+     backward-compat marker count; and the wiring gate
+     (devkit/wiring_gate.py) — new public scripts/hooks symbols must reach
+     a production entrypoint or ride the audit allowlist.
   4. Test Effectiveness — a committed, FRESH mutation baseline exists
      (devkit/mutation-baseline.json, recorded by
      devkit/mutation_baseline.py --record, #663): schema valid, real
@@ -57,14 +65,23 @@ Gate semantics:
      (#867): (a) deprecated live callers via scripts/retirement_gate.py
      (baseline ratchet); (b) SKILL.md-taught kunglao_dispatch envelope
      samples must parse through hooks/lib_kunglao.py:parse_dispatch_json;
-     (c) evals/*.json must not pin DEPRECATED-module behavior (devkit/
-     governance_binding.py).
+     (c) evals/*.json must not pin DEPRECATED-module behavior; (d)
+     instruction surfaces (skills/, agents/, references/) must not teach
+     a nonexistent script, a DEPRECATED module, or a tombstoned skill
+     name (devkit/governance_binding.py + devkit/instruction_refs.py).
   9. Discovery Face — machine-binds tool DECLARATION (#866): every
      tools/ __main__ CLI must be discoverable in the same change that
      adds it — a tools/_INDEX.yaml registry row AND a SKILL teaching
      mention or references/ entry — with a baseline ratchet for
      pre-gate debt (devkit/discovery_gate.py,
      devkit/.discovery-gate-baseline.txt; disposition via PR 866-b).
+  10. Liveness — the ledger fingerprints that prove system faces FIRED,
+     not just compile (devkit/liveness_gate.py).
+  11. Hygiene Battery — the CI lint-hygiene command set executed
+     locally: formal-content hygiene, silent-except, invocation
+     hygiene, dependency surface, formal-code markers, ruff, CI YAML
+     selfcheck, release manifest/CLI, global-rule subset, and
+     structural integrity (devkit/hygiene_battery.py).
 """
 from __future__ import annotations
 
@@ -77,6 +94,8 @@ import sys
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
+
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -139,17 +158,60 @@ def _gate2_regression_safety(verbose: bool = True) -> bool:
 
 
 def _gate3_engineering_quality(verbose: bool = True) -> bool:
-    """`pytest --collect-only` must succeed.
+    """`pytest --collect-only` must succeed, then the devkit ratchets.
 
     Cheapest signal for "all modules import cleanly". Import errors /
     syntax errors / missing modules all fail here before any test runs.
+
+    Issue 1093 — the same gate carries the structure audit's ratchet
+    (devkit/structure_audit.py): oversized files/functions and duplicate
+    groups are reported with ranked lists, and only NEW debt beyond
+    devkit/structure-baseline.json fails. Riding this existing gate keeps
+    the check on the surfaces that already run (dev pre-commit set and the
+    release-check CI lane) — no new always-on mechanism.
+
+    The absent-things checks ride the same gate: compat residue
+    (devkit/compat_residue.py, shrink-only baseline) and wiring
+    reachability (devkit/wiring_gate.py, new public scripts/hooks symbols
+    must reach a production entrypoint or ride the audit allowlist) and
+    the symbol census orphan ratchet (devkit/symbol_census.py, count <=
+    devkit/.symbol-census-baseline.txt; growth fails).
     """
     cmd = [sys.executable, "-m", "pytest", "--collect-only", "-q"]
     if verbose:
         print(f"  [run] {' '.join(cmd)}")
     r = subprocess.run(cmd, cwd=REPO_ROOT,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return r.returncode == 0
+    if r.returncode != 0:
+        return False
+    try:
+        sys.path.insert(0, str(REPO_ROOT / "devkit"))
+        from compat_residue import check as _compat_check
+        from structure_audit import check as _structure_check
+        from symbol_census import check as _census_check
+        from wiring_gate import check as _wiring_check
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        print(f"  [fail] gate 3 devkit import error: {exc!r}",
+              file=sys.stderr)
+        return False
+    checks = (("compat residue", _compat_check),
+              ("wiring", _wiring_check),
+              ("structure", _structure_check),
+              ("symbol census", _census_check))
+    ok = True
+    for name, fn in checks:
+        try:
+            rc = fn(REPO_ROOT, verbose=verbose)
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, subprocess.SubprocessError,
+                yaml.YAMLError, RecursionError) as exc:
+            print(f"  [fail] {name} check raised: {exc!r}", file=sys.stderr)
+            rc = 1
+        if rc != 0:
+            print(f"  [fail] {name} check failed", file=sys.stderr)
+            ok = False
+    return ok
 
 
 def _gate4_test_effectiveness(verbose: bool = True,
@@ -245,7 +307,8 @@ def _gate5_subagent_review(verbose: bool = True) -> bool:
     try:
         sys.path.insert(0, str(REPO_ROOT / "devkit"))
         from subagent_review import check as _subagent_check
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         print(f"  [fail] subagent_review import error: {exc!r}",
               file=sys.stderr)
         return False
@@ -273,7 +336,8 @@ def _gate6_agents_contract(verbose: bool = True) -> bool:
     try:
         sys.path.insert(0, str(REPO_ROOT / "devkit"))
         from agents_lint import check as _agents_check
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         print(f"  [fail] agents_lint import error: {exc!r}",
               file=sys.stderr)
         return False
@@ -309,7 +373,8 @@ def _gate7_doc_sync(verbose: bool = True) -> bool:
     try:
         sys.path.insert(0, str(REPO_ROOT / "devkit"))
         from doc_sync import check as _doc_sync_check
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         print(f"  [fail] doc_sync import error: {exc!r}",
               file=sys.stderr)
         return False
@@ -371,7 +436,8 @@ def _gate8_governance_binding(verbose: bool = True) -> bool:
     try:
         sys.path.insert(0, str(REPO_ROOT / "devkit"))
         from governance_binding import check as _gov_check
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         print(f"  [fail] governance_binding import error: {exc!r}",
               file=sys.stderr)
         return False
@@ -394,7 +460,8 @@ def _gate9_discovery_face(verbose: bool = True) -> bool:
     try:
         sys.path.insert(0, str(REPO_ROOT / "devkit"))
         from discovery_gate import check as _discovery_check
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         print(f"  [fail] discovery_gate import error: {exc!r}",
               file=sys.stderr)
         return False
@@ -434,6 +501,23 @@ def _gate10_liveness(verbose: bool = True) -> bool:
     return rc == 0
 
 
+def _gate11_hygiene_battery(verbose: bool = True) -> bool:
+    """Hygiene Battery — Gate 11. Runs the repo-owned lint gates the
+    release-check ``lint-hygiene`` job runs, so a tracker reference in a
+    new docstring, a silent except handler, an invocation/dependency
+    drift, a ruff violation, or a structural break fails locally instead
+    of in CI (devkit/hygiene_battery.py)."""
+    try:
+        sys.path.insert(0, str(REPO_ROOT / "devkit"))
+        from hygiene_battery import run_battery
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        print(f"  [fail] hygiene_battery import error: {exc!r}",
+              file=sys.stderr)
+        return False
+    return run_battery(REPO_ROOT, verbose=verbose) == 0
+
+
 GATES = {
     1: ("Requirement Correctness", _gate1_requirement_correctness),
     2: ("Regression Safety",      _gate2_regression_safety),
@@ -445,6 +529,7 @@ GATES = {
     8: ("Governance Binding",     _gate8_governance_binding),
     9: ("Discovery Face",         _gate9_discovery_face),
     10: ("Liveness",              _gate10_liveness),
+    11: ("Hygiene Battery",       _gate11_hygiene_battery),
 }
 
 
@@ -492,11 +577,12 @@ def _observation_artifact_budget(verbose: bool = True,
     budgets = {"max_new_spec": 1, "max_new_test": 5, "max_new_files": 20}
     if cfg_path.is_file():
         try:
-            import yaml  # local import: repo-wide use-site convention
             loaded = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
             budgets.update((loaded or {}).get("budget", {}))
-        except Exception:  # noqa: BLE001 — observation must never raise
-            pass
+        except (OSError, ValueError, TypeError, AttributeError,
+                yaml.YAMLError, RecursionError) as exc:
+            print(f"  [warn] gc config unreadable: "
+                  f"{type(exc).__name__}: {exc}", file=sys.stderr)
     counts = {
         "max_new_spec": len(new_specs),
         "max_new_test": len(new_tests),

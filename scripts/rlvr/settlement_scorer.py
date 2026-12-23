@@ -85,10 +85,62 @@ RAIL_LEDGER_WRITE = "ledger_write"
 #: excluded faces — mirrored from hooks/rt_read_barrier.py's deny list
 #: (ACT-side there, doc-side here; cross-pin: test_blind_settlement_687)
 EXCLUDED_DIRS = ("facts/", "notes/")
-EXCLUDED_PREFIXES = ("runs/worker-status-", "runs/verification-")
-EXCLUDED_SUFFIXES = ("-verify-note.md",)
+EXCLUDED_PREFIXES = (
+    "runs/worker-status-", "runs/verification-", "runs/verify-redteam-",
+    # F2/K3 widened scan (evidence/ + runs/ + scripts/): engine/runtime
+    # bookkeeping that shares the widened roots is never a raw artifact
+    # the settler may rule over — runtime logs, the settlement machinery's
+    # own inputs/rulings/sidecars (a doc citing itself would be circular),
+    # the launch stash, the maker's plan/planning narrative (producer
+    # narrative, not raw evidence), and the remaining engine ledgers/stores.
+    "runs/logs/", "runs/settlement", "runs/dispatch-launch-",
+    "runs/plan-", "runs/rollouts/", "runs/user-signals/",
+    "runs/chain-plan/", "runs/round-strategy", "runs/round-verdict/",
+    "runs/orphan-archive/", "runs/posterior/",
+)
+EXCLUDED_SUFFIXES = ("-verify-note.md", ".lock", ".log")
+#: producer raw-artifact faces under runs/ — the ONLY runs/ paths the
+#: widened scan may surface. Everything else under runs/ is engine/runtime
+#: state or maker narrative (dispatch/rollout timers, distill trigger,
+#: strategy log, value weights, policy/event-loop state, launch stashes,
+#: dispatch decisions, ...): default-deny (see _runs_face) so new mutable
+#: engine files never leak into a blind settlement input.
+RAW_RUNS_PREFIXES = (
+    "runs/verify-", "runs/action-step-", "runs/probes/",
+    "runs/distill-candidates/", "runs/dump-", "runs/dumps/",
+)
+#: engine-owned runs/ files (by basename; case-folded) the widened scan
+#: can surface beside raw producer artifacts — ledgers, projections and
+#: state stores, never evidence.
+EXCLUDED_RUNS_BASES = {
+    "dispatch-ledger.jsonl": "the dispatch ledger",
+    "claims-provenance.jsonl": "the claims provenance ledger",
+    "face-spans.jsonl": "the face-span ledger",
+    "gate-telemetry.jsonl": "gate telemetry",
+    "telemetry.jsonl": "the telemetry ledger",
+    "progress-narrative.jsonl": "the progress narrative",
+    "rollout-chains.jsonl": "the rollout-chain ledger",
+    "signals.jsonl": "the signal ledger",
+    "t2-queue.json": "the T2 priority queue",
+    "policy-state.json": "the policy-state projection",
+    "posteriors.yaml": "the posterior store",
+    "oracle-status.json": "the oracle status face",
+    "mission_ledger.yaml": "the mission ledger",
+    "env-state.json": "the environment state",
+    "learning-key.json": "the learning channel state",
+    "llm-prior.json": "the LLM prior store",
+    "learnings-queue.json": "the learnings queue",
+    "infeasible-state.json": "the infeasible-state projection",
+    "tool-errors.json": "the tool-error hysteresis state",
+    "write-blocks.json": "the write-block state",
+    "planning-actions.jsonl": "the planning-action ledger",
+    "timeline.jsonl": "the timeline ledger",
+    "terminal-delivery.json": "the terminal delivery record",
+    "gate-rejections.jsonl": "the gate-rejection sidecar",
+    "notes-due.yaml": "the owed-notes queue",
+    "zero-output-fingerprint.json": "the zero-output circuit state",
+}
 EXCLUDED_FILES = {
-    "runs/method-family-log.jsonl": "the method-family learning face",
     # issue-1004 R3: the q-cell arm values ride the consolidated
     # learning feed — the whole file joins the wall (its transition
     # rows are reward-bearing policy feedback too)
@@ -96,12 +148,13 @@ EXCLUDED_FILES = {
     "evidence/verdict.json": "the verdict conclusion",
 }
 #: the pre-consolidation learning faces — denied by BASENAME (the
-#: rt_read_barrier hook's posture): the files still exist on disk until
-#: the R4 retire CLI deletes them, and a citation of either path is
+#: rt_read_barrier hook's posture): the files may still exist on disk
+#: until the retire CLI deletes them, and a citation of either path is
 #: still a learning-face leak. Basename-keyed so ANY location with the
 #: basename refuses, matching the hook's deny list exactly.
 EXCLUDED_LEGACY_BASES = {
     "q-cell-log.jsonl": "the q-cell learning face (arm values)",
+    "method-family-log.jsonl": "the method-family learning face",
 }
 #: basename view — the rules table may live outside the ws (the derived
 #: view plus the pre-consolidation learning faces, so BOTH faces refuse
@@ -131,6 +184,37 @@ def _gate_rel(path) -> str | None:
     return norm.strip("/")
 
 
+def _housekeeping_face(rel: str, low: str, base: str) -> str | None:
+    """Widened-scan housekeeping guard: hidden engine state, python
+    bytecode caches, and engine-owned runs/ ledgers/stores are never
+    raw artifacts. Kept out of excluded_face so the single filter's
+    branch budget stays within the lint limit."""
+    if any(part.startswith(".") for part in low.split("/")):
+        return f"{rel} (hidden engine bookkeeping)"
+    if "__pycache__" in low.split("/"):
+        return f"{rel} (python bytecode cache)"
+    if low.startswith("runs/") and "/" not in low[len("runs/"):] \
+            and base in EXCLUDED_RUNS_BASES:
+        return f"{rel} ({EXCLUDED_RUNS_BASES[base]})"
+    return None
+
+
+def _runs_face(rel: str, low: str) -> str | None:
+    """Default-deny for the widened runs/ root: after the explicit
+    exclusions ran, only declared producer raw-artifact faces survive
+    (verify outputs/scripts, action-step dumps, probes, distill
+    candidates, dump-* files, top-level runs/*.py). Any other runs/ path
+    — including new mutable engine state files — is excluded."""
+    if not low.startswith("runs/"):
+        return None
+    if low.startswith(RAW_RUNS_PREFIXES):
+        return None
+    tail = low[len("runs/"):]
+    if "/" not in tail and tail.endswith(".py"):
+        return None
+    return f"{rel} (engine/runtime state)"
+
+
 def excluded_face(rel) -> str | None:
     """The exclusion reason for a workspace-relative path, else None.
 
@@ -147,16 +231,22 @@ def excluded_face(rel) -> str | None:
         return f"{rel} (producer narrative)"
     for prefix in EXCLUDED_PREFIXES:
         if low.startswith(prefix):
-            return f"{rel} (worker/verifier narrative)"
+            return f"{rel} (worker/verifier narrative)" \
+                if prefix.startswith(("runs/worker-status-",
+                                      "runs/verification-",
+                                      "runs/verify-redteam-")) \
+                else f"{rel} (engine/planning housekeeping)"
     for suffix in EXCLUDED_SUFFIXES:
         if low.endswith(suffix):
-            return f"{rel} (worker verify note)"
+            return f"{rel} (worker verify note)" \
+                if suffix == "-verify-note.md" else f"{rel} (runtime log/lock)"
     if low in EXCLUDED_FILES:
         return f"{rel} ({EXCLUDED_FILES[low]})"
     base = low.rsplit("/", 1)[-1]
     if base in EXCLUDED_LEGACY_BASES:
         return f"{rel} ({EXCLUDED_LEGACY_BASES[base]})"
-    return None
+    face = _housekeeping_face(rel, low, base)
+    return face if face is not None else _runs_face(rel, low)
 
 
 def _ws_rel(target, ws: Path) -> str:
@@ -382,11 +472,21 @@ def _emit_ruling(ws, input_doc, *, settled: bool, reason, refusal_rail,
                          matched_rule=refusal_rail,
                          detail=json.dumps(detail, sort_keys=True,
                                            ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — never breaks the ruling
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # never breaks the ruling
         from kunglao_log import warn  # noqa: PLC0415
 
         warn("rlvr.settlement_scorer",
              f"{RULING_ACTION} emit failed: {exc}")
+
+
+def assigned_artifacts(input_doc: dict) -> dict:
+    """The parked artifact map ``{path: sha256}`` the assignment vouches
+    for. Non-mapping entries are dropped — a contract-violating doc is
+    the blind gate's loud refusal, never a raise from this face."""
+    return {str(a.get("path") or ""): a.get("sha256")
+            for a in (input_doc.get("artifacts") or ())
+            if isinstance(a, dict)}
 
 
 def settle_blind(ws, rollout_id, verdict_doc, *, input_doc,
@@ -423,9 +523,8 @@ def settle_blind(ws, rollout_id, verdict_doc, *, input_doc,
     res = scalar.apply_trajectory_settlement(
         Path(ws), rollout_id, verdict_doc, oracle_verdict=oracle_verdict,
         has_reproducible_evidence=has_reproducible_evidence,
-        extra_resolvable=[str(a.get("path") or "")
-                          for a in (input_doc.get("artifacts") or [])
-                          if isinstance(a, dict)],
+        assigned_dispatch_ids=input_doc.get("dispatch_ids") or (),
+        extra_resolvable=assigned_artifacts(input_doc),
         now=now)
     _emit_ruling(ws, input_doc, settled=bool(res.get("settled")),
                  reason=res.get("reason"),
@@ -441,5 +540,71 @@ def settle_blind(ws, rollout_id, verdict_doc, *, input_doc,
     return res
 
 
+#: the rubric-revision request doc the settler authors (the blind
+#: grader's only calibration surface)
+RUBRIC_REQUEST_SCHEMA = "rubric-revision-request/1"
+
+
+def author_rubric_revision(ws, doc) -> dict:
+    """The settler's rubric authoring path: validate the request doc
+    (schema, non-empty grader identity, pattern/delta/evidence refs) and
+    hand it to the mechanically gated rail (``rlvr.rubric``) — the
+    three-consecutive settlements + redteam/evidence corroboration +
+    cooldown gate refuses anything the records do not support, and a
+    maker/worker identity is refused outright. Returns the rail's
+    receipt (never raises)."""
+    import json as _json  # noqa: PLC0415 — boundary serialization check
+
+    if not isinstance(doc, dict):
+        return {"ok": False, "reason": "rubric request must be a JSON "
+                                       "mapping"}
+    if str(doc.get("schema") or "") != RUBRIC_REQUEST_SCHEMA:
+        return {"ok": False,
+                "reason": f"rubric request schema must be "
+                          f"{RUBRIC_REQUEST_SCHEMA!r}"}
+    identity = str(doc.get("identity") or "").strip()
+    if not identity:
+        return {"ok": False,
+                "reason": "identity: the settler's grader identity is "
+                          "required (no anonymous calibration)"}
+    from rlvr import rubric  # noqa: PLC0415 — the version rail
+    try:
+        _json.dumps(doc.get("delta"))
+    except (TypeError, ValueError) as exc:
+        return {"ok": False,
+                "reason": f"delta must be JSON-serializable "
+                          f"({type(exc).__name__})"}
+    return rubric.author_revision(
+        ws, identity=identity, pattern=str(doc.get("pattern") or ""),
+        delta=doc.get("delta"), evidence_refs=doc.get("evidence_refs"),
+        reason=str(doc.get("reason") or ""))
+
+
+def main(argv=None) -> int:  # pragma: no cover — operator CLI
+    import argparse  # noqa: PLC0415
+    import json  # noqa: PLC0415
+
+    ap = argparse.ArgumentParser(
+        prog="rlvr.settlement_scorer",
+        description="blind settlement rails + the settler rubric path")
+    ap.add_argument("workspace")
+    ap.add_argument("--rubric-revision", metavar="JSON",
+                    help="the rubric-revision-request/1 doc to author")
+    args = ap.parse_args(argv)
+    if not args.rubric_revision:
+        print(__doc__)
+        return 0
+    from pathlib import Path as _Path  # noqa: PLC0415
+    try:
+        doc = json.loads(
+            _Path(args.rubric_revision).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"settlement_scorer: unreadable rubric request: {exc}")
+        return 2
+    res = author_rubric_revision(_Path(args.workspace), doc)
+    print(json.dumps(res, ensure_ascii=False, sort_keys=True))
+    return 0 if res.get("ok") else 1
+
+
 if __name__ == "__main__":  # pragma: no cover — library module
-    print(__doc__)
+    raise SystemExit(main())

@@ -57,5 +57,10 @@ def should_emit(ws: str | Path, face: str, value_digest: str) -> bool:
         path.write_text(json.dumps(state, ensure_ascii=False,
                                    sort_keys=True), encoding="utf-8")
         return True
-    except Exception:  # noqa: BLE001 — fail-open: emit rather than suppress
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError) as exc:
+        # fail-open: emit rather than suppress — but the trouble is seen
+        from kunglao_log import warn
+        warn("incremental_telemetry", f"should_emit state trouble: "
+                                      f"{type(exc).__name__}: {exc}")
         return True

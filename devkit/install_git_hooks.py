@@ -207,7 +207,7 @@ def cmd_install(args: argparse.Namespace) -> int:
         print(msg)
 
     print()
-    print("Hooks installed. The devkit/pre-commit runs Gates 1,3-10 then")
+    print("Hooks installed. The devkit/pre-commit runs Gates 1,3-11 then")
     print("chains the review-gate evidence check on every commit.")
     print("To also run Gate 2 (full pytest, ~3min), set env:")
     print("  export KUNGLAO_DEV_GATE2=1")

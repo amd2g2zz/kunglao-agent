@@ -19,8 +19,8 @@ Pinned contracts:
     Thompson policy step per turn, terminal (converged / exhausted /
     budget / refs-empty) is the only stop condition; the same seed and
     the same state replay the same action sequence (mechanical
-    reproducibility); a zero-credit sequence shifts the posterior so
-    sampling lands on the unstick arms;
+    reproducibility); a zero-credit sequence discredits run_chain (the
+    stall routes to the planner's replan face — #1236);
   - the tick-arming gate acceptance reads event_loop.armed (armed ->
     the launch may proceed; unarmed -> the loud SKIP row, same
     fail-loud refusal discipline).
@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import subprocess
 import sys
 import uuid
@@ -73,15 +74,23 @@ def test_taxonomy_declares_required_fields():
 def test_taxonomy_covers_the_loop_faces():
     for kind in ("run.launched", "run.completed", "run.exhausted",
                  "run.failed", "dispatch.launched", "dispatch.completed",
-                 "dispatch.rejected", "worker.completed", "worker.stuck",
+                 "dispatch.rejected", "worker.completed",
                  "worker.reap-window", "settle.appended", "settle.refused",
                  "settle.reconciled", "settle.amended", "credit.banked",
                  "credit.censored", "credit.clawback", "oracle.verdict",
                  "oracle.cadence", "mint.claim", "mint.oracle",
                  "monitor.stale", "monitor.step-failure",
-                 "monitor.stuck-worker", "gate.refused", "gate.passed",
+                 "verdict.delivered",
+                 "gate.refused", "gate.passed",
                  "loop.listener-registered", "loop.listener-gone"):
         assert kind in event_loop.EVENTS, f"{kind!r} missing from EVENTS"
+    # monitor.step-failure earned its kind: the producer landed with the
+    # rising-edge scan (the declaration-only vaporware shape is gone)
+    assert event_loop.EVENTS["monitor.step-failure"]["producer"].startswith(
+        "scripts/event_loop.py")
+    # the vaporware kinds are gone (#1236 A): no emitter, no kind
+    for gone in ("worker.stuck", "monitor.stuck-worker"):
+        assert gone not in event_loop.EVENTS, f"{gone!r} still declared"
 
 
 def test_emit_refuses_unknown_kind(tmp_path):
@@ -348,25 +357,32 @@ def test_worker_terminal_then_policy_step_self_starts_dispatch(tmp_path):
     _credit_rows(ws, [0.0, 0.0])  # stall = 2 on the ledger
     st = event_loop.LoopState(ws)
     st.update({"kind": "settle.appended",
-               "detail": {"row": {"credit": 0.0}}})
+               "detail": {"row": {"credit": 0.0,
+                                  "credit_kind": "a1_reward"}}})
     policy = event_loop.ThompsonPolicy(seed=3)
     obs = st.update({"kind": "settle.appended",
-                     "detail": {"credit": 1.0}})
+                     "detail": {"row": {"credit": 1.0,
+                                        "credit_kind": "a1_reward"}}})
     policy.observe(*obs)
     snap = st.snapshot()
     assert "run_chain" in policy.legal(snap)
 
 
-def test_zero_credit_sequence_shifts_sampling_to_unstick(tmp_path):
+def test_zero_credit_sequence_shifts_sampling_to_wait(tmp_path):
+    """Zero-credit failures discredit run_chain; a stall routes to the
+    planner's replan face (monitor.stale), never to a policy arm
+    (#1236: the phantom unstick arms are gone)."""
     policy = event_loop.ThompsonPolicy(seed=5)
     for _ in range(8):
-        policy.observe("run_chain", 0.0)  # mechanically-settled failures
+        policy.observe("run_chain", -1.0)  # mechanically-settled failures
     state = {"dispatchable": 0, "workers_active": 1, "stall": 8}
     picks = [policy.sample(state) for _ in range(400)]
-    unstick = sum(1 for a in picks if a in event_loop.UNSTICK_ARMS)
-    assert unstick / 400 > 0.5, (
-        "a zero-credit sequence must drive sampling toward the unstick arms")
+    assert all(a == "wait" for a in picks), (
+        "a zero-credit sequence must drive sampling away from run_chain")
     assert policy.posterior_mean("run_chain") < 0.2
+    # the posterior records the failures (the learning is real, the
+    # correction is the planner's)
+    assert policy.observations == 8
 
 
 def test_same_seed_same_state_replays_same_actions():
@@ -448,22 +464,18 @@ def test_chain_decision_binds_the_next_claim_and_family(tmp_path, monkeypatch):
     assert plan is not None and plan["schema"] == "chain-decision/1"
     assert plan["claim"] == "C-002"  # the terminal claim never surfaces
     assert plan["family"] in ("static-decompile", "dynamic-trace")
-    assert plan["prior_chains"] == []
 
 
-def test_chain_decision_reads_prior_chains(tmp_path, monkeypatch):
+def test_chain_decision_carries_no_trajectory_history(tmp_path):
+    """#1236 channel ruling: trajectory history (prior chains and their
+    credits) never enters the plan/agent context — the only history
+    channel is credit -> posterior -> sampling."""
     ws = _decision_ws(tmp_path)
-    from rlvr import rollout_chain as rc
-    rc.open(ws, claim="C-001", method_family="static-decompile",
-            action="dispatch", params=None, dispatch_id="d-0", agent="w")
-    cid = rc.chains(ws)[0]["chain_id"]
-    assert rc.close(ws, cid, "failed")
     st = event_loop.LoopState(ws)
     st.dispatchable = 1
     plan = event_loop.chain_decision(ws, st)
-    assert plan["prior_chains"] == [{
-        "chain_id": cid, "family": "static-decompile",
-        "status": "failed", "credit_units": None}]
+    assert plan is not None
+    assert "prior_chains" not in plan
 
 
 def test_chain_decision_none_without_a_claim(tmp_path):
@@ -550,7 +562,6 @@ def test_chain_decision_persisted_before_the_dispatch_step(tmp_path):
     assert doc["schema"] == "chain-decision-pending/1"
     assert doc["claim"] == "C-002"
     assert doc["family"] in ("static-decompile", "dynamic-trace")
-    assert doc["prior_chains"] == []
     assert doc["decision_id"].startswith("cd-")
     assert doc["consumed_by"] is None
     from rlvr import q_cells
@@ -587,6 +598,90 @@ def test_chain_decision_draws_at_the_task_open_signature(tmp_path, monkeypatch):
     assert seen["fp"] == anchor
     assert seen["fp"] != fresh
     assert plan["signature"] == anchor
+
+
+def test_chain_decision_plan_carries_the_decision_context_slice(tmp_path):
+    """decision-context D1/D3: the chain decision's plan detail carries the
+    bounded slice the decision was made from — the five field groups,
+    keyed at the same task-open anchor as the draw."""
+    ws = _decision_ws(tmp_path)
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+
+    plan = event_loop.chain_decision(ws, st)
+
+    ctx = plan["decision_context"]
+    assert ctx["schema"] == "decision-context-slice/1"
+    assert ctx["claim"] == "C-002"
+    assert ctx["anchor"] == plan["signature"]
+    for field in ("hypothesis", "evidence", "dependencies",
+                  "negative_knowledge", "posterior", "budget", "in_flight"):
+        assert field in ctx, (
+            f"the decision-context slice is missing {field}")
+
+
+def test_decide_chain_persists_the_slice_on_the_pending_record(tmp_path):
+    """decision-context D3: the pending decision record (the decision's
+    only hand-off to execution — the face the dispatch family gate binds
+    against) carries the same bounded slice the decision was made from."""
+    ws = _decision_ws(tmp_path)
+    st = event_loop.LoopState(ws)
+    st.dispatchable = 1
+    seen: dict = {}
+
+    def executor(w, action, s):
+        p = Path(w) / "runs" / ".chain-decisions" / "pending-C-002.json"
+        seen["doc"] = json.loads(p.read_text(encoding="utf-8"))
+
+    assert event_loop.decide_chain(ws, st, {"run_chain": executor}) is True
+    doc = seen["doc"]
+    ctx = doc["decision_context"]
+    assert ctx["schema"] == "decision-context-slice/1"
+    assert ctx["claim"] == doc["claim"] == "C-002"
+    assert ctx["anchor"] == doc["signature"]
+    # bounded: the record's slice rides whole, capped lists only
+    assert len(json.dumps(ctx)) <= 4000
+
+
+def test_the_run_chain_line_names_the_slice_fields(tmp_path, capsys):
+    """decision-context D3: the run_chain executor output (the session's
+    chain instruction — the dispatch prompt's context source) names the
+    slice fields; the slice itself rides the pending record (no prose
+    replaces it)."""
+    ws = _decision_ws(tmp_path)
+    st = event_loop.LoopState(ws)
+    st.chain_plan = {"claim": "C-001", "family": "static-symbolic",
+                     "decision_id": "cd-1",
+                     "decision_context": {
+                         "schema": "decision-context-slice/1",
+                         "claim": "C-001", "anchor": "abc123",
+                         "evidence": {"facts_cited": 2, "verified": [],
+                                       "verified_count": 0},
+                         "dependencies": {"ready": True, "blocked_by": [],
+                                          "open_parents": 0},
+                         "negative_knowledge": {"attempts": {},
+                                                 "rejects": {"count": 0,
+                                                             "recent": []}},
+                         "posterior": {"anchor_cell": {}, "families_observed": 0},
+                         "budget": {"fraction": 0.06, "spent": 3.0,
+                                    "hard_cap": 50.0},
+                         "in_flight": {"open_chains": [],
+                                        "open_chain_count": 0,
+                                        "deadline_ts": None,
+                                        "active_workers": 0},
+                     }}
+
+    event_loop.default_executor(ws, "run_chain", st)
+
+    out = capsys.readouterr().out
+    assert "decision-context:" in out
+    assert "evidence=0/2" in out
+    assert "deps=ready" in out
+    assert "negative=none" in out
+    assert "posterior@abc123" in out
+    assert "budget=0.06" in out
+    assert "inflight=0chain" in out
+    assert "deadline=none" in out
 
 
 def test_decide_chain_emits_the_relay_step_instead_of_a_second_decision(
@@ -659,6 +754,366 @@ def test_the_default_executor_prints_the_run_chain_line(tmp_path, capsys):
     event_loop.default_executor(ws, "wait", st3)
     out = capsys.readouterr().out
     assert "[event_loop] policy action: wait" in out
+
+
+# ------------------------------------------------- the decide subcommand
+
+DECIDE_SCRIPT = ROOT / "scripts" / "event_loop.py"
+
+#: the decide face's exit-code contract (documented in --help): 0 = a
+#: chain plan, 10-13 = the sampled policy arm, 14 = a bare run_chain
+#: sample without a plan, 20 = terminal, 2 = refusal.
+DECIDE_RC_POLICY = {"wait": 13, "run_chain": 14}
+
+
+def _run_decide(ws, *args, timeout: int = 180):
+    """Drive ``event_loop.py <ws> decide ...`` as a real subprocess — the
+    live-session face a real orchestrator session calls."""
+    return subprocess.run(
+        [sys.executable, str(DECIDE_SCRIPT), str(ws), "decide", *args],
+        capture_output=True, text=True, timeout=timeout)
+
+
+def _worker_status(ws: Path, claim: str, status: str = "in-progress") -> None:
+    (ws / "runs").mkdir(parents=True, exist_ok=True)
+    (ws / "runs" / f"worker-status-{claim}.md").write_text(
+        f"[x] step: s1 | status: {status}\n", encoding="utf-8")
+
+
+def _chain_decision_rows(ws: Path) -> list[dict]:
+    rows: list[dict] = []
+    for p in (ws / "runs" / "logs").glob("kunglao-*.jsonl"):
+        rows += [json.loads(ln) for ln in p.read_text().splitlines()
+                 if '"chain_decision"' in ln]
+    return rows
+
+
+def _decide_state(ws: Path) -> event_loop.LoopState:
+    """The decide face's in-process state projection (the same refs ->
+    dispatchable/workers mapping the subprocess uses), for computing the
+    expected policy draw in a test."""
+    st = event_loop.LoopState(ws)
+    r = event_loop.refs(ws)
+    st.dispatchable = int(r["claims"])
+    st.workers_active = int(r["workers"])
+    return st
+
+
+def test_decide_prints_the_run_chain_plan_and_records_the_decision_faces(
+        tmp_path):
+    """The live-session face: one decide call on a dispatchable claim
+    records the same faces decide_chain records — the chain_decision row
+    AND the pending decision record carrying the slice — and prints the
+    run_chain plan line naming the claim, family and slice fields."""
+    # Arrange
+    ws = _decision_ws(tmp_path)
+
+    # Act
+    r = _run_decide(ws, "--session", "orch", "--seed", "1")
+
+    # Assert
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    assert "run_chain: claim C-002 family" in r.stdout
+    assert "decision-context:" in r.stdout
+    assert "evidence=" in r.stdout and "budget=" in r.stdout
+    pending = json.loads(
+        (ws / "runs" / ".chain-decisions" / "pending-C-002.json")
+        .read_text(encoding="utf-8"))
+    assert pending["schema"] == "chain-decision-pending/1"
+    assert pending["claim"] == "C-002" and pending["consumed_by"] is None
+    assert pending["family"] in ("static-decompile", "dynamic-trace")
+    assert pending["decision_context"]["schema"] == "decision-context-slice/1"
+    rows = _chain_decision_rows(ws)
+    assert rows and rows[-1]["action"] == "chain_decision"
+
+
+def test_decide_authors_the_chain_plan_file_the_decision_row_references(
+        tmp_path):
+    """The decide step plans the COMPLETE chain first: a chain-plan/1
+    file carrying the full action sequence with per-action expected
+    values and the chain total; the pending decision record references
+    the file and the printed line names it (the plan-to-execute source)."""
+    # Arrange
+    ws = _decision_ws(tmp_path)
+
+    # Act
+    r = _run_decide(ws, "--seed", "1")
+
+    # Assert
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    pending = json.loads(
+        (ws / "runs" / ".chain-decisions" / "pending-C-002.json")
+        .read_text(encoding="utf-8"))
+    dec = pending["decision_id"]
+    assert pending["chain_plan_file"] == f"runs/chain-plan/{dec}.yaml"
+    plan = yaml.safe_load((ws / pending["chain_plan_file"]).read_text(
+        encoding="utf-8"))
+    assert plan["schema"] == "chain-plan/1"
+    assert plan["decision_id"] == dec
+    assert plan["claim"] == "C-002" == pending["claim"]
+    assert plan["family"] == pending["family"]
+    assert plan["anchor"] == pending["signature"]
+    assert plan["pending_record"] == \
+        "runs/.chain-decisions/pending-C-002.json"
+    assert [a["action"] for a in plan["actions"]] == \
+        ["dispatch", "continue", "verify", "settle"]
+    assert [a["seq"] for a in plan["actions"]] == [1, 2, 3, 4]
+    assert [a["depends_on"] for a in plan["actions"]] == \
+        [[], [1], [2], [3]]
+    for action in plan["actions"]:
+        assert action["description"]
+        assert 0.0 <= float(action["expected_value"]) <= 1.0
+    assert 0.0 <= float(plan["total_expected_value"]) <= 1.0
+    assert plan["value_model"]["sources"]
+    assert plan["value_model"]["provenance"]
+    assert f"runs/chain-plan/{dec}.yaml" in r.stdout
+
+
+def test_decide_chain_plan_replay_reuses_the_decision_on_unchanged_state(
+        tmp_path):
+    """Same seed + same state replays the same action line including the
+    decision id: the unchanged-state decide is idempotent and reuses the
+    live pending decision (no supersede)."""
+    # Arrange
+    ws = _decision_ws(tmp_path)
+    norm = re.compile(r"cd-[0-9a-f]{12}")
+
+    # Act
+    r1 = _run_decide(ws, "--seed", "1")
+    r2 = _run_decide(ws, "--seed", "1")
+
+    # Assert
+    assert r1.returncode == r2.returncode == 0, (r1.stderr, r2.stderr)
+    assert r1.stdout == r2.stdout
+    ids = norm.findall(r1.stdout)
+    assert ids == norm.findall(r2.stdout) and ids
+    pending = json.loads(
+        (ws / "runs" / ".chain-decisions" / "pending-C-002.json")
+        .read_text(encoding="utf-8"))
+    assert pending["decision_id"] == ids[0]
+    assert "supersedes" not in pending
+
+
+def test_decide_policy_action_line_is_byte_identical_across_same_seed_runs(
+        tmp_path):
+    """The non-dispatch turn replays byte-identically: no dispatchable
+    claim (an in-flight worker keeps the refs alive) + a ledger stall
+    samples an unstick arm; the same seed draws the same arm and the
+    whole line (snapshot included) is identical across two runs."""
+    # Arrange
+    ws = _ws(tmp_path, claims=0)
+    _worker_status(ws, "C-001")
+    _credit_rows(ws, [0.0, 0.0])
+
+    # Act
+    r1 = _run_decide(ws, "--seed", "11")
+    r2 = _run_decide(ws, "--seed", "11")
+
+    # Assert
+    assert r1.returncode == r2.returncode
+    assert r1.stdout == r2.stdout
+    assert "policy action:" in r1.stdout
+
+
+def test_decide_policy_arm_exit_codes_are_distinct_per_arm(tmp_path):
+    """rc distinguishes the sampled policy arms: wait carries its own
+    exit code and the code always names the arm printed on stdout (the
+    phantom unstick arms are gone — #1236)."""
+    # Arrange
+    ws = _ws(tmp_path, claims=0)
+    _worker_status(ws, "C-001")
+    _credit_rows(ws, [0.0, 0.0])
+    snap = _decide_state(ws).snapshot()
+    seeds: dict[str, int] = {}
+    for seed in range(64):
+        arm = event_loop.ThompsonPolicy(seed=seed).sample(snap)
+        if arm not in seeds:
+            seeds[arm] = seed
+    assert seeds, "the legal arm space must be samplable"
+
+    # Act / Assert
+    for arm, seed in sorted(seeds.items()):
+        r = _run_decide(ws, "--seed", str(seed))
+        assert r.returncode == DECIDE_RC_POLICY[arm], (arm, r.stdout)
+        assert f"policy action: {arm}" in r.stdout
+
+
+def test_decide_terminal_state_exits_20_without_a_dispatch_action(tmp_path):
+    """The terminal judgment runs first (the loop's only stop condition):
+    an empty ref set exits 20 with the loop-exit line, never a sampled
+    action."""
+    # Arrange
+    ws = _ws(tmp_path, claims=0)
+
+    # Act
+    r = _run_decide(ws, "--session", "orch")
+
+    # Assert
+    assert r.returncode == 20
+    assert "loop exit (refs-empty)" in r.stdout
+    assert "policy action:" not in r.stdout
+
+
+def test_decide_missing_workspace_refuses_loudly(tmp_path):
+    """An unresolvable workspace never reads as an empty terminal loop —
+    the face refuses with rc 2 and names the offending path."""
+    # Arrange
+    missing = tmp_path / "no-such-ws"
+
+    # Act
+    r = _run_decide(missing)
+
+    # Assert
+    assert r.returncode == 2
+    assert "not an initialized workspace" in r.stderr
+
+
+def test_decide_directory_without_a_claim_register_refuses_loudly(tmp_path):
+    """A directory that is not an initialized workspace (no
+    claim-register.yaml) is a refusal, not a terminal loop."""
+    # Arrange
+    bare = tmp_path / "bare"
+    bare.mkdir()
+
+    # Act
+    r = _run_decide(bare)
+
+    # Assert
+    assert r.returncode == 2
+    assert "claim-register.yaml" in r.stderr
+
+
+def test_decide_relay_continue_names_the_open_chain_and_never_decides_again(
+        tmp_path):
+    """An open chain is consulted FIRST: the relay step prints and no
+    second decision lands (no chain_decision row, no new pending
+    record)."""
+    # Arrange
+    ws = _decision_ws(tmp_path)
+    from rlvr import rollout_chain as rc
+    assert rc.open(ws, claim="C-002", method_family="static-decompile",
+                   action="dispatch", params=None, dispatch_id="d-1",
+                   agent="kunglao-worker")["appended"] is True
+    _worker_status(ws, "C-002", "in-progress")   # the worker session lives
+
+    # Act
+    r = _run_decide(ws, "--seed", "1")
+
+    # Assert
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    assert "relay rl-1 step continue" in r.stdout
+    assert _chain_decision_rows(ws) == []
+    assert not (ws / "runs" / ".chain-decisions" / "pending-C-002.json"
+                ).exists()
+
+
+def test_decide_relay_verify_when_the_worker_session_ended(tmp_path):
+    """A terminal worker status with a non-terminal claim yields the
+    relay's verify step (the work ended complete-but-unverified)."""
+    # Arrange
+    ws = _decision_ws(tmp_path)
+    from rlvr import rollout_chain as rc
+    rc.open(ws, claim="C-002", method_family="static-decompile",
+            action="dispatch", params=None, dispatch_id="d-1",
+            agent="kunglao-worker")
+    _worker_status(ws, "C-002", "done")
+
+    # Act
+    r = _run_decide(ws, "--seed", "1")
+
+    # Assert
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    assert "relay rl-1 step verify" in r.stdout
+
+
+def test_decide_relay_settle_when_the_claim_is_terminal(tmp_path):
+    """A terminal claim behind an open chain yields the relay's settle
+    step (the settlement pass is owed)."""
+    # Arrange
+    ws = _decision_ws(tmp_path)
+    from rlvr import rollout_chain as rc
+    rc.open(ws, claim="C-002", method_family="static-decompile",
+            action="dispatch", params=None, dispatch_id="d-1",
+            agent="kunglao-worker")
+    (ws / "claim-register.yaml").write_text(yaml.safe_dump({"claims": [
+        {"id": "C-001", "status": "PROVEN"},
+        {"id": "C-002", "status": "PROVEN", "answers_question": "PQ1"},
+    ]}), encoding="utf-8")
+    _worker_status(ws, "C-002", "in-progress")   # refs stay non-empty
+
+    # Act
+    r = _run_decide(ws, "--seed", "1")
+
+    # Assert
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    assert "relay rl-1 step settle" in r.stdout
+
+
+def test_decide_relay_step_names_the_chains_plan_file(tmp_path):
+    """Continuation turns read the same plan: a relay step whose chain
+    was opened from a recorded decision names that decision's chain-plan
+    file."""
+    # Arrange
+    ws = _decision_ws(tmp_path)
+    r1 = _run_decide(ws, "--seed", "1")
+    assert r1.returncode == 0
+    dec = json.loads(
+        (ws / "runs" / ".chain-decisions" / "pending-C-002.json")
+        .read_text(encoding="utf-8"))["decision_id"]
+    from rlvr import rollout_chain as rc
+    rc.open(ws, claim="C-002", method_family="static-decompile",
+            action="dispatch", params=None, dispatch_id="d-1",
+            agent="kunglao-worker", decision_id=dec)
+    _worker_status(ws, "C-002", "in-progress")
+
+    # Act
+    r2 = _run_decide(ws, "--seed", "1")
+
+    # Assert
+    assert r2.returncode == 0, (r2.stdout, r2.stderr)
+    assert "relay rl-1 step continue" in r2.stdout
+    assert f"chain plan runs/chain-plan/{dec}.yaml" in r2.stdout
+
+
+def test_decide_with_a_session_binds_and_releases_the_registry_row(tmp_path):
+    """--session is the registry binding: the step registers the
+    session's listener for its duration and releases it on exit (the
+    registry stream records both edges)."""
+    # Arrange
+    ws = _decision_ws(tmp_path)
+
+    # Act
+    r = _run_decide(ws, "--session", "orch", "--seed", "1")
+
+    # Assert
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    doc = json.loads((ws / "runs" / ".event-loop.json").read_text(
+        encoding="utf-8"))
+    assert doc["listeners"] == []
+    kinds = [e["kind"] for e in doc["events"]]
+    assert "loop.listener-registered" in kinds
+    assert "loop.listener-gone" in kinds
+
+
+def test_decide_claim_row_without_an_id_samples_the_policy_arm(tmp_path):
+    """A dispatchable register row with no claim id cannot bind a chain:
+    the step falls to the step-action policy and a bare run_chain sample
+    carries the no-plan exit code (14), never a fabricated plan."""
+    # Arrange
+    ws = _ws(tmp_path, claims=1)
+    (ws / "claim-register.yaml").write_text(
+        yaml.safe_dump({"claims": [{"status": "OPEN"}]}), encoding="utf-8")
+    snap = _decide_state(ws).snapshot()
+    seed = next(s for s in range(64)
+                if event_loop.ThompsonPolicy(seed=s).sample(snap)
+                == "run_chain")
+
+    # Act
+    r = _run_decide(ws, "--seed", str(seed))
+
+    # Assert
+    assert r.returncode == 14, (r.stdout, r.stderr)
+    assert "policy action: run_chain" in r.stdout
 
 
 # ------------------------------------------------------- the tick gate
@@ -937,3 +1392,35 @@ def test_a16a_smoke_four_zero_face(tmp_path):
                          "monitor_stale_consumed", "mechanism_artifacts"}
     assert face["mechanism_artifacts"] is False  # dark: no pass ran here
 
+
+
+def test_same_process_emit_takes_the_fast_path(tmp_path):
+    """#1236 D: inside the resident loop a producer emit lands on the
+    live queue IMMEDIATELY (no feeder round-trip); the file row still
+    carries durability + the cross-process channel."""
+    ws = _ws(tmp_path)
+    queue: asyncio.Queue = asyncio.Queue()
+    event_loop._LOOP_QUEUE = queue
+    try:
+        event_loop.emit(ws, "worker.reap-window", {"window": "w-1"})
+        row = queue.get_nowait()
+        assert row["kind"] == "worker.reap-window"
+        assert row["eid"]  # the per-row identity for the dedup key
+        assert event_loop._read(ws)["events"][-1]["kind"] == \
+            "worker.reap-window"
+    finally:
+        event_loop._LOOP_QUEUE = None
+
+
+def test_eid_keeps_distinct_same_second_rows(tmp_path):
+    """Two DISTINCT same-kind rows in the same second must both consume —
+    the eid in the dedup key separates them (the second-resolution
+    (ts, kind) key would drop the second)."""
+    ws = _ws(tmp_path)
+    event_loop.emit(ws, "worker.reap-window", {"window": "w-1"})
+    event_loop.emit(ws, "worker.reap-window", {"window": "w-2"})
+    rows = event_loop._read(ws)["events"]
+    assert len(rows) == 2
+    assert rows[0]["eid"] != rows[1]["eid"]
+    keys = [(str(r["ts"]), str(r["kind"]), str(r["eid"])) for r in rows]
+    assert len(set(keys)) == 2

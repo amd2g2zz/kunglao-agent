@@ -106,9 +106,14 @@ def cold_start_prior(ws, features: list[str], *,
         from rlvr import q_cells as _bandit  # the confined consult
         success = failure = 0.0
         try:
-            fold = _bandit.fold(_bandit.default_store(ws))
+            fold = _bandit.selection_fold(_bandit.default_store(ws))
             success, failure = fold.family_mass(str(family))
-        except Exception:  # noqa: BLE001 — a broken bandit is a zero prior
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:
+            # a broken bandit is a zero prior
+            from kunglao_log import warn  # noqa: PLC0415 — lazy
+            warn("rlvr.meta_policy.bandit",
+                 f"{family}: {type(exc).__name__}: {exc} — zero prior")
             success, failure = 0.0, 0.0
         mean = (1.0 + float(success)) / (2.0 + float(success)
                                          + float(failure))

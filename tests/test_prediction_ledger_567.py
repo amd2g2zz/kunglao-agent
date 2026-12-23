@@ -58,7 +58,7 @@ def _ledger_rows(ws: Path) -> list[dict]:
 def _transitions(ws: Path) -> list[dict]:
     # #721: the production read face — the consolidated experience file
     # plus the legacy archive (never a direct path read)
-    from rlvr import incremental_reward as _ir  # noqa: PLC0415
+    from rlvr import transition_ledger as _ir  # noqa: PLC0415
     return _ir.read_transitions(ws)
 
 

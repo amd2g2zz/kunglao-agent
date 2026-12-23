@@ -49,7 +49,7 @@ try:
     from _path_hygiene import ensure_scripts_path as _esp406
     _esp406()
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except ImportError:  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -131,7 +131,7 @@ def _worker_outcome(ws, pending) -> str:
             if last in _FAILURE_OUTCOMES:
                 return last
             break   # the newest token decides, even when done
-    except Exception as exc:
+    except (ImportError, OSError, ValueError) as exc:
         warn("round_closure_worker_outcome",
              f"{type(exc).__name__}: {exc} — settling as completed")
     return "completed"
@@ -161,7 +161,7 @@ def _dispatch_face_span(ws: Path, pending: dict | None,
                 claim=pending.get("claim"), outcome=act_outcome,
                 agent=agent_id or None,
                 attempt_id=pending.get("attempt_id"))
-    except Exception as exc:  # noqa: BLE001 — face, never the stop
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # face, never the stop
         warn("round_closure_face_span", f"{type(exc).__name__}: {exc}")
 
 
@@ -174,6 +174,16 @@ def process_event(payload: dict) -> int:
     ws = _resolve_workspace(payload)
     if ws is None:
         return 0
+    try:
+        # the #1238 deadline sweep: settle every overdue rollout deadline
+        # BEFORE the closure faces read censor state — a deadline is a
+        # fact of (row, clock), so it lands even while the decision loop
+        # is dead. Fail-open: one sweep trouble is ONE warn.
+        from rlvr.rollout_timer_host import deadline_sweep_face
+        deadline_sweep_face(ws)
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # telemetry, never the closure
+        warn("round_closure.deadline_sweep",
+             f"{type(exc).__name__}: {exc}")
     agent_id = str(payload.get("agent_id") or "")
     receipt = _kernel_faces(ws, session_id=str(payload.get("session_id")
                                                    or ""),
@@ -218,13 +228,149 @@ def process_event(payload: dict) -> int:
             kunglao_log.emit_lifecycle(
                 ws, CLOSURE_ACTOR, "completed", **telemetry,
                 detail=json.dumps(detail, ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — recorder, never blocks
+    except (ImportError, OSError, ValueError) as exc:  # recorder, never blocks
         warn("round_closure", f"{type(exc).__name__}: {exc}")
     return 0
 
 
+def _decision_receipt_claims(ws: Path, stop_token: str = "") -> set[str]:
+    """Claims the persisted convergence decision receipts FOR THIS STOP
+    already carry — the canonical ``decision_snapshot`` event's
+    conditional ``pending_settlements`` key, scoped by the receipt's
+    ``stop_token`` tag. A receipt suppresses only its OWN stop: an older
+    receipt (token-bearing or tokenless) never silences a new
+    token-bearing stop while the claim is still pending. A tokenless call
+    keeps the historical scope (every receipt counts). Unreadable bytes
+    are "nothing carried": the decision face may re-run, never a
+    fabricated receipt."""
+    carried: set[str] = set()
+    stop_token = str(stop_token or "")
+    try:
+        logs = Path(ws) / "runs" / "logs"
+        paths = sorted(logs.glob("kunglao-*.jsonl"))
+        for path in paths:
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for line in text.splitlines():
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict) \
+                        or row.get("action") != "decision_snapshot":
+                    continue
+                try:
+                    detail = json.loads(str(row.get("detail") or ""))
+                except ValueError:
+                    continue
+                if not isinstance(detail, dict):
+                    continue
+                if stop_token and str(
+                        detail.get("stop_token") or "") != stop_token:
+                    continue
+                for item in detail.get("pending_settlements") or []:
+                    if isinstance(item, dict) and item.get("claim"):
+                        carried.add(str(item["claim"]))
+    except (OSError, ValueError) as exc:  # receipt read, never the stop
+        warn("round_closure_decision_receipt",
+             f"{type(exc).__name__}: {exc}")
+    return carried
+
+
+def _settlement_decision_face(ws: Path, stop_token: str = "") -> dict:
+    """The settlement-cadence face at the stop boundary: a parked blind
+    input that no decision FOR THIS STOP carries yet yields ONE
+    synchronous convergence decision, persisted through the canonical
+    decision face (the ``decision_snapshot`` event then carries
+    ``pending_settlements`` tagged with the invocation's stop token) with
+    its decision turn recorded on the wake-contract instrument, so the
+    next read of the decision surface hands the settler drain to the
+    orchestrator. Per-stop idempotent: the same token cannot double-emit,
+    while a later stop re-surfaces a claim that is still pending. No
+    parked input -> no decision. Fail-open loud: one canonical warn,
+    never the worker's own stop."""
+    try:
+        with scripts_on_path():
+            from rlvr import settlement_wire as wire
+            import convergence_check as cc
+            import wake_contract as cadence
+            pending = wire.pending_settlements(ws)
+            claims = [str(p.get("claim") or "") for p in pending
+                      if str(p.get("claim") or "")]
+            if not claims or set(claims) <= _decision_receipt_claims(
+                    ws, stop_token):
+                return {}
+            decision = cc.decide(ws, stop_token=stop_token)
+            # the decide face's own writer: the stop-time decision is a
+            # measured turn (the cadence instrument's row/klog receipt)
+            cadence.record_turn(ws, source="worker.completed",
+                                dispatchable=int(
+                                    decision.get("open_count") or 0))
+        return {
+            "decision": str(decision.get("decision") or ""),
+            "pending_settlements": [
+                {"claim": str(p.get("claim") or ""),
+                 "path": str(p.get("path") or "")} for p in pending],
+        }
+    except (ImportError, OSError, ValueError, KeyError,
+            SystemExit) as exc:  # cage, never the stop
+        warn("round_closure_settlement_decision",
+             f"{type(exc).__name__}: {exc}")
+        return {}
+
+
+def _pending_matches_stop(pending, agent_id: str,
+                          session_id: str) -> bool:
+    """True when a SubagentStop belongs to the pending launch — or when
+    either side carries no identity (fail-open: an unbound stash keeps
+    the pre-gate behavior). The launch stash's bound ``agent_id``
+    (written at Agent PostToolUse from the host's agentId) and
+    ``session_id`` are the launch identity; a stop for an
+    unrelated/phantom subagent must not consume the launch (its own
+    stop does)."""
+    if not isinstance(pending, dict):
+        return True
+    stop_agent = str(agent_id or "").strip()
+    stop_session = str(session_id or "").strip()
+    want_agent = str(pending.get("agent_id") or "").strip()
+    if want_agent and stop_agent and want_agent != stop_agent:
+        return False
+    want_session = str(pending.get("session_id") or "").strip()
+    if want_session and stop_session and want_session != stop_session:
+        return False
+    return True
+
+
+def _select_pending_stop(pending_steps: list[dict], agent_id: str,
+                         session_id: str) -> dict | None:
+    """Pick the pending launch this stop owns across ALL live stashes
+    (parallel workers each hold one). A stash matches when every
+    identity field carried on BOTH sides agrees; a comparison field
+    absent on either side fails open (matches). With no stop identity
+    the oldest stash is selected; an unbound stash stays eligible.
+    None = no live stash, or every live stash carries a differing
+    identity (a phantom/foreign stop)."""
+    if not pending_steps:
+        return None
+    stop_agent = str(agent_id or "").strip()
+    stop_session = str(session_id or "").strip()
+    if not stop_agent and not stop_session:
+        return pending_steps[0]
+
+    def _bound(p: dict) -> bool:
+        return bool(str(p.get("agent_id") or "").strip()
+                    or str(p.get("session_id") or "").strip())
+
+    for p in pending_steps:
+        if _bound(p) and _pending_matches_stop(p, agent_id, session_id):
+            return p
+    for p in pending_steps:
+        if not _bound(p):
+            return p
+    return None
+
+
 def _blind_settlement_face(ws: Path, wire, pending,
-                           act_outcome: str = "") -> dict:
+                           act_outcome: str = "", stop_token: str = "") -> dict:
     """The blind face at the stop boundary: PARK the pending step's
     blind input doc (the production writer — the kunglao-settler
     dispatch read face consumes it), then SETTLE every parked claim that
@@ -243,6 +389,8 @@ def _blind_settlement_face(ws: Path, wire, pending,
     try:
         from datetime import datetime, timezone
         now = datetime.now(timezone.utc)
+        # one opaque token per stop invocation (no payload per-stop id)
+        stop_token = str(stop_token or now.isoformat())
         parked: list[str] = []
         if pending:
             claim = str(pending.get("claim") or "")
@@ -252,32 +400,30 @@ def _blind_settlement_face(ws: Path, wire, pending,
                 # an empty window leaves the settler nothing to rule
                 # over: skip loudly instead of parking a zero-byte doc
                 warn("round_closure_blind_park",
-                     f"{claim}: the step window holds no raw artifact — "
-                     "nothing to blind-settle")
+                     f"{claim}: the step window holds no raw artifact — nothing to blind-settle")
             else:
                 try:
-                    res = wire.park_blind_input(ws, claim, artifacts,
-                                                act_outcome=act_outcome)
+                    res = wire.park_blind_input(ws, claim, artifacts, act_outcome=act_outcome)
                     if res.get("parked") or not res.get("reason"):
                         parked = [claim]
                     else:
-                        warn("round_closure_blind_park",
-                             f"{claim}: {res.get('reason')}")
+                        warn("round_closure_blind_park", f"{claim}: {res.get('reason')}")
                 except ValueError as exc:
-                    warn("round_closure_blind_park",
-                         f"{claim}: {exc}")
+                    warn("round_closure_blind_park", f"{claim}: {exc}")
         settled = wire.settle_face(ws)
-        # the row-shape contract: a stop with nothing parked and nothing
-        # settled reports NOTHING (a non-worker stop stays plain)
-        if not parked and not settled:
+        decision = _settlement_decision_face(ws, stop_token)
+        # the row-shape contract: a stop with nothing parked/settled/decided
+        # reports NOTHING (a non-worker stop stays plain)
+        if not parked and not settled and not decision:
             return {}
         out["parked_claims"] = parked
         if settled:
             out["settled"] = [
                 {"claim": r.get("claim"), "settled": r.get("settled"),
                  "reason": r.get("reason")} for r in settled]
+        out.update(decision)
         return out
-    except Exception as exc:  # noqa: BLE001 — the blind face never blocks
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # the blind face never blocks
         warn("round_closure_blind_face", f"{type(exc).__name__}: {exc}")
         return out
 
@@ -323,7 +469,7 @@ def _chain_step_face(ws: Path, dispatch_hint: str | None,
                 ws, claim=str(receipt.get("claim") or ""),
                 step_id=str(receipt.get("step_id") or ""),
                 dispatch_hint=dispatch_hint)
-    except Exception as exc:  # noqa: BLE001 — never the stop path
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # never the stop path
         warn("round_closure_chain_step", f"{type(exc).__name__}: {exc}")
 
 
@@ -349,7 +495,7 @@ def _terminal_bus_faces(ws: Path) -> None:
     # stash left intact (the seal's fail-closed ruling is untouched).
     try:
         with scripts_on_path():
-            from rlvr import incremental_reward as _ir1104
+            from rlvr import launch_stash as _ir1104
             _ir1104.sweep_orphan_launches(ws)
     except Exception as exc:  # noqa: BLE001 — the sweep never blocks
         warn("round_closure_orphan_sweep", f"{type(exc).__name__}: {exc}")
@@ -369,6 +515,14 @@ def _terminal_bus_faces(ws: Path) -> None:
     except Exception as exc:  # noqa: BLE001 — settlement bookkeeping
         # never disturbs the subagent's own stop path
         warn("round_closure_credit_settle", f"{type(exc).__name__}: {exc}")
+    # late-fact index flush: idempotent stop-face backstop for facts
+    # written without the upsert CLI (own fail-open cage).
+    try:
+        with scripts_on_path():
+            import update_index as _ui
+            _ui.flush_missing(ws)
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # face, never blocks the stop
+        warn("round_closure_fact_index_flush", f"{type(exc).__name__}: {exc}")
 
 
 def emit_loop_events(ws: Path, receipt, session_id: str) -> None:
@@ -382,15 +536,81 @@ def emit_loop_events(ws: Path, receipt, session_id: str) -> None:
         import event_loop as _el
         if isinstance(receipt, dict) \
                 and str(receipt.get("claim") or "").strip():
-            _el._emit_quiet(ws, "settle.appended", {"row": receipt})
+            row = dict(receipt)
+            if row.get("credit") is None \
+                    and row.get("credit_banked") is not False \
+                    and not row.get("credit_emitted"):
+                step_credit = row.get("step_credit")
+                if isinstance(step_credit, (int, float)) \
+                        and not isinstance(step_credit, bool):
+                    row["credit"] = step_credit
+            credit = row.get("credit")
+            if isinstance(credit, (int, float)) \
+                    and not isinstance(credit, bool) \
+                    and not str(row.get("credit_kind") or ""):
+                row["credit_kind"] = "signed_step"
+            _el._emit_quiet(ws, "settle.appended", {"row": row})
         if str(session_id or "").strip():
             _el._emit_quiet(ws, "worker.completed", {"worker": session_id})
-    except Exception as exc:  # noqa: BLE001 — the emit never blocks the stop
+            # the #1236 B dispatch lifecycle producer: the rollout's
+            # terminal rides the loop-visible kind (task = the claim)
+            task = str((receipt or {}).get("claim") or "") or session_id
+            _el._emit_quiet(ws, "dispatch.completed", {"task": task})
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # the emit never blocks the stop
         warn("round_closure_event_loop_emit", f"{type(exc).__name__}: {exc}")
 
 
+def _step_settle_faces(ws: Path, session_id: str, agent_id: str,
+                       stop_token: str) -> tuple[dict | None, dict]:
+    """The step-settlement face group: the stop→launch identity gate,
+    the dispatch face-span end row, the chain step line, the step settle
+    and the blind park/settle face. Own fail-open cage: a settle-face
+    failure is one canonical warn and never blocks the stop."""
+    receipt = None
+    blind_receipt: dict = {}
+    try:
+        from rlvr import step_settle
+        from rlvr import settlement_wire
+        pending_steps = step_settle.pending_steps(ws)
+        pending = _select_pending_stop(pending_steps, agent_id, session_id)
+        act_outcome = _worker_outcome(ws, pending)
+        if pending is None:
+            if pending_steps:
+                claims = ", ".join(
+                    str(p.get("claim") or "") for p in pending_steps)
+                warn("round_closure_stop_mismatch",
+                     f"the stop (agent_id={agent_id or '?'}) matches no "
+                     f"pending launch among [{claims}] — launches stay "
+                     f"pending for their own stops")
+        else:
+            # the face-span end row must read the launch stash BEFORE
+            # the settle - append_transition consumes it below
+            _dispatch_face_span(ws, pending, act_outcome, agent_id)
+            # the chain registry's dispatch id — resolved from the SAME
+            # launch stash the settle is about to consume (after the
+            # settle the mapping is gone); no pending step reads as no
+            # dispatch id
+            from rlvr import launch_stash as _ir_chain
+            chain_dispatch = _ir_chain.current_dispatch_id(
+                ws, str(pending.get("claim") or ""),
+                action_type=str(pending.get("action_type")
+                                or "dispatch"))
+            receipt = step_settle.settle_step(
+                ws, session_id, outcome=act_outcome,
+                agent_id=agent_id or None, blind=True, pending=pending)
+            # the chain registry's step line — one line-class beside the
+            # settle (own fail-open cage; no chain = silent skip)
+            _chain_step_face(ws, chain_dispatch, receipt)
+        blind_receipt = _blind_settlement_face(
+            ws, settlement_wire, pending, act_outcome=act_outcome,
+            stop_token=stop_token) or {}
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # settle face, never blocks
+        warn("round_closure_settle", f"{type(exc).__name__}: {exc}")
+    return receipt, blind_receipt
+
+
 def _kernel_faces(ws: Path, session_id: str = "",
-                  agent_id: str = "") -> dict | None:
+                  agent_id: str = "", stop_token: str = "") -> dict | None:
     """The production round-closure kernel faces (step settlement +
     policy-state projection + closure kernel + RL digest).
 
@@ -401,9 +621,9 @@ def _kernel_faces(ws: Path, session_id: str = "",
         the pending step settles here — session tool-call rows aggregate
         into one step-record/2 row (claim_ref via the dispatch-launch
         mapping), the transition used to close via
-        incremental_reward.append_transition (CUT since #1105: the
-        transition ledger is FROZEN — the mechanical face consumes the
-        stash so the barrier still lifts), and a branch_budget.wall_s
+        the transition close (retired with the frozen trajectory-credit
+        layer — the mechanical face consumes the stash so the barrier
+        still lifts), and a branch_budget.wall_s
         overrun lands in attributed-waste.
         Compose below therefore always reads post-settlement state, and
         the dispatch-gate barrier (worker_budget_gates.check_step_settled)
@@ -450,7 +670,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
     # state (settle -> update -> decide). Silent when no step is
     # pending. The stop face is BLIND-ONLY: the unblinded step-level
     # credit judgment has no production reader — it survives as
-    # rlvr.step_grain.settle_step's library face for direct callers
+    # rlvr.step_settle.settle_step's library face for direct callers
     # (eval harnesses), and no environment value can steer a production
     # stop back into it. Blind mode keeps the hash-only mechanical
     # bookkeeping (the act closure), skips the producer-surface credit
@@ -470,39 +690,16 @@ def _kernel_faces(ws: Path, session_id: str = "",
             battery="closure")
         if _bat:
             warn(battery_registry.LAUNCH_WARN_OP, _bat)
-    except Exception as _exc:  # noqa: BLE001 — cage, never the stop path
+    except (ImportError, OSError, ValueError, KeyError) as _exc:  # cage, never the stop path
         warn("battery_registry_launch",
              f"{type(_exc).__name__}: {_exc}")
     receipt = None
     blind_receipt: dict = {}
     try:
         with scripts_on_path():
-            from rlvr import step_grain
-            from rlvr import settlement_wire
-            pending = step_grain.pending_step(ws)
-            act_outcome = _worker_outcome(ws, pending)
-            # the face-span end row must read the launch stash BEFORE
-            # the settle - append_transition consumes it below
-            _dispatch_face_span(ws, pending, act_outcome, agent_id)
-            # the chain registry's dispatch id — resolved from the SAME
-            # launch stash the settle is about to consume (after the
-            # settle the mapping is gone); no pending step reads as no
-            # dispatch id
-            from rlvr import incremental_reward as _ir_chain
-            chain_dispatch = _ir_chain.current_dispatch_id(
-                ws, str((pending or {}).get("claim") or ""),
-                action_type=str((pending or {}).get("action_type")
-                                or "dispatch"))
-            receipt = step_grain.settle_step(
-                ws, session_id, outcome=act_outcome,
-                agent_id=agent_id or None, blind=True)
-            # the chain registry's step line — one line-class beside the
-            # settle (own fail-open cage; no chain = silent skip)
-            _chain_step_face(ws, chain_dispatch, receipt)
-            blind_receipt = _blind_settlement_face(
-                ws, settlement_wire, pending,
-                act_outcome=act_outcome) or {}
-    except Exception as exc:  # noqa: BLE001 — settle face, never blocks
+            receipt, blind_receipt = _step_settle_faces(
+                ws, session_id, agent_id, stop_token)
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # settle face, never blocks
         warn("round_closure_settle", f"{type(exc).__name__}: {exc}")
     if blind_receipt:
         receipt = dict(receipt or {}, blind_settlement=blind_receipt)
@@ -515,7 +712,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
         with scripts_on_path():
             from rlvr import rollout_timer_host
             rollout_timer_host.round_close_face(ws, receipt)
-    except Exception as exc:  # noqa: BLE001 — face, never blocks the stop
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # face, never blocks the stop
         warn("round_closure_rollout_timer", f"{type(exc).__name__}: {exc}")
     # the scheduler-events producer seam: the settle fact is already in
     # hand — one append into the wake stream so the event-driven wake
@@ -542,7 +739,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
         with scripts_on_path():
             import policy_state
             policy_state.run_face(ws)
-    except Exception as exc:  # noqa: BLE001 — projection face, never blocks
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # projection face, never blocks
         warn("round_closure_policy_state", f"{type(exc).__name__}: {exc}")
     try:
         with scripts_on_path():
@@ -550,7 +747,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
             from rlvr import compose
             obj = compose.compose(ws, tick=priority_ratio.round_index(ws))
             compose.write_strategy(ws, obj)
-    except Exception as exc:  # noqa: BLE001 — kernel face, never blocks
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # kernel face, never blocks
         warn("round_closure_compose", f"{type(exc).__name__}: {exc}")
     # The RL digest line — ONE user-visible line per new
     # decision (rate-limited + rendered by scripts/rl_digest.py). It runs
@@ -575,7 +772,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
             import verification_ladder
             verification_ladder.round_close(ws)
             verification_ladder.drain_t2_queue(ws)
-    except Exception as exc:  # noqa: BLE001 — kernel face, never blocks
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # kernel face, never blocks
         warn("round_closure_t2", f"{type(exc).__name__}: {exc}")
     _distill_trigger_face(ws)
     # the per-tick audit join row (host=round_closure): the closure host's
@@ -587,7 +784,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
         with scripts_on_path():
             from tick_summary import emit_tick_summary
             emit_tick_summary(ws, host="round_closure")
-    except Exception as exc:  # noqa: BLE001 — audit row, never the stop
+    except (ImportError, OSError, ValueError, KeyError) as exc:  # audit row, never the stop
         warn("round_closure_tick_summary", f"{type(exc).__name__}: {exc}")
 
     return receipt if isinstance(receipt, dict) else None

@@ -6,7 +6,6 @@
 
 | Tool | Purpose (one-liner) | When to read / when not |
 |---|---|---|
-| `audit-legacy-proven` | Legacy PROVEN claim audit (BLIND signature dimension + index traceability) | Read when cleaning up old PROVEN claim states; not when no legacy PROVEN needs auditing |
 | `capture-golden` | Golden case capture (synthetic workspaces + CLI arguments) | Read when a contract change requires re-capturing golden baselines; not for routine analysis |
 | `measure-blind-coverage` | BLIND blind-verification coverage measurement | Read when evaluating blind-verification coverage; not otherwise |
 | `measure-cold-start` | Cold-start token baseline measurement | Read when measuring the cold-start token baseline; not for non-baseline measurement |
@@ -14,18 +13,6 @@
 | `hybrid-distill` | Knowledge-distillation engine (issue #365): D-gate notes + lessons -> scored StandardDistillItem pool items, distill-rollout settlement, 3-strike lifecycle | Read when collecting/distilling methodology knowledge in a workspace; not for tool acquisition (online_distill) |
 
 ## Contract entries
-
-### audit-legacy-proven
-
-- **Purpose**: Audit a workspace's legacy PROVEN claims (BLIND signature dimension + index traceability).
-- **Usage**:
-  ```bash
-  python tools/auxiliary/audit_legacy_proven.py <workspace> --json
-  ```
-- **Inputs**: Workspace root (positional, required; reads claim-register.yaml + facts/_INDEX.md); optional `--output/--out` (persist JSON)/`--json` (stdout JSON).
-- **Outputs**: Legacy PROVEN claim audit JSON/summary (default output audit-<ws>-<ts>.json).
-- **exit code**: 0 success / 2 error (workspace does not exist).
-- **when_not**: Not needed when no legacy PROVEN claims require audit cleanup.
 
 ### capture-golden
 

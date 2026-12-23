@@ -51,6 +51,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+import yaml
+
 from _common import atomic_write_text, read_yaml
 from kunglao_log import warn  # canonical warn: ONE implementation
 
@@ -179,7 +181,8 @@ def _last_settlement(ws: Path) -> str | None:
     try:
         from rlvr import ledger as rl  # noqa: PLC0415 — lazy leaf import
         rows = rl.settled(ws)
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud per house rule
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open, loud per house rule
         warn("rl_digest.ledger", f"{type(exc).__name__}: {exc}")
         return None
     if not rows:
@@ -253,11 +256,10 @@ def _register_row(ws: Path, claim: str | None) -> dict | None:
     if not claim:
         return None
     try:
-        import yaml  # noqa: PLC0415 — the read face only
         reg = (yaml.safe_load(
             (Path(ws) / "claim-register.yaml")
             .read_text(encoding="utf-8")) or {}).get("claims") or []
-    except (OSError, ValueError, yaml.YAMLError):
+    except (OSError, ValueError, RecursionError, yaml.YAMLError):
         return None
     for row in reg:
         if isinstance(row, dict) and str(row.get("id") or "") == claim:
@@ -305,7 +307,8 @@ def _round(ws: Path) -> int:
     try:
         import priority_ratio  # noqa: PLC0415 — lazy sibling
         return int(priority_ratio.round_index(ws))
-    except Exception as exc:  # noqa: BLE001 — fail-open display
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open display
         warn("rl_digest.round", f"{type(exc).__name__}: {exc}")
         return 0
 
@@ -315,7 +318,8 @@ def _chains_view(ws: Path) -> list[dict]:
     try:
         from rlvr import rollout_chain  # noqa: PLC0415 — lazy sibling
         return rollout_chain.chains(Path(ws))
-    except Exception as exc:  # noqa: BLE001 — fail-open display
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open display
         warn("rl_digest.chains", f"{type(exc).__name__}: {exc}")
         return []
 
@@ -328,7 +332,9 @@ def _facts_count(ws: Path, claim: str | None) -> int | None:
         from rlvr import scalar  # noqa: PLC0415 — lazy sibling
         return sum(1 for a in scalar.fact_artifacts(Path(ws))
                    if str(a.get("claim_id") or "") == claim)
-    except Exception as exc:  # noqa: BLE001 — fail-open display
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError,
+            yaml.YAMLError) as exc:  # fail-open display
         warn("rl_digest.facts", f"{type(exc).__name__}: {exc}")
         return None
 
@@ -361,7 +367,8 @@ def _step_credit_rows(ws: Path, claim: str | None) -> list[dict]:
         rows = seal.trusted_rows(
             q_cells.JSONLQStore(Path(ws)).observations(),
             op="rl_digest.step_credits")
-    except Exception as exc:  # noqa: BLE001 — fail-open display
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open display
         warn("rl_digest.step_credits", f"{type(exc).__name__}: {exc}")
         return []
     out = []
@@ -412,14 +419,15 @@ def _last_banked_row(ws: Path, claim: str | None) -> tuple | None:
                     or str(row.get("method_family") or ""),
                     float(credit))
         return last
-    except Exception as exc:  # noqa: BLE001 — fail-open display
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open display
         warn("rl_digest.cell_move", f"{type(exc).__name__}: {exc}")
         return None
 
 
 def _cell_counts(ws: Path, claim: str | None) -> tuple | None:
-    """The claim cell's fold counts (α, β) — read off the SAME fold the
-    sampler consumes. None = the honest gap."""
+    """The claim cell's legacy audit-fold counts (α, β) — display-only
+    telemetry; decision faces read the A1 selection fold. None = gap."""
     last = _last_banked_row(ws, claim)
     if last is None:
         return None
@@ -432,7 +440,8 @@ def _cell_counts(ws: Path, claim: str | None) -> tuple | None:
             return None
         return (float(getattr(cell, "success", 0.0)),
                 float(getattr(cell, "failure", 0.0)))
-    except Exception as exc:  # noqa: BLE001 — fail-open display
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open display
         warn("rl_digest.cell_counts", f"{type(exc).__name__}: {exc}")
         return None
 
@@ -539,7 +548,8 @@ def _judge_bonus_line(ws: Path, claim: str | None) -> str:
                     and not isinstance(credit, bool):
                 total += float(credit)
                 landed = True
-    except Exception as exc:  # noqa: BLE001 — fail-open display
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open display
         warn("rl_digest.judge_bonus", f"{type(exc).__name__}: {exc}")
     if not landed:
         return ("  judge-bonus pending"
@@ -732,7 +742,7 @@ def emit_transcript(ws, *, now: datetime | None = None) -> str | None:
     ws = Path(ws)
     parts: list[str] = []
     # the DECISION line rides its own rate limit (the emit face writes
-    # the decision marker — the closure's exact prior behavior)
+    # the decision marker)
     line = emit(ws, now=now)
     if line is not None:
         parts.append(line)

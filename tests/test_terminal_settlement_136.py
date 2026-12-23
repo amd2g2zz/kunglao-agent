@@ -227,7 +227,7 @@ def test_decide_converged_sweeps_orphan_launch_stashes(tmp_path, monkeypatch):
     d = decide(ws)
     assert d["decision"] == "CONVERGED"
     sweep = [c for c in calls
-             if c[0] == "incremental_reward.sweep_orphan_launches"]
+             if c[0] == "launch_stash.sweep_orphan_launches"]
     assert len(sweep) == 1, f"expected ONE sweep trace, got {calls}"
     assert "C-101/redteam" in sweep[0][1]
 
@@ -246,7 +246,7 @@ def test_decide_converged_with_clean_stashes_is_silent(tmp_path,
     d = decide(ws)
     assert d["decision"] == "CONVERGED"
     assert not [c for c in calls
-                if c[0] == "incremental_reward.sweep_orphan_launches"]
+                if c[0] == "launch_stash.sweep_orphan_launches"]
 
 
 # =====================================================================

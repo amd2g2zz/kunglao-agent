@@ -64,29 +64,27 @@ DEFAULT_RACK = ("Read", "Write", "Edit", "Bash", "Grep", "Glob")
 DISTILL_AGENT = "kunglao-distill"
 
 
-#: the envelope's legacy default tools value — requests constructed
-#: without an explicit rack carry this; it is NOT a real rack (the
-#: historical claude act always ran the DEFAULT_RACK below), so the
-#: rack derivation treats it as undeclared.
-LEGACY_UNDECLARED_RACK = ("grep", "python3")
+#: the envelope's default tools value — requests constructed without an
+#: explicit rack carry this; it is NOT a real rack (the claude act runs the
+#: DEFAULT_RACK below), so the rack derivation treats it as undeclared.
+ENVELOPE_DEFAULT_RACK = ("grep", "python3")
 
 
 def _rack_of(req: model.DispatchRequest) -> tuple[str, ...]:
     """The act's tool rack: a request declaring a rack of its own rides
     it verbatim (the distill act declares a WebSearch-inclusive rack);
-    the envelope default and the legacy undeclared value keep the exact
-    historical DEFAULT_RACK (byte-compatibility for every existing
-    request shape — pins included)."""
+    the envelope default and the undeclared value keep the DEFAULT_RACK
+    (byte-stable for every request shape the pins exercise)."""
     declared = tuple(req.tools or ())
     mcp = tuple(getattr(req, "mcp_prefixes", ()) or ())
     if mcp:
         # the unit-declared MCP servers ride the rack (the arming face:
         # a registered server an act may not call is decoration)
         if declared and declared not in (DEFAULT_RACK,
-                                         LEGACY_UNDECLARED_RACK):
+                                         ENVELOPE_DEFAULT_RACK):
             return declared + mcp
         return DEFAULT_RACK + mcp
-    if declared and declared not in (DEFAULT_RACK, LEGACY_UNDECLARED_RACK):
+    if declared and declared not in (DEFAULT_RACK, ENVELOPE_DEFAULT_RACK):
         return declared
     return DEFAULT_RACK
 

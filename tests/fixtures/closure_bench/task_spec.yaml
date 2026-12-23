@@ -1,0 +1,27 @@
+# closure-bench fixture task — keygen-challenge
+#
+# A tiny deterministic reverse-engineering task: recover the mutated key
+# transform in the captured checker and produce a generator whose keys
+# the checker accepts. The workspace bootstrap copies this spec (and the
+# captured artifacts) into a tmp directory before kunglao-init runs.
+lane: algorithm
+goal_verbatim: >-
+  Given the captured keygen checker, recover the mutated key transform
+  and produce a runnable generator whose keys the checker accepts for
+  every fixture challenge.
+success_criterion: >-
+  checker.py accepts every key the generator emits for the fixture
+  challenge vectors (generator evidence/generator.py, checker checker.py).
+verification_method: reproduction
+time_budget_minutes: 0
+primary_questions:
+- id: pq1
+  question: >-
+    Given the captured keygen checker, which mutated key transform does
+    the checker accept, and whose composition can be recovered?
+- id: pq2
+  question: >-
+    Which runnable generator can produce keys the fixture checker
+    accepts for every challenge?
+constraints:
+  dynamic_re: forbidden

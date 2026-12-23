@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import json
 import sys
-from datetime import datetime, timedelta, timezone
+import time
 from pathlib import Path
 
 from _factories import write_claims_register, write_hook_state, \
@@ -37,10 +37,6 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 if str(HOOKS) not in sys.path:
     sys.path.insert(0, str(HOOKS))
-
-
-def _iso(dt: datetime) -> str:
-    return dt.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def _mk_ws(tmp_path: Path, claims: list[dict]) -> Path:
@@ -114,20 +110,31 @@ class TestActionableSetPredicate:
         assert res["legal_sleep"] is True
 
     def test_deadline_wall_is_legal_sleep(self, tmp_path):
-        """task_spec.time_budget_minutes elapsed since the heartbeat start
-        = the run's deadline passed — no further work is sanctioned."""
+        """The dispatch gate's own deadline face passed (now >= deadline_ts
+        in analysis_state.txt) — the run is over budget, no further work is
+        sanctioned, turn exit is legal sleep. The wall shares the gate's
+        verdict (worker_budget_gates.check_deadline), never a
+        re-implementation; the gate's skip semantics carry over."""
         import workguard
         ws = _mk_ws(tmp_path, [_open("C-1")])
-        (ws / "task_spec.yaml").write_text(
-            "constraints:\n  time_budget_minutes: 30\n",
-            encoding="utf-8")
-        started = datetime.now(timezone.utc) - timedelta(minutes=31)
-        (ws / "runs" / ".heartbeat.json").write_text(json.dumps(
-            {"started_ts": _iso(started), "interval_min": 5}),
-            encoding="utf-8")
+        (ws / "analysis_state.txt").write_text(
+            f"deadline_ts: {int(time.time()) - 10}\n", encoding="utf-8")
         res = workguard.actionable_set(ws)
         assert res["claims"] == [], res
         assert any(w["wall"] == "deadline" for w in res["walls"]), res
+
+    def test_future_deadline_ts_keeps_claim_actionable(self, tmp_path):
+        """A not-yet-passed deadline_ts walls nothing — an OPEN claim stays
+        actionable. The wall fires exactly when the gate's deadline face
+        would REJECT, never wider (the guard must not become the
+        session-deadlock source it exists to prevent)."""
+        import workguard
+        ws = _mk_ws(tmp_path, [_open("C-1")])
+        (ws / "analysis_state.txt").write_text(
+            f"deadline_ts: {int(time.time()) + 3600}\n", encoding="utf-8")
+        res = workguard.actionable_set(ws)
+        assert [c["id"] for c in res["claims"]] == ["C-1"], res
+        assert not any(w["wall"] == "deadline" for w in res["walls"]), res
 
     def test_in_progress_with_active_worker_not_actionable(self, tmp_path):
         """An in-flight claim has a worker — its wake is the dispatch return

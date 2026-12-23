@@ -92,6 +92,19 @@
    }
   },
   {
+   "id": "battery-check-costbreaker",
+   "face": "the dispatch battery ran with the costbreaker check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
+   "ledger": "runs/gate-telemetry.jsonl",
+   "check": {
+    "kind": "jsonl_count",
+    "all_of": {
+     "gate": "worker_battery"
+    },
+    "contains": "costbreaker",
+    "min": 1
+   }
+  },
+  {
    "id": "battery-check-stepsettled",
    "face": "the dispatch battery ran with the stepsettled check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
    "ledger": "runs/gate-telemetry.jsonl",
@@ -457,8 +470,8 @@
   },
   {
    "id": "battery-face-settle",
-   "face": "the round-closure settle face aggregated a completion-grain step-record/2 row (issue 805 registry: rlvr.step_grain.settle_step via hooks/round_closure)",
-   "ledger": "runs/step-ledger.jsonl",
+   "face": "the round-closure settle face aggregated a completion-grain step-record/2 row (issue 805 registry: rlvr.step_settle.settle_step via hooks/round_closure)",
+   "ledger": "runs/experience.jsonl",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
@@ -539,7 +552,7 @@
   },
   {
    "id": "orphan-sweep-loud",
-   "face": "the SubagentStop self-check scans the launch-stash namespace (#1104 fix 3 — wiring: hooks/round_closure._kernel_faces -> incremental_reward.sweep_orphan_launches; was CONVERGED-only). LOUD face: fires exactly when an orphan stash exists (a settle refusal or leftover) — one action=warn row naming the scan; silence on a clean namespace is the designed state, not a dead face",
+   "face": "the SubagentStop self-check scans the launch-stash namespace (#1104 fix 3 — wiring: hooks/round_closure._kernel_faces -> launch_stash.sweep_orphan_launches; was CONVERGED-only). LOUD face: fires exactly when an orphan stash exists (a settle refusal or leftover) — one action=warn row naming the scan; silence on a clean namespace is the designed state, not a dead face",
    "ledger": "runs/logs/latest",
    "check": {
     "kind": "jsonl_count",

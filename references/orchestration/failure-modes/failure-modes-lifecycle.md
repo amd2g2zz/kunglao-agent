@@ -1,16 +1,16 @@
 ---
 name: kunglao-agent-failure-modes-lifecycle
-description: Lifecycle (F1-F6): dispatch / heartbeat / worker routing (split from failure-modes.md for progressive disclosure). Load when the user reports a specific failure-mode pattern (e.g. dumb/stuck/mismatched — user shorthand describing the agent, not a literal matcher) and the dispatcher needs the matching F-row + enforcement script.
+description: Lifecycle (F1-F6): dispatch / wake / worker routing (split from failure-modes.md for progressive disclosure). Load when the user reports a specific failure-mode pattern (e.g. dumb/stuck/mismatched — user shorthand describing the agent, not a literal matcher) and the dispatcher needs the matching F-row + enforcement script.
 metadata:
   type: reference
   parent: failure-modes.md
 ---
 
-# Lifecycle (F1-F6): dispatch / heartbeat / worker routing
+# Lifecycle (F1-F6): dispatch / wake / worker routing
 
 Failure modes covering the orchestrator's core dispatch loop:
   - F1: idling with slots free
-  - F2: forgot the heartbeat (never self-schedules /loop)
+  - F2: forgot the listener (never registers the event-loop listener)
   - F3: background monitor but doesn't ping (only pings last-dispatched worker)
   - F4: doesn't re-plan based on subagent return
   - F5: deadlock / zombie wait
@@ -22,13 +22,13 @@ Failure modes covering the orchestrator's core dispatch loop:
 | ID | Symptom | Self-check question | Blocker |
 |----|---------|---------------------|---------|
 | F1 | Idles with slots free, never dispatches next claim | are you idling with slots free? (slots<3 and open_claims>0 -> dispatch now) | B1a |
-| F2 | Never self-schedules /loop | did you schedule /loop? (>=1 worker in flight or >=1 OPEN claim -> heartbeat required) | B1a |
+| F2 | Never registers the event-loop listener | did you register the listener? (>=1 worker in flight or >=1 OPEN claim -> a live listener process required; a dispatch is REJECTED unless `event_loop.listening(ws)`) | B1a |
 | F3 | Only pings last-dispatched worker | did you check ALL registered workers, not just last-dispatched? (for worker in registry, no short-circuit) | B1d |
 | F4 | Doesn't re-plan based on subagent return | did you re-read worker output + re-run priority_ratio.py? (every worker return -> re-plan) | B1b |
 | F5 | Dead-worker / zombie wait | did you cross-check worker_budget active_workers + TaskList? (dead worker = post_check missing + liveness gone) | B1c |
 | F6 | Discards the family playbook, forks methods mid-chain | does the plan name the family's references/methods/ playbook, and is a different approach routed to a NEW chain? | (self-violation) |
 
-## Run all enforcement gates (orchestrator /loop heartbeat)
+## Run all enforcement gates (orchestrator wake loop)
 
 ```bash
 python scripts/progress_report.py <ws> && \
@@ -41,7 +41,7 @@ python scripts/progress_report.py <ws> && \
 
 ## Termination failures — premature-termination detection (#54)
 
-The 6 dispatch/heartbeat F-rows above cover the orchestrator's RUN loop. A
+The 6 dispatch/wake F-rows above cover the orchestrator's RUN loop. A
 different failure lives at the CLOSING utterance: the orchestrator declares
 "task complete" with open items ≠ 0. This is the 3rd documented recurrence
 (2026-07-28 / 07-30 / 2026-08-11; issue #54). Behavior rules #3 (cost is never

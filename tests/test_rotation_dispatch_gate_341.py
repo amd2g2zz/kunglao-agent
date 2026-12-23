@@ -23,7 +23,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 HOOKS = ROOT / "hooks"
 sys.path.insert(0, str(SCRIPTS))
-sys.path.insert(0, str(HOOKS))
 
 from worker_budget_gates import (  # noqa: E402
     ROTATION_MARKER,

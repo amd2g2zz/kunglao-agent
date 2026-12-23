@@ -29,9 +29,6 @@ the four consolidated files. The pins:
                     plain family read — no include_legacy call site
                     survives, and a legacy cost face on disk never
                     enters a spend window.
-  7. The exception  rlvr.disposition.legacy_disposition stays importable
-                    and live (the documented session-ladder bridge —
-                    NOT part of this retirement).
 """
 from __future__ import annotations
 
@@ -49,16 +46,16 @@ for p in (SCRIPTS, ROOT / "tests", ROOT / "hooks"):
 import rlvr.consolidated_ledger as cl  # noqa: E402
 import rlvr.disposition_measure as disposition_measure  # noqa: E402
 import rlvr.disposition_reward as disposition_reward  # noqa: E402
-import rlvr.episode_settle as episode_settle  # noqa: E402
 
 TS = "2026-11-09T00:00:00Z"
 
-#: the 15 legacy rels the compat window served (issue-1004 R3 deletes
-#: the window; the R4 retire CLI deletes the files)
+#: the legacy rels the compat window served (the R4 retire CLI deletes
+#: the files; the method-family usage side-ledger joins the registry)
 LEGACY_RELS = (
     # experience
     "runs/transitions.jsonl", "runs/q-cell-log.jsonl",
     "runs/step-ledger.jsonl", "runs/evidence-credit.jsonl",
+    "runs/method-family-log.jsonl",
     # settlement
     "runs/rollout-ledger.jsonl", "runs/attributed-waste.jsonl",
     "cost_events.jsonl",
@@ -75,7 +72,7 @@ LEGACY_RELS = (
 MOVED_WRITER_STAMPS = {
     "experience": ("transition/1", "q-cell-obs/1", "step-record/1",
                    "step-record/2", "evidence-item/1",
-                   "credit-amendment/1"),
+                   "credit-amendment/1", "method-family-usage/1"),
     "settlement": ("rollout-ledger/1", "attributed-waste/1",
                    "cost-event/1", "settlement-wire/1"),
     "telemetry": ("intervention/1", "prediction-ledger/1",
@@ -132,7 +129,7 @@ class TestCutoverIntrospection:
 
     def test_the_r4_cli_carries_the_migration_source_list(self):
         import consolidate_ledgers as cli  # noqa: PLC0415 — scripts on path
-        registry = getattr(cli, "LEGACY_SOURCES", None)
+        registry = getattr(cli, "MIGRATION_SOURCES", None)
         assert isinstance(registry, dict)
         assert set(registry) == set(cl.FAMILIES)
         rels = [rel for rels in registry.values() for rel in rels]
@@ -314,12 +311,13 @@ class TestNoLegacyRelLiterals:
 
 class TestNarrowedReaders:
     def test_no_narrowed_reader_names_the_legacy_parameter(self):
-        for rel in ("rlvr/episode_settle.py", "rlvr/disposition_measure.py",
+        for rel in ("rlvr/disposition_measure.py",
                     "rlvr/disposition_reward.py"):
             src = (SCRIPTS / rel).read_text(encoding="utf-8")
             assert "include_legacy" not in src, rel
 
-    def test_a_legacy_cost_face_never_enters_the_spend_windows(
+
+    def test_a_legacy_cost_face_never_enters_the_cost_reader(
             self, tmp_path, monkeypatch):
         monkeypatch.delenv(cl.STORE_ENV, raising=False)
         ws = _ws(tmp_path)
@@ -329,9 +327,6 @@ class TestNarrowedReaders:
         assert cl.append(ws, "settlement",
                          {"schema": "cost-event/1", "ts": TS,
                           "amount": 2.0, "source": "live"}) is True
-        total, counts = episode_settle._spend_window(ws)
-        assert total == 2.0
-        assert set(counts) == {"runs/settlement.jsonl"}
         cost = disposition_measure._cost_workspace(ws)
         assert cost["amount"] == 2.0
         assert cost["files"] == ["runs/settlement.jsonl"]
@@ -349,14 +344,12 @@ class TestNarrowedReaders:
 
 # ------------------------------------------------ 7. the window sweep
 
-class TestRevocationTransitiveOverMigration:
+class TestRevocationOverRetire:
     def test_revoke_then_migrate_never_resurrects_a_revoked_row(
             self, tmp_path, monkeypatch):
-        """The R3→R4 window: a revoke must stay transitive over
-        everything migration can resurrect — a row revoked out of the
-        pre-move file must not ride the R4 append back into the live
-        family read (pre-move rels resolve ws-relative since the store
-        went workspace-local)."""
+        """Revocation after the full migration: the family file is the
+        only revocation face, and a re-run of the retire CLI has no
+        pre-move rel left to resurrect."""
         from rlvr import crystallize as crystallize_mod  # noqa: PLC0415
         from rlvr.strategy_store import workspace_id_of
         monkeypatch.delenv(cl.STORE_ENV, raising=False)
@@ -368,32 +361,16 @@ class TestRevocationTransitiveOverMigration:
             {"schema": "marl-negative/1", "ts": TS,
              "claim_ref": "C-keep", "method_family": "keep",
              "fails": 2}])
+        import consolidate_ledgers as cli  # noqa: PLC0415 — the registry
+        report = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
+        assert report["knowledge"]["marl-negative.jsonl"]["status"] \
+            == "retired"
         out = crystallize_mod.revoke_claim(ws, "C-9")
         assert out["negatives_removed"] == 1
-        # the revoked row is gone from the PRE-MOVE file; the survivor
-        # stays
-        left = [json.loads(ln)
-                for ln in (ws / "marl-negative.jsonl")
-                .read_text(encoding="utf-8").splitlines() if ln.strip()]
-        assert [r["claim_ref"] for r in left] == ["C-keep"]
-        # migration appends what is left — the revoked claim NEVER
-        # re-enters the family read
-        import consolidate_ledgers as cli  # noqa: PLC0415 — the registry
-        report = cl.migrate(ws, sources=cli.LEGACY_SOURCES)
-        assert report["knowledge"]["marl-negative.jsonl"]["status"] \
-            == "migrated"
+        # the re-run has nothing left to append — the revoked claim
+        # NEVER re-enters the family read
+        again = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
+        assert again["knowledge"]["marl-negative.jsonl"]["status"] \
+            == "absent"
         rows = cl.read(ws, "knowledge", schema_prefix="marl-negative")
         assert [r["claim_ref"] for r in rows] == ["C-keep"]
-
-
-# ------------------------------------------------ 8. the exception
-
-class TestDispositionBridgeException:
-    def test_legacy_disposition_stays_importable_and_live(self):
-        from rlvr import disposition as disposition_mod  # noqa: PLC0415
-        fn = disposition_mod.legacy_disposition
-        assert callable(fn)
-        assert fn("terminal", True) == "SOLVED"
-        assert fn("terminal", False) == "FAILED"
-        assert fn("censored_env", True) == "CENSORED_ENV"
-        assert fn("agent_death", False) == "FAILED"

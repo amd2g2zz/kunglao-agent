@@ -77,11 +77,15 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+import yaml
+
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from status_defs import TERMINAL  # noqa: E402 — the canonical terminal set
+import wake_contract  # noqa: E402 — the one-shot wake instrument
+from kunglao_log import warn  # noqa: E402 — canonical fail-open warn face
 
 SCHEMA = "event-loop/1"
 REG_REL = Path("runs") / ".event-loop.json"
@@ -92,6 +96,9 @@ LISTENER_GONE_KIND = "loop.listener-gone"
 #: emit-call argument positions — named constants keep event kinds out
 #: of that position, the same posture the taxonomy rows themselves use)
 REAP_WINDOW_KIND = "worker.reap-window"
+MONITOR_STALE_KIND = "monitor.stale"
+MONITOR_STEP_FAILURE_KIND = "monitor.step-failure"
+VERDICT_DELIVERED_KIND = "verdict.delivered"
 HANDLER_TIMEOUT_KIND = "handler.timeout"
 SPINE_DEAD_KIND = "loop.spine-dead"
 
@@ -129,12 +136,12 @@ EVENTS: dict[str, dict] = {
     # -- dispatch (the dispatch faces) --------------------------------------
     "dispatch.launched": {
         "severity": "info", "payload_schema": ["task"],
-        "producer": "scripts/eval_loop_runner.py",
+        "producer": "hooks/dispatch_gate.py (#1236 B: the commit face)",
         "description": "a dispatch action launched a worker session",
     },
     "dispatch.completed": {
         "severity": "info", "payload_schema": ["task"],
-        "producer": "scripts/eval_loop_runner.py",
+        "producer": "hooks/round_closure.py (#1236 B: the terminal seam)",
         "description": "a dispatched worker session returned",
     },
     "dispatch.rejected": {
@@ -147,11 +154,6 @@ EVENTS: dict[str, dict] = {
         "severity": "info", "payload_schema": ["worker"],
         "producer": "hooks/worker_budget_sinks.py",
         "description": "a worker session reached a terminal state",
-    },
-    "worker.stuck": {
-        "severity": "warn", "payload_schema": ["worker", "reason"],
-        "producer": "pending (no stage-1 emitter; kunglao-monitor.py consumes)",
-        "description": "a worker stopped stepping inside its step budget",
     },
     "worker.reap-window": {
         "severity": "info", "payload_schema": ["window"],
@@ -261,18 +263,20 @@ EVENTS: dict[str, dict] = {
     # -- monitors (the old watchdog reasons become proper event kinds) --------
     "monitor.stale": {
         "severity": "warn", "payload_schema": ["source"],
-        "producer": "pending (no stage-1 emitter; kunglao-monitor.py consumes)",
+        "producer": "scripts/event_loop.py (_poll_faces, rising edge)",
         "description": "a liveness source went stale (the monitor's own verdict)",
     },
     "monitor.step-failure": {
-        "severity": "warn", "payload_schema": ["worker", "reason"],
-        "producer": "pending (no stage-1 emitter; kunglao-monitor.py consumes)",
-        "description": "a monitored step failed inside the loop",
+        "severity": "warn", "payload_schema": ["source"],
+        "producer": "scripts/event_loop.py (_poll_faces, rising edge)",
+        "description": "consecutive failing step credits banked on the "
+                       "micro feed (the step-level stall alarm)",
     },
-    "monitor.stuck-worker": {
-        "severity": "critical", "payload_schema": ["worker"],
-        "producer": "pending (no stage-1 emitter; kunglao-monitor.py consumes)",
-        "description": "a worker is stuck beyond its reap budget",
+    "verdict.delivered": {
+        "severity": "info", "payload_schema": ["claim", "verdict"],
+        "producer": "scripts/settle_round_credit.py (amendment landed)",
+        "description": "a settlement increment passed the environment-"
+                       "update gate and flipped the claim's verdict",
     },
     # -- handler supervision (P2/P3: the two-level dispatch contract) --------
     "handler.timeout": {
@@ -291,12 +295,12 @@ EVENTS: dict[str, dict] = {
     # -- gates (the gate faces) -----------------------------------------------
     "gate.refused": {
         "severity": "warn", "payload_schema": ["gate", "reason"],
-        "producer": "scripts/eval_loop_runner.py",
+        "producer": "eval-only (production refusal rides dispatch.rejected)",
         "description": "a gate refused a launch (the refusal is an event too)",
     },
     "gate.passed": {
         "severity": "info", "payload_schema": ["gate"],
-        "producer": "scripts/eval_loop_runner.py",
+        "producer": "eval-only (production allow rides dispatch.launched)",
         "description": "a gate passed a launch",
     },
     # -- the loop's own bookkeeping (registration is visible in the stream) ---
@@ -421,6 +425,13 @@ declare_handler("chain.terminal", "planner_handler:handle_chain_terminal",
 declare_handler("monitor.stale", "planner_handler:handle_monitor_stale",
                 _PLANNER_MODULE, level="offloaded",
                 budget_s=_PLANNER_BUDGET_S)
+# the step-failure producer rides the SAME correction face: a
+# stuck/stalling worker routes through the mechanical retry-or-resample
+# decision exactly like a stale monitor
+declare_handler(MONITOR_STEP_FAILURE_KIND,
+                "planner_handler:handle_monitor_stale",
+                _PLANNER_MODULE, level="offloaded",
+                budget_s=_PLANNER_BUDGET_S)
 for _alarm_kind in ("loop.spine-dead", "loop.repeat-signature",
                     "loop.spend-yield", "loop.stale-plan"):
     declare_handler(_alarm_kind, "planner_handler:handle_planner_alarm",
@@ -448,7 +459,8 @@ def validate_actions(actions: dict | None = None) -> list[str]:
                 continue
             try:
                 callable(resolve_handler(fn))
-            except Exception as exc:  # noqa: BLE001 — refusal names the row
+            except (ImportError, OSError, ValueError, KeyError,
+                    TypeError, AttributeError) as exc:  # refusal names the row
                 errors.append(f"action row {action!r}: executor_fn {fn!r} "
                               f"does not resolve ({type(exc).__name__}: {exc})")
     return errors
@@ -478,7 +490,8 @@ def validate_manifest(handlers: dict | None = None,
                 continue
             try:
                 callable(resolve_handler(fn))
-            except Exception as exc:  # noqa: BLE001 — the refusal names the row
+            except (ImportError, OSError, ValueError, KeyError,
+                    TypeError, AttributeError) as exc:  # the refusal names the row
                 errors.append(f"manifest row {kind!r}: handler_fn {fn!r} "
                               f"does not resolve ({type(exc).__name__}: {exc})")
     errors.extend(validate_actions(actions))
@@ -584,7 +597,8 @@ def _append_event(doc: dict, kind: str, detail: dict, *,
         raise ValueError(f"event {kind!r} payload missing required "
                          f"keys {missing} (payload_schema)")
     doc["events"].append({"ts": _now(), "kind": kind, "detail": detail,
-                          "origin": origin})
+                          "origin": origin,
+                          "eid": uuid.uuid4().hex[:12]})
     if len(doc["events"]) > EVENT_CAP:
         doc["events"] = doc["events"][-EVENT_CAP:]
 
@@ -654,11 +668,12 @@ def refs(ws: Path | str) -> dict:
         states = mod.iter_worker_states(ws)
         active, _stuck = mod.scan_active_workers(ws, states=states)
         workers = int(active)
-    except Exception:  # noqa: BLE001 — unprovable refs read as empty
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        warn("event_loop.refs_workers", f"{type(exc).__name__}: {exc}")
         workers = 0
     claims = 0
     try:
-        import yaml
         data = yaml.safe_load(
             (ws / "claim-register.yaml").read_text(encoding="utf-8")) or []
         rows = data if isinstance(data, list) else data.get("claims") or []
@@ -669,7 +684,9 @@ def refs(ws: Path | str) -> dict:
         claims = sum(1 for r in rows
                      if isinstance(r, dict)
                      and str(r.get("status", "open")).upper() not in terminal)
-    except Exception:  # noqa: BLE001 — unprovable refs read as empty
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RecursionError, yaml.YAMLError) as exc:  # unprovable refs read as empty
+        warn("event_loop.refs_claims", f"{type(exc).__name__}: {exc}")
         claims = 0
     return {"workers": workers, "claims": claims}
 
@@ -688,7 +705,13 @@ def dispatch_deadline_arm(ws: Path, rollout_id: str,
     supplied deadline wins; absent one, the default cap applies. Returns
     the wake file path (None on write failure — loud caller side)."""
     if deadline_ts is None:
-        deadline_ts = _now()
+        # the default cap applies (#1236 review fix): the deadline is
+        # NOW + the cap — defaulting to now() armed an immediately-due
+        # wake (a fake "deadline reached" per dispatch)
+        import datetime as _dt
+        deadline = datetime.now(timezone.utc) + _dt.timedelta(
+            minutes=DEFAULT_DISPATCH_DEADLINE_MIN)
+        deadline_ts = deadline.strftime("%Y-%m-%dT%H:%M:%SZ")
     wake = {"rollout_id": rollout_id, "deadline_ts": deadline_ts,
             "source": "loop-arm"}
     p = Path(ws) / TIMER_WAKE_REL
@@ -702,7 +725,8 @@ def dispatch_deadline_arm(ws: Path, rollout_id: str,
             kunglao_log.emit(ws, actor="event_loop", action="dispatch",
                              claim=rollout_id,
                              detail="deadline armed (loop-side)")
-        except Exception as exc:  # noqa: BLE001 — telemetry best-effort
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as exc:  # telemetry best-effort
             print(f"[event_loop] arm log FAILED ({exc})", file=sys.stderr)
         return p
     except OSError as exc:
@@ -758,8 +782,9 @@ def worker_reap_scan(ws: Path | str, *,
         try:
             status = parse(p_file.read_text(encoding="utf-8",
                                             errors="replace"))
-        except Exception as exc:  # loud skip: an unreadable status file is
-            # an anomaly the cockpit must see, never a silent omission
+        except (OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as exc:  # loud skip: unreadable
+            # status file is an anomaly
             warn("reap_scan",
                  f"unreadable worker status {p_file.name}: "
                  f"{type(exc).__name__}: {exc}")
@@ -833,7 +858,8 @@ def spine_liveness_assert(ws: Path | str, *,
     if zeros:
         try:
             emit(ws, SPINE_DEAD_KIND, {"zeros": zeros})
-        except Exception as exc:  # noqa: BLE001 — alarm first, raise next
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as exc:  # alarm first, raise next
             print(f"[event_loop] spine alarm emit FAILED ({exc})",
                   file=sys.stderr)
         raise RuntimeError(
@@ -855,7 +881,9 @@ def loop_stalled(ws: Path | str) -> bool:
         return bool(lib.drift_detected(Path(ws))
                     and lib.signature_rotation(Path(ws))
                     >= lib.DRIFT_ESCALATE_ROWS)
-    except Exception:  # noqa: BLE001 — unprovable stall reads as clean
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        warn("event_loop.loop_stalled", f"{type(exc).__name__}: {exc}")
         return False
 
 
@@ -868,7 +896,7 @@ def self_check(ws: Path | str) -> int:
     if not listening(ws):
         return 0
     if loop_stalled(ws):
-        _emit_quiet(ws, "monitor.stale", {"source": "loop self-check: "
+        _emit_quiet(ws, MONITOR_STALE_KIND, {"source": "loop self-check: "
                                                    "frozen ledger signature "
                                                    "(alive-but-stuck)"})
         return 1
@@ -924,13 +952,24 @@ def armed(ws: Path | str) -> bool:
     return r["workers"] > 0 or r["claims"] > 0
 
 
+#: the resident loop's live queue (set by run_loop): a same-process
+#: producer emit lands on the queue IMMEDIATELY (the fast path) while
+#: the file row still carries durability + the cross-process channel —
+#: double delivery is absorbed by the per-row eid dedup (#1236 D)
+_LOOP_QUEUE: "asyncio.Queue | None" = None
+
+
 def emit(ws: Path | str, kind: str, detail: dict) -> int:
     """Append an event (taxonomy-checked, fail-loud on an unknown kind or
-    a payload missing its required keys). Returns the stored event count."""
+    a payload missing its required keys). Returns the stored event count.
+    Inside the resident loop the new row also lands on the live queue
+    directly — same-process producers skip the feeder round-trip."""
     with _locked(ws):
         doc = _read(ws)
         _append_event(doc, kind, detail)
         _write(ws, doc)
+        if _LOOP_QUEUE is not None:
+            _LOOP_QUEUE.put_nowait(doc["events"][-1])
         return len(doc["events"])
 
 
@@ -946,7 +985,8 @@ def _emit_quiet(ws: Path | str, kind: str, detail: dict,
             import kunglao_log
             kunglao_log.emit(ws, actor=log_actor, action=log_action,
                              detail=json.dumps(detail, ensure_ascii=False)[:300])
-    except Exception as exc:  # noqa: BLE001 — loud, never silent
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # loud, never silent
         print(f"[event_loop] emit {kind} FAILED ({type(exc).__name__}: "
               f"{exc})", file=sys.stderr)
 
@@ -1034,14 +1074,16 @@ def wake_queue(ws: Path | str, poll_s: float = 0.05) -> WakeQueue:
 
 UNEXECUTED = "unexecuted"
 
-#: the action space — all existing loop actions (run_chain / probe /
-#: reanchor / env-repair / wait). Legality is state-gated (see
-#: ThompsonPolicy.legal), posteriors move on settlement credit only.
-#: chain-decision-execution-binding D7: ``run_chain`` replaces the bare ``dispatch`` action — the
-#: policy decides CHAINS (the plan rides the loop state into one
-#: ``run_chain`` call); dispatch is the chain's internal first step,
-#: never a policy action.
-ACTION_SPACE = ("run_chain", "probe", "reanchor", "env_repair", "wait")
+#: the action space — the scheduling actions (run_chain / wait).
+#: Legality is state-gated (see ThompsonPolicy.legal), posteriors move
+#: on settlement credit only. chain-decision-execution-binding D7:
+#: ``run_chain`` replaces the bare ``dispatch`` action — the policy
+#: decides CHAINS (the plan rides the loop state into one ``run_chain``
+#: call); dispatch is the chain's internal first step, never a policy
+#: action. The phantom unstick arms are gone (#1236): a stall is the
+#: planner's correction face (monitor.stale -> replan), never a policy
+#: action — credit settles chains only.
+ACTION_SPACE = ("run_chain", "wait")
 
 
 def _unexecuted(action: str) -> dict:
@@ -1066,7 +1108,8 @@ def default_executor(ws: Path | str, action: str, state) -> None:
         import kunglao_log
         kunglao_log.emit(ws, actor="event_loop", action="policy_action",
                          detail=line[:300])
-    except Exception as exc:  # noqa: BLE001 — loud, never silent
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # loud, never silent
         print(f"[event_loop] ledger advisory FAILED ({exc})", file=sys.stderr)
 
 
@@ -1081,14 +1124,12 @@ def _policy_action_line(ws, action: str, state) -> str:
         if plan.get("step"):
             rid = str(plan.get("rollout_id") or "")
             relay_p = Path(ws) / "runs" / "rollouts" / f"{rid}.json"
+            sfx = f"; chain plan {plan['chain_plan_file']}" if plan.get("chain_plan_file") else ""
             return (f"[event_loop] run_chain: relay {rid} step "
                     f"{plan.get('step')} (claim {claim}) — the next "
-                    f"segment resumes from {relay_p}")
-        pending = (Path(ws) / "runs" / ".chain-decisions"
-                   / f"pending-{claim}.json")
-        return (f"[event_loop] run_chain: claim {claim} family "
-                f"{plan.get('family')} decision "
-                f"{plan.get('decision_id')} — pending {pending}")
+                    f"segment resumes from {relay_p}" + sfx)
+        from rlvr import decision_context  # noqa: PLC0415 — lazy (cycle-clean)
+        return "[event_loop] " + decision_context.render_plan_line(ws, plan)
     return (f"[event_loop] policy action: {action} (state "
             f"{json.dumps(state.snapshot(), ensure_ascii=False)[:300]})")
 
@@ -1129,12 +1170,6 @@ def _resolve_action_executors(actions: dict) -> dict:
 #    the only stop condition (converged / exhausted / budget, plus the
 #    ref semantics: refs empty exits).
 # ---------------------------------------------------------------------------
-
-#: the unstick arms (probe / reanchor / env_repair) — Thompson naturally
-#: shifts sampling toward these as the dispatch arm accumulates failures
-#: (consecutive zero-credit settlements), which IS the arm-switch
-#: mechanism. No thresholds, no separate tuning face.
-UNSTICK_ARMS = ("probe", "reanchor", "env_repair")
 
 #: budget limit source: the spend limit switch (cost-quadrant ruling
 #: lineage). Unset -> the budget terminal never fires (mechanical).
@@ -1187,6 +1222,103 @@ def ledger_stall(ws: Path) -> int:
         else:
             break
     return n
+
+
+#: consecutive failing step credits that arm the step-level stall alarm
+_STEP_FAILURE_STREAK = 3
+
+
+def _step_failure_streak(ws: Path) -> int:
+    """Consecutive failing STEP credits, counted from the newest
+    ``signed_step`` row backwards over the experience ledger (the same
+    bounded read the stall face uses; rows of other kinds are skipped,
+    never counted — the micro bank is the only step-credit feed)."""
+    n = 0
+    for row in reversed(_experience_rows(ws)):
+        if row.get("credit_kind") != "signed_step":
+            continue
+        credit = row.get("credit")
+        if isinstance(credit, (int, float)) \
+                and not isinstance(credit, bool) and credit < 0:
+            n += 1
+        else:
+            break
+    return n
+
+
+#: the decisive verdict vocabularies the environment-update gate rules on
+_VERDICT_PASS = frozenset({"PROVEN", "VERIFIED"})
+_VERDICT_FAIL = frozenset({"NEGATIVE", "REFUTED"})
+
+
+def _gate_warn(op: str, msg: str) -> None:
+    """The gate's loud-warn face (never raises into the ruling)."""
+    import kunglao_log
+    kunglao_log.warn(op, msg)
+
+
+def environment_update_gate(ws: Path, claim: str, verdict: str) -> dict:
+    """The looper's environment-update ruling: mechanical admissibility
+    of ONE settlement increment before it flips the claim's posterior.
+    Hard checks: the claim exists in the register, and the incoming
+    verdict is decisive (a non-decisive word is not an adjudicable
+    event). Fact citation is EVIDENCE STRENGTH, not a gate — the
+    amendment leg's own design reads verified-but-uncited facts as trace,
+    so the reason records evidence-backed vs UNBACKED for the audit
+    trail. Returns ``{"admit": bool, "reason": str}``; never raises — a
+    crashed gate refuses the increment loud (an unadjudicated flip waits
+    for a working gate; the amendment pass re-fires it)."""
+    try:
+        from lint_facts import _load_fact  # noqa: PLC0415 — lazy (host)
+        from register_proven_gate import _fact_claim_refs
+        from settle_round_credit import _register_claims
+    except ImportError as exc:
+        _gate_warn("event_loop.env_gate",
+                   f"gate degraded (import): {type(exc).__name__}: {exc}")
+        return {"admit": False,
+                "reason": f"gate degraded: {type(exc).__name__}: {exc}"}
+    try:
+        cid = str(claim or "").strip()
+        if not cid:
+            return {"admit": False, "reason": "claim: empty"}
+        word = str(verdict or "").strip().upper()
+        incoming = ("pass" if word in _VERDICT_PASS
+                    else "fail" if word in _VERDICT_FAIL else None)
+        if incoming is None:
+            return {"admit": False,
+                    "reason": f"verdict: {word!r} is not decisive"}
+        row = next((r for r in _register_claims(Path(ws))
+                    if str(r.get("id") or "") == cid), None)
+        if row is None:
+            return {"admit": False, "reason": f"claim: {cid} absent"}
+        citing = 0
+        facts_dir = Path(ws) / "facts"
+        if facts_dir.is_dir():
+            for p in sorted(facts_dir.glob("*.md")):
+                if p.name.startswith("_"):
+                    continue
+                try:
+                    fm = _load_fact(p)
+                except (OSError, ValueError) as exc:
+                    _gate_warn("event_loop.gate_fact",
+                               f"{p.name}: unreadable ({type(exc).__name__}: "
+                               f"{exc})")
+                    continue
+                if cid in _fact_claim_refs(fm or {}):
+                    citing += 1
+        # citation is EVIDENCE STRENGTH, not a gate: the amendment leg's
+        # own design reads verified-but-uncited facts as trace (the
+        # existing contract), so a bare increment still admits — the
+        # reason carries whether evidence backed it for the audit trail
+        qualifier = ("evidence-backed" if citing else "UNBACKED")
+        return {"admit": True,
+                "reason": f"{cid}: -> {word} "
+                          f"({qualifier}, {citing} citing fact(s))"}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        _gate_warn("event_loop.env_gate",
+                   f"gate degraded: {type(exc).__name__}: {exc}")
+        return {"admit": False,
+                "reason": f"gate degraded: {type(exc).__name__}: {exc}"}
 
 
 def ledger_cost(ws: Path) -> float:
@@ -1252,7 +1384,9 @@ class LoopState:
         try:
             import runtime_switches
             limit = float(runtime_switches.get(BUDGET_LIMIT_SWITCH) or 0)
-        except Exception:  # derivations never raise; unset = no fire
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:  # derivations never raise; unset = no fire
+            warn("event_loop.budget_switch", f"{type(exc).__name__}: {exc}")
             return False
         return limit > 0 and ledger_cost(self.ws) > limit
 
@@ -1273,9 +1407,25 @@ class LoopState:
                 "spent_usd": round(ledger_cost(self.ws), 4)}
 
 
+#: the signed-credit kinds the policy consumes: the A1 macro reward and
+#: the signed micro credit (+ its residual). Legacy [0,1] ladder rows
+#: carry no credit_kind (or "verification") and stay audit-only.
+_POLICY_CREDIT_KINDS = frozenset(
+    {"a1_reward", "signed_step", "micro_calibration"})
+
+
+def _credit_number(value) -> float | None:
+    """A finite numeric credit value, else None (bools are not credits)."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return None
+
+
 def _observation_of(kind: str, detail: dict) -> tuple[str, float] | None:
     """The settlement-credit observation extraction (mechanical): the
-    settle row dict's ``credit``, or a direct ``credit`` field. Arm
+    settle row dict's ``credit``, or a direct ``credit`` field. Only the
+    A1 / signed micro credit rows are observations — legacy ladder rows
+    (no ``credit_kind`` or ``source: a1``) never drive the policy. Arm
     attribution follows the row's acting arm (``arm`` in the detail, or
     the method_family/arm_key family on the row); unattributed rows
     land on the primary dispatch arm."""
@@ -1283,13 +1433,18 @@ def _observation_of(kind: str, detail: dict) -> tuple[str, float] | None:
                     "credit.banked", "credit.clawback"):
         return None
     row = detail.get("row")
-    credit = None
-    if isinstance(row, dict):
-        val = row.get("credit")
-        if isinstance(val, (int, float)):
-            credit = float(val)
-    if credit is None and isinstance(detail.get("credit"), (int, float)):
-        credit = float(detail["credit"])
+    if kind in ("settle.appended", "settle.amended"):
+        if not isinstance(row, dict):
+            return None
+        if str(row.get("credit_kind") or "") not in _POLICY_CREDIT_KINDS \
+                and str(row.get("source") or "") != "a1":
+            return None
+        credit = _credit_number(row.get("credit"))
+    else:
+        credit = _credit_number(row.get("credit")) if isinstance(
+            row, dict) else None
+        if credit is None:
+            credit = _credit_number(detail.get("credit"))
     if credit is None:
         return None
     arm = str(detail.get("arm") or "")
@@ -1300,9 +1455,9 @@ def _observation_of(kind: str, detail: dict) -> tuple[str, float] | None:
         arm = family.split(".")[0].split("|")[0] if family else "run_chain"
     if arm not in ACTION_SPACE:
         arm = "run_chain"
-    if credit > 0:
-        return (arm, 1.0)
-    return (arm, 0.0)
+    # the SIGNED credit rides the observation (ECPO update): the macro /
+    # micro signals price positive and negative evidence separately.
+    return (arm, max(-1.0, min(1.0, credit)))
 
 
 def _assert_sync_caller(face: str) -> None:
@@ -1325,46 +1480,44 @@ class ThompsonPolicy:
     credit (settlement events -> observe()). Given the same seed and the
     same state, the sampled action sequence is deterministic (mechanical
     replay). Legality is state-gated (invalid actions masked) — the
-    dispatch arm requires an idle slot + a dispatchable claim; the
-    unstick arms require an observed stall."""
+    dispatch arm requires an idle slot + a dispatchable claim; a stall
+    is the planner's correction face, never a policy action."""
 
     def __init__(self, seed: int | None = None):
         self.rng = random.Random(seed)
         self.alpha: dict[str, float] = {a: 1.0 for a in ACTION_SPACE}
         self.beta: dict[str, float] = {a: 1.0 for a in ACTION_SPACE}
         self.observations = 0
-        #: the authorized-stall exploration floor (draws still owed).
-        #: Armed ONLY by the stall event (the authorized-reset flavor);
-        #: sampling an owed draw guarantees the least-tried legal arm —
-        #: suppressed families keep a re-sampling channel without any
-        #: posterior injection (α/β never move from here).
-        self.floor_draws = 0
-
-    def arm_explore_floor(self, draws: int = 1) -> None:
-        """The authorized-stall floor arm (mechanical): the NEXT
-        ``draws`` policy steps are guaranteed the least-tried legal arm.
-        α/β never move — this biases the DRAW, never the posterior."""
-        self.floor_draws = min(self.floor_draws + max(0, int(draws)),
-                               len(ACTION_SPACE))
-
-    def _floor_sample(self, legal: list[str]) -> str:
-        """One owed floor draw: the least-tried legal arm (posterior
-        mass α+β; ties break in ACTION_SPACE order — deterministic)."""
-        best = min(legal, key=lambda a: (self.alpha[a] + self.beta[a],
-                                         ACTION_SPACE.index(a)))
-        return best
 
     def observe(self, arm: str, credit: float) -> None:
-        """A mechanically-settled credit observation moves the posterior
+        """A mechanically-settled SIGNED credit observation moves the
+        posterior with the ECPO update — ``alpha += max(c, 0)``,
+        ``beta += max(-c, 0)`` — so a negative credit is evidence
+        against the arm and a zero credit is neutral, never a failure
         (A15: synchronous-only — the caller must not be an async task)."""
         _assert_sync_caller(f"policy.observe[{arm}]")
+        if isinstance(credit, bool) or not isinstance(credit, (int, float)):
+            raise ValueError(
+                f"policy.observe[{arm}]: credit must be numeric (got "
+                f"{credit!r})")
         if arm not in ACTION_SPACE:
             arm = "run_chain"  # unknown attribution lands on the primary arm
-        if credit > 0:
-            self.alpha[arm] += 1.0
-        else:
-            self.beta[arm] += 1.0
+        value = max(-1.0, min(1.0, float(credit)))
+        self.alpha[arm] += max(value, 0.0)
+        self.beta[arm] += max(-value, 0.0)
         self.observations += 1
+
+    def _context_mean(self, legal, arm: str) -> float:
+        """The arm's context mean: the mean posterior over the legal
+        arms (the arm participates in its own context — with no external
+        macro face this is the stable cross-arm statistic, and a
+        discredited peer can never drag the alternative down to its own
+        level)."""
+        from rlvr import ecpo  # noqa: PLC0415 — the calibration leaf
+        names = [a for a in legal]
+        if arm not in names:
+            names.append(arm)
+        return ecpo.context_mean(self.posterior_mean(a) for a in names)
 
     def legal(self, state: dict) -> list[str]:
         """The state-gated legality mask (mechanical conditions only).
@@ -1375,25 +1528,23 @@ class ThompsonPolicy:
         if state.get("dispatchable", 0) > 0 and \
                 state.get("workers_active", 0) < slots:
             legal.append("run_chain")  # slot idle AND a dispatchable claim
-        if state.get("stall", 0) > 0:
-            legal.extend(UNSTICK_ARMS)
         legal.append("wait")  # always legal (idle / no-op turn)
         return legal
 
     def sample(self, state: dict) -> str:
         """One Thompson step: draw a posterior sample per legal arm and
-        pick the argmax (deterministic for a given seed + state). An
-        armed exploration floor overrides the argmax for the owed draws
-        (the guaranteed least-tried legal arm — the suppression recovery
-        trigger; the posterior itself is untouched)."""
+        pick the argmax (deterministic for a given seed + state)."""
         legal = self.legal(state)
         best, best_theta = None, -1.0
-        if self.floor_draws > 0 and legal:
-            best = self._floor_sample(legal)
-            self.floor_draws -= 1
-            return best
+        from rlvr import ecpo  # noqa: PLC0415 — the calibration leaf
         for arm in legal:
-            theta = self.rng.betavariate(self.alpha[arm], self.beta[arm])
+            # ECPO calibration: a low-n arm's posterior is shrunk toward
+            # the context mean before the draw, so one lucky observation
+            # cannot dominate the step.
+            alpha, beta = ecpo.shrink_beta(
+                self.alpha[arm], self.beta[arm],
+                self._context_mean(legal, arm))
+            theta = self.rng.betavariate(alpha, beta)
             if theta > best_theta:
                 best, best_theta = arm, theta
         return best or "wait"
@@ -1409,6 +1560,20 @@ def terminal(action: str, state: LoopState) -> bool:
     if state.converged or state.exhausted or state.budget_exceeded():
         return True
     return state.refs_empty()
+
+
+def terminal_deliver(ws: Path | str, trigger: str, *, require_full: bool = False) -> None:
+    """Every loop exit runs the shared terminal delivery judgment.
+
+    ``require_full`` marks the refs-empty exits: partial deliveries are
+    the Stop interlock's face, never a refs-empty exit's."""
+    from rlvr import terminal_delivery  # noqa: PLC0415 — lazy (cycle)
+    terminal_delivery.deliver_loop_exit(ws, trigger, require_full=require_full)
+
+
+def _refs_empty_exit(ws: Path | str, reason: str) -> str:
+    terminal_deliver(ws, "loop:refs-empty", require_full=True)
+    return reason
 
 
 def execute(ws: Path | str, action: str, state: LoopState,
@@ -1433,48 +1598,12 @@ def execute(ws: Path | str, action: str, state: LoopState,
 #: dispatch is the chain's first step, not the decision itself.
 CHAIN_DECISION_SCHEMA = "chain-decision/1"
 
-#: claim statuses a NEW chain may bind to (the ref semantics' open set).
-_CLAIM_OPEN_STATUSES = frozenset({"OPEN", "IN_PROGRESS"})
-
 
 def _has_open_chain(ws: Path | str) -> bool:
     """One live chain at a time: while a chain is open the loop works
     INSIDE it (step actions); a new chain decision waits for terminal."""
     from rlvr import rollout_chain
     return bool(rollout_chain.chains(Path(ws), status="open"))
-
-
-def _next_dispatchable_claim(ws: Path | str) -> str | None:
-    """The first dispatchable claim in register order (deterministic).
-    Terminal rows never surface; an empty register has no claim."""
-    import yaml
-    data = yaml.safe_load((Path(ws) / "claim-register.yaml")
-                          .read_text(encoding="utf-8")) or []
-    rows = data if isinstance(data, list) else data.get("claims") or []
-    for r in rows:
-        if not isinstance(r, dict):
-            continue
-        if str(r.get("status") or "OPEN").upper() in _CLAIM_OPEN_STATUSES:
-            cid = str(r.get("id") or "")
-            if cid:
-                return cid
-    return None
-
-
-def _prior_chain_evidence(ws: Path | str) -> list[dict]:
-    """The TERMINAL chains that condition the next decision (the chains
-    read face is itself fail-open over a dirty ledger)."""
-    from rlvr import rollout_chain
-    out = []
-    for c in rollout_chain.chains(Path(ws)):
-        if str(c.get("status") or "") == "open":
-            continue
-        terminal = c.get("terminal") or {}
-        out.append({"chain_id": str(c.get("chain_id") or ""),
-                    "family": str(c.get("family") or ""),
-                    "status": str(c.get("status") or ""),
-                    "credit_units": terminal.get("credit_units")})
-    return out
 
 
 def _cold_start_receipt(ws: Path | str,
@@ -1494,27 +1623,66 @@ def _cold_start_receipt(ws: Path | str,
         q_cells.InMemoryStore(), rng=rng)
 
 
-def chain_decision(ws: Path | str, state: LoopState) -> dict | None:
+def _chain_plan(ws, state_fp: str, claim: str, family: str,
+                receipt: dict, selection: dict,
+                seed: int | None = None,
+                agent: str | None = None,
+                current_fp: str = "") -> dict:
+    """The decision's plan record + sampled arms + signal -> prompt
+    binding. A binding fault is ONE warn; the decision still stands."""
+    from rlvr import decision_context  # noqa: PLC0415 — lazy (cycle-clean)
+    from rlvr import route_arms  # noqa: PLC0415 — lazy (cycle-clean)
+    route, skill_arm = route_arms.sample_decision_arms(
+        ws, claim, family, seed=seed, agent=agent)
+    plan = decision_context.attach_to_plan(ws, claim, {
+        "schema": CHAIN_DECISION_SCHEMA,
+        "decision_id": "cd-" + uuid.uuid4().hex[:12],
+        "claim": claim, "family": family,
+        "signature": state_fp, "state_fp": current_fp,
+        "receipt": receipt,
+        "selection": selection}, anchor=state_fp)
+    plan["decision_context"]["selection"] = selection
+    if route is not None:
+        plan["route_arms"] = route
+    if skill_arm is not None:
+        plan["skill_arm"] = skill_arm
+    try:
+        from rlvr import signal_binding  # noqa: PLC0415 — lazy
+        plan["prompt_binding"] = signal_binding.binding(ws, claim, family,
+            selection=selection, sampler=receipt, route=route,
+            skill_arm=skill_arm)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the decision still stands
+        import kunglao_log
+        kunglao_log.warn("event_loop.prompt_binding",
+                         f"{claim}: {type(exc).__name__}: {exc}")
+    return plan
+
+
+def chain_decision(ws: Path | str, state: LoopState,
+                   seed: int | None = None,
+                   agent: str | None = None) -> dict | None:
     """The loop's chain-level decision: bind the next rollout chain.
 
     The method family is drawn by the experience store's sampler — the
-    same face the dispatch gate reconciles against — which is conditioned
-    on settled credit, i.e. the terminal rows of PRIOR chains. With no
-    declared candidate support the draw falls back to the registered
-    vocabulary (cold-start exploration, marked ``prior_source:
-    cold_registry``). The draw binds to the first dispatchable claim; the
+    same face the dispatch gate reconciles against — conditioned on
+    settled credit at the task-open anchor. The CLAIM is the selection
+    law's choice: one DTS draw per dispatchable claim from its own
+    (anchor, family) cell, ranked by drawn value/cost (the
+    rlvr.dispatch_selection law — the register order is not the
+    selection). ``seed`` pins the draw sequence (the decide face's
+    session seed); absent, the shipped q_cells seed source applies. The
     returned receipt is the plan the loop records and executes (dispatch
     is the chain's first step, not the decision itself).
 
-    None = nothing to decide (no dispatchable claim, or no candidate at
-    all) — the caller keeps the step-action path for in-chain work.
+    None = nothing to decide (no dispatchable claim, no candidate at
+    all, or no selection) — the caller keeps the step-action path for
+    in-chain work.
     """
     if int(state.dispatchable or 0) <= 0:
         return None
-    claim = _next_dispatchable_claim(ws)
-    if not claim:
-        return None
     from rlvr import q_cells
+    from rlvr import dispatch_selection
     from rlvr.strategy_store import PosteriorStrategyStore
     # the decision reads the SAME cell the learning bank keys: the
     # task-open frozen anchor, never a fresh state snapshot hash
@@ -1526,13 +1694,19 @@ def chain_decision(ws: Path | str, state: LoopState) -> dict | None:
             receipt["prior_source"] = "cold_registry"
     if receipt is None:
         return None
-    return {"schema": CHAIN_DECISION_SCHEMA,
-            "decision_id": "cd-" + uuid.uuid4().hex[:12],
-            "claim": claim,
-            "family": str(receipt.get("family") or ""),
-            "prior_chains": _prior_chain_evidence(ws),
-            "signature": state_fp,
-            "receipt": receipt}
+    family = str(receipt.get("family") or "")
+    selection = dispatch_selection.select_claims(
+        ws, state_fp, family, seed=seed)
+    claim = str(selection.get("chosen") or "")
+    if not claim:
+        return None
+    from rlvr import decision_context
+    current_fp = decision_context.current_state_fp(ws)
+    return decision_context.pending_reuse(
+        ws, claim, family, state_fp, current_fp, selection, receipt,
+        schema=CHAIN_DECISION_SCHEMA) or _chain_plan(
+            ws, state_fp, claim, family, receipt, selection,
+            seed=seed, agent=agent, current_fp=current_fp)
 
 
 def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
@@ -1546,8 +1720,11 @@ def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
         ws, decision_id=str(plan.get("decision_id") or ""),
         claim=str(plan.get("claim") or ""),
         family=str(plan.get("family") or ""),
-        prior_chains=plan.get("prior_chains"),
-        signature=str(plan.get("signature") or ""))
+        signature=str(plan.get("signature") or ""),
+        decision_context=plan.get("decision_context"),
+        prompt_binding=plan.get("prompt_binding"),
+        route_arms=plan.get("route_arms"), skill_arm=plan.get("skill_arm"),
+        state_fp=plan.get("state_fp"))
     if not result.get("written"):
         raise RuntimeError(
             f"chain decision {plan.get('decision_id')!r} could not be "
@@ -1561,12 +1738,33 @@ def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
             f"supersedes {result['superseded']}")
 
 
+def _emit_decision_rows(ws, plan: dict) -> None:
+    """The decision's two audit rows: the chain-decision record and the
+    causal provenance row (signal input -> selection -> prompt fields,
+    auditable even when the plan line is truncated)."""
+    import kunglao_log
+    kunglao_log.emit(Path(ws), actor="event_loop",
+                     action="chain_decision",
+                     detail=json.dumps(plan, ensure_ascii=False,
+                                       default=str)[:1200])
+    binding = plan.get("prompt_binding") or {}
+    if binding:
+        kunglao_log.emit(Path(ws), actor="event_loop",
+                         action="signal_binding",
+                         claim=str(plan.get("claim") or "") or None,
+                         detail=json.dumps(
+                             binding.get("provenance") or {},
+                             ensure_ascii=False, default=str)[:2400])
+
+
 def decide_chain(ws: Path | str, state: LoopState,
-                 executors: dict) -> bool:
+                 executors: dict, seed: int | None = None,
+                 agent: str | None = None) -> bool:
     """Record and execute one chain decision. Returns True when a chain
     plan was produced (the run_chain step was executed); False keeps the
-    step-action path. chain-decision-execution-binding 7.3: the relay is
-    consulted FIRST — an open
+    step-action path. ``seed`` pins the claim-selection draw (the decide
+    face's --seed; None = the shipped seed source). chain-decision-
+    execution-binding 7.3: the relay is consulted FIRST — an open
     chain yields its relay step (continue / verify / settle) instead of
     a second decision (the relay is the only continuation path)."""
     from rlvr import rollout_relay  # noqa: PLC0415 — lazy (cycle)
@@ -1584,15 +1782,14 @@ def decide_chain(ws: Path | str, state: LoopState,
         # no relay step (the settled/legacy edge): the open chain still
         # blocks a second decision — settle or close it first
         return False
-    plan = chain_decision(ws, state)
+    plan = chain_decision(ws, state, seed=seed, agent=agent)
     if plan is None:
         return False
-    import kunglao_log
-    kunglao_log.emit(Path(ws), actor="event_loop",
-                     action="chain_decision",
-                     detail=json.dumps(plan, ensure_ascii=False,
-                                       default=str)[:1200])
-    _persist_chain_decision(ws, plan)
+    from rlvr import rollout_chain
+    live = rollout_chain.pending_decision(ws, str(plan.get("claim") or ""))
+    if not (live and live.get("decision_id") == plan.get("decision_id")):
+        _emit_decision_rows(ws, plan)
+        _persist_chain_decision(ws, plan)
     # a new chain decision: the plan rides the loop state into the
     # run_chain executor — dispatch is the chain's internal first step
     state.chain_plan = plan
@@ -1611,8 +1808,13 @@ def _decision_step(ws: Path | str, state: LoopState, policy: ThompsonPolicy,
     otherwise (in-chain work). Returns the loop exit reason, or None to
     continue."""
     import kunglao_log
+    import pq_claims  # noqa: PLC0415 — lazy seam: PQ claims before ref judge
+    if pq_claims.seed_from_task_spec(Path(ws)): state.dispatchable = refs(ws)["claims"]
     if terminal("wait", state):
         reason = "terminal" if not state.refs_empty() else "refs-empty"
+        # The terminal judgment is the stop; the stop must DELIVER (the
+        # deterministic verdict/judge/task-row/terminal-record phase).
+        terminal_deliver(ws, f"loop:{reason}", require_full=(reason == "refs-empty"))
         kunglao_log.emit(ws, actor="event_loop", action="converge",
                          detail=f"loop exit: {reason}")
         return reason
@@ -1622,14 +1824,14 @@ def _decision_step(ws: Path | str, state: LoopState, policy: ThompsonPolicy,
     # decision only when no chain is open
     if decide_chain(ws, state, executors):
         if state.refs_empty() and not _pending_sources(ws):
-            return "refs-empty"
+            return _refs_empty_exit(ws, "refs-empty")
         return None
     action = policy.sample(state.snapshot())
     kunglao_log.emit(ws, actor="event_loop", action="policy_action",
                      detail=f"policy arm: {action}")
     execute(ws, action, state, executors)
     if state.refs_empty() and not _pending_sources(ws):
-        return "refs-empty"
+        return _refs_empty_exit(ws, "refs-empty")
     return None
 
 
@@ -1781,19 +1983,18 @@ class EventEmitter:
 
 
 def _fire_due_timer(ws: Path | str) -> None:
-    """A13: the due rollout deadline becomes a reap-window event.
-    Read failures return early (never reference a half-read wake);
-    the fired fact renames to <name>.fired (full name kept)."""
+    """A13: the due rollout deadline -> the host's settle face (fire/
+    cancel/learn, the timeout excluded from strategic learning), then
+    the reap-window event + the .fired rename (restart-rearm)."""
     p_wake = Path(ws) / TIMER_WAKE_REL
     if not p_wake.is_file():
         return
     try:
         wake = json.loads(p_wake.read_text(encoding="utf-8"))
-        # parse = validation only: a malformed deadline never fires
-        datetime.fromisoformat(
-            str(wake.get("deadline_ts")).replace("Z", "+00:00"))
     except (OSError, ValueError):
         return
+    from rlvr.rollout_timer_host import deadline_fire_face
+    deadline_fire_face(ws, str(wake.get("rollout_id") or ""))
     emit(ws, REAP_WINDOW_KIND,
          {"window": f"rollout:{wake.get('rollout_id')} deadline reached"})
     os.replace(p_wake, p_wake.with_name(p_wake.name + ".fired"))
@@ -1801,9 +2002,11 @@ def _fire_due_timer(ws: Path | str) -> None:
 
 def _mark_consumed(ws: Path | str, row: dict) -> None:
     """Write the consumption mark back to the registry row (matched by
-    ts+kind — the feeder carries file rows into the native queue, and the
-    consumption mark must land back on the FILE or the feeder re-fills
-    the queue with the same rows forever)."""
+    eid, legacy rows by ts+kind — the feeder carries file rows into the
+    native queue, and the consumption mark must land back on the FILE or
+    the feeder re-fills the queue with the same rows forever). Same-kind
+    same-second siblings (legal since the #1236 eid) disambiguate by
+    eid, never by order."""
     p_reg = Path(ws) / REG_REL
     with _locked(ws):
         try:
@@ -1811,10 +2014,16 @@ def _mark_consumed(ws: Path | str, row: dict) -> None:
         except (OSError, ValueError):
             return
         marked = False
+        want_eid = str(row.get("eid") or "")
         for r in doc.get("events", []):
-            if r.get("ts") == row.get("ts") \
-                    and r.get("kind") == row.get("kind") \
-                    and not r.get("consumed_by"):
+            if want_eid:
+                match = (str(r.get("eid") or "") == want_eid
+                         and not r.get("consumed_by"))
+            else:
+                match = (r.get("ts") == row.get("ts")
+                         and r.get("kind") == row.get("kind")
+                         and not r.get("consumed_by"))
+            if match:
                 r["consumed_by"] = f"pid:{os.getpid()}"
                 marked = True
                 break
@@ -1886,7 +2095,8 @@ def _settle_beat_faces(ws: Path | str, state) -> None:
     except ImportError as exc:
         print(f"[event_loop] planner faces UNAVAILABLE ({exc})",
               file=sys.stderr)
-    except Exception as exc:  # noqa: BLE001 — loud, never dead loop
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RuntimeError, yaml.YAMLError) as exc:  # loud, never dead loop
         kunglao_log.warn("event_loop.planner_beat",
                          f"{type(exc).__name__}: {exc}")
 
@@ -1901,7 +2111,12 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
     import kunglao_log
 
     _mark_consumed(ws, event)
-    key = (str(event.get("ts") or ""), str(event.get("kind") or ""))
+    # the eid (unique per landed row) separates double delivery of the
+    # SAME row (fast path + feeder) from two DISTINCT same-kind rows in
+    # one second — a second-resolution (ts, kind) key would drop the
+    # latter
+    key = (str(event.get("ts") or ""), str(event.get("kind") or ""),
+           str(event.get("eid") or ""))
     if key in state.processed_events:
         return None  # a duplicate delivery of the SAME file row
     state.processed_events[key] = 1
@@ -1909,23 +2124,14 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
         state.processed_events.pop(next(iter(state.processed_events)))
     obs = state.update(event)
     if obs is not None:
-        await asyncio.to_thread(policy.observe, *obs)
+        from decide_face import observe_and_persist
+        await asyncio.to_thread(observe_and_persist, ws, policy, obs)
     await emitter.dispatch(event)
     if event.get("kind") == "dispatch.launched":
         # A12: the loop-side arming face — bounded stop on disk
         task_id = str((event.get("detail") or {}).get("task") or "dispatch")
         dispatch_deadline_arm(ws, task_id)
         _arm_timer_from_file(ws)
-    if event.get("kind") == "monitor.stale":
-        # the authorized-stall exploration floor (sampler-side,
-        # mechanically triggered by the stall event itself; α/β never
-        # move — the DRAW is guaranteed, the posterior is not). GATED by
-        # the protection switch (exact 0 disables; silence defaults ON —
-        # a suppressed family without a re-sampling channel would have
-        # no recovery trigger at all).
-        import runtime_switches
-        if runtime_switches.get_bool("KUNGLAO_EXPLORE_FLOOR"):
-            policy.arm_explore_floor(1)
     if event.get("kind") in ("worker.completed", "settle.appended"):
         # the beat faces ride worker/settle (event-driven, never a timer)
         _settle_beat_faces(ws, state)
@@ -1944,15 +2150,24 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
                     detail=f"A16 beat: ran={mech.get('ran')} "
                            f"skipped={mech.get('skipped')} "
                            f"dropped={mech.get('dropped')}")
-            except Exception as exc:  # noqa: BLE001 — the beat never blocks
+            except (ImportError, OSError, ValueError, KeyError, TypeError,
+                    AttributeError, RuntimeError) as exc:  # the beat never blocks
                 kunglao_log.emit(
                     ws, actor="event_loop", action="mech_reject",
                     detail=f"A16 mechanism pass failed: "
                            f"{type(exc).__name__}: {exc}")
-    # The DECISION step: a chain plan when a new chain may open (the
-    # decision product is the rollout chain, conditioned on prior
-    # chains); the step-action policy otherwise (in-chain work).
+    wake_contract.record_event_turn(ws, event, state.dispatchable)
     return _decision_step(ws, state, policy, executors)
+
+
+#: the rising-edge stall bookkeeping (per workspace): the monitor.stale
+#: producer emits once per 0->stalled transition — never per beat or per
+#: value change (#1236 A)
+_STALLED_WS: dict[str, bool] = {}
+
+#: the rising-edge step-failure bookkeeping (same shape, same discipline:
+#: one emit per 0->failing transition, never per beat)
+_STEP_FAILED_WS: dict[str, bool] = {}
 
 
 def _poll_faces(ws: Path | str) -> None:
@@ -1967,6 +2182,22 @@ def _poll_faces(ws: Path | str) -> None:
         emit(ws, REAP_WINDOW_KIND,
              {"window": f"{silent['worker']}:"
               f"{silent['silent_minutes']}min silent"})
+    # the monitor.stale producer (#1236 A): TRUE rising edge — emit once
+    # on the 0->stalled transition (never per beat, never per value
+    # change); the planner's replan face consumes it
+    stalled = ledger_stall(ws) > 0
+    was = _STALLED_WS.get(str(ws), False)
+    if stalled and not was:
+        emit(ws, MONITOR_STALE_KIND, {"source": "poll-beat"})
+    _STALLED_WS[str(ws)] = stalled
+    # the monitor.step-failure producer: N consecutive failing step
+    # credits on the micro bank — same rising-edge discipline as the
+    # stall face above; the correction consumer routes it like a stall
+    failed = _step_failure_streak(Path(ws)) >= _STEP_FAILURE_STREAK
+    was_failed = _STEP_FAILED_WS.get(str(ws), False)
+    if failed and not was_failed:
+        emit(ws, MONITOR_STEP_FAILURE_KIND, {"source": "poll-beat"})
+    _STEP_FAILED_WS[str(ws)] = failed
     self_check(ws)
 
 
@@ -1993,8 +2224,11 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
     import planner_handler  # the manifest resolved it already — bind ws
     planner_handler.bind_workspace(ws)
     state = LoopState(ws)
-    policy = ThompsonPolicy(seed=seed)
+    from decide_face import loop_policy  # the shared persisted posterior
+    policy = loop_policy(ws, seed)
     queue: asyncio.Queue = asyncio.Queue()
+    global _LOOP_QUEUE
+    _LOOP_QUEUE = queue  # same-process emits take the fast path (#1236 D)
     stop = asyncio.Event()
 
     _arm_timer_from_file(ws)
@@ -2007,7 +2241,7 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
         # unconsumed rows / due timer) -> nothing can ever wake the loop;
         # exit immediately instead of sleeping forever.
         if state.refs_empty() and not _pending_sources(ws):
-            return reason
+            return _refs_empty_exit(ws, reason)
         while True:
             try:
                 event = await asyncio.wait_for(queue.get(), timeout=1.0)
@@ -2016,7 +2250,7 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
                 # equivalence): service the faces, then re-check the exit
                 _poll_faces(ws)
                 if state.refs_empty() and not _pending_sources(ws):
-                    reason = "refs-empty"
+                    reason = _refs_empty_exit(ws, "refs-empty")
                     break
                 continue
             step = await _mdp_step(ws, event, state, policy, emitter,
@@ -2028,19 +2262,32 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
         stop.set()
         feeder_task.cancel()
         unregister_listener(ws, session=session)
+        _LOOP_QUEUE = None  # the fast path dies with the loop (#1236 D)
     return reason
 
 
+def _status_cli(ws: Path) -> int:
+    """The status subcommand's read face."""
+    doc = _read(ws)
+    live = sum(1 for r in doc["listeners"] if _pid_alive(int(r.get("pid") or 0)))
+    print(json.dumps({"schema": doc.get("schema"), "listeners": len(doc["listeners"]),
+                      "live_listeners": live, "armed": armed(ws), "events": len(doc["events"]),
+                      "pending": len(iter_pending(ws))}, ensure_ascii=False))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(
-        prog="event_loop.py",
-        description="the Node-style event-loop face (register / "
-                    "emit / armed / listen)")
+    raw = list(sys.argv[1:] if argv is None else argv)
+    # argv[0]=workspace, argv[1]=subcommand; decide wiring lives in decide_face
+    if len(raw) >= 2 and raw[1] == "decide":
+        import decide_face  # noqa: PLC0415 — lazy: only a decide turn loads it
+        return decide_face.cli(raw[0], raw[2:])
+    ap = argparse.ArgumentParser(prog="event_loop.py", description="the Node-style event-loop "
+                                 "face (register / emit / armed / status / decide / listen)")
     ap.add_argument("workspace")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("register", "unregister"):
-        p = sub.add_parser(name)
-        p.add_argument("--session", default=None)
+        sub.add_parser(name).add_argument("--session", default=None)
     p = sub.add_parser("emit")
     p.add_argument("--kind", required=True)
     p.add_argument("--detail", default="{}", help="JSON object payload")
@@ -2050,12 +2297,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--session", default=None)
     args = ap.parse_args(argv)
     ws = Path(args.workspace).resolve()
-
     if args.cmd == "register":
         row = register_listener(ws, session=args.session)
-        print(f"event_loop: listener {row['id']} registered "
-              f"(pid {row['pid']}, session {row['session']}) — armed="
-              f"{armed(ws)}")
+        print(f"event_loop: listener {row['id']} registered (pid "
+              f"{row['pid']}, session {row['session']}) — armed={armed(ws)}")
         return 0
     if args.cmd == "unregister":
         removed = unregister_listener(ws, session=args.session)
@@ -2066,25 +2311,14 @@ def main(argv: list[str] | None = None) -> int:
         detail = json.loads(args.detail)
         if not isinstance(detail, dict):
             ap.error("--detail must be a JSON object")
-        n = emit(ws, args.kind, detail)
-        print(f"event_loop: emitted {args.kind} ({n} events stored)")
+        print(f"event_loop: emitted {args.kind} ({emit(ws, args.kind, detail)} events stored)")
         return 0
     if args.cmd == "armed":
         is_armed = armed(ws)
         print(f"event_loop: {'ARMED' if is_armed else 'UNARMED'} ({ws})")
         return 0 if is_armed else 1
     if args.cmd == "status":
-        doc = _read(ws)
-        live = sum(1 for r in doc["listeners"]
-                   if _pid_alive(int(r.get("pid") or 0)))
-        print(json.dumps({
-            "schema": doc.get("schema"), "listeners": len(doc["listeners"]),
-            "live_listeners": live,
-            "armed": armed(ws),
-            "events": len(doc["events"]),
-            "pending": len(iter_pending(ws)),
-        }, ensure_ascii=False))
-        return 0
+        return _status_cli(ws)
     # listen — the blocking runner (the loop dies with this process)
     reason = asyncio.run(run_loop(ws, session=args.session))
     print(f"event_loop: loop exited ({reason})")

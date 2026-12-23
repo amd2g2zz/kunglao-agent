@@ -62,6 +62,7 @@ import argparse
 import json
 import sys
 import time
+import yaml
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -85,7 +86,7 @@ def _worker_protocol():
 # scripts/liveness_policy.py (#597 — THE liveness-minutes single source;
 # restating a hard number here would rot silently when the value changes).
 from liveness_policy import STUCK_MINUTES  # noqa: E402
-from kunglao_log import iter_jsonl  # noqa: E402  (#863 Family K single source)
+from kunglao_log import iter_jsonl, warn  # noqa: E402  (Family K single source; canonical tracer)
 from contracts import EVENT_FIELD  # noqa: E402  (#102 event-field schema single source)
 STUCK_SECONDS = STUCK_MINUTES * 60
 
@@ -187,7 +188,6 @@ EMIT_ACTIONS = [
     "carrier_drift",      # #829 cross-carrier consistency gate: register/_INDEX/notes/facts drift face
     "case_bank_refused",  # #110 settlement->case-bank append refused (fail-open WARN face)
     "case_priors_seeded",  # #110 cold-start case-bank prior injection face
-    "case_revocation_unavailable",  # a claim's amended derived rows carry no confirmed workspace binding: the rows stay, revocation is reported unavailable (claim id in the claim field)
     "case_vacuous",       # #132 cadence separation observation: a case greened under >=2 distinct candidate clients (outcome invariant across the hypothesis space — the empirical twin of #126's declared update_map)
     "chain_decision",     # the event-loop chain-level decision: one rollout-chain plan (claim + family + prior chains), recorded by decide_chain
     "channel_default",    # #727 init channel degradation/guidance WARN
@@ -203,10 +203,12 @@ EMIT_ACTIONS = [
     "constitution_injected",  # issue 434 SessionStart constitution injection (once per session)
     "context_manifest",  # issue 293 dispatch-assembly context inventory (cards/plan/siblings/providers)
     "converge",
+    "correction_route",  # the mechanical stuck/stale route: env_anomaly holds the replan, else full replan
     "credit_unattributable",  # a terminal claim whose dispatch was attempted but never committed: its credit can never be banked (claim + reason + trace sources in the detail)
     "death_verdict_rejected",
     "decide_fail_open",   # #569 kunglao-decide._conservative_blocked exception face
     "decision_snapshot",  # #818 batch-1: decide() per-verdict input snapshot
+    "decision_turn",      # one decision turn consumed (source/gap/latency on the detail; the wake-contract instrument)
     "detector_eval",      # #127 a detector ran (detail JSON carries `detector` name + counters)
     "detector_fired",     # #127 a detector FIRED on the pathology it exists for (liveness evidence)
     "dispatch",
@@ -310,6 +312,7 @@ EMIT_ACTIONS = [
     "policy_action",  # the event-loop face's one-ledger-row-per-turn action record (actor=event_loop)
     "policy_state_projected",  # #769 the round close projected runs/policy-state.json (scripts/policy_state; the statusline policy face's producer row)
     "posterior_update",  # #157 record_posteriors per-verdict Bernoulli delta (alpha/beta before->after + report-hash trigger) — belief evolution as an event stream
+    "pq_claims_minted",  # the event-loop decide face seeded the unanswered task_spec primary questions (claims born OPEN with their answers_question link)
     "pq_posterior_update",  # record_pq_updates per-event PQ-categorical delta (signed delta_h_bits + h_standing_bits + applied/skipped status) — ΔH goes live
     "priority_deviation",
     "probe_infra_dead",  # issue 303 D2 dead-instrument routing: a probe that cannot prove liveness produced NO evidence — infra repair item, never a business observation
@@ -345,6 +348,7 @@ EMIT_ACTIONS = [
     "script_harvested",   # #477 per-script classification (landed/archived)
     "settlement_ruled",   # the blind settlement scorer: one row per ruling (verdict tier + the deterministic rails in detail; refusal_rail names the stopping rail)
     "siblings_minted",    # issue 293 target_ladder strategy-sibling fan-out mint face
+    "signal_binding",     # the signal -> prompt binding provenance row (macro reward / signed micro credit -> the prompt fields emitted)
     "signal_degenerate",  # #773 Gate C: the degeneracy breaker blocker
     "signal_gate_escalate",  # #868 dual-gate: Goodhart/replan-limit escalation
     "signal_gate_pass",      # #868 dual-gate unanimous pass w/ search boundary
@@ -360,6 +364,7 @@ EMIT_ACTIONS = [
     "t2_queue_built",     # issue 429 §1 T2 ladder rung: round-close priority queue over sides persisted (verification_ladder)
     "taint_candidates",   # #692 WP5 hypothesis_seeder dexdc-taint->competitor extension
     "task_terminal_settlement",
+    "terminal_delivery",  # the terminal delivery phase's per-claim row; production emitter: rlvr/terminal_delivery
     "tick_gate_refused",  # P6 guards tick-arming gate: a LOOP-arm launch on an unarmed workspace refused (structured refusal row + stderr, no session)
     "tick_summary",  # one audit row per loop tick joining decision/targets/launched/landed/skipped/promotions (scripts/tick_summary, the derived-JOIN row)
     "timeline_render_skipped",  # issue 293 progress_timeline render skip decisions (view write declined)
@@ -380,10 +385,12 @@ EMIT_ACTIONS = [
     "user_signal",           # #868 UserPromptSubmit capture face
     "user_signal_processed", # #868 four-route processing result
     "uv_sync",            # #755 A7 install-venv sync face (WARN-only)
+    "verdict_delivered",  # the looper's environment-update gate: a settlement verdict reached the flip face (claim + verdict in the detail)
     "verifier_calibration_broken",  # per-verifier BROKEN face: a verifier one-sided across the whole sample
     "verify",
     "verify_status_change",  # #718 verify_status_watch disk-vs-stream reconciliation
     "violation_sed_tamper",  # #718 violation_capture out-of-band carrier rewrite
+    "wake_gap_alarm",     # inter-turn gap / wake-latency bound crossed while dispatchable work exists
     "warn",               # the centralized warn()'s ledger face (one row per dedupe window, actor=telemetry)
     "warn_breaker_tripped",  # #801 R2a: a warn family crossed the repetition bound — ownership action taken (circuit-break/escalate/downgrade)
     "worker_dismissed",   # #244 settle→dispose stop signal (settlement-confirmed dismissal face)
@@ -574,7 +581,11 @@ def _gate_blocked_count(ws: Path) -> int:
         import failure_analysis_gate as fag
         return sum(1 for b in fag.scan_workspace(Path(ws))
                    if b.get("state") == "BLOCKED")
-    except Exception:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        # 0 on any error (scan is best-effort; narrowed: the gate import +
+        # its yaml register/analysis read faces)
+        warn("_gate_blocked_count", f"{type(exc).__name__}: {exc}")
         return 0
 
 

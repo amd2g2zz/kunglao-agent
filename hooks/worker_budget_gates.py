@@ -10,7 +10,7 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, OSError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -25,6 +25,9 @@ from worker_budget_core import (  # noqa: F401 — broad re-export surface:
     _tep, TOOL_ERROR_POLICY_LOADED, _ha_link, _klog,
     _load_yaml, _run_py, _format_worker, _parse_worker_line,
     read_active_workers, _replace_segment, _atomic_write,
+    write_active_workers,  # the segment writer shared with the settle face
+    ENVELOPE_TIMEOUT_ACTION,  # the terminal-row action word
+    emit_envelope_timeout,  # the terminal-row writer shared with settle
     TERMINAL_CLAIM_STATUSES, _claim_statuses,
     parse_dispatch, scan_actual_tools, detect_self_cap, tool_to_constraint,
 )  # noqa: E402,F401
@@ -114,7 +117,7 @@ def compare_register_change_proven_gate(
     try:
         with on_path(_SKILL_ROOT / 'scripts'):  # #671 scoped membership
             from blind_gate import check_proven_gate
-    except Exception as exc:
+    except ImportError as exc:
         return False, (f'PROMOTION GATE: blind_gate unavailable (fail closed) '
                        f'- {type(exc).__name__}: {exc}')
     # #57 gate 5: a newly-PROVEN claim additionally needs evidence that a
@@ -123,7 +126,7 @@ def compare_register_change_proven_gate(
     try:
         with on_path(_SKILL_ROOT / 'scripts'):  # #671 scoped membership
             from blind_gate import check_verifier_dispatch_evidence
-    except Exception as exc:
+    except ImportError as exc:
         return False, (f'PROMOTION GATE: '
                        f'blind_gate.check_verifier_dispatch_evidence '
                        f'unavailable (fail closed) - {type(exc).__name__}: {exc}')
@@ -132,7 +135,7 @@ def compare_register_change_proven_gate(
     # supersedes/superseded_by link, else the write is blocked.
     try:
         from fact_contradiction_gate import check_proven_contradiction
-    except Exception as exc:
+    except ImportError as exc:
         return False, (f'PROMOTION GATE: fact_contradiction_gate unavailable '
                        f'(fail closed) - {type(exc).__name__}: {exc}')
     # #16 difficulty depth gate: the sample's tier (#15 feed) raises the
@@ -143,7 +146,7 @@ def compare_register_change_proven_gate(
         with on_path(_SKILL_ROOT / 'scripts'):  # #671 scoped membership
             from difficulty_thresholds import thresholds_for_workspace
             from blind_gate import check_verifier_depth_evidence
-    except Exception as exc:
+    except ImportError as exc:
         return False, (f'PROMOTION GATE: difficulty depth gate unavailable '
                        f'(fail closed) - {type(exc).__name__}: {exc}')
     # inference-scope gate (#48): inferential/routing claims need independent
@@ -151,7 +154,7 @@ def compare_register_change_proven_gate(
     # do not cover the inference (a2b5e25c problem 2, F040).
     try:
         from blind_gate import check_inference_blind_scope
-    except Exception as exc:
+    except ImportError as exc:
         return False, (f'PROMOTION GATE: blind_gate.check_inference_blind_scope '
                        f'unavailable (fail closed) - {type(exc).__name__}: {exc}')
     # #234 target-obstacle ladder gate (review F1 — dual-face policy): the
@@ -165,7 +168,7 @@ def compare_register_change_proven_gate(
     try:
         with on_path(_SKILL_ROOT / 'scripts'):  # #671 scoped membership
             from target_ladder import settlement_blocker
-    except Exception as exc:
+    except ImportError as exc:
         return False, (f'PROMOTION GATE: target_ladder.settlement_blocker '
                        f'unavailable (fail closed) - {type(exc).__name__}: {exc}')
     register_text = reg_path.read_text(encoding='utf-8', errors='replace')
@@ -218,7 +221,8 @@ def compare_register_change_proven_gate(
         # defensive) — fail closed: code must be complete.
         return False, (f'PROMOTION GATE: checker raised while verifying PROVEN '
                        f'({type(exc).__name__}: {exc}) - fail closed')
-    except Exception as exc:
+    except (OSError, ValueError, TypeError, KeyError, AttributeError,
+            RuntimeError, yaml.YAMLError) as exc:
         # #98 (D6/F15): runtime verifier error (timeout/resource limit) —
         # degrade to STAMP guidance instead of hard fail-closed block.
         # The PROVEN promotion is still blocked (cannot be PROVEN without
@@ -297,7 +301,7 @@ def check_workers_lt_3(paths: dict) -> tuple[bool, str]:
         return True, ''
     try:
         n, _stuck = load_hooks_lib().scan_active_workers(Path(ws))
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except (ImportError, OSError, ValueError, RuntimeError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
         warn('gate_error:active_workers_scan', f'{type(exc).__name__}: {exc}')
         # A gate that cannot see must not wave the dispatch through: the
         # scan error REJECTS, carrying the cause (blocks dispatches until
@@ -325,15 +329,15 @@ def check_promotion_attempts(reg_path: Path, claim_id: str | None) -> tuple[bool
 
 # ---------- #690: the step grain — sync barrier + branch act budget ----------
 
-def _step_grain():
-    """rlvr.step_grain (the #690 settlement-grain module) — lazy import
+def _step_settle():
+    """rlvr.step_settle (the mechanical settlement-grain module) — lazy import
     (hooks/ precedes scripts/ on the hook sys.path; the hygiene authority
     scopes the membership). Missing module = broken install, not a
     degraded mode (#444 posture: hooks/ and scripts/ ship together)."""
     from _path_hygiene import ensure_scripts_path
     ensure_scripts_path()
-    from rlvr import step_grain
-    return step_grain
+    from rlvr import step_settle
+    return step_settle
 
 
 def check_step_settled(paths: dict) -> tuple[bool, str]:
@@ -346,8 +350,8 @@ def check_step_settled(paths: dict) -> tuple[bool, str]:
     if not ws:
         return (True, '')
     try:
-        ok, msg = _step_grain().barrier_verdict(Path(ws))
-    except Exception as exc:  # noqa: BLE001 — fail-open, never the verdict
+        ok, msg = _step_settle().barrier_verdict(Path(ws))
+    except (ImportError, OSError, ValueError) as exc:  # fail-open, never the verdict
         warn('gate_error:step_settled', f'{type(exc).__name__}: {exc}')
         return (True, '')
     return (ok, msg)
@@ -386,8 +390,8 @@ def check_branch_budget(paths: dict, claim_id: str | None,
     if not ws:
         return (True, '')
     try:
-        count = _step_grain().dispatch_count(Path(ws), claim_id)
-    except Exception as exc:  # noqa: BLE001 — fail-open read
+        count = _step_settle().dispatch_count(Path(ws), claim_id)
+    except (ImportError, OSError, ValueError) as exc:  # fail-open read
         warn('gate_error:branch_budget', f'{type(exc).__name__}: {exc}')
         return (True, '')
     if count >= retries_n:
@@ -437,7 +441,7 @@ def read_retry_counter(workspace: str | Path) -> dict[str, int]:
     try:
         import yaml as _y
         data = _y.safe_load(p.read_text(encoding='utf-8')) or {}
-    except Exception as exc:  # noqa: BLE001 — fail-open, but #472: the
+    except (OSError, yaml.YAMLError) as exc:  # fail-open, but #472: the
         # reset leaves ONE rate-limited trace — a corrupt counter
         # silently re-opening the pass@k cap was the audit finding;
         # warn is the issue-275 batch-3 idiom (dedupe per (op, reason))
@@ -493,7 +497,7 @@ def record_retry(workspace: str | Path, worker_id: str, claim_id: str) -> int:
     counters[key] = int(counters.get(key, 0)) + 1
     try:
         _write_retry_counter(Path(workspace), counters)
-    except Exception as exc:
+    except (OSError, yaml.YAMLError) as exc:
         # Fail-open: do not propagate — the gate will still pass since
         # the on-disk counter is the source of truth (just possibly stale).
         warn("record_retry", f"{type(exc).__name__}: {exc}")
@@ -521,7 +525,7 @@ def reset_retry_counter(workspace: str | Path, worker_id: str, claim_id: str) ->
     del counters[key]
     try:
         _write_retry_counter(Path(workspace), counters)
-    except Exception as exc:  # noqa: BLE001 — recorded failure, return shape kept
+    except (OSError, yaml.YAMLError) as exc:  # recorded failure, return shape kept
         warn('retry_counter_write', f'{type(exc).__name__}: {exc}')
         return False
     return True
@@ -571,7 +575,11 @@ def check_tools_allowed(tools: list[str], task_spec_path: Path) -> tuple[bool, s
     for t in tools:
         c = tool_to_constraint(t)
         if c and constraints.get(c) == 'forbidden':
-            return (False, f'tool {t!r} requires {c}=allowed but task_spec forbids it')
+            return (False, f'tool {t!r} requires {c}=allowed but task_spec '
+                           f'forbids it — surface the user choice via '
+                           f'scripts/vm_detonation_choice.py '
+                           f'<ws> --tool {t} and re-enter with --resolve; '
+                           f'never edit task_spec yourself')
     return (True, 'tools allowed')
 
 
@@ -676,7 +684,7 @@ def check_tier_consistency(reg_path: Path, claim_id: str | None,
         return (True, f'claim {claim_id} not in register (cannot check, allow)')
     try:
         expected = int(_action_tier(claim))
-    except Exception as exc:  # noqa: BLE001 - fail-open (gate must not crash dispatch)
+    except (ValueError, TypeError) as exc:  # fail-open (gate must not crash dispatch)
         warn('gate_error:tier_consistency', f'{type(exc).__name__}: {exc}')
         return (True, f'action_tier computation failed ({exc}) - allow')
     if tier == expected:
@@ -930,7 +938,7 @@ def check_worker_plan(paths: dict, cid: str | None, prompt: str = '') -> tuple[b
         # plans (zero enumerated entries) pass unchanged.
         try:
             contingencies = _plan_contingency_violations(plan_text)
-        except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+        except (ImportError, ValueError, TypeError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
             warn('gate_error:plan_contingency', f'{type(exc).__name__}: {exc}')
             return (False, (
                 f'PLAN GATE: contingency lint failed '
@@ -1208,17 +1216,17 @@ def _scan_execution_evidence(ws: Path, cid: str) -> bool:
         if any(str(r.get('claim_ref') or '') == cid
                for r in _sl.read_step_grains(ws)):
             return True
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the verdict
+    except (ImportError, OSError, ValueError) as exc:  # telemetry, never the verdict
         warn("_execution_evidence", f"step ledger unreadable: {exc}")
         return False
     try:
-        from rlvr import incremental_reward as _ir
+        from rlvr import transition_ledger as _ir
         return any(
             str(r.get('action_type') or 'dispatch') == 'dispatch'
             and (str(r.get('dispatch_id') or '') == cid
                  or str(r.get('claim_ref') or '') == cid)
             for r in _ir.read_transitions(ws))
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the verdict
+    except (ImportError, OSError, ValueError) as exc:  # telemetry, never the verdict
         warn("_execution_evidence", f"transition ledger unreadable: {exc}")
         return False
 
@@ -1255,7 +1263,7 @@ def record_dispatch_anchor(ws: Path, cid: str, prompt: str = '',
             ensure_scripts_path()
             from harness_common import utc_now_z
             ts = utc_now_z()
-        except Exception:  # noqa: BLE001 — clock source outage: unix epoch
+        except ImportError:  # clock source outage: unix epoch
             ts = f'{int(time.time())}'
     row = json.dumps({'ts': ts, 'claim': cid, 'agent': agent or ''},
                      ensure_ascii=False)
@@ -1655,7 +1663,8 @@ def _toolfirst_emit(ws, ev: dict, action: str, claim: str | None = None,
             kwargs['claim'] = claim
         kunglao_log.emit(Path(ws), 'hook:worker_budget', action, **kwargs)
         return True
-    except Exception as exc:  # noqa: BLE001 — logging never breaks the gate
+    except (ImportError, OSError, ValueError, RuntimeError) as exc:
+        # logging never breaks the gate (the fail-open contract)
         warn("_toolfirst_emit", f"{type(exc).__name__}: {exc}")
         return False
 
@@ -1774,7 +1783,7 @@ def set_claim_operation(ws, claim_id: str, keywords: list[str],
         new_text = text[:start] + block + label + text[end:]
         _atomic_write(reg, new_text)
         return True
-    except Exception as exc:  # noqa: BLE001 — label is observability, fail-open
+    except (OSError, ValueError) as exc:  # label is observability, fail-open
         warn('claim_operation_label_write', f'{type(exc).__name__}: {exc}')
         return False
 
@@ -1904,7 +1913,7 @@ def check_tool_search_citation(paths: dict, cid: str | None,
         return (True, '')  # FAIL_OPEN — mirrors check_worker_plan
     try:
         import instrument_menu as _im
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except ImportError as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
         warn("check_tool_search_citation", f"{type(exc).__name__}: {exc}")
         return (False, f'TOOL-SEARCH GATE: unavailable '
                        f'({type(exc).__name__}: {exc}) — gate error is '
@@ -1969,7 +1978,7 @@ def check_handroll_floor(paths: dict, cid: str | None,
                  "install -> hand-roll LAST)")
         print(f'[kunglao-agent] handroll {msg}', file=sys.stderr)
         return (True, msg)
-    except Exception as exc:  # noqa: BLE001 — WARN face never blocks
+    except (ImportError, OSError, ValueError) as exc:  # WARN face never blocks
         warn("check_handroll_floor", f"{type(exc).__name__}: {exc}")
         return (True, '')
 
@@ -2001,7 +2010,7 @@ def record_tool_search_citations(paths: dict, cid: str | None,
                                    'plan': plan_path.name},
                                   ensure_ascii=False, sort_keys=True))
         return len(rows)
-    except Exception as exc:  # noqa: BLE001 — observability never blocks
+    except (ImportError, OSError, ValueError) as exc:  # observability never blocks
         warn("record_tool_search_citations", f"{type(exc).__name__}: {exc}")
         return 0
 
@@ -2081,7 +2090,8 @@ def check_zero_output_circuit(workspace: str | Path, cid: str | None = None,
             'this gate re-checks freshness on every dispatch), or remove '
             'the state file manually as the last-resort escape hatch.'
         ))
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except (ImportError, OSError, ValueError, TypeError,
+            AttributeError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
         warn('gate_error:zero_output_circuit', f'{type(exc).__name__}: {exc}')
         return (False, f'ZERO-OUTPUT CIRCUIT: state check failed '
                        f'({type(exc).__name__}: {exc}) — gate error is '
@@ -2166,7 +2176,7 @@ def check_rotation_experiment(paths: dict, cid, prompt: str) -> tuple:
             'trigger-isolation matrix (per-process / per-session / '
             'per-request / timer), rotation-input source trace.'
         ))
-    except Exception as exc:  # noqa: BLE001 — FAIL_CLOSED (owner ruling 2026-09-28)
+    except (OSError, ValueError, KeyError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
         warn('gate_error:rotation_check', f'{type(exc).__name__}: {exc}')
         return (False, f'reject: rotation gate error '
                        f'({type(exc).__name__}: {exc}) — gate error is '
@@ -2195,7 +2205,6 @@ TIER_ENVELOPES: dict[int, dict] = {
     3: {"wall_s": 5400, "calls": 300, "usd": 2.50},
 }
 ENVELOPE_DIMS = ("wall_s", "calls", "usd")
-ENVELOPE_TIMEOUT_ACTION = "envelope_timeout"
 GRANULARITY_FAULT_ACTION = "granularity_fault"
 # a fault is a TIMEOUT with LESS than this many artifacts AND less than
 # this many fan-out dispatches in the worker's window (pinned by tests)
@@ -2203,7 +2212,6 @@ GRANULARITY_FAULT_MIN_OUTPUT = 1
 # consecutive zero-output TIMEOUTs after which the plan-review face must
 # demand a claim split (the forced-split marker)
 GRANULARITY_FAULT_SPLIT_THRESHOLD = 2
-_ENVELOPE_TIMEOUT_STATE = 'runs/.envelope-timeout.json'
 _GRANULARITY_FAULT_STATE = 'runs/.granularity-faults.json'
 # workspace dirs whose fresh files count as the worker's productive output
 _ENVELOPE_OUTPUT_DIRS = ("facts", "evidence", "notes", "deliverables",
@@ -2303,52 +2311,6 @@ def _window_output(ws: Path, since: float,
     return {"artifacts": artifacts, "dispatches": dispatches}
 
 
-def _read_timeout_marks(ws: Path) -> dict:
-    """The already-emitted TIMEOUT markers (fail-open: {} on any problem)."""
-    p = ws / _ENVELOPE_TIMEOUT_STATE
-    if not p.is_file():
-        return {}
-    try:
-        data = json.loads(p.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def _emit_envelope_timeout(ws: Path, worker_id: str, claim_id: str | None,
-                           tier: int, wall_s: float, cons: dict,
-                           overruns: tuple[dict, ...]) -> bool:
-    """ONE envelope_timeout terminal row per over-envelope worker (the
-    dedupe mark keeps re-evaluations from spamming the trajectory while
-    the rejection stays live). Fail-open: observability never gates.
-
-    Returns True when the row was FRESHLY emitted for this worker — False
-    when the worker was already marked, or the emit failed fail-open. The
-    caller counts the sizing fault ONLY on a fresh TIMEOUT: a retry churn
-    against the same stalled worker is one fault, not a growing count."""
-    key = f'{worker_id}:{claim_id}'
-    marks = _read_timeout_marks(ws)
-    if key in marks:
-        return False
-    try:
-        import kunglao_log
-        from harness_common import utc_now_z
-        detail = json.dumps(
-            {"worker": worker_id, "tier": tier, "over": list(overruns),
-             "wall_s": round(wall_s, 1), "calls": cons["calls"],
-             "usd": cons["usd"]},
-            ensure_ascii=False, sort_keys=True)
-        kunglao_log.emit(ws, 'hook:worker_budget', ENVELOPE_TIMEOUT_ACTION,
-                         claim=claim_id or None, detail=detail)
-        _atomic_write(ws / _ENVELOPE_TIMEOUT_STATE, json.dumps(
-            {**marks, key: {"ts": utc_now_z()}}, ensure_ascii=False,
-            sort_keys=True))
-        return True
-    except Exception as exc:  # noqa: BLE001 — logging never breaks the gate
-        warn('envelope_timeout_emit', f'{type(exc).__name__}: {exc}')
-        return False
-
-
 def read_granularity_faults(workspace: str | Path) -> dict:
     """The full sizing-discipline state (fail-open zero view on absence or
     a corrupt store — the retry-counter posture)."""
@@ -2384,7 +2346,7 @@ def record_granularity_fault(workspace: str | Path, worker_id: str,
         from harness_common import utc_now_z
         faults.append({"ts": utc_now_z(), "worker": worker_id,
                        "claim": claim_id, "tier": tier})
-    except Exception:  # noqa: BLE001 — clock outage: the count still moves
+    except ImportError:  # clock outage: the count still moves
         faults.append({"worker": worker_id, "claim": claim_id, "tier": tier})
     new_state = {
         "count": state["count"] + 1,
@@ -2396,7 +2358,7 @@ def record_granularity_fault(workspace: str | Path, worker_id: str,
         _atomic_write(Path(workspace) / _GRANULARITY_FAULT_STATE,
                       json.dumps(new_state, ensure_ascii=False,
                                  sort_keys=True))
-    except Exception as exc:  # noqa: BLE001 — fail-open write, count in memory
+    except (OSError, TypeError, ValueError) as exc:  # fail-open write, count in memory
         warn('granularity_fault_write', f'{type(exc).__name__}: {exc}')
     return new_state
 
@@ -2413,6 +2375,26 @@ def forced_split_directive(workspace: str | Path) -> str | None:
             f'via scripts/claim_granularity.py --split (one step = one '
             f'question x one tool family x one envelope) before '
             f're-dispatching.')
+
+
+def _envelope_timeout_reason(ws, worker_id: str, claim_id: str | None,
+                             tier: int, wall_s: float, cons: dict,
+                             overruns, fault_tail: str) -> str:
+    """The admission reject text: the overrun dimensions AND the exact
+    sanctioned settle command, so the remedy has an executable face."""
+    command = (f'`uv run --project {_SKILL_ROOT} python '
+               f'{_SKILL_ROOT}/scripts/reconcile_workers.py {ws} '
+               '--settle-over-envelope` (or --settle <worker_id>)')
+    return (f'TIER ENVELOPE TIMEOUT: worker {worker_id} '
+            f'(claim {claim_id}, tier {tier}) exceeded its envelope — '
+            + '; '.join(f"{o['dim']} {o['actual']}>{o['cap']}"
+                        for o in overruns)
+            + f' (actual window: wall {wall_s:.0f}s, calls '
+              f'{cons["calls"]}, usd {cons["usd"]:.2f}). Settle it before '
+              f're-dispatching: run {command}. It lands or keeps the '
+              'envelope_timeout terminal row and its triage '
+              '(granularity / envelope / method) and clears the '
+              '[active_workers] entry.' + fault_tail)
 
 
 def check_tier_envelope(paths: dict, tier: int = 0,
@@ -2471,8 +2453,8 @@ def check_tier_envelope(paths: dict, tier: int = 0,
                                     calls=cons["calls"], usd=cons["usd"])
         if not overruns:
             continue
-        timeout_fresh = _emit_envelope_timeout(Path(ws), worker_id, claim_id,
-                                               w_tier, wall_s, cons, overruns)
+        timeout_fresh = emit_envelope_timeout(Path(ws), worker_id, claim_id,
+                                              w_tier, wall_s, cons, overruns)
         fault_tail = ''
         if timeout_fresh:
             # the fault rides the FRESH timeout only — the same stalled
@@ -2490,7 +2472,7 @@ def check_tier_envelope(paths: dict, tier: int = 0,
                         detail=json.dumps({"worker": worker_id,
                                            "tier": w_tier},
                                           ensure_ascii=False))
-                except Exception as exc:  # noqa: BLE001 — never the verdict
+                except ImportError as exc:  # never the verdict
                     warn('granularity_fault_emit',
                          f'{type(exc).__name__}: {exc}')
                 record_granularity_fault(Path(ws), worker_id,
@@ -2498,15 +2480,8 @@ def check_tier_envelope(paths: dict, tier: int = 0,
                 directive = forced_split_directive(Path(ws))
                 if directive:
                     fault_tail = f' {directive}'
-        return (False, (
-            f'TIER ENVELOPE TIMEOUT: worker {worker_id} '
-            f'(claim {claim_id}, tier {w_tier}) exceeded its envelope — '
-            + '; '.join(f"{o['dim']} {o['actual']}>{o['cap']}"
-                        for o in overruns)
-            + f' (actual window: wall {wall_s:.0f}s, calls '
-              f'{cons["calls"]}, usd {cons["usd"]:.2f}). Settle (kill) the '
-              'over-envelope worker before re-dispatching — its '
-              'envelope_timeout terminal row is in the trajectory for the '
-              'P2 triage (granularity / envelope / method).' + fault_tail))
+        return (False, _envelope_timeout_reason(
+            ws, worker_id, claim_id, w_tier, wall_s, cons, overruns,
+            fault_tail))
     return (True, f'{len(workers)} active worker(s) within envelopes '
                   f'(incoming tier={tier})')

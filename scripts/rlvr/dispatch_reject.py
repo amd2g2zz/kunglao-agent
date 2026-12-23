@@ -50,6 +50,8 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
+import yaml
+
 from kunglao_log import warn
 
 from . import consolidated_ledger
@@ -242,7 +244,6 @@ def _live_claim_ids(ws) -> set[str]:
     ours)."""
     live: set[str] = set()
     try:
-        import yaml  # noqa: PLC0415 — lazy (the read face only)
         from retract_claim import RETRACTED, TERMINAL_WITH_RETRACTED  # noqa: PLC0415
         from status_defs import SUSPENDED  # noqa: PLC0415
         reg = (yaml.safe_load(
@@ -255,7 +256,9 @@ def _live_claim_ids(ws) -> set[str]:
                     and status not in SUSPENDED:
                 live.add(cid)
         _ = RETRACTED  # the terminal set's sibling import face
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    except (ImportError, OSError, yaml.YAMLError, RecursionError,
+            ValueError, KeyError, TypeError, AttributeError) as exc:
+        # fail-open, loud: an unreadable/absent register scopes it all out
         warn("rlvr.dispatch_reject.live_ids",
              f"{type(exc).__name__}: {exc} — live-claim scoping empty")
     return live

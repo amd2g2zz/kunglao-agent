@@ -14,6 +14,8 @@ from kunglao_log import warn
 import json
 from pathlib import Path
 
+import yaml
+
 from rlvr import consolidated_ledger as _cl
 
 _LEDGER = "runs/logs"
@@ -192,7 +194,9 @@ def cockpit_summary(ws):
     try:
         from backtrack_loop import cockpit_backtrack
         out["backtrack"] = cockpit_backtrack(ws)
-    except Exception as exc:  # noqa: BLE001 — cockpit sampling never raises
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # cockpit sampling never raises (backtrack chain is json/glob reads)
         warn("cockpit_summary", f"{type(exc).__name__}: {exc}")
     # #14: sub-PQ progress face (per-PQ credit + difficulty damping).
     # Additive + fail-open: ledger-less or malformed workspaces ship no key
@@ -200,7 +204,10 @@ def cockpit_summary(ws):
     try:
         import mission_ledger as _ml
         out["progress"] = _ml.progress_face(ws)
-    except Exception as exc:  # noqa: BLE001 — cockpit sampling never raises
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        # cockpit sampling never raises (progress_face loads the ledger via
+        # an uncaged yaml.safe_load + untyped pq rows)
         warn("cockpit_summary_2", f"{type(exc).__name__}: {exc}")
     # #132: missing-intent face — the loud, COUNTED absence of the
     # uncertainty declaration (dispatch-face intent_unparsed events +
@@ -210,6 +217,8 @@ def cockpit_summary(ws):
     try:
         import oracle_cadence
         out["intent"] = oracle_cadence.missing_intent_face(ws)
-    except Exception as exc:  # noqa: BLE001 — cockpit sampling never raises
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # cockpit sampling never raises (census face: log glob + caged reads)
         warn("cockpit_summary_3", f"{type(exc).__name__}: {exc}")
     return out

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """rlvr/orphan_resolver.py — the orphan launch-sweep resolver (issue-1005 S7).
 
-The end-of-run sweep (``incremental_reward.sweep_orphan_launches``,
+The end-of-run sweep (``launch_stash.sweep_orphan_launches``,
 issue-654 1-F1) only ever WARNED about launch stashes whose (claim,
 action_type) never produced a transitions row — the return value had no
 consumer, so a launch stash without a transition stayed an orphan
@@ -111,8 +111,8 @@ def _word(name: str) -> str:
 def _launch_schema() -> str:
     """The launch-stash schema stamp from its single source (lazy — the
     import keeps this module leaf-light and cycle-safe)."""
-    from rlvr import incremental_reward  # noqa: PLC0415 — lazy
-    return incremental_reward.LAUNCH_SCHEMA
+    from rlvr import launch_stash  # noqa: PLC0415 — lazy
+    return launch_stash.LAUNCH_SCHEMA
 
 
 def _is_foreign(doc: object, launch_schema: str) -> bool:
@@ -199,7 +199,8 @@ def _resolved_identities(ws: Path) -> dict[tuple[str, str, str], dict]:
     try:
         rows = consolidated_ledger.read(ws, "telemetry",
                                         schema_prefix=SCHEMA)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the close
+    except (OSError, ValueError, RecursionError) as exc:
+        # telemetry, never the close (the tolerant read is still loud)
         _warn(f"resolution read failed: {exc}")
         return {}
     return {(str(r.get("claim") or ""),
@@ -415,7 +416,7 @@ def _resolve_one(ws: Path, orphan: object, register: dict[str, str],
 def resolve(ws, orphans) -> dict:
     """Resolve the orphan launch stashes the sweep found (fail-open).
 
-    ``orphans`` is ``incremental_reward.sweep_orphan_launches``'s return
+    ``orphans`` is ``launch_stash.sweep_orphan_launches``'s return
     value. Returns ``{"resolved": n, "refused": [claims], "skipped":
     [names], "failed": [reasons]}``. Never raises into the caller: the
     per-object cage turns one bad stash into ONE warn + a skipped

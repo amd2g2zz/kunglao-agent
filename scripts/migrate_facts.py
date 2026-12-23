@@ -243,7 +243,8 @@ def _read_register_claim_map(ws: Path) -> dict:
         return out
     try:
         data = yaml.safe_load(reg.read_text(encoding="utf-8", errors="replace"))
-    except Exception:
+    except (OSError, yaml.YAMLError, RecursionError) as exc:
+        warn("_read_register_claim_map", f"{type(exc).__name__}: {exc}")
         return out
     for c in (data or {}).get("claims") or []:
         fact = str(c.get("fact") or "")
@@ -308,10 +309,10 @@ def _migrate_frontmatter(fid: str, fm: dict, body: str, ws: Path,
             old_bt = m.group(1)
     new: dict = dict(fm)  # never mutate input
     new["type"] = "fact"
-    # legacy boundary vocabulary → schema enum
-    LEGACY_BOUNDARY = {"positive_observation": "observation"}
-    if old_bt in LEGACY_BOUNDARY:
-        old_bt = LEGACY_BOUNDARY[old_bt]
+    # boundary vocabulary → schema enum (one-way migration map)
+    BOUNDARY_MIGRATION_MAP = {"positive_observation": "observation"}
+    if old_bt in BOUNDARY_MIGRATION_MAP:
+        old_bt = BOUNDARY_MIGRATION_MAP[old_bt]
     if old_bt:
         new["boundary_type"] = old_bt
     # id slug
@@ -488,7 +489,7 @@ def migrate_workspace(ws: Path, *, backup: bool = False, dry_run: bool = False,
     if map_path:
         try:
             map_meta = _load_map(map_path)
-        except Exception as exc:  # noqa: BLE001 — fail-closed pre-flight
+        except (OSError, ValueError, RecursionError) as exc:  # fail-closed pre-flight
             msg = f"migration map unreadable/malformed: {exc}"
             report["errors"].append(msg)
             kunglao_log.emit(ws, actor="migrate_facts", action="env_incident",

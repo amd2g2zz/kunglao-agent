@@ -289,13 +289,13 @@ def _seed_dispatch(ctx, ws, claim: str = "C-005") -> None:
 
 
 def _run_settle(ctx, ws, claim: str = "C-005") -> dict:
-    from rlvr import incremental_reward as ir
-    ir.record_launch(str(ws), claim, "smoke", phi=0.0)
+    from rlvr import launch_stash, transition_ledger
+    launch_stash.record_launch(str(ws), claim, "smoke", phi=0.0)
     act = types.SimpleNamespace(outcome="DISPATCHED",
                                 detail={"duration_ms": 1000},
                                 mode="dispatch")
     checkpoints._settle_dispatch_outcome(ctx, claim, act, attempt_id="")
-    rows = ir.read_transitions(str(ws))   # #721: the read face
+    rows = transition_ledger.read_transitions(str(ws))   # #721: the read face
     assert rows, "the transition row must land"
     return rows[-1]
 

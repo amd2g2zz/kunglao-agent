@@ -142,7 +142,8 @@ def _emit_skip(ws, reason: str) -> None:
         from kunglao_log import emit
         emit(Path(ws), actor="progress_timeline",
              action="timeline_render_skipped", detail=reason)
-    except Exception as exc:  # noqa: BLE001 — observability is best-effort
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # observability is best-effort
         _warn(f"render-skip telemetry unavailable ({exc})")
 
 

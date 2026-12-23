@@ -1140,8 +1140,8 @@ def _check_mcp(report: ToolchainReport, ws: Path, project_type: str,
 # ordered probe ladder; neither -> the exit-8 PendingDecision CHOICE.
 
 # Registry keys checked by mcp_probe.registered_names: workspace .mcp.json +
-# plugin-carried manifest — the user ~/.claude.json surface is DELETED. A
-# registered MCP decompiler is PRIMARY for the UNDECLARED lane; CLI is ladder.
+# plugin-carried + user-scope ~/.claude.json; the MCP decompiler is PRIMARY
+# for the UNDECLARED lane; CLI is the probe ladder.
 _DECOMPILER_MCP_NAMES = ("ghidra", "ida-pro-mcp")
 
 # Issue 210 — ONE decompiler family (`decompiler`), XOR semantics: exactly
@@ -1353,7 +1353,8 @@ def _probe_ida_via_known_dirs(
         expanded = os.path.expanduser(pattern)
         try:
             hits = sorted(glob.glob(expanded))
-        except Exception as exc:  # noqa: BLE001 — a bad pattern never kills the gate
+        except (OSError, ValueError) as exc:
+            # a bad pattern never kills the gate (glob fs/pathology faces)
             print(f"toolchain: WARN ida known-dir pattern skipped: "
                   f"{pattern!r} ({type(exc).__name__}: {exc})",
                   file=sys.stderr)
@@ -3329,7 +3330,9 @@ def quick_presence(ws: Path) -> str:
         if missing:
             parts.append("MISSING: " + ", ".join(missing))
         return " | ".join(parts) + "  (PRESENCE only — full tiers run at step 5)"
-    except Exception:
+    except Exception as exc:  # guard-the-guard cage: banner contract never raises
+        print(f"toolchain: WARN host presence probe skipped: "
+              f"{type(exc).__name__}: {exc}", file=sys.stderr)
         return "host presence: probe unavailable (PRESENCE only — step 5 decides)"
 
 
@@ -3343,7 +3346,9 @@ def preconditions_questions(ws: Path | None = None) -> list[dict]:
     if ws is not None:
         try:
             context["presence_banner"] = quick_presence(ws)
-        except Exception:
+        except Exception as exc:  # guard-the-guard cage around a never-raise probe
+            print(f"toolchain: WARN presence banner unavailable: "
+                  f"{type(exc).__name__}: {exc}", file=sys.stderr)
             context["presence_banner"] = None
     return [{
         "id": "preconditions",

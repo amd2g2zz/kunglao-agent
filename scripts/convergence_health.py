@@ -445,11 +445,20 @@ def family_vocabulary(workspace: Path) -> dict:
     reviewed diff). Computed HERE, not in ``assess``: the per-tick path
     must not pay the usage scan. An unreadable registry degrades to an
     explicit ``unavailable`` marker, never a silent empty block."""
+    # two arms: the except tuple names mf.RegistryError, which only exists
+    # once the import has bound mf — so the import degrades on its own.
     try:
         import method_families as mf  # noqa: PLC0415 — leaf, import-light
+    except ImportError as exc:
+        why = f"{type(exc).__name__}: {exc}"
+        warn("convergence_health.family_vocabulary", why)
+        return {"method_family_health": {"unavailable": why},
+                "method_family_triage": {"unavailable": why}}
+    try:
         return {"method_family_health": mf.family_health(workspace),
                 "method_family_triage": mf.triage(workspace)}
-    except Exception as exc:  # noqa: BLE001 — a read face reports, never raises
+    except (mf.RegistryError, ImportError, RuntimeError, OSError, ValueError,
+            KeyError, TypeError, AttributeError) as exc:
         why = f"{type(exc).__name__}: {exc}"
         warn("convergence_health.family_vocabulary", why)
         return {"method_family_health": {"unavailable": why},
@@ -532,7 +541,8 @@ def _emit_liveness_telemetry(ws, r: dict) -> None:
         return
     try:
         emit_detector_telemetry(Path(ws), r)
-    except Exception as exc:  # noqa: BLE001 — telemetry must not break the check
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
         warn("_emit_liveness_telemetry", f"{type(exc).__name__}: {exc}")
 
 

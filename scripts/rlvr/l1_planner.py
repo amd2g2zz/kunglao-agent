@@ -7,7 +7,7 @@ selection, worker assignment, stopping) sat outside the learning loop —
 heuristics + LLM with zero credit attribution. This module is the
 planner above the L2 sampler: **action selection is a POLICY, not a
 rule**. Every choice is an argmax over value/cost ratios of DTS draws
-from the L1 value cells (rlvr.l1_value — the same mechanism as the L2
+from the L1 value cells (rlvr.l1_cells — the same mechanism as the L2
 method-family choice, one level up); there is NO trigger anywhere in
 this module ("N failures -> split", "solved -> skip" do not exist as
 rules — failure patterns are state features inside ``s``, and solved
@@ -16,7 +16,7 @@ knowledge is a candidate action's value, not a veto).
     candidate        {action_kind ∈ dispatch / park / split / verify /
                      reuse / distill, claim, cost, prior, value_hint}.
                      The closed
-                     vocabulary is l1_value.ACTION_KINDS; a bad kind is
+                     vocabulary is l1_cells.ACTION_KINDS; a bad kind is
                      a caller bug (fail fast).
     value            theta ~ Beta(cell posterior of (s, action_kind))
                      times VALUE_SCALE — 1.0 is the neutral value (the
@@ -71,18 +71,19 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import yaml
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from kunglao_log import warn
 
-from rlvr import l1_value as lv
+from rlvr import l1_cells as lv
 
 SCHEMA = "l1-plan/1"
 
 #: the L1 action vocabulary (the owner ruling's list; single source in
-#: l1_value — the cell key's action dimension).
+#: l1_cells — the cell key's action dimension).
 ACTION_KINDS = lv.ACTION_KINDS
 
 #: documented policy constants (NOT fitted): the value scale (the DTS
@@ -126,7 +127,9 @@ def _terminal_statuses() -> set[str]:
     try:
         from status_defs import TERMINAL  # noqa: PLC0415
         return set(TERMINAL)
-    except Exception:  # noqa: BLE001 — fail-open, the wall is data
+    except (ImportError, TypeError) as exc:
+        warn("l1_planner._terminal_statuses",
+             f"status_defs.TERMINAL: {type(exc).__name__}: {exc}")
         return set(_CERTIFIED)
 
 
@@ -142,7 +145,9 @@ def _strength_of(status) -> float | None:
     try:
         from status_defs import PARTIAL_STATUSES  # noqa: PLC0415
         partial = set(PARTIAL_STATUSES)
-    except Exception:  # noqa: BLE001 — fail-open
+    except (ImportError, TypeError) as exc:
+        warn("l1_planner._strength_of",
+             f"status_defs.PARTIAL_STATUSES: {type(exc).__name__}: {exc}")
         partial = set()
     if st in _terminal_statuses() or st in partial:
         return WEAK_STRENGTH
@@ -155,7 +160,6 @@ def _strength_of(status) -> float | None:
 
 def _register_face(ws: Path, claim: str) -> list[dict]:
     """The claim register's row for THIS claim (status -> strength)."""
-    import yaml  # noqa: PLC0415
     p = ws / "claim-register.yaml"
     if not p.is_file():
         return []
@@ -258,7 +262,9 @@ def knowledge_query(ws, claim) -> dict:
                     _belief_face):
         try:
             out["faces"].extend(face_fn(ws, cid))
-        except Exception as exc:  # noqa: BLE001 — one face never the query
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, yaml.YAMLError, RecursionError) as exc:
+            # one face's failure is never the query (fail-open, warned)
             warn("l1_planner.knowledge_query",
                  f"{face_fn.__name__}: {type(exc).__name__}: {exc}")
     # audit faces (strength 0 — the belief) never claim knowledge:
@@ -421,7 +427,7 @@ def plan(ws, candidates, *, store=None, rng: random.Random | None = None,
     for c in sorted(cands, key=lambda c: c.key):
         child = random.Random(f"l1plan/{base}/{c.key}")
         alpha, beta = lv.cell_posterior(fold_view, sig, c.action_kind)
-        theta = child.betavariate(alpha, beta)
+        theta = lv.sample_value(fold_view, sig, c.action_kind, child)
         if c.action_kind == "park":
             value = 0.0            # the do-nothing baseline, by ruling
         elif c.value_hint is not None:
@@ -502,7 +508,7 @@ def advisory_factors(ws, claim_costs, *, store=None,
     already enforces closure) is dragged by its replay dominance. {}
     while the value store is empty (the rank path's byte-identity
     contract — nothing to advise yet). Deterministic per (store,
-    round): rng=None rides l1_value.seed_state."""
+    round): rng=None rides l1_cells.seed_state."""
     pairs = [(str(c), float(k)) for c, k in (claim_costs or ())]
     if not pairs:
         return {}
@@ -534,7 +540,9 @@ def advisory_factors(ws, claim_costs, *, store=None,
                         if c["action_kind"] == "dispatch"), 0.0)
             share = (r_d / total) if total > 0.0 and r_d > 0.0 else 0.0
             out[claim] = round(min(max(share, 0.0), 1.0), 9)
-        except Exception as exc:  # noqa: BLE001 — the rank never breaks
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:
+            # the rank never breaks (fail-open, warned)
             warn("l1_planner.advisory_factors",
                  f"{claim}: {type(exc).__name__}: {exc}")
     return out

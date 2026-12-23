@@ -47,8 +47,9 @@ worker-dispatch rows by agent; the rest are init scaffold/wire-up rows).
 
 Counts are row counts in the corpus faces named per family — they are
 mining evidence for vocabulary admission, not usage telemetry (usage
-telemetry starts accruing in `runs/method-family-log.jsonl` once the
-#432 gate face ships; `--reindex` re-derives it replayably).
+telemetry rides the consolidated experience dispatch rows; the retired
+usage side-ledger is migrated into that family; `--reindex` re-derives
+it replayably).
 
 ## Dispatch-agent faces observed (riders, not tokens)
 

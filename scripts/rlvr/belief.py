@@ -19,6 +19,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import yaml
+
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -37,7 +39,6 @@ def _open_status(ws, claim: str) -> str | None:
     """The claim's register lifecycle status (tolerant read: no
     register / no such claim -> None)."""
     try:
-        import yaml  # noqa: PLC0415 — lazy
         p = Path(ws) / "claim-register.yaml"
         if not p.is_file():
             return None
@@ -46,7 +47,9 @@ def _open_status(ws, claim: str) -> str | None:
             if isinstance(c, dict) and \
                     str(c.get("id") or "") == claim:
                 return str(c.get("status") or "") or None
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    except (ImportError, OSError, yaml.YAMLError, RecursionError,
+            ValueError, KeyError, TypeError, AttributeError) as exc:
+        # fail-open, loud: no register face is still a valid register face
         from kunglao_log import warn  # noqa: PLC0415 — lazy
         warn("rlvr.belief.open_status", f"{type(exc).__name__}: {exc}")
     return None
@@ -92,7 +95,9 @@ def record_belief(ws, *, claim: str, step_ref: str,
             "steps": prior + 1,
         }
         return row if _append_row(ws, row) else None
-    except Exception as exc:  # noqa: BLE001 — never the settle
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # never the settle: no row beats a broken settle (fail-open, loud)
         from kunglao_log import warn  # noqa: PLC0415 — lazy
         warn("rlvr.belief.record", f"{type(exc).__name__}: {exc}")
         return None
@@ -142,7 +147,9 @@ def declared_unknown_present(ws) -> bool:
         for row in read_rows(ws):
             latest[str(row.get("claim") or "")] = row
         return any(r.get("declared_unknown") for r in latest.values())
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # fail-open, loud: absent belief keeps the historical signature
         from kunglao_log import warn  # noqa: PLC0415 — lazy
         warn("rlvr.belief.present", f"{type(exc).__name__}: {exc}")
         return False

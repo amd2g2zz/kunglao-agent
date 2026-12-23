@@ -213,7 +213,7 @@ missing); (2) read `tools/_INDEX.yaml` — the registered toolshelf; (3)
 the `references/` docs for your domain (`tool-inventory.md` for the
 mechanism list, `machine-check-contract.md` for what a checkable claim
 looks like).
-Registered domain tools (verify each exists before citing): `verdict_scorer.py`, `fact_contradiction_gate.py`, `convergence_check.py`, `replay_equivalence.py`, `audit-legacy-proven`.
+Registered domain tools (verify each exists before citing): `verdict_scorer.py`, `fact_contradiction_gate.py`, `convergence_check.py`, `replay_equivalence.py`.
 The scripts are orchestrator-run CLIs whose outputs you consume
 read-only (gate output, verdict file) or whose semantics you mirror
 (convergence C0a/C0b — verdict is never more lenient than convergence);

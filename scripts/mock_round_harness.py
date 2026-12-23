@@ -15,7 +15,7 @@ the gate measures the shipped behavior, not test doubles):
              (the shipped ablation switch KUNGLAO_SCHEDULER=uniform is
              the learning-OFF face)
   dispatch   claims_store.begin_dispatch/commit_dispatch +
-             rlvr.incremental_reward.record_launch +
+             rlvr.launch_stash.record_launch +
              rlvr.q_cells.record_dispatch_observation
   worker act the scripted fact writer (created_by_dispatch + creator
              frontmatter; the round-credit ladder's attribution keys)
@@ -206,7 +206,7 @@ def _dispatch(ws: Path, claim: str, family: str) -> str:
     """The production dispatch transaction + launch stash + the q-cell
     dispatch observation (the ALLOW tail). Returns the dispatch id."""
     import claims_store
-    from rlvr import incremental_reward, q_cells
+    from rlvr import launch_stash, q_cells
     meta = {"method_family": family, "action_type": "dispatch", "tier": 1}
     prompt = ("# dispatch\n\n```json\n"
               + json.dumps({"kunglao_dispatch": meta}) + "\n```\n")
@@ -220,7 +220,7 @@ def _dispatch(ws: Path, claim: str, family: str) -> str:
     if not commit.ok:
         raise AssertionError(
             f"commit_dispatch refused {claim}: {commit.reason}")
-    incremental_reward.record_launch(
+    launch_stash.record_launch(
         ws, claim, family, branch_budget={"wall_s": 600, "retries": 1},
         action_type="dispatch")
     obs = q_cells.record_dispatch_observation(
@@ -718,7 +718,7 @@ def run_round(ws: Path, step: dict, *, round_no: int, seed: int,
 
 
 def _pending_step(ws: Path) -> dict | None:
-    from rlvr.step_grain import pending_step
+    from rlvr.step_settle import pending_step
     return pending_step(ws)
 
 

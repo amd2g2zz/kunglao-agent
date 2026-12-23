@@ -59,7 +59,6 @@
 |------|----------|---------|-------------|
 | `crypto/crypto-tool.py` | crypto | 8-algorithm encrypt/decrypt/decode CLI (chacha/xor-add/rolling-xor/lzss/lzma-raw/rsa-unpad/go-byte-transform/va-to-off) | when identifying/trial-decrypting an encryption/encoding/compression layer |
 | `web/jsvmp_triage.py` | web | three-feature JSVMP/VMP triage CLI (three-of-two votes, #884) | when a deobfuscated web bundle may hide a bytecode VM |
-| `auxiliary/audit_legacy_proven.py` | auxiliary | audits legacy PROVEN fact states | when cleaning up old fact states |
 | `pipelines/build_evidence_index.py` | pipelines | evidence index builder (evidence/_index.json + _INDEX.md) | when registering the index after evidence lands |
 | `auxiliary/capture_golden.py` | auxiliary | golden case capture | when updating golden fixtures |
 | `static/disasm_constant_check.py` | static | byte-exact disassembly constant validation | when validating disassembly assertions |

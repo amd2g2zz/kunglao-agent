@@ -62,6 +62,9 @@ when_to_read:
     Sigma/Suricata/YARA rules or defanged IOCs.
   references/re-library/method/process/dynamic-observation-ladders.md: When hooks fire never or partially,
     tracing crashes the target, or observation stays empty.
+  references/re-library/method/dynamic-key-derivation.md: When a license check compares input
+    against a derived key with no standard crypto constants, or a custom transform has not
+    been derived into a standalone implementation.
   references/re-library/web/external-distilled/external-algorithm-recovery-chains.md: When planning a
     signature or encryption recovery task and choosing where to enter.
   references/re-library/web/external-distilled/external-captcha-perception-methods.md: When choosing an
@@ -244,6 +247,10 @@ cards:
   to: references/re-library/method/process/dynamic-observation-ladders.md
   domain: method
   family: process
+- from: references/re-library/method/_nursery/dynamic-key-derivation.md
+  to: references/re-library/method/dynamic-key-derivation.md
+  domain: method
+  family: keygen-derivation
 - from: references/re-library/falsifier-library.md
   to: references/re-library/method/process/falsifier-library.md
   domain: method

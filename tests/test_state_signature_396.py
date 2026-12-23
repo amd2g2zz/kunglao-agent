@@ -226,8 +226,8 @@ class TestChainProgress:
 # ---------- 4-L7: oracle-status validation ----------
 
 class TestOracleStatusValidation:
-    """The oracle-status face feeds Φ's oracle dim (incremental_reward
-    .potential) and the ch= state dim — and runs/ is worker-writable
+    """The oracle-status face feeds the ch= state dim — and runs/ is
+    worker-writable
     between runs. The reader banks ONLY the canonical writer's schema-
     validated shape; a malformed or hand-forged all-pass doc is honest
     absence (None), never progress."""
@@ -291,36 +291,6 @@ class TestOracleStatusValidation:
         self._write(tmp_path, "[1, 2, 3]")
         assert ssig.chain_progress(tmp_path) is None
 
-    def test_potential_drops_the_forged_dim(self, tmp_path):
-        """Φ renormalizes over present dims: a forged oracle doc must not
-        enter the potential at all.
-
-        issue-796 Φ-v2: the vehicle for the present-dim fallback is now
-        the closure TREE (the graded-facts term is retired); the forged
-        dim still never enters — Φ falls back to the tree dim alone,
-        then the canonical oracle doc joins the weighted mean."""
-        sys.path.insert(0, str(SCRIPTS))
-        from hypothesis_store import Hypothesis, HypothesisStore
-        from rlvr import incremental_reward as ir
-        (tmp_path / "hypotheses").mkdir()
-        st = HypothesisStore(tmp_path / "hypotheses")
-        st.create(Hypothesis(id="H-1", claim_id="C-1",
-                             competitor_group="g", candidates=["a"]))
-        st.transition("H-1", "confirmed", confirming_fact_id="ev")
-        st.record_resolution("H-1", evidence_kind="machine-witness",
-                             evidence_ref="ev", step_ref="s-1",
-                             posterior=1.0)
-        self._write(tmp_path, {"cases": {"c1": {"status": "pass"}}})
-        # forged oracle dim absent => the tree dim alone (0.3/PHI_NORM)
-        from rlvr import phi_tree
-        assert ir.potential(tmp_path) == pytest.approx(
-            phi_tree.tree_phi(tmp_path))
-        self._write(tmp_path, {"schema": "oracle-status/1",
-                               "cases": {"c1": {"status": "fail"}}})
-        # canonical dim present: weighted mean over the two live dims
-        expect = (ir.W_TREE * phi_tree.tree_phi(tmp_path)
-                  + ir.W_ORACLE * 0.0) / (ir.W_TREE + ir.W_ORACLE)
-        assert ir.potential(tmp_path) == pytest.approx(expect)
 
 
 # ---------- phase + sides ----------

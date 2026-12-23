@@ -26,6 +26,7 @@ import argparse
 import json
 import re
 import sys
+import yaml
 from pathlib import Path
 
 from status_defs import LedgerLineType, ledger_line_type, LEDGER_FORMAT
@@ -160,7 +161,8 @@ def _settle_new(workspace: Path, new_rows: list[dict]) -> None:
     """
     try:
         import roi_settlement
-    except Exception:  # noqa: BLE001  (fail-open: settlement is optional)
+    except ImportError as exc:  # fail-open: settlement is optional
+        warn("_settle_new", f"{type(exc).__name__}: {exc}")
         return
     settled: list[str] = []
     for entry in new_rows:
@@ -188,7 +190,9 @@ def _settle_new(workspace: Path, new_rows: list[dict]) -> None:
             if res.get("ok") and not res.get("duplicate"):
                 _bank_case(workspace, res.get("settlement") or {})
                 settled.append(str(claim_id))
-        except Exception:  # noqa: BLE001  (fail-open by contract)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError,
+                RuntimeError) as exc:  # fail-open by contract
+            warn("_settle_new", f"{type(exc).__name__}: {exc}")
             continue
     if settled:
         _run_oracle_cadence(workspace, claim=settled[0])
@@ -203,12 +207,15 @@ def _run_oracle_cadence(ws: Path, *, claim: str | None = None) -> None:
     try:
         import oracle_cadence
         oracle_cadence.run_cadence(ws, claim=claim)
-    except Exception as exc:  # noqa: BLE001  (the host flow is untouchable)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:  # the host flow is untouchable
         try:
             kunglao_log.emit(ws, actor="outcome_capture",
                              action="oracle_cadence_warn", claim=claim,
                              detail=f"reason=cadence_crashed ({exc!r})")
-        except Exception as exc:  # noqa: BLE001  (telemetry never disturbs capture)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError,
+                RuntimeError) as exc:  # telemetry never disturbs capture
             warn("_run_oracle_cadence", f"{type(exc).__name__}: {exc}")
 
 
@@ -260,13 +267,16 @@ def _bank_case(ws: Path, settlement: dict) -> bool:
         import case_bank
         res = case_bank.append_once(ws, _case_entry_from_settlement(settlement))
         return bool(res.get("ok")) and not res.get("duplicate")
-    except Exception as exc:  # noqa: BLE001  (banking must never break capture)
+    # CaseBankError is a ValueError; banking must never break capture
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         try:
             from kunglao_log import emit
             emit(ws, actor="outcome_capture", action="case_bank_refused",
                  claim=(settlement or {}).get("claim_id"),
                  detail=f"case-bank append refused ({exc!r})")
-        except Exception as exc:  # noqa: BLE001  (telemetry never disturbs capture)
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as exc:  # telemetry never disturbs capture
             warn("_bank_case", f"{type(exc).__name__}: {exc}")
         return False
 
@@ -338,7 +348,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         kunglao_log.emit(ws, actor="outcome_capture", action="converge",
                          detail="module wired")
-    except Exception as exc:  # noqa: BLE001 — observability never disturbs the run
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RuntimeError) as exc:  # observability never disturbs the run
         warn("main", f"{type(exc).__name__}: {exc}")
     added = capture(ws)
     rows = read_outcome_rows(ws)

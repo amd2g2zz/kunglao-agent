@@ -43,6 +43,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
+import yaml  # module-level: the _method_lead except tuple must stay
+# evaluable even when its lazy rlvr import fails
+
 from kunglao_log import warn  # canonical warn: ONE implementation
 import entropy_face
 import rank_face
@@ -122,7 +125,11 @@ def _method_lead(ws: Path) -> str | None:
     try:
         from rlvr import compose  # lazy: the package is heavier than a face
         doc = compose.read_strategy(ws)
-    except Exception as exc:  # noqa: BLE001 — a face never breaks its caller
+    # RecursionError escapes read_yaml's own guard (deeply-nested strategy
+    # YAML); the module-level yaml import keeps the tuple evaluable even
+    # when the lazy rlvr import itself fails
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError, yaml.YAMLError) as exc:
         warn("decision_view.strategy", f"{type(exc).__name__}: {exc}")
         return None
     if not isinstance(doc, dict) or doc.get("schema") != compose.SCHEMA:
@@ -193,7 +200,8 @@ def _just_settled(ws: Path, payload_doc: dict, now: datetime) -> dict:
     try:
         from rlvr import ledger as rl  # lazy: the package is heavier
         rows = rl.settled(ws)
-    except Exception as exc:  # noqa: BLE001 — a face never breaks its caller
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("decision_view.settled", f"{type(exc).__name__}: {exc}")
         rows = []
     if not rows:

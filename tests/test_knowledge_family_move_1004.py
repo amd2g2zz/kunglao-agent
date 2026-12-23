@@ -79,7 +79,6 @@ sys.path.insert(0, str(SCRIPTS))
 
 import rlvr.consolidated_ledger as cl  # noqa: E402
 import rlvr.marl as marl  # noqa: E402
-import rlvr.posteriors as dts  # noqa: E402
 import rlvr.strategy_store as ss  # noqa: E402
 import feature_mining as fm  # noqa: E402
 import rlvr.feature_prior as fp  # noqa: E402
@@ -165,10 +164,6 @@ class TestApiCompatibility:
             (ss.__name__, "append_workspace_credit_row"): ["ws"],
             (ss.__name__, "load_rows"): ["ws"],
             (ss.__name__, "warm_pools"): ["ws", "families"],
-            (dts.__name__, "record"):
-                ["ws", "state", "arm", "outcome"],
-            (dts.__name__, "read"): ["ws"],
-            (dts.__name__, "fold"): ["ws"],
             (sg.__name__, "check_degeneracy"): ["credits"],
             (sg.__name__, "recent_credits"): ["ws"],
             (sg.__name__, "freeze_if_degenerate"): ["ws", "credits"],
@@ -188,7 +183,7 @@ class TestApiCompatibility:
         }
         checked = 0
         for (mod, name), params in expect.items():
-            func = getattr({ss.__name__: ss, dts.__name__: dts,
+            func = getattr({ss.__name__: ss,
                             sg.__name__: sg, fp.__name__: fp,
                             fm.__name__: fm,
                             marl.__name__: marl}[mod], name)
@@ -250,19 +245,6 @@ class TestApiCompatibility:
         # the ws-local legacy rel is NOT written by production anymore
         assert not (ws / "runs" / "posterior-store.jsonl").exists()
 
-    def test_dts_row_lands_in_family_file(self, tmp_path, monkeypatch):
-        monkeypatch.delenv(STORE_ENV, raising=False)
-        ws = _ws(tmp_path)
-        out = dts.record(ws, "sig", "graph", 1)
-        assert out["appended"] is True
-        rows = _family_rows(ws)
-        assert len(rows) == 1
-        assert rows[0]["schema"] == POSTERIOR_STAMP == dts.SCHEMA
-        assert rows[0]["state"] == "sig"
-        assert rows[0]["arm"] == "graph"
-        assert rows[0]["outcome"] == 1
-        assert not (ws / "runs" / "posterior-store.jsonl").exists()
-
     def test_marl_row_lands_in_family_file(self, tmp_path, monkeypatch):
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
@@ -312,7 +294,6 @@ class TestSingleGuardLock:
                             credit=1.0)
         ss.append_workspace_credit_row(ws, method_family="graph",
                                        status="ROUND_CREDIT", credit=0.5)
-        dts.record(ws, "sig", "graph", 0)
         marl.record_negative(ws, method_family="frida")
         # the consolidated append's lock is the ONE guard, under the
         # workspace's store root
@@ -520,14 +501,14 @@ class TestStoreRootResolution:
         by design; the global store file is simply no longer touched)."""
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        assert cl.legacy_path(ws, "knowledge", "posterior-store.jsonl") \
+        assert cl.migration_source_path(ws, "knowledge", "posterior-store.jsonl") \
             == ws / "posterior-store.jsonl"
-        assert cl.legacy_path(ws, "knowledge", "marl-negative.jsonl") \
+        assert cl.migration_source_path(ws, "knowledge", "marl-negative.jsonl") \
             == ws / "marl-negative.jsonl"
-        assert cl.legacy_path(ws, "knowledge",
+        assert cl.migration_source_path(ws, "knowledge",
                               "runs/posterior-store.jsonl") \
             == ws / "runs" / "posterior-store.jsonl"
-        assert cl.legacy_path(ws, "knowledge",
+        assert cl.migration_source_path(ws, "knowledge",
                               "runs/feature-table.jsonl") \
             == ws / "runs" / "feature-table.jsonl"
 
@@ -794,25 +775,6 @@ class TestPopulationContract:
         pools = ss.warm_pools(ws, ["graph"])
         assert pools["graph"].rows == 1
 
-    def test_dts_rows_stay_workspace_isolated(self, tmp_path,
-                                              monkeypatch):
-        """DTS rows carry their owning workspace; two workspaces (two
-        workspace-local files) never fold each other's posteriors. (The
-        bit-exact pins in test_rlvr_posteriors_428 pin the same
-        property through values.)"""
-        monkeypatch.delenv(STORE_ENV, raising=False)
-        ws_a = _ws(tmp_path, "ws-a")
-        ws_b = _ws(tmp_path, "ws-b")
-        dts.record(ws_a, "shared", "shared", 1, gamma=0.5, ts=TS_CONST)
-        dts.record(ws_a, "shared", "shared", 1, gamma=0.5, ts=TS_CONST)
-        dts.record(ws_b, "shared", "shared", 0, gamma=0.5, ts=TS_CONST)
-        assert [r["outcome"] for r in dts.read(ws_a)] == [1, 1]
-        assert [r["outcome"] for r in dts.read(ws_b)] == [0]
-        view_a = dts.fold(ws_a)
-        # γ=0.5, two passes: α = 0.5·1+1 = 1.5 → 0.5·1.5+1 = 1.75 —
-        # ws B's failing obs must NOT be folded in here
-        assert view_a.cell("shared", "shared")["alpha"] == 1.75
-
 
 TS_CONST = "2026-11-09T00:00:00Z"
 
@@ -843,7 +805,8 @@ class TestRevokeScoping:
         # CREDIT rows survive — the credit series is outside revoke's
         # reach, and nothing foreign was ever touched
         for ws in (ws_a, ws_b):
-            rows = _family_rows(ws)
+            rows = [r for r in _family_rows(ws)
+                    if r.get("schema") != cl.REVOCATION_SCHEMA]
             rest = [r for r in rows if str(r.get("claim") or "") == "C-1"]
             assert len(rest) == 1
             assert rest[0].get("credit_kind") == "step"
@@ -896,21 +859,21 @@ class TestRevokeScoping:
         assert events == ["enter", "inside", "exit"], (
             "the revocation rewrites must run inside the consolidated "
             "family lock")
-        rows = _family_rows(ws)
+        rows = [r for r in _family_rows(ws)
+                if r.get("schema") != cl.REVOCATION_SCHEMA]
         kept = sorted(r.get("claim") or "" for r in rows
                       if str(r.get("claim") or "").startswith("C-keep"))
         assert kept == [f"C-keep-{i}" for i in range(4)]
         assert not [r for r in rows if r.get("claim") == "C-gone"]
 
 
-class TestMigrateArchiveNaming:
-    def test_knowledge_rels_archive_without_collision(
+class TestRetireCollision:
+    def test_both_posterior_store_rels_retire_without_double_count(
             self, tmp_path, monkeypatch):
         """The knowledge family registers BOTH posterior-store rels
-        (the pre-move guarded-root rel + the ws-local rel) — the same
-        file name. migrate() must archive them under DISTINCT names,
-        never land ``copied-unarchived`` (rows in the family file AND
-        the rel left on disk = a permanent double-count)."""
+        (the pre-move store rel + the ws-local rel) — the same file
+        name. The retire appends each row EXACTLY once and deletes both
+        rels; no runs/archive is created."""
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
         _write_rows(ws / "posterior-store.jsonl", [
@@ -930,28 +893,22 @@ class TestMigrateArchiveNaming:
             _credit_row("ws", 0.9, "C-0")])
         import consolidate_ledgers as _cli  # noqa: PLC0415 — the registry
         report = cl.migrate(ws, ["knowledge"],
-                            sources=_cli.LEGACY_SOURCES)
+                            sources=_cli.MIGRATION_SOURCES)
         statuses = {rel: entry["status"]
                     for rel, entry in report["knowledge"].items()}
         assert statuses == {
-            "posterior-store.jsonl": "migrated",
+            "posterior-store.jsonl": "retired",
             "marl-negative.jsonl": "absent",
             "runs/feature-table.jsonl": "absent",
-            "runs/posterior-store.jsonl": "migrated"}
+            "runs/posterior-store.jsonl": "retired"}
         # both rels gone from their pre-move locations
         assert not (ws / "posterior-store.jsonl").exists()
         assert not (ws / "runs" / "posterior-store.jsonl").exists()
         # the family read returns each row EXACTLY once (no
-        # double-count from a copied-unarchived rel)
+        # double-count from an un-deleted rel)
         rows = cl.read(ws, "knowledge", schema_prefix="posterior-store")
         assert len(rows) == 3
-        # distinct archive names, both under the archive dir — the two
-        # same-named rels both take the family-qualified form (each sees
-        # the other's flat name as taken), never one flat + one lost
-        archived = sorted(p.name for p in
-                          (ws / "runs" / "archive").iterdir())
-        assert archived == ["knowledge__posterior-store.jsonl",
-                            "knowledge__runs__posterior-store.jsonl"]
+        assert not (ws / "runs" / "archive").exists()
 
 
 class TestBreakerSeriesSealed:

@@ -125,7 +125,7 @@ def resume_plan(evidence_dir: Path) -> dict[str, str]:
 
 def _prior_claim_ids(ws: Path) -> set:
     """Prior sanctioned claim set from the transition ledger (the
-    dispatch_id column — incremental_reward's append-only row contract).
+    dispatch_id column — the frozen transition row's read contract).
     1-F10 prior state. loop-state.json is deliberately NOT consulted:
     the same audit's 1-F6 shows it is machine-global, not a
     workspace-sanctioned claim set.
@@ -138,8 +138,8 @@ def _prior_claim_ids(ws: Path) -> set:
     # fallback is retired — the consolidated read face is the ONE face
     # (the wipe guard must never silently empty because the ledger moved,
     # and a missing rlvr core is an ImportError LOUD).
-    from rlvr import incremental_reward as _ir  # noqa: PLC0415
-    rows = _ir.read_transitions(ws)
+    from rlvr import transition_ledger as _tl  # noqa: PLC0415
+    rows = _tl.read_transitions(ws)
     out: set = set()
     for row in rows:
         cid = str((row or {}).get("dispatch_id") or "").strip()
@@ -213,7 +213,12 @@ def promote_claims(repo: Path, ws: Path, claim_ids: list[str]) -> dict:
             v for v in ep.check(ws)
             if v.startswith("pin store corrupt")
             or any(v.startswith(r + ":") for r in rels)]
-    except Exception as exc:  # noqa: BLE001 — the fixture repos ship no evidence_pin module; every failure stays loud (batch-3 posture)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # the fixture repos ship no evidence_pin module; every failure stays
+        # loud (batch-3 posture). Narrowed: the dynamic module load (import)
+        # + the pin-store read/hash faces (its ValueError face returns
+        # violations internally).
         pin_violations = []
         from kunglao_log import warn  # noqa: PLC0415
         warn("promote_claims.evidence_pin", f"{type(exc).__name__}: {exc}")

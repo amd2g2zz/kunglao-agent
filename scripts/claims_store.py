@@ -53,6 +53,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import yaml
+
+from kunglao_log import warn  # canonical warn: ONE implementation
+
 #: the provenance log (append-only JSONL, one row per transition face)
 PROVENANCE_REL = Path("runs") / "claims-provenance.jsonl"
 PROVENANCE_SCHEMA = "claims-provenance/1"
@@ -70,6 +74,16 @@ JOURNAL_SCHEMA = "claims-intent/1"
 DISPATCH_LEDGER_REL = Path("runs") / "dispatch-ledger.jsonl"
 DISPATCH_LEDGER_SCHEMA = "dispatch-ledger/1"
 
+#: dispatch transaction roles: a verifier-role dispatch (red-team /
+#: settler / verdict-scorer) records ledger liveness only — it never runs
+#: the producer OPEN->IN_PROGRESS register step, never writes the producer
+#: launch stash, and never counts as a producer committed dispatch.
+ROLE_PRODUCER = "producer"
+ROLE_VERIFIER = "verifier"
+DISPATCH_ROLES = (ROLE_PRODUCER, ROLE_VERIFIER)
+#: the dispatch-ledger state a committed verifier-role dispatch lands
+VERIFIER_LEDGER_STATE = "verifier"
+
 #: Standard 11 (bounded repetition + ownership transfer): a
 #: missing-rollout gap emits at most MISSING_ROLLOUT_REPEAT_LIMIT
 #: events — the occurrence AT the limit escalates (ownership
@@ -82,11 +96,10 @@ MISSING_ROLLOUT_AUDIT_REL = Path("runs") / ".missing-rollout-audit.json"
 _Q_CELL_STAMP = "q-cell-obs"
 
 #: the trace kinds ``dispatch_attempts`` reports, in report order
-DISPATCH_TRACE_KINDS = ("ledger", "register", "experience", "q_cell_log",
-                        "provenance")
+DISPATCH_TRACE_KINDS = ("ledger", "register", "experience", "provenance")
 
 #: the shape of a claim id a trace row may name. Same family as
-#: incremental_reward._STASH_TOKEN_RE. A value outside this shape is a
+#: launch_stash._STASH_TOKEN_RE. A value outside this shape is a
 #: dirty row, not a claim id.
 _CLAIM_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -115,7 +128,9 @@ def _utc_now_z() -> str:
     try:
         from harness_common import utc_now_z
         return utc_now_z()
-    except Exception:  # noqa: BLE001 — clock-source outage: strftime face
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # clock-source outage: strftime face
+        warn("claims_store.utc_now_z", f"{type(exc).__name__}: {exc}")
         return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -181,6 +196,30 @@ LEGAL_TRANSITIONS: dict[str, dict[str, str]] = {
 TRANSITION_EVENTS = frozenset(LEGAL_TRANSITIONS)
 
 
+def _resolve_dispatch_role(agent: str, role: str | None, prompt: str = "") -> str:
+    """Resolve the transaction role: explicit role wins; otherwise the
+    single-source verifier-role agent matcher decides (red-team / settler /
+    verdict-scorer agent names never ride the producer transaction)."""
+    if role:
+        val = str(role).strip().lower()
+        if val not in DISPATCH_ROLES:
+            raise ValueError(f"unknown dispatch role {val!r} "
+                             f"(allowed: {', '.join(DISPATCH_ROLES)})")
+        return val
+    if str(agent or "").strip() or str(prompt or "").strip():
+        try:
+            from _hooks_path import load_hooks_lib  # noqa: PLC0415
+            lib = load_hooks_lib()
+            if lib.is_verifier_role_dispatch({"tool_input": {"name": agent}}, prompt):
+                return ROLE_VERIFIER
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # absent hooks: producer posture
+            print(f"[kunglao-agent] claims_store WARN (fail-open): "
+                  f"_resolve_dispatch_role: {type(exc).__name__}: {exc}",
+                  file=sys.stderr)
+    return ROLE_PRODUCER
+
+
 @dataclass(frozen=True)
 class TransitionResult:
     """One transition face's outcome (never raises into the caller)."""
@@ -224,6 +263,12 @@ def _append_provenance(ws, row: dict) -> None:
               file=sys.stderr)
 
 
+def append_provenance(ws, row: dict) -> None:
+    """Public provenance writer for transition faces outside the store
+    (claim_migrator): the same claims-provenance/1 row shape as apply()."""
+    _append_provenance(ws, row)
+
+
 # ------------------------------------------------------------- the mutator
 
 def _emit_terminal_settlement_event(ws, doc, claim: str, event: str,
@@ -257,7 +302,8 @@ def _emit_terminal_settlement_event(ws, doc, claim: str, event: str,
             emit_settlements(ws, _wsy.canonical_dump(doc),
                              _wsy.canonical_dump(old_doc),
                              actor=f"claims_store:{event}")
-    except Exception as exc:  # noqa: BLE001 — the event never moves the
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # the event never moves the
         # transition; the face is observability, never state
         print(f"[kunglao-agent] claims_store WARN (fail-open): "
               f"settlement event emit failed "
@@ -389,7 +435,8 @@ def _record_negative_knowledge(ws, claim: str, event: str, edge) -> None:
     try:
         from rlvr.crystallize import crystallize_claim_terminal
         crystallize_claim_terminal(ws, str(claim), str(edge))
-    except Exception as exc:  # noqa: BLE001 — the emit never moves the
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # the emit never moves the
         # transition; the face is derived knowledge
         print(f"[kunglao-agent] claims_store WARN (fail-open): "
               f"negative-knowledge emit failed "
@@ -449,7 +496,7 @@ def mint_dispatch_id() -> str:
 
 
 def _ledger_append(ws, dispatch_id: str, claim: str, state: str,
-                   *, actor: str = "") -> None:
+                   *, actor: str = "", reason: str = "") -> None:
     """Append one dispatch-ledger row (append-only, the identity's
     durable home). Fail-open telemetry with a stderr WARN — never
     raises into the gate/tick caller."""
@@ -460,6 +507,8 @@ def _ledger_append(ws, dispatch_id: str, claim: str, state: str,
                "dispatch_id": str(dispatch_id or ""),
                "claim": str(claim), "state": str(state),
                "actor": str(actor or "")}
+        if str(reason or ""):
+            row["reason"] = str(reason)
         with p.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
     except OSError as exc:
@@ -578,7 +627,9 @@ def _register_dispatch_claims(ws) -> list:
     traces still stand."""
     try:
         doc = _load_register_doc(ws)
-    except Exception as exc:  # noqa: BLE001 — trace reader, never the caller
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RecursionError,
+            yaml.YAMLError) as exc:  # trace reader, never the caller
         print(f"[kunglao-agent] claims_store WARN (fail-open): "
               f"register read failed for the dispatch-count trace "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
@@ -586,26 +637,6 @@ def _register_dispatch_claims(ws) -> list:
     claims = doc.get("claims") if isinstance(doc, dict) else None
     return [c.get("id") for c in claims or []
             if isinstance(c, dict) and _positive_count(c.get("dispatch_count"))]
-
-
-def _legacy_q_cell_rel() -> Path | None:
-    """The retired q-cell log's rel, taken from the migration registry —
-    the only sanctioned naming site for a retired rel. None when the
-    registry is unavailable (that trace is skipped; the other four
-    stand)."""
-    try:
-        from consolidate_ledgers import LEGACY_SOURCES
-    except Exception as exc:  # noqa: BLE001 — trace reader, never the caller
-        print(f"[kunglao-agent] claims_store WARN (fail-open): "
-              f"migration registry unavailable ({type(exc).__name__}: {exc})",
-              file=sys.stderr)
-        return None
-    rels = LEGACY_SOURCES.get("experience") or {}
-    for rel, stamps in rels.items():
-        stamps = stamps if isinstance(stamps, (list, tuple)) else (stamps,)
-        if any(str(s).startswith(_Q_CELL_STAMP) for s in stamps):
-            return Path(str(rel))
-    return None
 
 
 def _attempt_traces(ws):
@@ -620,12 +651,6 @@ def _attempt_traces(ws):
                                         schema_prefix=_Q_CELL_STAMP):
         if row.get("source") == "dispatch":
             yield "experience", row.get("claim")
-    legacy_rel = _legacy_q_cell_rel()
-    if legacy_rel is not None:
-        for row in _jsonl_dicts(Path(ws) / legacy_rel):
-            if (str(row.get("schema") or "").startswith(_Q_CELL_STAMP)
-                    and row.get("source") == "dispatch"):
-                yield "q_cell_log", row.get("claim")
     for row in _jsonl_dicts(Path(ws) / PROVENANCE_REL):
         if row.get("event") in ("dispatch", "abort_dispatch"):
             yield "provenance", row.get("claim")
@@ -633,14 +658,13 @@ def _attempt_traces(ws):
 
 def dispatch_attempts(ws) -> dict:
     """Claim id -> the trace kinds showing a dispatch of the claim was
-    attempted, for every claim with at least one. The union of five
+    attempted, for every claim with at least one. The union of four
     persisted traces, because no single one survives every workspace
     generation:
 
       ledger      runs/dispatch-ledger.jsonl, a row of ANY state
       register    claim-register.yaml ``dispatch_count`` > 0
       experience  runs/experience.jsonl q-cell rows with source=dispatch
-      q_cell_log  the retired q-cell log (named by the migration registry)
       provenance  runs/claims-provenance.jsonl, event dispatch/abort_dispatch
 
     A committed dispatch is itself an attempt (ledger kind); a caller
@@ -649,7 +673,7 @@ def dispatch_attempts(ws) -> dict:
     ``DISPATCH_TRACE_KINDS`` order. Tolerant: absent files read as empty,
     a row whose claim is not a usable id (wrong shape or out-of-token
     text) is skipped — never stringified into a phantom key — and a
-    failed register read leaves the other four traces standing."""
+    failed register read leaves the other three traces standing."""
     found: dict = {}
     for kind, claim in _attempt_traces(ws):
         cid = _claim_token(claim)
@@ -661,21 +685,39 @@ def dispatch_attempts(ws) -> dict:
 
 def dispatch_failure_reason(ws, claim: str) -> str:
     """The claim's recorded dispatch outcome word: the ``reason`` of its
-    LATEST provenance row when that row is a dispatch/abort failure
-    (a failed commit records ``step-<name>-failed``; an abort records
-    its reason) — the infrastructure-outcome carrier the settlement's
-    censoring classifier reads. "" when the latest row is not a failure
-    (a claim that recovered and settled keeps its terminal outcome) or
-    no provenance exists."""
+    latest dispatch-failure record — a failed commit lands on the dispatch
+    ledger (``step-<name>-failed``) and an abort/legacy failure on the
+    provenance log (an abort records its reason) — the infrastructure-
+    outcome carrier the settlement's censoring classifier reads. "" when
+    the latest row is not a failure (a claim that recovered and settled
+    keeps its terminal outcome) or no failure exists."""
+    token = _claim_token(claim)
     latest = None
     for row in _jsonl_dicts(Path(ws) / PROVENANCE_REL):
-        if _claim_token(row.get("claim")) == _claim_token(claim):
+        if _claim_token(row.get("claim")) == token:
             latest = row
-    if latest is not None and str(latest.get("event")) in (
-            "dispatch", "abort_dispatch") and str(latest.get("outcome")) \
-            in ("failed", "aborted"):
-        return str(latest.get("reason") or "")
-    return ""
+    candidates: list[tuple[str, int, str]] = []
+    prov_is_failure = latest is not None and str(latest.get("event")) in (
+        "dispatch", "abort_dispatch") and str(latest.get("outcome")) \
+        in ("failed", "aborted")
+    if prov_is_failure:
+        candidates.append((str(latest.get("ts") or ""), 0,
+                           str(latest.get("reason") or "")))
+    prov_latest_ts = None if (latest is None or prov_is_failure) \
+        else str(latest.get("ts") or "")
+    led_latest = None
+    for row in _iter_ledger_rows(ws):
+        if _claim_token(row.get("claim")) == token:
+            led_latest = row
+    if led_latest is not None and str(led_latest.get("state")) in (
+            "failed", "aborted") and str(led_latest.get("reason") or ""):
+        led_ts = str(led_latest.get("ts") or "")
+        if prov_latest_ts is None or led_ts > prov_latest_ts:
+            candidates.append((led_ts, 1, str(led_latest.get("reason") or "")))
+    if not candidates:
+        return ""
+    # latest ts wins; the ledger is the failure channel on a second tie
+    return max(candidates, key=lambda c: (c[0], c[1]))[2]
 
 
 def _marked_settlement(ws, claim: str) -> bool:
@@ -686,7 +728,9 @@ def _marked_settlement(ws, claim: str) -> bool:
     try:
         from rlvr import ledger as _rl  # noqa: PLC0415 — lazy sibling
         st = (_rl.fold(ws, f"round_credit/{claim}") or {}).get("settlement")
-    except Exception:  # noqa: BLE001 — fail-open telemetry
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # fail-open telemetry
+        warn("claims_store.marked_settlement", f"{type(exc).__name__}: {exc}")
         return False
     if not isinstance(st, dict):
         return False
@@ -703,7 +747,9 @@ def _settled_quietly(ws, did: str, claim: str) -> bool:
         try:
             from rlvr import q_cells  # noqa: PLC0415 — lazy sibling
             bm = q_cells.banked_mass(ws, did)
-        except Exception:  # noqa: BLE001 — fail-open
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # fail-open
+            warn("claims_store.settled_quietly", f"{type(exc).__name__}: {exc}")
             bm = None
         if bm is None or bm[2] > 0:
             return True
@@ -715,8 +761,8 @@ def audit_missing_rollouts(ws) -> list:
     C-005 (2026-10-21 android run): a dispatched claim went PROVEN
     with NO settlement row and NO warn — the silent lie. Rule: every
     COMMITTED dispatch whose claim is now TERMINAL must have a banked
-    settlement row matched by the REAL dispatch id (the pre-R2
-    claim-id alias is not consulted — no-backcompat ruling); a gap
+    settlement row matched by the REAL dispatch id (the ledger id is the
+    one key; a claim-id alias is not consulted); a gap
     emits ONE ``missing_rollout`` event (loud).
     Fail-open telemetry: never raises into the settle tick."""
     gaps: list = []
@@ -736,9 +782,8 @@ def audit_missing_rollouts(ws) -> list:
                 continue  # in-flight: owes no settlement yet
             did = str(row.get("dispatch_id") or "")
             # quiet = banked rows exist, or the close recorded a
-            # censored/pending marker (see _settled_quietly). The pre-R2
-            # claim-id alias is NOT consulted (no-backcompat ruling: the
-            # ledger id is the one key).
+            # censored/pending marker (see _settled_quietly). A claim-id
+            # alias is NOT consulted: the ledger id is the one key.
             if _settled_quietly(ws, did, claim):
                 continue
             # Standard 11: count per dispatch, escalate once, degrade
@@ -767,13 +812,16 @@ def audit_missing_rollouts(ws) -> list:
                                       "dispatched + PROVEN, no "
                                       "settlement, no warn"},
                          ensure_ascii=False))
-            except Exception as exc:  # noqa: BLE001 — loud face
+            except (ImportError, OSError, ValueError, KeyError,
+                    TypeError, AttributeError, RuntimeError) as exc:  # loud face
                 print(f"[kunglao-agent] claims_store WARN "
                       f"(fail-open): missing_rollout emit failed "
                       f"({type(exc).__name__}: {exc})",
                       file=sys.stderr)
         _audit_state_save(ws, state)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the tick
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError, RecursionError,
+            yaml.YAMLError) as exc:  # telemetry, never the tick
         print(f"[kunglao-agent] claims_store WARN (fail-open): "
               f"missing-rollout audit failed "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
@@ -781,7 +829,7 @@ def audit_missing_rollouts(ws) -> list:
 
 
 def begin_dispatch(ws, claim: str, actor: str, *, tier: int = 0,
-                   prompt: str = "", agent: str = "",
+                   prompt: str = "", agent: str = "", role: str | None = None,
                    method_family: str | None = None,
                    branch_budget: dict | None = None,
                    dispatch_id: str | None = None) -> TransitionResult:
@@ -795,7 +843,8 @@ def begin_dispatch(ws, claim: str, actor: str, *, tier: int = 0,
     try:
         import oracle_cadence as _oc
         _oc.assert_run_start(ws, claim=claim)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the dispatch
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # telemetry, never the dispatch
         print(f"[kunglao-agent] claims_store WARN (fail-open): "
               f"run-start oracle assertion failed "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
@@ -811,7 +860,7 @@ def begin_dispatch(ws, claim: str, actor: str, *, tier: int = 0,
     journal = {
         "schema": JOURNAL_SCHEMA,
         "id": str(dispatch_id or "").strip() or uuid.uuid4().hex[:12],
-        "kind": "dispatch",
+        "kind": "dispatch", "role": _resolve_dispatch_role(agent, role, prompt),
         "claim": str(claim),
         "actor": actor,
         "pid": os.getpid(),
@@ -862,17 +911,19 @@ def _txn_step_anchor(ws, journal: dict) -> bool:
 def _txn_step_stash(ws, journal: dict) -> bool:
     """Step 2 — the launch stash (the settle face's claim mapping +
     phi_before + branch_budget). Delegates to
-    rlvr.incremental_reward.record_launch (the stash shape's owner);
+    rlvr.launch_stash.record_launch (the stash shape's owner);
     create-only semantics are what the sync barrier guarantees."""
     try:
-        from rlvr import incremental_reward as ir
+        from rlvr import launch_stash as ir
         doc = ir.record_launch(ws, journal["claim"],
                                journal.get("method_family") or "dispatch",
                                branch_budget=journal.get("branch_budget")
                                or None,
                                dispatch_id=journal.get("id"))
         return doc is not None
-    except Exception:  # noqa: BLE001 — telemetry face, never the verdict
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # telemetry face, never the verdict
+        warn("claims_store.txn_stash", f"{type(exc).__name__}: {exc}")
         return False
 
 
@@ -930,19 +981,25 @@ def commit_dispatch(ws, claim: str) -> TransitionResult:
     if journal is None or journal.get("claim") != str(claim):
         return TransitionResult(False, claim, "dispatch", None, None,
                                 reason="no-intent")
+    if str(journal.get("role") or ROLE_PRODUCER) == ROLE_VERIFIER:
+        # verifier-role dispatch: ledger liveness only — no producer
+        # register flip, no launch stash, no producer committed count
+        journal["state"] = "committed"
+        _journal_save(ws, journal)
+        _ledger_append(ws, str(journal.get("id") or ""), claim,
+                       VERIFIER_LEDGER_STATE,
+                       actor=journal.get("actor", ""))
+        return TransitionResult(True, claim, "dispatch", None, None,
+                                reason="verifier",
+                                journal_id=journal["id"])
     for name, step in _TXN_STEPS:
         ok = _txn_run_step(ws, journal, name, step)
         if not ok:
             _txn_rollback(ws, journal)
             _journal_save(ws, None)
             _ledger_append(ws, str(journal.get("id") or ""), claim, "failed",
-                           actor=journal.get("actor", ""))
-            _append_provenance(ws, {"claim": claim, "event": "dispatch",
-                                    "from": "OPEN", "to": None,
-                                    "actor": journal.get("actor", ""),
-                                    "outcome": "failed",
-                                    "reason": f"step-{name}-failed",
-                                    "journal": journal["id"]})
+                           actor=journal.get("actor", ""),
+                           reason=f"step-{name}-failed")
             return TransitionResult(False, claim, "dispatch", "OPEN", None,
                                     reason=f"step-{name}-failed",
                                     journal_id=journal["id"])
@@ -969,7 +1026,8 @@ def _arm_rollout_timer(ws, claim: str, journal: dict) -> None:
         from rlvr.rollout_timer_host import arm_for_dispatch
         arm_for_dispatch(ws, claim, str(journal.get("id") or ""),
                          method_family=journal.get("method_family") or None)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the dispatch
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError, RuntimeError) as exc:  # telemetry, never the dispatch
         print(f"[kunglao-agent] claims_store WARN (fail-open): "
               f"rollout timer arm failed ({type(exc).__name__}: {exc})",
               file=sys.stderr)
@@ -1037,12 +1095,18 @@ def abort_dispatch(ws, claim: str, actor: str = "") -> TransitionResult:
     if journal is None or journal.get("claim") != str(claim):
         return TransitionResult(True, claim, "abort_dispatch", None, None,
                                 reason="no-intent")
+    if str(journal.get("role") or ROLE_PRODUCER) == ROLE_VERIFIER:
+        _journal_save(ws, None)
+        _ledger_append(ws, str(journal.get("id") or ""), claim, "aborted",
+                       actor=actor, reason="reject-undo")
+        return TransitionResult(True, claim, "abort_dispatch", None, None,
+                                reason="aborted", journal_id=journal["id"])
     from_status = "IN_PROGRESS" if "register" in (journal.get("applied") or []) \
         else None
     _txn_rollback(ws, journal)
     _journal_save(ws, None)
     _ledger_append(ws, str(journal.get("id") or ""), claim, "aborted",
-                   actor=actor)
+                   actor=actor, reason="reject-undo")
     _append_provenance(ws, {"claim": claim, "event": "abort_dispatch",
                             "from": from_status, "to": "OPEN",
                             "actor": actor or journal.get("actor", ""),
@@ -1059,6 +1123,20 @@ def confirm_dispatch(ws, claim: str) -> bool:
         return False
     _journal_save(ws, None)
     return True
+
+
+def _recover_verifier_journal(ws, journal: dict) -> list[TransitionResult]:
+    """Crash recovery for a verifier-role dispatch journal: no producer
+    steps were applied and no claim transition occurred — clear the intent
+    and close its ledger liveness row."""
+    _txn_rollback(ws, journal)
+    _journal_save(ws, None)
+    _ledger_append(ws, str(journal.get("id") or ""),
+                   journal.get("claim", ""), "aborted",
+                   actor=journal.get("actor", ""), reason="journal-pending")
+    return [TransitionResult(True, journal.get("claim", ""), "recover",
+                             None, None, reason="recovered",
+                             journal_id=journal.get("id"))]
 
 
 def recover(ws) -> list[TransitionResult]:
@@ -1078,6 +1156,8 @@ def recover(ws) -> list[TransitionResult]:
         fresh = False
     if fresh and _pid_alive(journal.get("pid", 0)):
         return []  # a live chain owns this intent — hands off
+    if str(journal.get("role") or ROLE_PRODUCER) == ROLE_VERIFIER:
+        return _recover_verifier_journal(ws, journal)
     applied = list(journal.get("applied") or [])
     _txn_rollback(ws, journal)
     _journal_save(ws, None)
@@ -1092,7 +1172,8 @@ def recover(ws) -> list[TransitionResult]:
             discard_rollout_timer(
                 ws, str(journal.get("id") or ""),
                 reason="dispatch recovered (never confirmed)")
-        except Exception as exc:  # noqa: BLE001 — telemetry face
+        except (ImportError, OSError, ValueError, KeyError,
+                TypeError, AttributeError, RuntimeError) as exc:  # telemetry face
             print(f"[kunglao-agent] claims_store WARN (fail-open): "
                   f"recovered-dispatch timer cleanup failed "
                   f"({type(exc).__name__}: {exc})", file=sys.stderr)
