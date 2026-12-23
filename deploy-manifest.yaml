@@ -39,7 +39,7 @@ files:
   - src: hooks/gate_policy.py
     dest: .claude/hooks/gate_policy.py
     kind: hook
-    sha256: 96474e8230a5a030a7254a2b3415872de0c6d81e7e7e59b9ae019776401b31c5
+    sha256: eb5bfc3fd5fee26e0a4cee931443a5bd7b6a8e7a2b49d4517eb11ba9e19c3245
   - src: hooks/heartbeat_touch.py
     dest: .claude/hooks/heartbeat_touch.py
     kind: hook
@@ -71,7 +71,7 @@ files:
   - src: hooks/skill_cue_gate.py
     dest: .claude/hooks/skill_cue_gate.py
     kind: hook
-    sha256: 947d817c4cee37d569fb536649c53cbb2a0f64621bb266f557690d7c9d2fc915
+    sha256: 90df704b624b9e53b282f2f52c272881eaddd934e11fe1445005a63650cad1fa
   - src: hooks/state_anchor.py
     dest: .claude/hooks/state_anchor.py
     kind: hook
@@ -111,7 +111,7 @@ files:
   - src: hooks/workguard_gate.py
     dest: .claude/hooks/workguard_gate.py
     kind: hook
-    sha256: 1b37ffa4a9d7e22011a419759572ab9969f870eb35a9823e68d24d5b47a84c90
+    sha256: b424c6ae75109bd816ee969a70116eef02bf62ff2cf4e2e2add35fff88a921d3
   - src: hooks/write_guard.py
     dest: .claude/hooks/write_guard.py
     kind: hook
@@ -251,7 +251,7 @@ files:
   - src: scripts/broad_except_lint.py
     dest: .claude/scripts/broad_except_lint.py
     kind: scaffold
-    sha256: e38159d73f011183b979d1d2f26ed2e1a52970c4476528509fa05fa14a7422e3
+    sha256: a01ecef45559dfc12f6216d48af2dc3f51e471e9d67286cac4de568073a16351
   - src: scripts/cadence_advisor.py
     dest: .claude/scripts/cadence_advisor.py
     kind: scaffold
@@ -267,7 +267,7 @@ files:
   - src: scripts/capability_probe.py
     dest: .claude/scripts/capability_probe.py
     kind: scaffold
-    sha256: 6439e5b2fcd97c13a72ad33687d633ccf47da17495c1fd5aaf76ac5d390e30fb
+    sha256: 93d726d427a23ab2df03c719583973ffc7c0dafce9b9c6f61c0d336c9be86978
   - src: scripts/capability_report.py
     dest: .claude/scripts/capability_report.py
     kind: scaffold
@@ -371,7 +371,7 @@ files:
   - src: scripts/decision_view.py
     dest: .claude/scripts/decision_view.py
     kind: scaffold
-    sha256: 45bfd812850aabb702eb45a169858dff6b890163cd095614b0a602d03e45d65e
+    sha256: 8abd514bdf4fde6f94090a126187a45375c76fcdc0dd4a862137e48d0c1ed363
   - src: scripts/decompiler_supply.py
     dest: .claude/scripts/decompiler_supply.py
     kind: scaffold
@@ -391,7 +391,7 @@ files:
   - src: scripts/deployed_refresh.py
     dest: .claude/scripts/deployed_refresh.py
     kind: scaffold
-    sha256: d222fd24c44e2655764a7ed680f4c1f3bc48a4f8cae30c9be828ef32d1c80e89
+    sha256: 345cf9e9b0f89ab2a109760f06bc01fd6442b100ae640758d4fd74ab775f6b8b
   - src: scripts/detector_liveness.py
     dest: .claude/scripts/detector_liveness.py
     kind: scaffold
@@ -611,7 +611,7 @@ files:
   - src: scripts/gap_notes.py
     dest: .claude/scripts/gap_notes.py
     kind: scaffold
-    sha256: f507ccd26838b6e9b7ee0e81ca908a1dd3eb16a4a9dca841f3464b37ee7b7c38
+    sha256: a3e6265fb099e7ac68a1a4fdf92e14292f46b9956107d870a854674e0565dbfd
   - src: scripts/gate_telemetry.py
     dest: .claude/scripts/gate_telemetry.py
     kind: scaffold
@@ -851,7 +851,7 @@ files:
   - src: scripts/mint_oracle_case.py
     dest: .claude/scripts/mint_oracle_case.py
     kind: scaffold
-    sha256: 6bcddb8953532c24cbcd4181afd0137a5b47a824f797f26c6ea2dec391e46745
+    sha256: cacb0bb4c7b3962f4389982c0d2a20f49badf26923a2bec80289aeeee4f6c949
   - src: scripts/mission_ledger.py
     dest: .claude/scripts/mission_ledger.py
     kind: scaffold
@@ -1251,7 +1251,7 @@ files:
   - src: scripts/tool_value.py
     dest: .claude/scripts/tool_value.py
     kind: scaffold
-    sha256: 415e75a7a10055a98dc28044d29df9e5d10d4ee2d87357d2ab224409960b9316
+    sha256: fd568fc11517c3b01a53d14193bb68462da97b05d2f30c780744f29981393b43
   - src: scripts/toolchain.py
     dest: .claude/scripts/toolchain.py
     kind: scaffold
@@ -1291,7 +1291,7 @@ files:
   - src: scripts/verification_ladder.py
     dest: .claude/scripts/verification_ladder.py
     kind: scaffold
-    sha256: f667c51002e3ce99cabe23dd1b27fa2dae238fad8a1a39bde7b04018b806cfc8
+    sha256: cb461a4f10f1dd35432c9ce448c9635f491ef6dac5c6d1cf8b0336cc63ae0430
   - src: scripts/verifier_identity.py
     dest: .claude/scripts/verifier_identity.py
     kind: scaffold
@@ -1315,7 +1315,7 @@ files:
   - src: scripts/wait_dispose.py
     dest: .claude/scripts/wait_dispose.py
     kind: scaffold
-    sha256: 8f4b0d532e9029ae7318ba12a4a520961f76fda965e7d4274c8b6c24237b0173
+    sha256: ac9a58fbf93d5dd09f8e3f68d2a3fe5d44858bfaa08bd615c0c1c4158a235aaa
   - src: scripts/wake_contract.py
     dest: .claude/scripts/wake_contract.py
     kind: scaffold
@@ -1339,7 +1339,7 @@ files:
   - src: scripts/workguard.py
     dest: .claude/scripts/workguard.py
     kind: scaffold
-    sha256: b931bbb483081630c67151cc8705c7bc45341f2254839da8084a44067772c0be
+    sha256: f4605976af1a22a927d32488af2fac88cc9fbb80489da26b7adaa2b729565b86
   - src: scripts/write_gate.py
     dest: .claude/scripts/write_gate.py
     kind: scaffold
@@ -1767,7 +1767,7 @@ files:
   - src: scripts/broad_except_baseline.yaml
     dest: .claude/scripts/broad_except_baseline.yaml
     kind: scaffold
-    sha256: f9465a7cba274a7a9aa1678f08b20b944fd4a1b7b21421452ce33ae310e3ff7b
+    sha256: 646434b2e18935889e44dc7b386026b6ea1ddcf8bb8cf05ecd72d088420f5604
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold

@@ -58,7 +58,7 @@ def _trace_fault(op: str, reason: str) -> None:
     (the hook must never crash on its telemetry face)."""
     try:
         from kunglao_log import warn
-    except Exception:  # noqa: BLE001 — partial-deploy lifeline
+    except (ImportError, SyntaxError):  # partial-deploy lifeline
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
         return
@@ -149,7 +149,8 @@ def _record_use(ws: Path, skill: str, payload: dict) -> None:
         skill_usage.record_use(
             ws, skill,
             session_id=str(payload.get("session_id") or ""))
-    except Exception as exc:  # noqa: BLE001 — the gate verdict stands
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the gate verdict stands
         _trace_fault("skill_cue_gate.record_use",
                      f"{type(exc).__name__}: {exc}")
 
@@ -236,7 +237,7 @@ def _read_payload() -> dict:
 def main() -> int:
     try:
         payload = _read_payload()
-    except Exception as exc:  # noqa: BLE001 — an unreadable event denies
+    except (OSError, ValueError, RecursionError) as exc:  # unreadable denies
         print(f"skill_cue_gate: DENY — unreadable PreToolUse payload "
               f"({type(exc).__name__}: {exc}); the Skill invocation cannot "
               f"be adjudicated (fail-closed).", file=sys.stderr)

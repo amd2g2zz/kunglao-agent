@@ -96,13 +96,14 @@ def _deps_map(ws: Path, claims: list[dict]) -> dict[str, list[str]]:
     depends_on: dict = {}
     p = Path(ws) / "claim_deps.yaml"
     if p.is_file():
+        import yaml  # before the try: the except tuple references yaml.YAMLError
         try:
-            import yaml
             data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
             graph = data.get("depends_on") or {}
             if isinstance(graph, dict):
                 depends_on = graph
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, yaml.YAMLError,
+                RecursionError) as exc:
             warn("workguard_deps", f"{type(exc).__name__}: {p}: {exc}")
     if not depends_on:
         depends_on = {str(c["id"]): list(c.get("depends_on") or [])
@@ -122,7 +123,10 @@ def _worker_faces(ws: Path):
         mod = load_hooks_lib()
         states = mod.iter_worker_states(ws)
         return mod.scan_active_workers(ws, states=states)
-    except Exception as exc:  # noqa: BLE001 — see docstring; guard never crashes
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        # guard never crashes; RuntimeError = the lib loader's env-layout
+        # probe on a broken install (hooks/lib_kunglao._env_layout)
         warn("workguard_workers", f"{type(exc).__name__}: {exc}")
         return 0, []
 
@@ -167,7 +171,9 @@ def _deadline_wall(ws: Path) -> dict | None:
             Path(__file__).resolve().parent.parent / "hooks"
             / "worker_budget_gates.py")
         ok, detail = gates.check_deadline(state_path)
-    except Exception as exc:  # noqa: BLE001 — the wall must never crash the guard
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        # the wall must never crash the guard
         warn("workguard_deadline", f"{type(exc).__name__}: {exc}")
         return None
     if ok:
@@ -224,7 +230,9 @@ def _liveness_wall(ws: Path) -> dict | None:
             Path(__file__).resolve().parent.parent / "hooks"
             / "worker_budget_sinks.py")
         alive, detail = sinks.check_heartbeat_alive(state_path)
-    except Exception as exc:  # noqa: BLE001 — the wall must never crash the guard
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        # the wall must never crash the guard
         warn("workguard_liveness", f"{type(exc).__name__}: {exc}")
         return None
     if alive:
@@ -278,7 +286,10 @@ def actionable_set(ws: Path, *, now: datetime | None = None) -> dict:
             1 for s in _mod.iter_worker_states(ws)
             if s.get("status") == "waiting"
             and s.get("mtime") is not None and s["mtime"] >= _cut)
-    except Exception:  # noqa: BLE001 — counting must not block the guard
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        # counting must not block the guard (was silent — now traced)
+        warn("workguard_waiting", f"{type(exc).__name__}: {exc}")
         waiting_live = 0
     live = active + waiting_live
     free_slots = max(0, WORKER_CAP - live)
@@ -354,6 +365,7 @@ def turn_exit_guidance(ws: Path, result: dict | None = None) -> str:
         sections = strategy_sections.render(ws)
         if sections:
             lines.append(sections)
-    except Exception as exc:  # noqa: BLE001 — the seam must never break the guard
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the seam must never break the guard
         warn("workguard_strategy", f"{type(exc).__name__}: {exc}")
     return "\n".join(lines)

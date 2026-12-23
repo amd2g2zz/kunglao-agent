@@ -260,7 +260,9 @@ def _refuted_facts(ws: Path) -> list[dict]:
     note. Tolerant: the facts face degrades to [] on any problem."""
     try:
         rows = ss.fact_artifacts(ws)
-    except Exception as exc:  # noqa: BLE001 — citation face degrades only
+    except (rs.yaml.YAMLError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError) as exc:
+        # noqa: BLE001 — citation face degrades only
         warn("refuted_facts", f"{type(exc).__name__}: {exc}")
         return []
     out = []
@@ -281,7 +283,8 @@ def emit_gap_notes(ws, rules_path=None) -> dict:
     out = {"seen": 0, "emitted": 0, "skipped_existing": 0, "reason": None}
     try:
         rows = [r for r in rl.settled(ws, kind="task") if is_fail_row(r)]
-    except Exception as exc:  # noqa: BLE001
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # noqa: BLE001
         out["reason"] = f"read: {type(exc).__name__}: {exc}"
         warn("emit_gap_notes", out["reason"])
         return out
@@ -290,7 +293,9 @@ def emit_gap_notes(ws, rules_path=None) -> dict:
     try:
         doc = rs.load_rules(rules_path) if rules_path else rs.load_rules()
         cost_reference = doc.get("cost_reference") or {}
-    except Exception as exc:  # noqa: BLE001 — loud upstream, degraded here
+    except (rs.yaml.YAMLError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError) as exc:
+        # noqa: BLE001 — loud upstream, degraded here
         out["reason"] = f"rules: {type(exc).__name__}: {exc}"
         warn("emit_gap_notes", out["reason"])
         return out
@@ -299,7 +304,9 @@ def emit_gap_notes(ws, rules_path=None) -> dict:
         out["seen"] += 1
         try:
             out = _emit_one(ws, row, cost_reference, facts, out)
-        except Exception as exc:  # noqa: BLE001 — one bad row blocks none
+        except (OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:  # noqa: BLE001 — one bad row
+            # blocks none
             out["reason"] = (f"emit {row.get('rollout_id')}: "
                              f"{type(exc).__name__}: {exc}")
             warn("emit_gap_notes", out["reason"])

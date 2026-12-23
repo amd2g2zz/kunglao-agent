@@ -34,7 +34,7 @@ try:
     from _path_hygiene import ensure_scripts_path as _esp406
     _esp406()
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except ImportError:  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -67,7 +67,9 @@ def _strict_active(ws: Path) -> bool:
         with scripts_on_path():
             import hook_activation as ha
         return ha.is_active_strict(ws, HOOK_NAME)
-    except Exception:  # noqa: BLE001 — never block on an activation error
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("workguard_activation", f"{type(exc).__name__}: {exc}")
         return False
 
 
@@ -107,7 +109,9 @@ def _record_fire(ws: Path, result: dict) -> None:
                     {"claims": result["claims"], "walls": result["walls"],
                      "active_workers": result["active_workers"]},
                     ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — fail-open, leave the trace
+    except (ImportError, OSError, RuntimeError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001 — fail-open,
+        # leave the trace
         warn("workguard_record", f"{type(exc).__name__}: {exc}")
 
 
