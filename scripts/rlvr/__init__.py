@@ -74,6 +74,7 @@ from . import probe_face
 from . import prompt_templates
 from . import q_cells
 from . import recipe_arms
+from . import recall_ledger
 from . import refutation_fold
 from . import reward
 from . import reward_signal
@@ -177,6 +178,7 @@ __all__ = [
     "probe_face",
     "prompt_templates",
     "q_cells",
+    "recall_ledger",
     "recipe_arms",
     "refutation_fold",
     "reward",
