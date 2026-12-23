@@ -297,6 +297,34 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "calls _item_deployed_refresh): the contract is never raises "
             "into the migration — a fault warns and reports the gap",
     },
+    "scripts/oracle_cadence.py": {
+        "assert_run_start":
+            "never raises, never blocks dispatch: a probe fault must not "
+            "fail the claim's begin_dispatch path",
+        "run_cadence":
+            "the load_client probe executes arbitrary workspace client "
+            "code — any fault (test-pinned RuntimeError and "
+            "OracleCaseError import failures included) degrades to a "
+            "recorded cadence skip",
+    },
+    "devkit/live_bench.py": {
+        "evaluate_oracle":
+            "bench-loop armor: an unloadable fixture checker or a "
+            "checker crash degrades that challenge to a recorded FAIL "
+            "with the cause — one bad fixture must never abort the bench",
+    },
+    "scripts/convergence_health.py": {
+        "main":
+            "crash containment: an assess crash lands in the distinct "
+            "exit-4 CRASHED byte space (the crash IS the signal), never "
+            "as a fake STALLED verdict",
+    },
+    "scripts/init_channel_default.py": {
+        "emit_channel_decision":
+            "logging never breaks init (docstring + test injecting "
+            "RuntimeError): the channel decision must land even when the "
+            "telemetry emit faults",
+    },
 }
 
 

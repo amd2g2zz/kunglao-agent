@@ -47,8 +47,18 @@ import threading
 import time
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "closure_bench"
+
+# the canonical warn face: devkit may import scripts/ (never the reverse),
+# so this seed only makes that one import resolvable.
+_SCRIPTS_DIR = ROOT / "scripts"
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+from kunglao_log import warn  # noqa: E402
+
 SCHEMA = "live-bench/1"
 TASK = "keygen-challenge"
 
@@ -164,9 +174,11 @@ def _read_jsonl(path: Path) -> list[dict]:
 
 def _read_yaml(path: Path) -> dict:
     try:
-        import yaml
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 — a broken workspace file is data
+    except (OSError, ValueError, yaml.YAMLError, RecursionError) as exc:
+        # a broken workspace file is data (fail-open, warned)
+        warn("live_bench._read_yaml",
+             f"{path}: {type(exc).__name__}: {exc}")
         return {}
     return doc if isinstance(doc, dict) else {}
 

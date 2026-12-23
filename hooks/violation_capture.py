@@ -57,7 +57,7 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, SyntaxError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -180,7 +180,8 @@ def main(stdin_stream=None) -> int:
         return 0  # fail-open: a broken payload must never break Bash
     try:
         events = evaluate(payload)
-    except Exception:  # noqa: BLE001 — recorder, never a blocker
+    except AttributeError as exc:  # recorder, never a blocker
+        warn("evaluate", f"{type(exc).__name__}: {exc}")
         return 0
     if not events:
         return 0
@@ -199,7 +200,7 @@ def main(stdin_stream=None) -> int:
                                  action=ev["action"],
                                  detail=light_detail(ev["action"],
                                                      ev["detail"]))
-    except Exception as exc:  # noqa: BLE001 — recording must never break Bash
+    except (ImportError, OSError, RuntimeError) as exc:  # never break Bash
         warn("main", f"{type(exc).__name__}: {exc}")
     return 0
 

@@ -39,6 +39,7 @@ stdlib + yaml only.
 """
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import yaml
@@ -92,13 +93,18 @@ def _classification_echo(ws: Path) -> dict:
             import lane_spec
             declared = lane_spec.declared(Path(ws))
             lane = declared if isinstance(declared, str) else None
-    except Exception as exc:  # noqa: BLE001 — degrade to a raw echo, loudly
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        # degrade to a raw echo, loudly
         print(f"intake-draft: WARN (fail-open) classification probe failed "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
     exact = True
     try:
         prof, exact = lane_profile.profile_for(lane)
-    except Exception:  # noqa: BLE001 — registry unreadable: empty echo
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        # registry unreadable: empty echo, loudly
+        print(f"intake-draft: WARN (fail-open) lane profile probe failed "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
         prof = {}
     return {
         "lane": str(lane) if lane else None,
@@ -117,7 +123,11 @@ def _goal_verbatim(ws: Path) -> str:
                 if spec_path.is_file() else None)
         goal = spec.get("goal_verbatim") if isinstance(spec, dict) else None
         return str(goal) if goal else "(goal_verbatim not yet anchored)"
-    except Exception:  # noqa: BLE001 — unreadable contract: placeholder
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            yaml.YAMLError, RecursionError) as exc:
+        # unreadable contract: placeholder, loudly
+        print(f"intake-draft: WARN (fail-open) goal_verbatim probe failed "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
         return "(goal_verbatim not yet anchored)"
 
 
