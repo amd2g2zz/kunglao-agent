@@ -482,10 +482,85 @@ def record_feedback(ws: Path, pairs) -> int:
     return recorded
 
 
+def _injected_files(ws: Path, key: str) -> list[str]:
+    """The injected card list persisted for a worker key
+    (runs/.recall-inject.json `files`, written by recall_inject at
+    injection time — rc7 s0a Task 0.4① card attribution). Tolerant:
+    absent/dirty state -> []."""
+    try:
+        state = json.loads(
+            (Path(ws) / "runs" / ".recall-inject.json")
+            .read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    files = (state.get("files") or {}).get(key) if \
+        isinstance(state, dict) else None
+    if not isinstance(files, list):
+        return []
+    return [str(f) for f in files if str(f)]
+
+
+LEDGER_VERDICT_MAP = {"yes": "useful", "no": "unused",
+                      "misleading": "misleading"}
+
+
+def _ledger_book_verdict(ws: Path, status_file: Path,
+                         verdict: str) -> int:
+    """rc7 s0a Task 0.4①: one declared ``recall_useful`` verdict -> one
+    recall-ledger row per injected card (the injected list persists under
+    the claim key in runs/.recall-inject.json, written by the recall hook
+    at injection time). Verdict map: yes->useful / no->unused /
+    misleading->misleading. dispatch_id carries the provenance
+    (``worker-status:<stem>``) and dedupe is (dispatch_id, card) — a
+    re-harvest of the same DONE line books nothing (idempotent). No
+    persisted card list -> nothing booked (an unattributable verdict is
+    never fabricated onto a card). Fail-open loud: any problem is ONE
+    canonical warn, never a raise into the harvest."""
+    mapped = LEDGER_VERDICT_MAP.get(str(verdict or "").strip().lower())
+    if mapped is None:
+        return 0
+    try:
+        from rlvr import recall_ledger as _rl
+        name = Path(status_file).name
+        m = re.search(r"(C-\d+)", name)
+        if m is None:
+            m = re.search(r"(C-\d+)", _status_text(status_file))
+        claim = m.group(1) if m else None
+        if not claim:
+            return 0
+        cards = _injected_files(ws, f"claim:{claim.upper()}")
+        if not cards:
+            return 0
+        did = f"worker-status:{Path(status_file).stem}"
+        booked = 0
+        existing = {(str(r.get("dispatch_id") or ""),
+                     str(r.get("card") or "")) for r in _rl.read(ws)}
+        for card in cards:
+            if (did, card) in existing:
+                continue
+            receipt = _rl.append(ws, {"card": card, "verdict": mapped,
+                                      "dispatch_id": did})
+            if receipt.get("appended"):
+                booked += 1
+        return booked
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("recall-ledger-book", f"{type(exc).__name__}: {exc}")
+        return 0
+
+
+def _status_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
 def harvest_feedback(ws: Path) -> tuple[int, int]:
     """Scan runs/worker-status-*.md; attribute each file's LAST declared
-    verdict to its scoped dictionary terms (parse point = lib_kunglao).
-    Returns (records_written, files_scanned)."""
+    verdict to its scoped dictionary terms (parse point = lib_kunglao),
+    and — rc7 s0a — book the verdict onto the injected cards in the
+    recall ledger. Returns (records_written, files_scanned)."""
     parser = _feedback_parser()
     ws = Path(ws)
     runs = ws / "runs"
@@ -500,10 +575,11 @@ def harvest_feedback(ws: Path) -> tuple[int, int]:
             continue
         scanned += 1
         verdict, scoped = parser(text)
-        if verdict is None or not scoped:
+        if verdict is None:
             continue
         for t in scoped:
             pairs.append((t, verdict))
+        _ledger_book_verdict(ws, status_file, verdict)
     return (record_feedback(ws, pairs), scanned) if pairs else (0, scanned)
 
 

@@ -26,6 +26,11 @@
       "symbol": "scripts/kunglao.py::cmd_chains",
       "rationale": "the unified CLI's argparse subcommand handler - invoked by argparse dispatch (p_chains.set_defaults(func=cmd_chains) inside main()), which the static call graph cannot see (the set_defaults seam); the face is the operational/audit read of terminal chain history, never a worker planning input",
       "issue": "#1236"
+    },
+    {
+      "symbol": "scripts/rlvr/recall_ledger.py::rank",
+      "rationale": "the recall-ledger rank face's production consumers land with s0b's hybrid rerank (the ledger hit-rate feature orders candidates) and S3's compile-time recall ((situation, operator_class, card) grid reads); s0a ships the read face per plan rc7-self-learning-closure Task 0.3 while the hook path only writes rows",
+      "issue": "#1264"
     }
   ]
 }

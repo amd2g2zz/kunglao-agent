@@ -126,6 +126,399 @@ def _fact_snapshot(ws: Path) -> dict:
     return {"count": len(files), "files": files}
 
 
+# ---------- rc7 s0a observability trio ----------
+# (plan rc7-self-learning-closure Task 0.1 / 0.2 / 0.5: the envelope's
+# environment view — bounded fact summaries, the full-engagement chain
+# ledger index, and the prior-notes pointers. Grounding axiom: these
+# blocks carry ONLY ledger fields + file paths; content is pulled on
+# demand via scripts/trajectory_query.py, never preloaded.)
+
+_FM_BLOCK_RE = re.compile(r"^---\n(.*?)\n---\n", re.DOTALL)
+FACT_DIGEST_TOP_K = 12
+TRAJECTORY_MAX_ROWS = 60
+PRIOR_NOTES_K = 4
+_SUMMARY_MAX_CHARS = 200
+
+
+def _frontmatter_doc(path: Path) -> "dict | None":
+    """The file's YAML frontmatter mapping. Returns {} when the file
+    carries no frontmatter block; None marks an UNPARSABLE block (the
+    skip signal — facts/notes may be hand-written, a bad one must never
+    crash the envelope build)."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    m = _FM_BLOCK_RE.match(text)
+    if not m:
+        return {}
+    try:
+        doc = yaml.safe_load(m.group(1))
+    except (ValueError, yaml.YAMLError, RecursionError, AttributeError):
+        return None
+    return doc if isinstance(doc, dict) else {}
+
+
+def _frontmatter_body(text: str) -> str:
+    """The text after a frontmatter block (or the whole text)."""
+    m = _FM_BLOCK_RE.match(text)
+    return text[m.end():] if m else text
+
+
+def _summary_line(text: str) -> str:
+    """First non-heading, non-blank body line, truncated to the summary
+    budget (empty when the body is empty)."""
+    for line in _frontmatter_body(text).splitlines():
+        s = line.strip()
+        if s and not s.startswith("#"):
+            return s[:_SUMMARY_MAX_CHARS]
+    return ""
+
+
+def _claim_refs(fm: dict) -> list[str]:
+    """The claim refs a frontmatter names: claim_id, then claim_ids /
+    claims members (order preserved)."""
+    refs: list[str] = []
+    single = fm.get("claim_id")
+    if isinstance(single, str) and single.strip():
+        refs.append(single.strip())
+    for key in ("claim_ids", "claims"):
+        val = fm.get(key)
+        if isinstance(val, list):
+            for v in val:
+                s = str(v).strip()
+                if s and s not in refs:
+                    refs.append(s)
+    return refs
+
+
+def _fact_digest(ws: Path, top_k: int = FACT_DIGEST_TOP_K) -> dict:
+    """Bounded, mtime-ranked fact summaries (Task 0.1) — the files-list
+    snapshot tells the worker nothing; each digest row names the claim,
+    verification state, a 200-char summary and the reproduce command.
+    ``count`` stays the raw fact-file count (the _fact_snapshot compat
+    key); unparsable frontmatter facts are skipped (one canonical warn,
+    never a crash)."""
+    facts_dir = ws / "facts"
+    if not facts_dir.is_dir():
+        return {"count": 0, "digest": []}
+    try:
+        paths = [p for p in facts_dir.glob("*.md")
+                 if p.is_file() and not p.name.startswith("_")]
+    except OSError:
+        return {"count": 0, "digest": []}
+    digest: list[dict] = []
+    for p in paths:
+        fm = _frontmatter_doc(p)
+        if fm is None:
+            warn("_fact_digest", f"{p.name}: unparsable frontmatter — "
+                 f"fact skipped from the digest")
+            continue
+        try:
+            text_head = _summary_line(
+                p.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            text_head = ""
+        summary = fm.get("statement") or fm.get("title") or text_head
+        if not isinstance(summary, str):
+            summary = text_head
+        verified = fm.get("verified")
+        if verified is None:
+            verified = fm.get("verify_status")
+        refs = _claim_refs(fm)
+        try:
+            mtime = p.stat().st_mtime
+        except OSError:
+            mtime = 0.0
+        digest.append({"mtime": mtime, "file": p.name,
+                       "claim": refs[0] if refs else None,
+                       "verified": verified,
+                       "summary": str(summary)[:_SUMMARY_MAX_CHARS],
+                       "reproduce": fm.get("reproduce")})
+    digest.sort(key=lambda d: d["mtime"], reverse=True)
+    return {"count": len(paths),
+            "digest": [{k: v for k, v in d.items() if k != "mtime"}
+                       for d in digest[:max(0, top_k)]]}
+
+
+def _ledger_reads(ws: Path) -> tuple[dict, dict, set[str]]:
+    """The consolidated-ledger JOIN inputs for the trajectory index:
+    (claim -> latest a1 reward row, claim -> latest disposition, claims
+    carrying settlement rows). Fail-open: any read problem degrades to
+    empty inputs (an open-chain view is the honest gap, never a crash)."""
+    a1_by_claim: dict[str, dict] = {}
+    disp_by_claim: dict[str, dict] = {}
+    settled_claims: set[str] = set()
+    try:
+        from rlvr import consolidated_ledger as _cl
+        for row in _cl.read(ws, "experience", schema_prefix="q-cell-obs"):
+            if str(row.get("source") or "") != "a1":
+                continue
+            claim = str(row.get("claim") or "")
+            if not claim:
+                continue
+            prev = a1_by_claim.get(claim)
+            if prev is None or str(row.get("ts") or "") > \
+                    str(prev.get("ts") or ""):
+                a1_by_claim[claim] = row
+        for row in _cl.read(ws, "telemetry",
+                            schema_prefix="disposition/1"):
+            claim = str(row.get("claim") or "")
+            if not claim:
+                continue
+            prev = disp_by_claim.get(claim)
+            if prev is None or str(row.get("ts") or "") > \
+                    str(prev.get("ts") or ""):
+                disp_by_claim[claim] = row
+        for row in _cl.read(ws, "settlement"):
+            claim = str(row.get("claim") or "")
+            if claim:
+                settled_claims.add(claim)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        warn("_trajectory_index.ledgers", f"{type(exc).__name__}: {exc}")
+    return a1_by_claim, disp_by_claim, settled_claims
+
+
+def _facts_by_claim(ws: Path) -> dict[str, tuple[int, int]]:
+    """Per-claim (fact count, verified count) over the facts/ frontmatter
+    claim refs. A fact with no claim ref counts toward no chain."""
+    counts: dict[str, list[int]] = {}
+    facts_dir = ws / "facts"
+    if not facts_dir.is_dir():
+        return {}
+    try:
+        paths = [p for p in facts_dir.glob("*.md")
+                 if p.is_file() and not p.name.startswith("_")]
+    except OSError:
+        return {}
+    for p in paths:
+        fm = _frontmatter_doc(p)
+        if fm is None:
+            warn("_trajectory_index.facts", f"{p.name}: unparsable "
+                 f"frontmatter — fact skipped from the count")
+            continue
+        verified = bool(fm.get("verified")) or \
+            str(fm.get("verify_status") or "").strip().lower() == "passes"
+        for ref in _claim_refs(fm):
+            bucket = counts.setdefault(ref, [0, 0])
+            bucket[0] += 1
+            if verified:
+                bucket[1] += 1
+    return {claim: (c[0], c[1]) for claim, c in counts.items()}
+
+
+def _redteam_face(ws: Path, claim: str) -> tuple[str, str | None]:
+    """(classification, rel path) for the claim's redteam DIFF:
+    none (no DIFF) | pass (latest verdict CONFIRMED) | diff (anything
+    else). File pattern = REDO_DIFF_GLOB scoped to the claim."""
+    if not claim:
+        return "none", None
+    runs = ws / "runs"
+    if not runs.is_dir():
+        return "none", None
+    try:
+        hits = sorted(runs.glob(f"verify-redteam-{claim}.md")) \
+            + sorted(runs.glob(f"verify-redteam-{claim}-*.md"))
+    except OSError:
+        return "none", None
+    if not hits:
+        return "none", None
+    path = hits[-1]
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "diff", None
+    m = _REDO_VERDICT_RE.search(text)
+    verdict = m.group(1).upper() if m else ""
+    rel = str(path.relative_to(ws)).replace("\\", "/")
+    return ("pass" if verdict == "CONFIRMED" else "diff"), rel
+
+
+def _trajectory_row(ws: Path, rec: dict, a1_by_claim: dict,
+                    disp_by_claim: dict, settled_claims: set[str],
+                    facts_by_claim: dict) -> dict:
+    """One chain's index row: ledger fields + file pointers ONLY (the
+    grounding axiom — zero system narrative, content is queried)."""
+    claim = str(rec.get("claim") or "")
+    chain_id = str(rec.get("rollout_id") or "")
+    a1 = a1_by_claim.get(claim)
+    block = a1.get("reward_block") if \
+        isinstance(a1, dict) and isinstance(a1.get("reward_block"), dict) \
+        else {}
+    r = block.get("r")
+    if isinstance(r, bool) or not isinstance(r, (int, float)):
+        r_sign = None
+    elif r > 0:
+        r_sign = "+"
+    elif r < 0:
+        r_sign = "-"
+    else:
+        r_sign = "0"
+    redteam_class, redteam_rel = _redteam_face(ws, claim)
+    n_facts, n_verified = facts_by_claim.get(claim) or (0, 0)
+    report_ref = f"runs/rollouts/{chain_id}.json" if chain_id else None
+    if report_ref and not (ws / report_ref).exists():
+        report_ref = None
+    facts_dir_ref = "facts" if (ws / "facts").is_dir() else None
+    return {
+        "chain_id": chain_id,
+        "claim": claim,
+        "family": str(rec.get("family") or ""),
+        "disposition": str(disp_by_claim[claim].get("disposition"))
+        if claim in disp_by_claim else "open",
+        "completion": block.get("completion"),
+        "milestone_progress": block.get("milestone_progress"),
+        "cost_term": block.get("cost_term"),
+        "r_sign": r_sign,
+        "facts": n_facts,
+        "verified": n_verified,
+        "redteam": redteam_class,
+        "files": {
+            "report": report_ref,
+            "facts_dir": facts_dir_ref,
+            "redteam": redteam_rel,
+            "settlement": "runs/settlement.jsonl"
+            if claim in settled_claims else None,
+        },
+    }
+
+
+def chain_reward_blocks(ws: Path) -> dict[str, dict]:
+    """Public face of the A1 reward JOIN (the trajectory_query --compare
+    backend): claim -> the latest a1 reward block copy
+    {completion, milestone_progress, cost_term, r}. Fail-open: any read
+    problem degrades to {}."""
+    a1_by_claim, _disp, _settled = _ledger_reads(ws)
+    blocks: dict[str, dict] = {}
+    for claim, row in a1_by_claim.items():
+        block = row.get("reward_block")
+        blocks[claim] = dict(block) if isinstance(block, dict) else {}
+    return blocks
+
+
+def _trajectory_index(ws: Path, max_rows: int = TRAJECTORY_MAX_ROWS) -> dict:
+    """The full-engagement chain ledger index (Task 0.2) — every chain of
+    the engagement, one row each (owner: 所有轨迹可观测 — no claim
+    filter), newest ts first, truncated at ``max_rows`` with
+    ``truncated: true``. Chain nodes come from the relay records
+    (runs/rollouts/*.json, schema rollout-relay/1); the A1 reward /
+    disposition / settlement / facts / redteam faces LEFT JOIN by claim.
+    An open chain (no reward row, no disposition) carries nulls and
+    disposition ``open``."""
+    ws = Path(ws)
+    relay_dir = ws / "runs" / "rollouts"
+    chains: list[dict] = []
+    if relay_dir.is_dir():
+        try:
+            paths = sorted(relay_dir.glob("*.json"))
+        except OSError:
+            paths = []
+        for p in paths:
+            try:
+                rec = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                warn("_trajectory_index", f"{p.name}: unreadable relay "
+                     f"record — chain skipped")
+                continue
+            if isinstance(rec, dict) and rec.get("rollout_id"):
+                chains.append(rec)
+    chains.sort(key=lambda rec: str(rec.get("ts") or ""), reverse=True)
+    total = len(chains)
+    cap = max(0, max_rows)
+    rows: list[dict] = []
+    if chains:
+        a1_by_claim, disp_by_claim, settled_claims = _ledger_reads(ws)
+        facts_by_claim = _facts_by_claim(ws)
+        for rec in chains[:cap]:
+            rows.append(_trajectory_row(ws, rec, a1_by_claim, disp_by_claim,
+                                        settled_claims, facts_by_claim))
+    return {"rows": rows, "total": total, "truncated": total > cap}
+
+
+def _note_family_claims(ws: Path, claim_id: str) -> set[str]:
+    """The claim family whose notes matter for one dispatch: the claim
+    itself, its obstacle_for parent, and its obstacle children."""
+    family = {claim_id}
+    target = _read_claim(ws, claim_id)
+    parent = (target or {}).get("obstacle_for")
+    if parent:
+        family.add(str(parent))
+    try:
+        register = _load_yaml(ws / "claim-register.yaml")
+    except (OSError, ValueError, yaml.YAMLError, RecursionError) as exc:
+        warn("_prior_notes.register", f"{type(exc).__name__}: {exc}")
+        register = {}
+    for c in register.get("claims") or []:
+        if c.get("obstacle_for") == claim_id and c.get("id"):
+            family.add(str(c["id"]))
+    return family
+
+
+def _note_rows(ws: Path, family: set[str]) -> list[tuple[float, dict]]:
+    """The family notes as (mtime, row) pairs: superseded notes are
+    dropped (their conclusion no longer stands), each row carries
+    {file, claim, status, excerpt}."""
+    notes_dir = ws / "notes"
+    fm_map: dict[str, tuple[Path, dict]] = {}
+    superseded: set[str] = set()
+    try:
+        note_paths = sorted(notes_dir.glob("*.md"))
+    except OSError:
+        note_paths = []
+    for p in note_paths:
+        fm = _frontmatter_doc(p)
+        if fm is None:
+            warn("_prior_notes", f"{p.name}: unparsable frontmatter — "
+                 f"note skipped")
+            continue
+        fm_map[p.stem] = (p, fm)
+        sup = fm.get("supersedes")
+        if isinstance(sup, str) and sup.strip():
+            superseded.add(sup.strip())
+    rows: list[tuple[float, dict]] = []
+    for stem, (p, fm) in fm_map.items():
+        if str(fm.get("claim_id") or "").strip() not in family:
+            continue
+        if stem in superseded:
+            continue
+        try:
+            mtime = p.stat().st_mtime
+        except OSError:
+            mtime = 0.0
+        status = fm.get("status") or fm.get("verify_status")
+        rows.append((mtime, {"file": stem,
+                             "claim": str(fm.get("claim_id") or ""),
+                             "status": str(status) if status else None,
+                             "excerpt": _summary_line(_note_text(p))}))
+    rows.sort(key=lambda pair: pair[0], reverse=True)
+    return rows
+
+
+def _prior_notes(ws: Path, claim_id: str,
+                 k: int = PRIOR_NOTES_K) -> dict:
+    """The prior-notes pointers for the claim family (Task 0.5): notes of
+    THIS claim plus its obstacle parent/children, newest first, capped at
+    ``k``. The supersedes chain is honored — a note superseded by another
+    family note is dropped (its conclusion no longer stands; supersedes
+    contract = notes_writer.py). Rows carry {file, claim, status,
+    excerpt} — pointers, the worker Reads the note for content."""
+    ws = Path(ws)
+    claim_id = str(claim_id or "").strip()
+    if not claim_id or not (ws / "notes").is_dir():
+        return {"notes": []}
+    family = _note_family_claims(ws, claim_id)
+    rows = _note_rows(ws, family)
+    return {"notes": [row for _mtime, row in rows[:max(0, k)]]}
+
+
+def _note_text(p: Path) -> str:
+    try:
+        return p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
 def _priority_context(ws: Path, claim_id: str) -> dict:
     """Priority context for the dispatched claim — top-ranked claim +
     optional ratio. FAIL_OPEN: scorer unavailable -> ratio=None."""
@@ -391,6 +784,9 @@ def build_dispatch_context(
         "workspace_ref": str(ws),
         "priority_context": _priority_context(ws, claim_id),
         "fact_snapshot": _fact_snapshot(ws),
+        "fact_digest": _fact_digest(ws),
+        "trajectory_index": _trajectory_index(ws),
+        "prior_notes": _prior_notes(ws, claim_id),
         "validated_capability": _validated_capability(ws, claim_id),
         "plan_ref": _plan_ref(ws, claim_id),
         "sibling_claims": _sibling_claims(ws, claim_id),
@@ -399,6 +795,26 @@ def build_dispatch_context(
     ctx.update(_learning_blocks(ws, claim_id, family, selection, sampler))
     _emit_context_manifest(ws, ctx)  # issue 293 field upgrade A
     return ctx
+
+
+def _manifest_trio_items(ctx: dict) -> list[dict]:
+    """The rc7 s0a observability trio's inventory rows (one per item the
+    envelope actually loaded): fact_digest rows, trajectory chain rows
+    and prior-note rows."""
+    items: list[dict] = []
+    for d in (ctx.get("fact_digest") or {}).get("digest") or []:
+        if isinstance(d, dict) and d.get("file"):
+            items.append({"kind": "fact_digest", "ref": str(d["file"]),
+                          "source": "fact_digest"})
+    for r in (ctx.get("trajectory_index") or {}).get("rows") or []:
+        if isinstance(r, dict) and r.get("chain_id"):
+            items.append({"kind": "trajectory", "ref": str(r["chain_id"]),
+                          "source": "trajectory_index"})
+    for n in (ctx.get("prior_notes") or {}).get("notes") or []:
+        if isinstance(n, dict) and n.get("file"):
+            items.append({"kind": "note", "ref": str(n["file"]),
+                          "source": "prior_notes"})
+    return items
 
 
 def _context_manifest(ctx: dict) -> dict:
@@ -414,6 +830,7 @@ def _context_manifest(ctx: dict) -> dict:
       kind "priority"    source "priority_context"     the top-ranked claim
       kind "provider"    source "providers"            ranked provider names
       kind "tool_tier"   source "tool_tiers"           the tier table block
+      (rc7 s0a trio: fact_digest / trajectory / note rows via _manifest_trio_items)
     The manifest rides `detail` JSON — no new event-row keys, so pre-issue 293
     readers (.get()-based) stay byte-compatible.
     """
@@ -448,6 +865,7 @@ def _context_manifest(ctx: dict) -> dict:
         if isinstance(card, dict) and card.get("id"):
             items.append({"kind": "strategy_card", "ref": str(card["id"]),
                           "source": "worker_cards"})
+    items.extend(_manifest_trio_items(ctx))
     if ctx.get("signal_binding"):
         fields = (ctx["signal_binding"].get("prompt_fields") or {})
         items.append({"kind": "signal_binding",

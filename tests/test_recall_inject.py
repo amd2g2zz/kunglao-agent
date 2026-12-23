@@ -674,3 +674,71 @@ def test_recall_disable_env_is_the_matrix_declared_name():
     no-L1 arm declares exactly this env face."""
     import recall_inject
     assert recall_inject.RECALL_DISABLE_ENV == "KUNGLAO_RECALL"
+
+
+# ---- rc7 s0a: recall-ledger bookkeeping (plan Task 0.3/0.4①) ----
+
+def test_injection_persists_files_for_ledger_attribution(tmp_path):
+    """The injection record keeps the injected FILE LIST alongside the
+    set hash (runs/.recall-inject.json `files`) — the hash alone cannot
+    name the cards a later recall_useful verdict refers to (rc7 s0a
+    Task 0.4① card attribution)."""
+    ws = _kunglao_ws(tmp_path)
+    rc, _, ctx = evaluate(_payload(ws, VM_CLAIM))
+    assert rc == 0 and ctx
+    state = json.loads(
+        (ws / "runs" / ".recall-inject.json").read_text(encoding="utf-8"))
+    files = (state.get("files") or {}).get("claim:C-101") or []
+    assert files, "the injected card list must persist under the claim key"
+    assert all(f.endswith(".md") for f in files)
+
+
+def test_recall_useful_verdict_books_ledger_rows(tmp_path):
+    """A declared `recall_useful: misleading` DONE line -> one ledger row
+    per injected card (verdict mapped yes->useful / no->unused /
+    misleading->misleading; hybrid_rank/rerank_rank null until s0b's
+    hybrid face lands). Re-harvest of the same status file books nothing
+    (idempotent per (dispatch_id, card))."""
+    from references_recall import harvest_feedback
+    from rlvr import recall_ledger
+
+    ws = _kunglao_ws(tmp_path)
+    rc, _, ctx = evaluate(_payload(ws, VM_CLAIM))
+    assert rc == 0 and ctx
+    state = json.loads(
+        (ws / "runs" / ".recall-inject.json").read_text(encoding="utf-8"))
+    injected = (state.get("files") or {}).get("claim:C-101")
+    assert injected
+
+    status = ws / "runs" / "worker-status-C-101.md"
+    status.write_text(
+        "| 11:00 done | status: done | recall_useful: "
+        "misleading(risk control)\n", encoding="utf-8")
+    harvest_feedback(ws)
+    rows = recall_ledger.read(ws)
+    assert rows, "a declared verdict must leave ledger rows"
+    assert {r["verdict"] for r in rows} == {"misleading"}
+    assert {r["card"] for r in rows} == set(injected)
+    assert all(r["hybrid_rank"] is None and r["rerank_rank"] is None
+               for r in rows)
+    assert all(r["dispatch_id"].startswith("worker-status:")
+               for r in rows)
+
+    n_first = len(rows)
+    harvest_feedback(ws)
+    assert len(recall_ledger.read(ws)) == n_first, "idempotent re-harvest"
+
+
+def test_recall_useful_without_injection_books_nothing(tmp_path):
+    """No injected set persisted for the claim -> the verdict books no
+    rows (an unattributable verdict is not fabricated into a card)."""
+    from references_recall import harvest_feedback
+    from rlvr import recall_ledger
+
+    ws = _kunglao_ws(tmp_path)
+    (ws / "runs").mkdir(parents=True, exist_ok=True)
+    (ws / "runs" / "worker-status-C-101.md").write_text(
+        "| 11:00 done | status: done | recall_useful: yes\n",
+        encoding="utf-8")
+    harvest_feedback(ws)
+    assert recall_ledger.read(ws) == []

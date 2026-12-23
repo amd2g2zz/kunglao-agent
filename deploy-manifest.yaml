@@ -55,7 +55,7 @@ files:
   - src: hooks/recall_inject.py
     dest: .claude/hooks/recall_inject.py
     kind: hook
-    sha256: 2b9812ef934ae75d4e3942c2fbfd5331e5935857c001307f0e64d55ecd725de0
+    sha256: 002c98f4fc0fdd74637e50b5928a0eab30231ea2762ecef3c0ac47a5dc169a26
   - src: hooks/round_closure.py
     dest: .claude/hooks/round_closure.py
     kind: hook
@@ -411,7 +411,7 @@ files:
   - src: scripts/dispatch_context.py
     dest: .claude/scripts/dispatch_context.py
     kind: scaffold
-    sha256: b396058181dbb0177ec6334b98926631d10e60117e1d1127fe80b03967c36f31
+    sha256: ef895613e58fe5671886dd84cff5d062495f231dbb6d18de3accb8b206187999
   - src: scripts/distill_schema.py
     dest: .claude/scripts/distill_schema.py
     kind: scaffold
@@ -555,7 +555,7 @@ files:
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
-    sha256: ae1eb06b5fc4c3e27dd152d6caa9137f7efd5d7c9b129eeea1e09d296b31350b
+    sha256: 40cbe7aa5a01f9f807527f819db01393621e8ab4feb4b9ca395bd73d64e24a24
   - src: scripts/evidence_certify.py
     dest: .claude/scripts/evidence_certify.py
     kind: scaffold
@@ -1031,7 +1031,7 @@ files:
   - src: scripts/references_recall.py
     dest: .claude/scripts/references_recall.py
     kind: scaffold
-    sha256: 76e96fea5fe654a2af0622c55909b3225724d879ec010523714e32c9d3c0c8d9
+    sha256: 2bb7c71f0793a60fc336c2d6820e21383228bd40261e8ea12c9f28d8b1ea6eef
   - src: scripts/refutation_propagate.py
     dest: .claude/scripts/refutation_propagate.py
     kind: scaffold
@@ -1264,6 +1264,10 @@ files:
     dest: .claude/scripts/toolchain_negotiation.py
     kind: scaffold
     sha256: e567da1a58afc8c3485ac1f1b8ec0e78e968eb77ba8f6ea2cd77700f0a36503c
+  - src: scripts/trajectory_query.py
+    dest: .claude/scripts/trajectory_query.py
+    kind: scaffold
+    sha256: f7052b740c48ab674f956c71664120e9777c40a78931a0173cb2f7fb55dd5115
   - src: scripts/troubleshooting_gate.py
     dest: .claude/scripts/troubleshooting_gate.py
     kind: scaffold
@@ -1363,7 +1367,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: a8dddd522105deb0538675b67dff75b3d858f17dd74c357cedcdb4ffba46dafc
+    sha256: 24dd34308091981b1b5168cb831b5e9de7776264e4f11b6d58bc6b20c1581389
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold
@@ -1608,6 +1612,10 @@ files:
     dest: .claude/scripts/rlvr/q_cells.py
     kind: scaffold
     sha256: ad3266a558a6b817ca35e30a01d6fe1637f773dd952f035f977345693d460e95
+  - src: scripts/rlvr/recall_ledger.py
+    dest: .claude/scripts/rlvr/recall_ledger.py
+    kind: scaffold
+    sha256: 676b1db9613d9fc3bd20f31b90a2039a10ad81e1fb73d1d0cbbc3da35bad85d6
   - src: scripts/rlvr/recipe_arms.py
     dest: .claude/scripts/rlvr/recipe_arms.py
     kind: scaffold
@@ -2463,7 +2471,7 @@ files:
   - src: tools/_INDEX.ext.yaml
     dest: .claude/tools/_INDEX.ext.yaml
     kind: asset
-    sha256: 7677fa282ad080a5803bc04a71af2cfc20137e2bf060a735d9692e8cdb35b1ed
+    sha256: cad60649b45ff6502893794665f5d7c22939c6da5a6e89636bcaf77e5ef002fa
   - src: tools/_INDEX.md
     dest: .claude/tools/_INDEX.md
     kind: asset
