@@ -71,7 +71,9 @@ def _utc_compact() -> str:
 def _load_yaml(path: Path) -> dict:
     try:
         return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001 — fail-open: corrupt state is not authority
+    except (OSError, ValueError, yaml.YAMLError, RecursionError) as exc:
+        # fail-open: corrupt state is not authority
+        warn("_load_yaml", f"{path.name}: {type(exc).__name__}: {exc}")
         return {}
 
 
@@ -85,7 +87,10 @@ def dispatchable_count(ws: Path) -> int | None:
         deps = _load_yaml(ws / "claim_deps.yaml")
         evidence = EvidenceView.from_workspace(ws)
         return len(priority_ratio(reg.get("claims") or [], deps, evidence))
-    except Exception:  # noqa: BLE001 — undecidable ≠ waiting
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            ZeroDivisionError, yaml.YAMLError, RecursionError) as exc:
+        # undecidable ≠ waiting
+        warn("dispatchable_count", f"{type(exc).__name__}: {exc}")
         return None
 
 
@@ -247,7 +252,9 @@ def file_bet(ws: Path, claim_id: str, statement: str,
                          artifact=f"hypotheses/{h.id}.md",
                          hypothesis_ref=h.id,
                          detail=predicted_observation.strip())
-    except Exception as exc:  # noqa: BLE001 — advisory emit must never raise
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        # advisory emit must never raise
         warn("file_bet", f"{type(exc).__name__}: {exc}")
     return h
 
@@ -270,7 +277,9 @@ def settle_bet(ws: Path, hyp_id: str, outcome: str,
                          hypothesis_ref=h.id,
                          exit=1 if outcome == "confirmed" else 0,
                          detail=f"{outcome} by {evidence_id}")
-    except Exception as exc:  # noqa: BLE001 — advisory emit must never raise
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        # advisory emit must never raise
         warn("settle_bet", f"{type(exc).__name__}: {exc}")
     return h
 

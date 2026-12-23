@@ -97,7 +97,8 @@ def _class_of(ws=None, *, features=None) -> str:
             return UNKNOWN_CLASS
         return hashlib.sha256(
             "|".join(toks).encode("utf-8")).hexdigest()[:12]
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # noqa: BLE001 — fail-open, loud
         warn("marl.signature_class",
              f"{type(exc).__name__}: {exc} (class={UNKNOWN_CLASS})")
         return UNKNOWN_CLASS
@@ -313,7 +314,8 @@ def negative_pools(ws, families, *, agent_type: str | None = None,
         from rlvr import feature_prior as _fp  # noqa: PLC0415 — duck type
         return {fam: _fp.FeaturePool(0.0, mass, rows)
                 for fam, (mass, rows) in sorted(acc.items())}
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # noqa: BLE001 — fail-open, loud
         warn("marl.negative_pools", f"{type(exc).__name__}: {exc}")
         return {}
 
@@ -347,7 +349,8 @@ def suppression_strength(ws, family: str, *, agent_type: str | None = None,
         if any(_row_share(r, context) >= 1.0 for r in live):
             return 1.0
         return NEGATIVE_WEAK_SHARE
-    except Exception as exc:  # noqa: BLE001 — fail-open, loud
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # noqa: BLE001 — fail-open, loud
         warn("marl.suppression_strength", f"{type(exc).__name__}: {exc}")
         return 0.0
 
@@ -414,10 +417,13 @@ def broadcast_solution(ws, *, method_family: str, credit,
             claim=claim, dispatch_id=dispatch_id)
         try:
             _restore_negatives(ws, str(method_family), claim=claim)
-        except Exception as exc:  # noqa: BLE001 — restore never the store
-            warn("marl.restore_negatives",
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:  # noqa: BLE001 — restore never
+            warn("marl.restore_negatives",            # the store write
                  f"{type(exc).__name__}: {exc}")
         return out
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
-        warn("marl.broadcast_solution", f"{type(exc).__name__}: {exc}")
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # noqa: BLE001 — telemetry, never
+        warn("marl.broadcast_solution",             # into the producer
+             f"{type(exc).__name__}: {exc}")
         return {"appended": False, "reason": f"error:{type(exc).__name__}"}

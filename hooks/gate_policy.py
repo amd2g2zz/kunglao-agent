@@ -35,7 +35,7 @@ try:
     _esp801()
     from kunglao_log import warn
     import runtime_switches as _runtime_switches
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, SyntaxError):  # fail-open lifeline, never block the hook
     import sys
 
     _runtime_switches = None
@@ -96,7 +96,9 @@ def _load_breaker(ws: Path) -> dict:
     try:
         return json.loads((Path(ws) / WARN_BREAKER_REL).read_text(
             encoding="utf-8"))
-    except Exception:  # noqa: BLE001 — absent/corrupt state = fresh ledger
+    except (OSError, ValueError, RecursionError) as exc:
+        warn("gate_policy.breaker_state_read",
+             f"{type(exc).__name__}: {exc} — fresh ledger")
         return {"families": {}}
 
 
@@ -165,7 +167,7 @@ def _emit_breaker_trip(ws: Path, fam_key: str, fam: dict, msg: str) -> None:
         from kunglao_log import emit
         emit(Path(ws), actor="hook:gate_policy", action=BREAKER_WORD,
              detail=detail)
-    except Exception as exc:  # noqa: BLE001 — telemetry fail-open
+    except (ImportError, OSError, RuntimeError) as exc:  # telemetry fail-open
         print(f"gate_policy: breaker emit failed ({exc!r})",
               file=sys.stderr, flush=True)
 
@@ -235,7 +237,7 @@ def demote(gate: str, gate_class: str, name: str, msg: str, *,
             emit(Path(ws), actor=f"hook:{gate}", action="gate_warn",
                  detail=f"{gate_class}-class demoted (no block, #801): "
                         f"{name}: {str(msg)[:300]}")
-        except Exception as exc:  # noqa: BLE001 — telemetry fail-open
+        except (ImportError, OSError, RuntimeError) as exc:  # telemetry fail-open
             print(f"gate_policy: gate_warn emit failed ({exc!r})",
                   file=sys.stderr, flush=True)
     return 0

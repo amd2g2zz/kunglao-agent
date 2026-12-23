@@ -19,14 +19,11 @@ files:
   hooks/battery_registry.py: 1
   hooks/env_check_gate.py: 3
   hooks/evidence_pin_guard.py: 2
-  hooks/gate_policy.py: 4
   hooks/orchestrator_tool_guard.py: 2
   hooks/rt_read_barrier.py: 3
-  hooks/skill_cue_gate.py: 4
   hooks/step_record_capture.py: 3
   hooks/user_signal_capture.py: 2
   hooks/violation_capture.py: 3
-  hooks/workguard_gate.py: 4
   scripts/_boot.py: 2
   scripts/_scriptlib.py: 1
   scripts/action_space.py: 1
@@ -36,7 +33,6 @@ files:
   scripts/bench_runner.py: 1
   scripts/cadence_advisor.py: 1
   scripts/calibration_face.py: 2
-  scripts/capability_probe.py: 4
   scripts/capability_report.py: 1
   scripts/case_bank.py: 1
   scripts/claim_granularity.py: 1
@@ -44,11 +40,9 @@ files:
   scripts/context_budget.py: 1
   scripts/convergence_health.py: 3
   scripts/dead_letter.py: 1
-  scripts/decision_view.py: 4
   scripts/decompiler_supply.py: 2
   scripts/dep_surface_gate.py: 1
   scripts/deploy_manifest.py: 2
-  scripts/deployed_refresh.py: 4
   scripts/difficulty_calibration.py: 2
   scripts/difficulty_thresholds.py: 2
   scripts/e2e/llm_faces.py: 2
@@ -65,7 +59,6 @@ files:
   scripts/evidence_dag.py: 1
   scripts/fact_status_sync.py: 1
   scripts/fix_guard.py: 2
-  scripts/gap_notes.py: 4
   scripts/gate_telemetry.py: 1
   scripts/guardian_kpi.py: 2
   scripts/hypothesis_bridge.py: 2
@@ -81,7 +74,6 @@ files:
   scripts/lint_facts.py: 2
   scripts/mcp_probe.py: 1
   scripts/migrate_facts.py: 2
-  scripts/mint_oracle_case.py: 4
   scripts/notes_writer.py: 1
   scripts/online_distill.py: 1
   scripts/oracle_cadence.py: 4
@@ -115,7 +107,6 @@ files:
   scripts/rlvr/key_freeze.py: 3
   scripts/rlvr/l1_planner.py: 4
   scripts/rlvr/learning_seal.py: 2
-  scripts/rlvr/marl.py: 5
   scripts/rlvr/meta_policy.py: 1
   scripts/rlvr/orphan_resolver.py: 3
   scripts/rlvr/parking.py: 2
@@ -133,10 +124,7 @@ files:
   scripts/rlvr/signal_binding.py: 2
   scripts/rlvr/signal_guard.py: 1
   scripts/rlvr/skill_arms.py: 1
-  scripts/rlvr/skill_store.py: 5
   scripts/rlvr/skill_usage.py: 2
-  scripts/rlvr/step_credit.py: 5
-  scripts/rlvr/termination.py: 5
   scripts/rlvr/triples.py: 1
   scripts/rotation_induction.py: 1
   scripts/route_capability.py: 3
@@ -146,22 +134,16 @@ files:
   scripts/structural_check.py: 1
   scripts/target_ladder.py: 1
   scripts/tc_journal.py: 3
-  scripts/terminal_settlement.py: 5
-  scripts/think_seat.py: 5
   scripts/timeline_face.py: 2
   scripts/tool_tiers.py: 2
-  scripts/tool_value.py: 5
   scripts/toolchain.py: 3
   scripts/toolchain_install.py: 1
   scripts/tuition_curve.py: 3
   scripts/update_index.py: 2
   scripts/user_signal.py: 1
-  scripts/verification_ladder.py: 5
   scripts/verifier_integrity.py: 2
   scripts/verify_backlog_face.py: 1
   scripts/verify_status_watch.py: 2
-  scripts/wait_dispose.py: 5
   scripts/wake_contract.py: 3
-  scripts/workguard.py: 5
   scripts/write_guard_unlock.py: 1
   scripts/ws_yaml.py: 2

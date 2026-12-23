@@ -119,7 +119,8 @@ def _registry_rows(ws):
         from rlvr import obstacles  # noqa: PLC0415 — lazy (state.py idiom)
 
         return obstacles.read(ws)
-    except Exception as exc:  # noqa: BLE001 — fail-open read
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open read
         warn("termination.registry", f"{type(exc).__name__}: {exc}")
         return []
 
@@ -135,7 +136,8 @@ def _kinds_of(snap) -> frozenset[str] | None:
         if not isinstance(kinds, str) or not kinds:
             return frozenset()
         return frozenset(part.split("=", 1)[0] for part in kinds.split("|") if part)
-    except Exception:  # noqa: BLE001 — malformed snapshot: no filter
+    except (AttributeError, TypeError) as exc:  # malformed snapshot: no filter
+        warn("termination.kinds", f"{type(exc).__name__}: {exc}")
         return None
 
 
@@ -152,7 +154,9 @@ def _present_kinds(ws, snap):
         from rlvr import state  # noqa: PLC0415 — lazy
 
         return _kinds_of(state.snapshot(ws))
-    except Exception:  # noqa: BLE001 — fail-open read
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open read
+        warn("termination.present_kinds", f"{type(exc).__name__}: {exc}")
         return None
 
 
@@ -169,7 +173,8 @@ def _alive_masses(ws, families) -> dict[str, float]:
         fold_view = q_cells.selection_fold(q_cells.default_store(ws),
                                            gamma=schedule)
         return {f: float(fold_view.family_mass(f)[0]) for f in sorted(set(families))}
-    except Exception as exc:  # noqa: BLE001 — fail-open read
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open read
         warn("termination.alive", f"{type(exc).__name__}: {exc}")
         return {f: 0.0 for f in sorted(set(families))}
 
@@ -183,7 +188,9 @@ def _post_gamma(ws) -> float:
         schedule = posteriors.default_schedule()
         q_cells.selection_fold(q_cells.default_store(ws), gamma=schedule)
         return float(schedule.gamma())
-    except Exception:  # noqa: BLE001 — fail-open read
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open read
+        warn("termination.gamma", f"{type(exc).__name__}: {exc}")
         return 1.0
 
 

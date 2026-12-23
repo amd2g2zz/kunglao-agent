@@ -267,6 +267,36 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "checker crash lands as a recorded UNVERIFIED-WITH-GAP row "
             "with error_class — it must never pass or crash the verdict",
     },
+    "scripts/think_seat.py": {
+        "main":
+            "CLI crash reporter: any seat crash must exit 0 with the "
+            "JSON {\"reason\": \"seat-crashed\"} marker — the caller "
+            "treats unparseable stdout as seat unavailable",
+    },
+    "hooks/skill_cue_gate.py": {
+        "evaluate":
+            "FAIL_CLOSED adjudication: every fault DENIES (rc=2) — the "
+            "verdict matrix pins that an adjudication crash refuses the "
+            "cue; narrowing would turn designed denies into harness "
+            "rc=1 (non-blocking = effective allow)",
+    },
+    "hooks/workguard_gate.py": {
+        "main":
+            "hook entry-point FAIL_OPEN cage: any processing error exits "
+            "0 — never deadlock the session",
+    },
+    "scripts/decision_view.py": {
+        "build_view":
+            "guard-the-guard view cage (docstring: build_view NEVER "
+            "raises): rank-source faults and per-face faults degrade the "
+            "view field-by-field instead of crashing the caller",
+    },
+    "scripts/deployed_refresh.py": {
+        "item":
+            "WARN-only posture on the migration chain (kunglao_upgrade "
+            "calls _item_deployed_refresh): the contract is never raises "
+            "into the migration — a fault warns and reports the gap",
+    },
 }
 
 
