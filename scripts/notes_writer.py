@@ -295,7 +295,8 @@ def note_supersedes_hypothesis(notes_dir: Path, note_id: str, *,
         emit(workspace, actor="notes_writer", action="hypothesis_superseded",
              artifact=f"notes/{note_id}.md",
              detail=f"{pointer} <- {note_id} | affected_claims={','.join(affected)}")
-    except Exception as exc:  # noqa: BLE001 — observability never gates the rewrite
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # observability never gates the rewrite
         warn("note_supersedes_hypothesis", f"{type(exc).__name__}: {exc}")
     return {"ok": True, "note": note_id, "hypothesis": pointer,
             "status": "superseded", "superseded_by": note_id,

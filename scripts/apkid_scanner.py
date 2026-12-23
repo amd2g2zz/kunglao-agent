@@ -187,7 +187,7 @@ def main(argv=None) -> int:
             {"status": evidence["status"], "summary": evidence["summary"]},
             ensure_ascii=False,
         ))
-    except Exception as exc:  # noqa: BLE001 — best-effort audit line
+    except (OSError, ValueError, KeyError) as exc:  # best-effort audit line
         warn("main", f"{type(exc).__name__}: {exc}")
     return rc
 

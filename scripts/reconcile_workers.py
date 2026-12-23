@@ -30,6 +30,7 @@ import json
 import re
 import sys
 import time
+import yaml
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -188,9 +189,9 @@ def _claim_checkpoints(workspace: Path, claim_id: str | None) -> list:
     if not reg.is_file():
         return []
     try:
-        import yaml
         doc = yaml.safe_load(reg.read_text(encoding="utf-8")) or {}
-    except Exception as exc:  # noqa: BLE001 — triage input is best-effort
+    except (OSError, yaml.YAMLError, RecursionError) as exc:
+        # triage input is best-effort
         warn("settle_checkpoints", f"{type(exc).__name__}: {exc}")
         return []
     for claim in doc.get("claims") or []:
@@ -258,7 +259,8 @@ def _settle_one(gates, ws: Path, worker: dict, moment: float,
         kunglao_log.emit(ws, SETTLE_ACTOR, SETTLE_ACTION, claim=claim_id,
                          detail=json.dumps(detail, ensure_ascii=False,
                                            sort_keys=True))
-    except Exception as exc:  # noqa: BLE001 — settlement never breaks
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # settlement never breaks
         warn("settle_emit", f"{type(exc).__name__}: {exc}")
     return {
         "worker": worker_id,

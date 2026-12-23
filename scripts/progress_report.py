@@ -30,6 +30,7 @@ import yaml
 
 from status_defs import TERMINAL as TERMINAL_STATUSES
 from _hooks_path import load_hooks_lib  # #863 Family B: loader delegation (#671 authority)
+from kunglao_log import warn  # canonical warn: ONE implementation (dedupe + ledger)
 
 
 def _worker_protocol():
@@ -91,7 +92,8 @@ def _count_anomaly_notes(workspace: Path) -> int:
             if "boundary_type: anomaly" in head:
                 n += 1
         return n
-    except Exception:
+    except OSError as exc:
+        warn("count_anomaly_notes", f"{type(exc).__name__}: {exc}")
         return 0
 
 

@@ -190,7 +190,11 @@ def main(argv: list[str] | None = None) -> int:
     options = build_options(state)
     try:
         result_text, cost = asyncio.run(run_session(prompt, options, state))
-    except Exception as exc:  # loud, never a silent zero-spend row
+    except (sdk.ClaudeSDKError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        # loud, never a silent zero-spend row (narrowed: the SDK session
+        # surface — all sdk errors derive from ClaudeSDKError — plus the
+        # asyncio/runtime + json faces)
         print(f"sdk session failed: {exc}", file=sys.stderr)
         return 1
     _flush_forensics(state, result_text[:500])

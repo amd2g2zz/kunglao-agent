@@ -260,7 +260,11 @@ def enrich_block(ws, claim, block: dict) -> dict:
         if action == "switch":
             commit["attribution"] = _switch_attribution(ws, doc, block)
         return block
-    except Exception:  # noqa: BLE001 — enrichment is additive, fail-open
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # enrichment is additive, fail-open
+        from kunglao_log import warn  # noqa: PLC0415 — lazy
+        warn("rlvr.commit_semantics.enrich",
+             f"{claim}: {type(exc).__name__}: {exc} — block untouched")
         return block
 
 

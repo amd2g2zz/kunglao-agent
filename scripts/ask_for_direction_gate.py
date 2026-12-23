@@ -258,7 +258,8 @@ def _emit_interception(workspace: Path, action: str, detail: str, rc: int) -> No
         from kunglao_log import emit
         emit(workspace, actor="orchestrator", action=action,
              detail=detail, exit=rc)
-    except Exception as exc:
+    except (ImportError, OSError, RuntimeError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
         warn("_emit_interception", f"{type(exc).__name__}: {exc}")
 
 

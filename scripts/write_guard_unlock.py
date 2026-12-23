@@ -33,7 +33,8 @@ def _ledger(ws, action, artifact, detail):
         import kunglao_log
         kunglao_log.emit(ws, actor="operator", action=action,
                          artifact=artifact, detail=str(detail)[:2000])
-    except Exception as exc:  # noqa: BLE001 — log never breaks the CLI
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # log never breaks the CLI
         warn("unlock", f"{exc}")
 
 

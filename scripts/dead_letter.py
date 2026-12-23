@@ -248,7 +248,9 @@ def _escalate_must_ask(workspace: Path, claim_id: str, attempts: int) -> dict:
                          detail=f"promotion_attempts={attempts} "
                                 f"(dispatch-failure 3-strike) — charter "
                                 f"工具/资源耗尽 row: must-ask, not auto-DEAD")
-    except Exception as exc:  # noqa: BLE001 — logging never breaks the writer
+    except (ImportError, OSError, RuntimeError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        # logging never breaks the writer
         warn("_escalate_must_ask", f"{type(exc).__name__}: {exc}")
     return {"escalated": True, "claim_id": claim_id,
             "artifact": str(artifact)}

@@ -101,7 +101,9 @@ def _row_from_fact(path: Path) -> dict | None:
     try:
         from lint_facts import _load_fact
         fm = _load_fact(path)
-    except Exception as exc:  # noqa: BLE001 — a broken fact never crashes
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError) as exc:
+        # a broken fact never crashes (warned, row skipped)
         warn("update_index.flush", f"{path.name}: unparsable "
              f"({type(exc).__name__}: {exc})")
         return None
@@ -170,7 +172,10 @@ def main(argv: list[str]) -> int:
             kunglao_log.emit(ws, actor="update_index",
                              action="claim_migrate",
                              detail=f"upsert {fid}")
-        except Exception as exc:  # noqa: BLE001 — observability never blocks
+        except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:
+            # observability never blocks (emit is contractually no-raise;
+            # the tuple is the defense-in-depth floor)
             warn("update_index.main", f"{type(exc).__name__}: {exc}")
         upsert(Path(path), fid, status, cid, conclusion)
         return 0

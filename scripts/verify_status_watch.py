@@ -113,7 +113,9 @@ def _witnessed_between(ws: Path, note_rel: str) -> bool:
                 ev.get("detail") or "")
             if note_rel in blob:
                 return True
-    except Exception:  # noqa: BLE001 — watch, not gate
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # watch, not gate (warned, still witnessed)
+        warn("verify_status_watch.witness", f"{type(exc).__name__}: {exc}")
         return True
     return False
 
@@ -150,7 +152,8 @@ def reconcile(ws: Path) -> dict:
                     artifact=note_rel,
                     detail=f"{old} -> {status}"
                            f"{' UNWITNESSED (out-of-band write)' if not witnessed else ''}")
-            except Exception as exc:  # noqa: BLE001 — watch, not gate
+            except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+                    TypeError, AttributeError) as exc:  # watch, not gate
                 warn("reconcile", f"{type(exc).__name__}: {exc}")
     try:
         state_path.parent.mkdir(parents=True, exist_ok=True)

@@ -90,7 +90,11 @@ def _build_facts(ws: Path, index: dict[str, dict],
         try:
             text = p.read_text(encoding="utf-8", errors="replace")
             fm = _load_fact(p)
-        except Exception:  # noqa: BLE001 — a broken fact renders skipped
+        except (OSError, yaml.YAMLError, RecursionError) as exc:
+            from kunglao_log import warn
+            warn("evidence_dag.fact_read", f"broken fact {p.name} renders "
+                                           f"skipped: {type(exc).__name__}: "
+                                           f"{exc}")
             continue
         if not isinstance(fm, dict):
             continue

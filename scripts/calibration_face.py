@@ -135,12 +135,16 @@ def face(ws) -> dict:
     rho predicts the anchor)."""
     try:
         pairs = rho_verifier.pairs_from_ledger(ws)
-    except Exception as exc:  # noqa: BLE001 — a face never breaks the snapshot
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # a face never breaks the snapshot
         warn("pairs_replay", f"{type(exc).__name__}: {exc}")
         pairs = []
     try:
         n_samples = _n_samples(ws)
-    except Exception as exc:  # noqa: BLE001 — a face never breaks the snapshot
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # a face never breaks the snapshot
         warn("samples_count", f"{type(exc).__name__}: {exc}")
         n_samples = len(pairs)
     if n_samples > 0:

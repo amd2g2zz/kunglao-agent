@@ -118,7 +118,9 @@ def mark_dependents(ws: Path, dry_run: bool = False) -> list:
     try:
         import plan_epistemics as _pe
         undermined = _pe.semantic_undermined(ws)
-    except Exception as exc:  # noqa: BLE001 — observability, then continue
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        # observability, then continue
         print(f"  ! semantic face unavailable ({exc}) — structural walk only",
               file=sys.stderr)
 

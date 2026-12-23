@@ -2,6 +2,7 @@
 """structural_check.py -- CI structural integrity checks (#141)."""
 from __future__ import annotations
 import re, sys
+import yaml
 from pathlib import Path
 
 def check_re_library_orphans(root):
@@ -58,9 +59,8 @@ def check_references_index_drift(root):
         return ['ERROR MISSING_REFERENCES_INDEX: references/_INDEX.yaml']
     import hashlib
     try:
-        import yaml
         data = yaml.safe_load(refs_index.read_text(encoding='utf-8')) or {}
-    except Exception:
+    except (ImportError, OSError, yaml.YAMLError, RecursionError):
         return ['ERROR REFERENCES_INDEX_UNREADABLE: references/_INDEX.yaml']
     files = data.get('files') or {}
     issues = []

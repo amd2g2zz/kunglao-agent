@@ -125,7 +125,8 @@ def _step_wall_seconds(ws, agent: str) -> float | None:
             if math.isfinite(float(value)) and float(value) >= 0.0:
                 total_ms += float(value)
         return total_ms / 1000.0 if total_ms > 0.0 else None
-    except Exception as exc:  # noqa: BLE001 — telemetry read, never a gate
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry read, never a gate
         warn("rlvr.settlement_feed.step", f"{type(exc).__name__}: {exc}")
         return None
 
@@ -257,7 +258,8 @@ def _emit_event(ws, kind: str, detail: dict) -> bool:
         import event_loop  # noqa: PLC0415 — scripts/ on the q-cell path
         event_loop.emit(ws_path, kind, detail)
         return True
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the settle
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # telemetry, never the settle
         warn("rlvr.settlement_feed.event", f"{type(exc).__name__}: {exc}")
         return False
 

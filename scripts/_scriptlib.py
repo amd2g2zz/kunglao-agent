@@ -160,7 +160,11 @@ def ensure_dep_edge(ws: Path, parent_id: str, child_id: str) -> None:
             loaded = yaml.safe_load(deps_path.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
                 deps = loaded
-        except Exception:  # noqa: BLE001 — rebuild from the edge below
+        except (OSError, ValueError, yaml.YAMLError,
+                RecursionError) as exc:
+            _canonical_warn("ensure_dep_edge",
+                            f"{type(exc).__name__}: {exc}",
+                            tag="scriptlib_deps")
             deps = {}
     edges = deps.get("depends_on")
     if not isinstance(edges, dict):

@@ -171,7 +171,8 @@ def _read_obstacles(ws: Path) -> list[dict]:
         return []
     try:
         return obstacles.read(ws)
-    except Exception as exc:  # noqa: BLE001 — state read, never a raise
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # state read, never a raise
         _warn("query_formulation_obstacles",
               f"{type(exc).__name__}: {exc}")
         return []

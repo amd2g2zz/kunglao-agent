@@ -99,7 +99,7 @@ def main():
         for p in sorted(glob.glob(evglob)):
             try:
                 fm = parse_frontmatter(open(p, encoding="utf-8").read())
-            except Exception as exc:
+            except (OSError, ValueError) as exc:
                 notes[os.path.basename(p)] = f"unparsable: {exc}"
                 continue
             rid, verdict, dsha = (

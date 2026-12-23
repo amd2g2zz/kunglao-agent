@@ -146,7 +146,8 @@ def repair_mcp(ws: Path, state: dict) -> dict:
         return {"action": "skip", "detail": "project_type undeclared — nothing to re-handshake"}
     try:
         checks = mcp_probe.check_mcp(ws, ptype)
-    except Exception as exc:
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         return {"action": "skip", "detail": f"registry unreadable ({exc})"}
     if not checks:
         return {"action": "skip", "detail": f"no MCP names registered for type {ptype}"}

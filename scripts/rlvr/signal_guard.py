@@ -81,7 +81,8 @@ def freeze_if_degenerate(ws: Path, credits: list[float],
         from kunglao_log import emit
         emit(Path(ws), "hook:signal_guard", "signal_degenerate",
              detail=json.dumps(verdict, ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — loud print, never raise
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # loud print, never raise
         print(f"signal_guard: blocker emit failed ({exc!r})",
               file=sys.stderr, flush=True)
     return True

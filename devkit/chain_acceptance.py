@@ -409,7 +409,7 @@ def main(argv: list[str] | None = None) -> int:
     findings, ancestry = validate(record, stale_hours=args.stale_hours)
     try:
         from decision_disclosure import check_record as _disclosure_check
-    except Exception as exc:  # noqa: BLE001 — an unrun check vouches for nothing
+    except ImportError as exc:
         print(f"chain_acceptance: decision_disclosure import failed: "
               f"{exc!r}", file=sys.stderr)
         return RC_UNVERIFIABLE

@@ -127,7 +127,8 @@ def record_use(ws, name, *, session_id: str = "") -> dict:
     canonical warn and a non-recording result. Never raises."""
     try:
         ctx = resolve_use_context(ws)
-    except Exception as exc:  # noqa: BLE001 — the gate verdict stands
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the gate verdict stands
         warn("rlvr.skill_usage.record_use", f"{type(exc).__name__}: {exc}")
         return {"recorded": False, "reason": "resolve-fault",
                 "skill": str(name)}
@@ -139,7 +140,8 @@ def record_use(ws, name, *, session_id: str = "") -> dict:
             ws, name, claim=ctx["claim"], outcome_ws=ws,
             verdict=store.OUTCOME_PENDING,
             dispatch_id=ctx.get("dispatch_id"), session_id=session_id)
-    except Exception as exc:  # noqa: BLE001 — the gate verdict stands
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the gate verdict stands
         warn("rlvr.skill_usage.record_use", f"{type(exc).__name__}: {exc}")
         return {"recorded": False, "reason": "record-fault",
                 "skill": str(name)}

@@ -281,6 +281,7 @@ class PosteriorLedger:
             return cls.from_doc(doc)
         except PosteriorSchemaError:
             raise
-        except Exception as exc:  # 形状坏但 schema 合法 — 不该发生，兜底降级
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            # 形状坏但 schema 合法 — 不该发生，兜底降级
             return cls(degraded=True,
                        warnings=[f"{LEDGER_REL}: malformed payload: {exc}"])

@@ -35,6 +35,8 @@ import ast
 import json
 from pathlib import Path
 
+import yaml
+
 HOOKS_DIR = Path(__file__).resolve().parent
 REPO_DIR = HOOKS_DIR.parent
 REGISTRY_PATH = HOOKS_DIR / "battery.yaml"
@@ -143,7 +145,7 @@ def load_registry(path: Path | None = None,
         data = _yaml().safe_load(p.read_text(encoding="utf-8")) or {}
     except OSError as exc:
         return [], [f"registry unreadable: {exc}"]
-    except Exception as exc:  # yaml or encoding trouble
+    except (ValueError, yaml.YAMLError, RecursionError) as exc:
         return [], [f"registry unparseable: {exc}"]
     if not isinstance(data, dict):
         return [], ["registry root is not a mapping"]

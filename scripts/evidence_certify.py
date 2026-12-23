@@ -303,7 +303,10 @@ def mint(ws, claim: str, *, byte_exact_artifact: str,
                   "expect_sha256": row["replay"]["expect_sha256"],
                   "sealed": "seal" in row},
                  sort_keys=True, ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the mint
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        # telemetry, never the mint (narrowed: the kunglao_log import/emit
+        # face — RuntimeError stays for the injected-emit-crash contract)
         from kunglao_log import warn
         warn("evidence_certify", f"cert emit failed: "
              f"{type(exc).__name__}: {exc}")
@@ -354,7 +357,10 @@ def replay(ws, claim: str) -> tuple[bool, str]:
                  {"expect_sha256": expect, "got_sha256": got,
                   "byte_consistent": True},
                  sort_keys=True, ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the verdict
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        # telemetry, never the verdict (narrowed: the kunglao_log import/emit
+        # face — RuntimeError stays for the injected-emit-crash contract)
         from kunglao_log import warn
         warn("evidence_certify", f"replay emit failed: "
              f"{type(exc).__name__}: {exc}")

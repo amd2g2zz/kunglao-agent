@@ -249,7 +249,8 @@ def _emit_regen(ws, *, rows: list[dict], path: Path) -> None:
                          artifact=TRIPLES_REL,
                          detail=json.dumps(detail, sort_keys=True,
                                            ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — never breaks the regen
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # never breaks the regen
         from kunglao_log import warn  # noqa: PLC0415
 
         warn(_EMIT_ACTOR, f"{REGEN_ACTION} emit failed: {exc}")

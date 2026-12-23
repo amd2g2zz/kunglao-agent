@@ -57,7 +57,8 @@ def _skill_verdict_counts(ws, name: str) -> tuple[float, float]:
     THIS workspace (barriers and un-attributed legacy rows ignored)."""
     try:
         return store.outcome_counts(ws, name)
-    except Exception as exc:  # noqa: BLE001 — read face, never a raise
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # read face, never a raise
         warn("skill_arms.outcomes", f"{name}: {type(exc).__name__}: {exc}")
         return 0.0, 0.0
 

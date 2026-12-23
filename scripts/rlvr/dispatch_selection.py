@@ -300,7 +300,8 @@ def _slice_factors(ws, claim, family) -> dict:
         from rlvr import decision_context  # noqa: PLC0415 — lazy
         return valuation_factors(
             decision_context.build_slice(ws, claim), family)
-    except Exception as exc:  # noqa: BLE001 — the selection never breaks
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the selection never breaks
         warn("rlvr.dispatch_selection.slice",
              f"{claim}: {type(exc).__name__}: {exc}")
         return {"evidence_factor": 1.0, "hypothesis_factor": 1.0,
@@ -322,7 +323,8 @@ def _dag_factor(ws, claim: str) -> float:
             return 1.0
         verified = int(reading.get("verified") or 0)
         return 1.0 + 0.25 * (min(max(verified, 0), total) / total)
-    except Exception as exc:  # noqa: BLE001 — the selection never breaks
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the selection never breaks
         warn("rlvr.dispatch_selection.dag",
              f"{claim}: {type(exc).__name__}: {exc}")
         return 1.0

@@ -51,7 +51,7 @@ import json
 import sys
 from pathlib import Path
 
-from kunglao_log import iter_jsonl  # #863 Family K single source
+from kunglao_log import iter_jsonl, warn  # #863 Family K single source
 from harness_common import utc_now_iso  # #863 Family F: single source
 
 BANK_REL = "runs/case-bank.jsonl"
@@ -210,7 +210,9 @@ def retrieve(ws: Path, context_tags: list, limit: int = 5) -> list[dict]:
     try:  # issue 136: chain membership — a retrieval-side weighting only
         from terminal_settlement import terminal_chain_claims
         chain = terminal_chain_claims(ws)
-    except Exception:  # noqa: BLE001 — weighting must never break retrieval
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # weighting must never break retrieval
+        warn("case_bank.retrieve", f"{type(exc).__name__}: {exc}")
         chain = set()
     ranked = sorted(
         enumerate(matched),

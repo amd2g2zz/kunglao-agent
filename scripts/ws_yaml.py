@@ -130,7 +130,12 @@ def _stamp_value(old_text: str, path) -> str | None:
     try:
         import template_version as _tv
         return _tv.read_skill_version()
-    except Exception:  # noqa: BLE001 — off-tree copy: no version source
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        # off-tree copy: no version source (read_skill_version raises
+        # RuntimeError when no carrier declares one — stamp omitted)
+        from kunglao_log import warn
+        warn("ws_yaml_skill_version", f"{type(exc).__name__}: {exc}")
         return None
 
 
@@ -242,7 +247,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             from register_proven_gate import emit_settlements
             emit_settlements(Path(path).parent, text, old_text)
-        except Exception as exc:  # noqa: BLE001 — never breaks the write
+        except (ImportError, OSError, yaml.YAMLError, RecursionError,
+                ValueError, KeyError, TypeError, AttributeError,
+                RuntimeError) as exc:  # never breaks the write
             from kunglao_log import warn
             warn("ws_yaml.settle", f"{type(exc).__name__}: {exc}")
     return 0

@@ -201,7 +201,8 @@ def ingest(ws, prompt: str) -> dict:
         try:
             import status_narration
             out["view"] = status_narration.build_view(ws)
-        except Exception as exc:  # noqa: BLE001 — 路由面不阻塞用户输入
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:  # 路由面不阻塞用户输入
             warn("ingest.narration", f"{type(exc).__name__}: {exc}")
             out["view"] = None
     return out

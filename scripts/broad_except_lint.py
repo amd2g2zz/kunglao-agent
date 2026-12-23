@@ -409,6 +409,127 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "hook entry-point of the same fail-open double cage: rc 0, "
             "zero output, never blocks the turn",
     },
+    "devkit/wiring_gate.py": {
+        "<module>":
+            "partial-deploy warn-lifeline shim at devkit import: a "
+            "corrupted module import can raise non-ImportError "
+            "(SyntaxError) — degrades to the stderr fallback",
+    },
+    "devkit/install_git_hooks.py": {
+        "<module>":
+            "partial-deploy warn-lifeline shim at devkit import "
+            "(same posture as wiring_gate)",
+    },
+    "devkit/structure_audit.py": {
+        "<module>":
+            "partial-deploy warn-lifeline shim at devkit import "
+            "(same posture as wiring_gate)",
+    },
+    "devkit/production_replay_gate.py": {
+        "run":
+            "pluggable-assertion crash isolation (test-registered "
+            "assertions; source pin: replay must never be a crash of the "
+            "gate; a sibling test bans warn() on this surface)",
+    },
+    "scripts/e2e/llm_faces.py": {
+        "_wave_act":
+            "#472 act cage: any face crash is recorded so the wave is "
+            "never lost (checkpoints.run_pipeline family; OSError/"
+            "RuntimeError test injections)",
+        "run_dispatch_parallel":
+            "same wave-preservation cage for the parallel dispatch face",
+    },
+    "scripts/fix_guard.py": {
+        "flag_dormant_guards":
+            "emit cage: the WARN must never block the settlement it "
+            "passes through",
+    },
+    "scripts/gate_telemetry.py": {
+        "wrapper":
+            "telemetry must never gate the gate itself — the finally "
+            "leak would mask the gate's own verdict",
+    },
+    "scripts/guardian_kpi.py": {
+        "faces":
+            "belt-and-braces around a never-raises face: a crash becomes "
+            "the explicit unavailable marker",
+    },
+    "scripts/hypothesis_bridge.py": {
+        "_emit":
+            "logging must never break the bridge",
+        "_emit_arc_event":
+            "same bridge-emit cage for the arc-event face",
+    },
+    "scripts/intake_battery.py": {
+        "_run_apkid":
+            "belt-and-braces around apkid_scanner.run's documented "
+            "never-raises entry",
+        "run_battery":
+            "test-pinned (injected RuntimeError): an internal defect "
+            "must never raise out of the battery",
+    },
+    "scripts/kunglao_wait.py": {
+        "run_wait":
+            "test-pinned never-raises: a crash degrades to the terminal "
+            "line + exit 3, never an unhandled traceback",
+    },
+    "scripts/lessons_telemetry.py": {
+        "_safe_emit":
+            "test-pinned RuntimeError swallow: emit failure must not "
+            "corrupt the counters",
+    },
+    "scripts/oracle_client_producer.py": {
+        "_validate_source":
+            "load_client executes arbitrary staged client source — any "
+            "exception means 'unloadable' (oracle_cadence.run_cadence "
+            "precedent)",
+    },
+    "scripts/rank_face.py": {
+        "write_fail_marker":
+            "docstring-pinned never raises into the ranker's fail-open "
+            "path",
+    },
+    "scripts/rlvr/learning_seal.py": {
+        "_live_version":
+            "docstring-pinned Raises-nothing: seal telemetry degrades to "
+            "the loud 'unresolved' value",
+        "sealed_row_count":
+            "best-effort telemetry, never a crash on the seal path — "
+            "any family fault degrades to the honest 0 + warn",
+    },
+    "scripts/rlvr/playbook_distill.py": {
+        "_warn":
+            "the warn must never become the crash — last-resort stderr "
+            "floor",
+        "distill":
+            "executor seam runs injected third-party callables: an "
+            "executor fault is a loud structured failure, the playbook "
+            "bytes stay untouched",
+    },
+    "scripts/status_narration.py": {
+        "build_view":
+            "docstring-pinned build_view never raises (decision_view."
+            "build_view precedent)",
+    },
+    "scripts/target_ladder.py": {
+        "_emit":
+            "docstring-pinned never raises, never changes a verdict — "
+            "pure kunglao_log emit cage",
+    },
+    "scripts/toolchain_install.py": {
+        "_emit_install_event":
+            "defense-in-depth around a contractually non-raising emit",
+    },
+    "scripts/verifier_integrity.py": {
+        "calibration_check":
+            "external fail-open telemetry boundary, docstring 'never a "
+            "raise'",
+    },
+    "scripts/verify_backlog_face.py": {
+        "face":
+            "docstring-pinned: any read/compute failure degrades — "
+            "telemetry never blocks the loop (tick-face family)",
+    },
 }
 
 

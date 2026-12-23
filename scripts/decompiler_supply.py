@@ -157,7 +157,11 @@ def local_ida(home: str | None = None) -> Path | None:
             hit = probe()
             if hit is not None:
                 return hit
-    except Exception:  # noqa: BLE001 — supply info must never crash Phase 0
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # supply info must never crash Phase 0
+        from kunglao_log import warn
+        warn("decompiler_supply.local_ida", f"{type(exc).__name__}: {exc}")
         return None
     return None
 
@@ -176,7 +180,11 @@ def mcp_decompiler_supply(ws: Path) -> bool:
         # (a dict & set raises TypeError, which the fail-open would swallow
         # into a constant False — a CI e2e failure's root cause)
         return bool(set(registered) & {"ghidra", "ida-pro-vm", "ida-pro-mcp"})
-    except Exception:  # noqa: BLE001 — supply info must never crash Phase 0
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # supply info must never crash Phase 0
+        from kunglao_log import warn
+        warn("decompiler_supply.mcp", f"{type(exc).__name__}: {exc}")
         return False
 
 
