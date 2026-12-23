@@ -307,8 +307,11 @@ def _content_unchanged(ws: Path, key: str, files: list[str]) -> bool:
 
 
 def _record_injection(ws: Path, key: str, files: list[str]) -> None:
-    """Persist the injected-set hash for the worker. Telemetry — never
-    breaks the dispatch (fail-open)."""
+    """Persist the injected-set hash for the worker — plus the injected
+    FILE LIST under the same key (rc7 s0a Task 0.4①: the hash alone
+    cannot name the cards a later ``recall_useful`` verdict refers to;
+    references_recall.harvest_feedback books the recall-ledger rows from
+    this list). Telemetry — never breaks the dispatch (fail-open)."""
     try:
         path = Path(ws) / RECALL_DEDUP_STATE
         try:
@@ -317,8 +320,13 @@ def _record_injection(ws: Path, key: str, files: list[str]) -> None:
             state = {}
         workers = state.get("workers") or {}
         workers[key] = _recall_set_hash(files)
+        files_map = state.get("files")
+        if not isinstance(files_map, dict):
+            files_map = {}
+        files_map[key] = list(files)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"schema": 1, "workers": workers}),
+        path.write_text(json.dumps({"schema": 1, "workers": workers,
+                                    "files": files_map}),
                         encoding="utf-8")
     except OSError as exc:
         warn("recall_dedup_state_write", f"{type(exc).__name__}: {exc}")

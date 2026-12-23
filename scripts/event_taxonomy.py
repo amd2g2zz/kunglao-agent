@@ -378,6 +378,7 @@ EMIT_ACTIONS = [
     "top1_gate_error",    # owner ruling 2026-09-28: _top1_enforcement gate ERROR -> durable fail-closed REJECT
     "top1_reject",
     "trace_allocated",    # #879 dispatch_gate mission-stable trace allocation face
+    "trajectory_query",   # rc7 s0a: the on-demand chain query CLI (scripts/trajectory_query) — one row per query, the A1 cost face sees the call
     "triples_regenerated",  # the triples read view: rows extracted + drop counts per reason in detail (a_arm join-miss class)
     "upgrade",            # #726 kunglao_upgrade summary (N->M migration)
     "upgrade_item",       # #726 per-item migration telemetry
