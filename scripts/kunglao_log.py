@@ -26,7 +26,8 @@ under the workspace. Worker, orchestrator, and hook events share ONE schema:
               landed null is DOCUMENTED, so the log cannot go silently hollow)
 
 Design contract:
-  - stdlib only (json / os / sys / datetime / pathlib).
+  - stdlib only (json / os / sys / datetime / pathlib / subprocess;
+    yaml is imported guarded so the module stays import-light).
   - deterministic output: sort_keys + compact separators + ensure_ascii=False.
   - NEVER raises on write failure — emit degrades to a stderr warning and
     returns; logging must never break analysis.
@@ -436,6 +437,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from contextlib import contextmanager
@@ -443,6 +445,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import runtime_switches
+
+try:
+    import yaml  # stdlib-adjacent; guarded — kunglao_log stays import-light
+except ImportError:  # pragma: no cover — yaml is a hard project dependency
+    yaml = None
+# mission_id's handler references yaml.YAMLError through this constant so
+# the except tuple stays evaluable even when yaml is absent (a bare
+# yaml.YAMLError there would itself raise on a None module).
+_YAML_ERRORS: tuple = (yaml.YAMLError,) if yaml is not None else ()
 
 RC_USAGE = 64  # bad invocation (missing workspace / N < 1) — fail fast
 DEFAULT_TAIL = 20
@@ -551,14 +562,17 @@ def _repo_sha() -> str | None:
         return _REPO_SHA
     _REPO_SHA_RESOLVED = True
     try:
-        import subprocess
         out = subprocess.run(
             ["git", "rev-parse", "HEAD"],
             cwd=str(Path(__file__).resolve().parent.parent),
             capture_output=True, text=True, timeout=5, encoding="utf-8", errors="replace")
         sha = out.stdout.strip() if out.returncode == 0 else ""
         _REPO_SHA = sha or None
-    except Exception:
+    except Exception as exc:
+        # this probe rides the emit() write path, whose documented
+        # contract is NEVER raises on write failure — any fault (hostile
+        # or mocked subprocess seam included) degrades to sha=None
+        warn("repo_sha", f"git rev-parse failed: {type(exc).__name__}: {exc}")
         _REPO_SHA = None
     return _REPO_SHA
 
@@ -1229,7 +1243,7 @@ def mission_id(ws: Path) -> str:
         m = (spec or {}).get("mission") if isinstance(spec, dict) else None
         if isinstance(m, str) and m.strip():
             return _sanitize_mission(m)
-    except Exception as exc:  # noqa: BLE001 — identity is best-effort, never fatal
+    except (ImportError, OSError, RecursionError) + _YAML_ERRORS as exc:
         warn("mission_id", f"{type(exc).__name__}: {exc}")
     return _sanitize_mission(Path(ws).name)
 

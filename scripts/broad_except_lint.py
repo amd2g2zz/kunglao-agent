@@ -239,6 +239,34 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "display face — any crash warns and exits 0, never blocks the "
             "tool stream",
     },
+    "scripts/kunglao_log.py": {
+        "_warn_to_ledger":
+            "the telemetry layer's own last-resort cage: warn must never "
+            "raise — a ledger-row failure degrades to the stderr line",
+        "_level_to_ledger":
+            "same telemetry-layer cage for the level-face wrapper: the "
+            "ledger write must never break the caller's logging",
+        "_maybe_prune":
+            "retention sweep crash isolation on the emit write path: a "
+            "prune failure warns and continues — emit never raises",
+        "_repo_sha":
+            "the emit() version-probe git call: emit's documented "
+            "contract is NEVER raises on write failure — any fault "
+            "(hostile or mocked subprocess seam included) degrades to "
+            "sha=None",
+    },
+    "scripts/kunglao_resume.py": {
+        "main":
+            "CLI crash-reporter boundary (Review F4): a resume tool "
+            "failure is not a workspace verdict — internal failures exit "
+            "with the RC_ERROR marker message, never a traceback",
+    },
+    "scripts/kunglao_verify.py": {
+        "verify":
+            "FAIL_CLOSED gate on the external capstone disasm checker: a "
+            "checker crash lands as a recorded UNVERIFIED-WITH-GAP row "
+            "with error_class — it must never pass or crash the verdict",
+    },
 }
 
 

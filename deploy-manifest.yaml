@@ -251,7 +251,7 @@ files:
   - src: scripts/broad_except_lint.py
     dest: .claude/scripts/broad_except_lint.py
     kind: scaffold
-    sha256: 0c3ca1aa77ca6d4faf8639f8196c978c9c9bcb3b087cf3f95c984e659d5ff1c4
+    sha256: 09bd53030a03301aff7a69f72aabfb2a6a69741557d501ca6b6250534851f355
   - src: scripts/cadence_advisor.py
     dest: .claude/scripts/cadence_advisor.py
     kind: scaffold
@@ -647,7 +647,7 @@ files:
   - src: scripts/hypothesis_seeder.py
     dest: .claude/scripts/hypothesis_seeder.py
     kind: scaffold
-    sha256: 709b9ea7751077957c7c5fd0141459c4fc1614dc24f9e56ba86bffef8546caf6
+    sha256: ebb8bf6a5edd0b6195d4b3961b59170518c1c84665212ac3698c54275a0c2e75
   - src: scripts/hypothesis_store.py
     dest: .claude/scripts/hypothesis_store.py
     kind: scaffold
@@ -763,7 +763,7 @@ files:
   - src: scripts/kunglao_log.py
     dest: .claude/scripts/kunglao_log.py
     kind: scaffold
-    sha256: 62cb253755ee0e438b14f23b7c5c16ec50e538c94d62f7e02732083728d0c27d
+    sha256: 88b7cd88e50b333f1a05b1c8a5dc3af60bb08eed29f3cc71a79dbefa8538b2e9
   - src: scripts/kunglao_record.py
     dest: .claude/scripts/kunglao_record.py
     kind: scaffold
@@ -771,7 +771,7 @@ files:
   - src: scripts/kunglao_resume.py
     dest: .claude/scripts/kunglao_resume.py
     kind: scaffold
-    sha256: 33e53627f6a6ec7df177cb72433d858c8af81466f0c2ee6817468fcd50f84c2e
+    sha256: 08e8004ad8663af1409c0445007aa714b871c6f5f7ef8e55c32c3ba156af0a11
   - src: scripts/kunglao_status.py
     dest: .claude/scripts/kunglao_status.py
     kind: scaffold
@@ -783,7 +783,7 @@ files:
   - src: scripts/kunglao_verify.py
     dest: .claude/scripts/kunglao_verify.py
     kind: scaffold
-    sha256: 29b810541b892e82b761a99382ae4e9c1a183ec4d3eaaf398c23fbc95619fdfd
+    sha256: f267938f10b7da0c9dd160e499346f8b55eaadddc5a27a75bd0b3f06f8cc37d1
   - src: scripts/kunglao_wait.py
     dest: .claude/scripts/kunglao_wait.py
     kind: scaffold
@@ -859,7 +859,7 @@ files:
   - src: scripts/mission_stall.py
     dest: .claude/scripts/mission_stall.py
     kind: scaffold
-    sha256: a7d7df005b8d01c05a76fefaeb16b6d95b1a110e78cff8cd5ae0a92a0bcf062a
+    sha256: 0e0b2dab9f58278e04f605c61c32767a6ab0fb589ab448eddba2b4a92b31cbb2
   - src: scripts/mock_round_harness.py
     dest: .claude/scripts/mock_round_harness.py
     kind: scaffold
@@ -1407,7 +1407,7 @@ files:
   - src: scripts/rlvr/crystallize.py
     dest: .claude/scripts/rlvr/crystallize.py
     kind: scaffold
-    sha256: 5436a4d39ea8cbf185a5b9deaae09fdf02d1d3a8f43f254e78f51723bf00210f
+    sha256: 054d6d7c1cd46a8b6da812ce8d62a6bb084146fe70ca0b70e7662fd8de67f4ad
   - src: scripts/rlvr/dashboard.py
     dest: .claude/scripts/rlvr/dashboard.py
     kind: scaffold
@@ -1767,7 +1767,7 @@ files:
   - src: scripts/broad_except_baseline.yaml
     dest: .claude/scripts/broad_except_baseline.yaml
     kind: scaffold
-    sha256: 4eed143520d1435653d82a91d5d03190b02ca81876857713f0ac5d3b6216a545
+    sha256: ec7d68e9a640390e1a4949b2fd3e4e14724dc2b499daae399bf1077cffd380d7
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
