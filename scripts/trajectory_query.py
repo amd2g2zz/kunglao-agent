@@ -160,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
         doc["compare"] = {args.chain_id: _reward_face(ws, row),
                           args.compare: _reward_face(ws, other)}
     try:
-        emit(ws, actor="trajectory_query", action="trajectory_query",
+        emit(ws, actor="orchestrator", action="trajectory_query",
              claim=str(row.get("claim") or "") or None,
              detail=json.dumps({"chain_id": args.chain_id,
                                 "full": bool(args.full),

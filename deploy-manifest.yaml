@@ -1267,7 +1267,7 @@ files:
   - src: scripts/trajectory_query.py
     dest: .claude/scripts/trajectory_query.py
     kind: scaffold
-    sha256: 089624c41fa89019db7eb5c8c37f7fb68688747c35fe20f723b9c5e228f9bfaf
+    sha256: f7052b740c48ab674f956c71664120e9777c40a78931a0173cb2f7fb55dd5115
   - src: scripts/troubleshooting_gate.py
     dest: .claude/scripts/troubleshooting_gate.py
     kind: scaffold
@@ -1367,7 +1367,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: a8dddd522105deb0538675b67dff75b3d858f17dd74c357cedcdb4ffba46dafc
+    sha256: 24dd34308091981b1b5168cb831b5e9de7776264e4f11b6d58bc6b20c1581389
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold
