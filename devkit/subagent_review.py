@@ -33,7 +33,22 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+# Canonical warn (#459): this devkit CLI has no scripts/ import surface by
+# default, so bootstrap it for the ONE index-read warning face. A missing
+# kunglao_log degrades to the fail-open stderr lifeline.
+_SCRIPTS_DIR = REPO_ROOT / "scripts"
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+try:
+    from kunglao_log import warn  # noqa: E402
+except ImportError:
+    def warn(op: str, reason: str) -> None:
+        print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
+              file=sys.stderr)
 
 # Domain paths that warrant subagent review. Matched as a prefix on the
 # changed-file path; one match → Gate 5 enforces, no match → Gate 5 N/A.
@@ -85,9 +100,9 @@ def _yaml_key_names(path: Path, key: str) -> set[str] | None:
     if not path.is_file():
         return None
     try:
-        import yaml
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001 — unreadable index = no names
+    except (OSError, ValueError, yaml.YAMLError, RecursionError) as exc:
+        warn("subagent_review_index", f"{type(exc).__name__}: {exc}")
         return None
     items = data.get(key) if isinstance(data, dict) else None
     names: set[str] = set()

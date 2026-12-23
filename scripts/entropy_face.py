@@ -82,7 +82,12 @@ def frontier_entropy(ws: Path) -> tuple[float | None, str | None]:
         if pq is None:
             pq = max(led.pqs.values(), key=lambda p: p.entropy())
         return round(pq.entropy(), 4), pq.pq_id
-    except Exception:  # noqa: BLE001 — a face never breaks its caller
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # a face never breaks its caller (narrowed: the posteriors import +
+        # ledger load/entropy faces; PosteriorSchemaError is a ValueError
+        # subclass)
+        warn("frontier_entropy", f"{type(exc).__name__}: {exc}")
         return None, None
 
 

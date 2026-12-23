@@ -351,7 +351,9 @@ def settle_stop(ws) -> dict:
             # trajectory-credit layer: the terminal refuses service and
             # retries (the standing owner freeze), writing no episode.
             _require_mission_settlement(ws)
-        except Exception as exc:
+        except (SettlementIncomplete, MissionSettleFrozen, ImportError,
+                OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:
             doc.update(status="retry", reason=f"{type(exc).__name__}: {exc}")
             _checkpoint(path, doc)
             _span(ws, bound, "settlement", "failed")

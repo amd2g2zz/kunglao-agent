@@ -265,7 +265,9 @@ def arm_fold(ws, agent: str | None = None) -> dict[str, dict]:
                     str(row.get("agent") or "") == str(agent):
                 c["agent_success"] += v
                 c["agent_failure"] += 1.0 - v
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError) as exc:
+        # telemetry, never the producer (fail-open, one loud warn)
         warn("recipe_arms.fold", f"{type(exc).__name__}: {exc}")
     return out
 
@@ -371,7 +373,9 @@ def _emit_recipe_deviation(ws, claim: str | None, view: dict) -> None:
         if ws:
             _klog_emit(Path(ws), 'rlvr.recipe_arms', 'recipe_deviation',
                        claim=claim, detail=detail)
-    except Exception as exc:  # noqa: BLE001 — logging never breaks dispatch
+    except (OSError, TypeError, ValueError, RuntimeError) as exc:
+        # logging never breaks dispatch (the emit face's own contract is
+        # never-raise; the cage covers the call's argument + write faces)
         warn("recipe_arms.emit", f"{type(exc).__name__}: {exc}")
 
 
@@ -406,7 +410,8 @@ def record_dispatch_recipe(ws, *, family: str | None,
     receipt = None
     try:
         receipt = sample_recipe(ws, str(family), agent=agent)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the gate
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never the gate
         warn("recipe_arms.sample", f"{type(exc).__name__}: {exc}")
     weights = (receipt or {}).get("weights") or {}
     sampled = (receipt or {}).get("recipe_id")

@@ -111,7 +111,11 @@ def load_vocabulary(root: Path) -> list[str]:
 
         mod = load_module_by_path(name, vocab_path)
         return list(getattr(mod, "EMIT_ACTIONS", []) or [])
-    except Exception:  # noqa: BLE001 — a broken vocab file must name itself
+    except (ImportError, OSError, AttributeError, SyntaxError) as exc:
+        # a broken vocab file must name itself (narrowed: the loader import
+        # + by-path load faces — fs read, missing spec, and the module
+        # compile/exec of a broken table file)
+        warn("load_vocabulary", f"{type(exc).__name__}: {exc}")
         return []
 
 

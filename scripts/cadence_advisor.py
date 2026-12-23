@@ -39,6 +39,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import yaml  # state_hash tuple references yaml.YAMLError (PyYAML hard dep)
+
 from _hooks_path import load_hooks_lib  # #444: the ONE worker-status parser
 
 FLOOR_MIN = 5
@@ -148,8 +150,6 @@ def state_hash(ws: Path) -> str:
     wd = watchdog_state(ws)
     parts.append("watchdog=" + str(wd["fired"]) + ":" + ";".join(wd["reasons"]))
     try:
-        import yaml
-
         from status_defs import TERMINAL
         doc = yaml.safe_load(
             (ws / "claim-register.yaml").read_text(encoding="utf-8"))
@@ -159,7 +159,9 @@ def state_hash(ws: Path) -> str:
         parts.append("claims=" + ",".join(sorted(rows)))
         parts.append("terminal=" + str(sum(
             1 for r in rows if r.split(":", 1)[-1].upper() in TERMINAL)))
-    except Exception as exc:  # noqa: BLE001 - hash degrades, never blocks
+    except (ImportError, OSError, yaml.YAMLError, RecursionError,
+            ValueError, KeyError, TypeError, AttributeError) as exc:
+        # hash degrades, never blocks
         from kunglao_log import warn
         warn("cadence_state_hash", f"{type(exc).__name__}: {exc}")
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:16]

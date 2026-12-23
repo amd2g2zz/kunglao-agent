@@ -24,12 +24,22 @@ try:
     from _path_hygiene import ensure_scripts_path as _esp
     _esp()
     from rlvr.step_ledger import build_step_row, record_step
-except Exception:  # noqa: BLE001 — the partial-deploy lifeline
+except (ImportError, SyntaxError):  # partial-deploy lifeline
     def build_step_row(**kw):
         return None
 
     def record_step(ws, row):
         return None
+
+# Fail-open handlers leave ONE rate-limited trace — the canonical
+# kunglao_log.warn. Kept OFF the ledger lifeline above: a missing
+# kunglao_log must never cost ledger rows.
+try:
+    from kunglao_log import warn
+except ImportError:  # partial-deploy lifeline (stderr fallback)
+    def warn(op: str, reason: str) -> None:
+        print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
+              file=sys.stderr)
 
 
 def resolve_ws(payload: dict) -> Path | None:
@@ -64,7 +74,10 @@ def process_event(payload: dict) -> int:
             agent_id=payload.get("agent_id"),
             agent_type=payload.get("agent_type"))
         record_step(ws, row)
-    except Exception:  # noqa: BLE001 — fail-open, exit 0 always
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # fail-open, exit 0 always
+        warn("step_record_capture.process_event",
+             f"{type(exc).__name__}: {exc}")
         return 0
     return 0
 
@@ -72,8 +85,8 @@ def process_event(payload: dict) -> int:
 def main() -> int:
     try:
         payload = json.loads(sys.stdin.read() or "{}")
-    except Exception:  # noqa: BLE001 — fail-open, exit 0 always
-        return 0
+    except json.JSONDecodeError:
+        return 0  # fail-open: a broken payload must never break the tool flow
     return process_event(payload)
 
 

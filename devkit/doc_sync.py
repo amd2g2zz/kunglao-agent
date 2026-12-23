@@ -271,7 +271,9 @@ def _registry_note() -> str:
         import quality_gates as _qg
         return (f"gate count is registry-derived "
                 f"(devkit/quality_gates.py GATES: {len(_qg.GATES)} registered)")
-    except Exception:
+    except (ImportError, AttributeError):
+        # degraded note is itself the loud channel (logging-arch: no raw
+        # stderr WARN prints outside the skip set)
         return "gate count is registry-derived (devkit/quality_gates.py GATES)"
 
 

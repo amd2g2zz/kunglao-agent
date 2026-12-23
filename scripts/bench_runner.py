@@ -136,7 +136,8 @@ def run_plan(plan: list[dict], executor=None,
         }
         try:
             receipt.update(executor(spec))
-        except Exception as exc:  # noqa: BLE001 — infra failure ≠ lane abort
+        except (OSError, RuntimeError, TypeError, AttributeError) as exc:
+            # infra failure ≠ lane abort
             receipt.update({"outcome": "crashed", "transcript": None,
                             "compaction_count": None, "error": str(exc),
                             "finished": datetime.now(timezone.utc).isoformat()})

@@ -340,7 +340,9 @@ def _scan_failure_artifacts(ws: Path) -> tuple[tuple[tuple[str, str], ...],
     for p in sorted(adir.glob("failure-*.yaml")):
         try:
             entry = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-        except Exception:  # noqa: BLE001 — unreadable analysis is not evidence
+        except (yaml.YAMLError, RecursionError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:
+            warn("_scan_failure_artifacts", f"{type(exc).__name__}: {exc}")
             continue
         if not isinstance(entry, dict):
             continue
@@ -503,7 +505,9 @@ def load_value_weights(ws: Path) -> tuple[dict[str, float], dict[str, float]]:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}, {}
-    except Exception:  # noqa: BLE001 — corrupt weights never break ranking
+    except (yaml.YAMLError, RecursionError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        warn("load_value_weights", f"{type(exc).__name__}: {exc}")
         return {}, {}
     if not isinstance(data, dict):
         return {}, {}
@@ -556,7 +560,9 @@ def _load_oracle_cases(ws: Path | None) -> list[tuple[str, str]]:
     for p in sorted(cdir.glob("*.yaml")):
         try:
             doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-        except Exception:  # noqa: BLE001 — unreadable case is not evidence
+        except (yaml.YAMLError, RecursionError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:
+            warn("_load_oracle_cases", f"{type(exc).__name__}: {exc}")
             continue
         if not isinstance(doc, dict):
             continue

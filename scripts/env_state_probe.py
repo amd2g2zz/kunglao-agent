@@ -194,7 +194,8 @@ def _probe_iv8_module() -> dict:
 def _probe_mcp_bridge(ws: Path, ptype: str) -> dict:
     try:
         checks = mcp_probe.check_mcp(ws, ptype)
-    except Exception as exc:  # registry read failure is probe-honest, not fatal
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # registry read failure is probe-honest, not fatal
         return _entry("skip", f"MCP registry unreadable ({exc})")
     if not checks:
         return _entry("skip", f"no MCP names registered for type {ptype}")

@@ -120,7 +120,8 @@ def _face_waiting_on(ws: Path) -> dict:
         from convergence_check import _active_blockers  # noqa: PLC0415 — 单源
         for bid in sorted(_active_blockers(ws)):
             items.append({"what": f"阻塞 {bid}", "whom": "operator"})
-    except Exception as exc:  # noqa: BLE001 — per-face fail-open
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # per-face fail-open
         warn("status_narration.waiting_on", f"{type(exc).__name__}: {exc}")
     return {"items": items, "count": len(items)}
 

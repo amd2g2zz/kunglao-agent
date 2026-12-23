@@ -159,7 +159,8 @@ def _emit(ws: Path | None, rel: str, tool: str, detail: str) -> None:
                                  "evidence_pin_blocked",
                                  tool=tool or None, detail=detail, exit=2,
                                  matched_rule=rel)
-    except Exception as exc:  # noqa: BLE001
+    except (ImportError, OSError, RuntimeError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
         warn("_emit", f"{type(exc).__name__}: {exc}")
 
 

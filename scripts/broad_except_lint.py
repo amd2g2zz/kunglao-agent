@@ -297,6 +297,239 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "calls _item_deployed_refresh): the contract is never raises "
             "into the migration — a fault warns and reports the gap",
     },
+    "scripts/oracle_cadence.py": {
+        "assert_run_start":
+            "never raises, never blocks dispatch: a probe fault must not "
+            "fail the claim's begin_dispatch path",
+        "run_cadence":
+            "the load_client probe executes arbitrary workspace client "
+            "code — any fault (test-pinned RuntimeError and "
+            "OracleCaseError import failures included) degrades to a "
+            "recorded cadence skip",
+    },
+    "devkit/live_bench.py": {
+        "evaluate_oracle":
+            "bench-loop armor: an unloadable fixture checker or a "
+            "checker crash degrades that challenge to a recorded FAIL "
+            "with the cause — one bad fixture must never abort the bench",
+    },
+    "scripts/convergence_health.py": {
+        "main":
+            "crash containment: an assess crash lands in the distinct "
+            "exit-4 CRASHED byte space (the crash IS the signal), never "
+            "as a fake STALLED verdict",
+    },
+    "scripts/init_channel_default.py": {
+        "emit_channel_decision":
+            "logging never breaks init (docstring + test injecting "
+            "RuntimeError): the channel decision must land even when the "
+            "telemetry emit faults",
+    },
+    "scripts/kunglao-decide.py": {
+        "decide":
+            "last-decision-entry containment cage: the DecideOutput "
+            "record + exit-code space (BLOCKED/exit-4, test-pinned) must "
+            "land for any Decide-path crash — a decide fault may never "
+            "look like a converged verdict",
+    },
+    "scripts/rho_checkpoint.py": {
+        "attach_signals":
+            "logging-never-breaks-decide: the checkpoint attach's emit "
+            "cage rides kunglao_log's documented never-raise contract",
+    },
+    "scripts/rlvr/dispatch_reject.py": {
+        "_derive_exhausted_word":
+            "docstring-pinned never-raises-at-import: the exhausted-word "
+            "derivation degrades instead of breaking the reject face",
+        "feedback_face":
+            "guard-the-guard: a broken ledger must never sink the "
+            "decision machine — feedback_face internally cages every "
+            "fault to the static empty face",
+    },
+    "scripts/rlvr/judge_bonus.py": {
+        "_warn":
+            "guard-the-guard warn floor: the warning face must never "
+            "turn into a crash (planner_handler._warn precedent)",
+        "grade_bonus":
+            "FAIL_CLOSED on injected executor callables: any executor "
+            "fault must refuse the bonus, never crash the caller",
+    },
+    "scripts/rlvr/orphan_resolver.py": {
+        "resolve":
+            "never-raises-to-caller (docstring + test pins): per-bucket "
+            "cages and the outer guard keep a resolver fault from "
+            "breaking resolution",
+    },
+    "scripts/signals_stream.py": {
+        "append":
+            "test-pinned NEVER-raises contract: the signal stream must "
+            "not raise on unserializable fields",
+        "append_once":
+            "same never-raise contract as append (docstring-pinned): "
+            "the dedup scan must not crash reward paths",
+        "penalty_counts":
+            "never-raise crash isolation on the reward path "
+            "(docstring-pinned): counts degrade instead of crashing "
+            "settlement",
+    },
+    "scripts/toolchain.py": {
+        "quick_presence":
+            "guard-the-guard probe cage (test-pinned never-raises): a "
+            "probe fault answers not-installed, never crashes toolchain",
+        "preconditions_questions":
+            "same never-raises contract wrapping quick_presence "
+            "(test-pinned)",
+    },
+    "devkit/doc_sync.py": {
+        "_load_ext_scan":
+            "by-path load executes arbitrary ext-scan.py module code — "
+            "docstring-pinned degrade to silence on any load fault",
+    },
+    "devkit/gc/harvest.py": {
+        "_run_leg":
+            "umbrella crash isolation across seven independently "
+            "evolving leg modules: a leg crash becomes a recorded "
+            "{leg, error} row (checkpoints.run_pipeline precedent)",
+    },
+    "hooks/evidence_pin_guard.py": {
+        "<module>":
+            "fail-open warn-lifeline shim at hook import: a missing "
+            "kunglao_log degrades to the stderr fallback",
+    },
+    "hooks/orchestrator_tool_guard.py": {
+        "<module>":
+            "fail-open warn-lifeline shim at hook import: a missing "
+            "kunglao_log degrades to the stderr fallback",
+    },
+    "hooks/user_signal_capture.py": {
+        "process_event":
+            "docstring-pinned fail-open double cage: any fault exits rc 0 "
+            "with zero output (token-zero pin preserved)",
+        "main":
+            "hook entry-point of the same fail-open double cage: rc 0, "
+            "zero output, never blocks the turn",
+    },
+    "devkit/wiring_gate.py": {
+        "<module>":
+            "partial-deploy warn-lifeline shim at devkit import: a "
+            "corrupted module import can raise non-ImportError "
+            "(SyntaxError) — degrades to the stderr fallback",
+    },
+    "devkit/install_git_hooks.py": {
+        "<module>":
+            "partial-deploy warn-lifeline shim at devkit import "
+            "(same posture as wiring_gate)",
+    },
+    "devkit/structure_audit.py": {
+        "<module>":
+            "partial-deploy warn-lifeline shim at devkit import "
+            "(same posture as wiring_gate)",
+    },
+    "devkit/production_replay_gate.py": {
+        "run":
+            "pluggable-assertion crash isolation (test-registered "
+            "assertions; source pin: replay must never be a crash of the "
+            "gate; a sibling test bans warn() on this surface)",
+    },
+    "scripts/e2e/llm_faces.py": {
+        "_wave_act":
+            "#472 act cage: any face crash is recorded so the wave is "
+            "never lost (checkpoints.run_pipeline family; OSError/"
+            "RuntimeError test injections)",
+        "run_dispatch_parallel":
+            "same wave-preservation cage for the parallel dispatch face",
+    },
+    "scripts/fix_guard.py": {
+        "flag_dormant_guards":
+            "emit cage: the WARN must never block the settlement it "
+            "passes through",
+    },
+    "scripts/gate_telemetry.py": {
+        "wrapper":
+            "telemetry must never gate the gate itself — the finally "
+            "leak would mask the gate's own verdict",
+    },
+    "scripts/guardian_kpi.py": {
+        "faces":
+            "belt-and-braces around a never-raises face: a crash becomes "
+            "the explicit unavailable marker",
+    },
+    "scripts/hypothesis_bridge.py": {
+        "_emit":
+            "logging must never break the bridge",
+        "_emit_arc_event":
+            "same bridge-emit cage for the arc-event face",
+    },
+    "scripts/intake_battery.py": {
+        "_run_apkid":
+            "belt-and-braces around apkid_scanner.run's documented "
+            "never-raises entry",
+        "run_battery":
+            "test-pinned (injected RuntimeError): an internal defect "
+            "must never raise out of the battery",
+    },
+    "scripts/kunglao_wait.py": {
+        "run_wait":
+            "test-pinned never-raises: a crash degrades to the terminal "
+            "line + exit 3, never an unhandled traceback",
+    },
+    "scripts/lessons_telemetry.py": {
+        "_safe_emit":
+            "test-pinned RuntimeError swallow: emit failure must not "
+            "corrupt the counters",
+    },
+    "scripts/oracle_client_producer.py": {
+        "_validate_source":
+            "load_client executes arbitrary staged client source — any "
+            "exception means 'unloadable' (oracle_cadence.run_cadence "
+            "precedent)",
+    },
+    "scripts/rank_face.py": {
+        "write_fail_marker":
+            "docstring-pinned never raises into the ranker's fail-open "
+            "path",
+    },
+    "scripts/rlvr/learning_seal.py": {
+        "_live_version":
+            "docstring-pinned Raises-nothing: seal telemetry degrades to "
+            "the loud 'unresolved' value",
+        "sealed_row_count":
+            "best-effort telemetry, never a crash on the seal path — "
+            "any family fault degrades to the honest 0 + warn",
+    },
+    "scripts/rlvr/playbook_distill.py": {
+        "_warn":
+            "the warn must never become the crash — last-resort stderr "
+            "floor",
+        "distill":
+            "executor seam runs injected third-party callables: an "
+            "executor fault is a loud structured failure, the playbook "
+            "bytes stay untouched",
+    },
+    "scripts/status_narration.py": {
+        "build_view":
+            "docstring-pinned build_view never raises (decision_view."
+            "build_view precedent)",
+    },
+    "scripts/target_ladder.py": {
+        "_emit":
+            "docstring-pinned never raises, never changes a verdict — "
+            "pure kunglao_log emit cage",
+    },
+    "scripts/toolchain_install.py": {
+        "_emit_install_event":
+            "defense-in-depth around a contractually non-raising emit",
+    },
+    "scripts/verifier_integrity.py": {
+        "calibration_check":
+            "external fail-open telemetry boundary, docstring 'never a "
+            "raise'",
+    },
+    "scripts/verify_backlog_face.py": {
+        "face":
+            "docstring-pinned: any read/compute failure degrades — "
+            "telemetry never blocks the loop (tick-face family)",
+    },
 }
 
 

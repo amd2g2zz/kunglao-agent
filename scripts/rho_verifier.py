@@ -166,7 +166,10 @@ def sample_and_pair(ws, z=None, emit=True):
     try:
         from tuition_curve import cost_state
         cost = cost_state(ws)["latest"]
-    except Exception:  # noqa: BLE001 — cost 缺源不阻断采样
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # cost 缺源不阻断采样
+        warn("sample_and_pair", f"cost join fault: "
+             f"{type(exc).__name__}: {exc} — cost None")
         cost = None
     if emit:
         kunglao_log.emit(
@@ -229,7 +232,9 @@ def sample_and_pair(ws, z=None, emit=True):
             # never a ledger row. A ledger that exists but is corrupt
             # (YAMLError) or unreadable stays WARN below.
             debug("sample_and_pair", f"mission ledger absent: {exc}")
-        except Exception as exc:  # noqa: BLE001 — 持久化永不破坏采样
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, yaml.YAMLError, RecursionError) as exc:
+            # 持久化永不破坏采样
             warn("sample_and_pair", f"{type(exc).__name__}: {exc}")
     out["z"] = z
     return out

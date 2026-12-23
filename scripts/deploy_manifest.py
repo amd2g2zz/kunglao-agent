@@ -26,6 +26,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml  # main's manifest parse tuple references yaml.YAMLError
+# (PyYAML hard dep — module-level binding guaranteed in the canonical env)
+
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "deploy-manifest.yaml"
 SKILL_SCRIPTS = ROOT / "scripts"
@@ -363,7 +366,12 @@ def _source_version() -> str | None:
     try:
         import template_version
         return template_version.read_skill_version()
-    except Exception:  # noqa: BLE001 — metadata only
+    except (ImportError, OSError, RuntimeError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        # metadata only (read_skill_version's missing-version RuntimeError
+        # is a release defect — loud here, never a deployment breaker)
+        from kunglao_log import warn
+        warn("deploy_manifest.source_version", f"{type(exc).__name__}: {exc}")
         return None
 
 
@@ -518,9 +526,8 @@ def main(argv: list[str] | None = None) -> int:
 
     text = MANIFEST.read_text(encoding="utf-8")
     try:
-        import yaml
         data = yaml.safe_load(text)
-    except Exception as exc:  # noqa: BLE001
+    except (yaml.YAMLError, RecursionError) as exc:
         print(f"FAIL: manifest unreadable: {exc}", file=sys.stderr)
         return 1
     bad = []

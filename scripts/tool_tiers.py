@@ -49,7 +49,10 @@ def _runtime_counts(ws: Path | str | None):
         if not any(c["cite"] + c["burn"] > 0 for c in pooled.values()):
             return None, None
         return _tv, pooled
-    except Exception:  # noqa: BLE001 — runtime counts are additive, fail-open
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # runtime counts are additive, fail-open (warned, shape unchanged)
+        warn("tool_tiers.runtime_counts", f"{type(exc).__name__}: {exc}")
         return None, None
 
 
@@ -187,5 +190,9 @@ def inject_for_workspace(ws: Path | None) -> str | None:
     dispatch 契约构建即消费运行时计数（生产消费路径）。"""
     try:
         return inject_block(scene_for(ws), ws=ws)
-    except Exception:  # noqa: BLE001 — fail-open: 契约构建永不 raise
+    except (ImportError, OSError, yaml.YAMLError, RecursionError,
+            ValueError, KeyError, TypeError, AttributeError) as exc:
+        # fail-open: 契约构建永不 raise（warned，返回形状不变）
+        warn("tool_tiers.inject_for_workspace",
+             f"{type(exc).__name__}: {exc}")
         return None

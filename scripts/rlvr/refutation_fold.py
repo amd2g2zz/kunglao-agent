@@ -180,7 +180,8 @@ def _workspace_signature(ws) -> str:
     try:
         from rlvr import strategy_store  # noqa: PLC0415 — lazy (import cost)
         return strategy_store.feature_key_of(ws)
-    except Exception as exc:  # noqa: BLE001 — the seam is fail-open by design
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("refutation_fold.signature",
              f"{type(exc).__name__}: {exc} (signature=none)")
         return SIGNATURE_NONE
@@ -233,7 +234,8 @@ def fold(ws, *, gamma: float = FOLD_GAMMA) -> dict:
     never a raise."""
     try:
         return _fold_impl(ws, gamma=gamma)
-    except Exception as exc:  # noqa: BLE001 — a broken measurement never
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("refutation_fold.fold",
              f"{type(exc).__name__}: {exc} (fail-open: zero fold)")
         return zero_face()
@@ -343,7 +345,8 @@ def record_verify_outcome(ws, *, verdict: str, boundary: str = "",
             "provenance": {"dispatch_id": ""},
         }
         return strategy_store.append_row(ws, row)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("refutation_fold.record",
              f"{type(exc).__name__}: {exc}")
         return {"appended": False, "reason": f"error:{type(exc).__name__}"}

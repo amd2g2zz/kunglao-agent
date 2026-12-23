@@ -179,7 +179,7 @@ files:
   scripts/event_loop.py:
     r1: 9
   scripts/event_taxonomy.py:
-    r1: 134
+    r1: 133
     r2: 1
   scripts/evidence_certify.py:
     r1: 2

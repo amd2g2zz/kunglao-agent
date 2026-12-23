@@ -71,6 +71,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import yaml
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -126,7 +127,9 @@ def _terminal_statuses() -> set[str]:
     try:
         from status_defs import TERMINAL  # noqa: PLC0415
         return set(TERMINAL)
-    except Exception:  # noqa: BLE001 — fail-open, the wall is data
+    except (ImportError, TypeError) as exc:
+        warn("l1_planner._terminal_statuses",
+             f"status_defs.TERMINAL: {type(exc).__name__}: {exc}")
         return set(_CERTIFIED)
 
 
@@ -142,7 +145,9 @@ def _strength_of(status) -> float | None:
     try:
         from status_defs import PARTIAL_STATUSES  # noqa: PLC0415
         partial = set(PARTIAL_STATUSES)
-    except Exception:  # noqa: BLE001 — fail-open
+    except (ImportError, TypeError) as exc:
+        warn("l1_planner._strength_of",
+             f"status_defs.PARTIAL_STATUSES: {type(exc).__name__}: {exc}")
         partial = set()
     if st in _terminal_statuses() or st in partial:
         return WEAK_STRENGTH
@@ -155,7 +160,6 @@ def _strength_of(status) -> float | None:
 
 def _register_face(ws: Path, claim: str) -> list[dict]:
     """The claim register's row for THIS claim (status -> strength)."""
-    import yaml  # noqa: PLC0415
     p = ws / "claim-register.yaml"
     if not p.is_file():
         return []
@@ -258,7 +262,9 @@ def knowledge_query(ws, claim) -> dict:
                     _belief_face):
         try:
             out["faces"].extend(face_fn(ws, cid))
-        except Exception as exc:  # noqa: BLE001 — one face never the query
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, yaml.YAMLError, RecursionError) as exc:
+            # one face's failure is never the query (fail-open, warned)
             warn("l1_planner.knowledge_query",
                  f"{face_fn.__name__}: {type(exc).__name__}: {exc}")
     # audit faces (strength 0 — the belief) never claim knowledge:
@@ -534,7 +540,9 @@ def advisory_factors(ws, claim_costs, *, store=None,
                         if c["action_kind"] == "dispatch"), 0.0)
             share = (r_d / total) if total > 0.0 and r_d > 0.0 else 0.0
             out[claim] = round(min(max(share, 0.0), 1.0), 9)
-        except Exception as exc:  # noqa: BLE001 — the rank never breaks
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:
+            # the rank never breaks (fail-open, warned)
             warn("l1_planner.advisory_factors",
                  f"{claim}: {type(exc).__name__}: {exc}")
     return out

@@ -285,7 +285,9 @@ def _family_contract_suffix(doc: dict) -> str | None:
         return ec.candidate_suffix(family.strip())
     except KeyError:
         return None  # unregistered family: no contract to judge against
-    except Exception as exc:  # noqa: BLE001 — loud, fail-open
+    except ImportError as exc:
+        # loud, fail-open (narrowed: the try body is the eval_contract
+        # import; its KeyError face is the branch above)
         from kunglao_log import warn  # noqa: PLC0415
         warn("e2e.family_suffix",
              f"{type(exc).__name__}: {exc} — no suffix contract for "

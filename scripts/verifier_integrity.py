@@ -258,7 +258,9 @@ def calibration_check(ws) -> list:
                           "escalated": row["escalated"],
                           "sample_floor": CALIBRATION_MIN_SAMPLE},
                          sort_keys=True, ensure_ascii=False))
-            except Exception as exc:  # loud face, never the scan
+            except (ImportError, RuntimeError, OSError, ValueError,
+                    KeyError, TypeError, AttributeError) as exc:
+                # loud face, never the scan (emit is contractually no-raise)
                 from kunglao_log import warn
                 warn("calibration-emit", f"{type(exc).__name__}: {exc}")
         _audit_state_save(ws, state)

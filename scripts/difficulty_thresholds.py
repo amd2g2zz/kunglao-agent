@@ -75,6 +75,8 @@ import json
 import sys
 from pathlib import Path
 
+from kunglao_log import warn  # canonical fail-open tracer
+
 SCHEMA = "difficulty-thresholds/1"
 
 # Fail-closed posture: unknown/missing tier never down-grades to easy.
@@ -158,8 +160,13 @@ def _task_spec_tier(ws: Path) -> str | None:
         return None
     try:
         import yaml
+    except ImportError:  # lazy yaml: guidance callers keep a stdlib-only path
+        return None
+    try:
         spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 — any parse trouble = surface absent
+    except (OSError, ValueError, yaml.YAMLError, RecursionError) as exc:
+        # any parse trouble = surface absent (narrowed: fs read + yaml parse)
+        warn("task_spec_tier", f"{type(exc).__name__}: {exc}")
         return None
     if not isinstance(spec, dict):
         return None
@@ -218,7 +225,11 @@ def count_verifications(ws: Path | str, claim_id: str) -> int:
     try:
         from blind_gate import count_claim_verifier_records
         return int(count_claim_verifier_records(Path(ws), claim_id)["verifications"])
-    except Exception:  # noqa: BLE001 — gate machinery unavailable = no credit
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # gate machinery unavailable = no credit (narrowed: the blind_gate
+        # import + read faces; its own per-file reads are fail-open)
+        warn("count_verifications", f"{type(exc).__name__}: {exc}")
         return 0
 
 

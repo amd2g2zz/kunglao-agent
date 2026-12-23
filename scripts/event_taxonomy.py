@@ -62,6 +62,7 @@ import argparse
 import json
 import sys
 import time
+import yaml
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -85,7 +86,7 @@ def _worker_protocol():
 # scripts/liveness_policy.py (#597 — THE liveness-minutes single source;
 # restating a hard number here would rot silently when the value changes).
 from liveness_policy import STUCK_MINUTES  # noqa: E402
-from kunglao_log import iter_jsonl  # noqa: E402  (#863 Family K single source)
+from kunglao_log import iter_jsonl, warn  # noqa: E402  (Family K single source; canonical tracer)
 from contracts import EVENT_FIELD  # noqa: E402  (#102 event-field schema single source)
 STUCK_SECONDS = STUCK_MINUTES * 60
 
@@ -580,7 +581,11 @@ def _gate_blocked_count(ws: Path) -> int:
         import failure_analysis_gate as fag
         return sum(1 for b in fag.scan_workspace(Path(ws))
                    if b.get("state") == "BLOCKED")
-    except Exception:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, yaml.YAMLError, RecursionError) as exc:
+        # 0 on any error (scan is best-effort; narrowed: the gate import +
+        # its yaml register/analysis read faces)
+        warn("_gate_blocked_count", f"{type(exc).__name__}: {exc}")
         return 0
 
 

@@ -785,7 +785,8 @@ def formulate_for_trigger(ws, trigger) -> dict | None:
         return None
     try:
         return query_formulation.formulate_and_retrieve(ws, trigger)
-    except Exception as exc:  # noqa: BLE001 — capability, never the act
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # capability, never the act
         _warn("online_distill_formulate", f"{type(exc).__name__}: {exc}")
         return None
 

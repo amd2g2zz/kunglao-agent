@@ -268,7 +268,7 @@ def family_lock(ws, family: str):
         if fd is not None:
             try:
                 fcntl.flock(fd.fileno(), fcntl.LOCK_UN)
-            except Exception as exc:  # noqa: BLE001 — best-effort unlock
+            except OSError as exc:  # best-effort unlock
                 warn("rlvr.consolidated_ledger.unlock",
                      f"{type(exc).__name__}: {exc}")
             fd.close()
@@ -352,7 +352,7 @@ def _locked_append(p: Path, data: bytes, *, locked: bool = False) -> bool:
             if fd is not None:
                 try:
                     fcntl.flock(fd.fileno(), fcntl.LOCK_UN)
-                except Exception as exc:  # noqa: BLE001 — best-effort unlock
+                except OSError as exc:  # best-effort unlock
                     warn("rlvr.consolidated_ledger.unlock",
                          f"{type(exc).__name__}: {exc}")
                 fd.close()

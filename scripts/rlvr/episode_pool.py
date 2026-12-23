@@ -105,7 +105,12 @@ def _resolve_trust_word(ws, claim: str, ref: str) -> tuple:
     try:
         from verifier_integrity import resolve_verification  # noqa: PLC0415
         return resolve_verification(Path(ws), claim, ref or "")
-    except Exception as exc:  # noqa: BLE001 — resolver fault refuses
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # resolver fault refuses
+        from kunglao_log import warn  # noqa: PLC0415 — lazy
+        warn("rlvr.episode_pool.trust",
+             f"{claim}: resolver fault ({type(exc).__name__}: {exc}) "
+             f"— refused")
         return (False, "", f"resolver fault: {type(exc).__name__}")
 
 
@@ -234,7 +239,13 @@ def _utc_now_z() -> str:
     try:
         from harness_common import utc_now_z  # noqa: PLC0415 — lazy
         return utc_now_z()
-    except Exception:  # noqa: BLE001 — the stamped window needs a clock
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # the stamped window needs a clock
+        from kunglao_log import warn  # noqa: PLC0415 — lazy
+        warn("rlvr.episode_pool.clock",
+             f"harness clock unusable ({type(exc).__name__}: {exc}) "
+             f"— stdlib fallback")
         import datetime
         return datetime.datetime.now(
             datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

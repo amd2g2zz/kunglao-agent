@@ -226,7 +226,8 @@ def _qcell_attribution(ws: Path) -> dict[tuple, list[dict]]:
                 out.setdefault(("dispatch", did), []).append(row)
             if claim and fam:
                 out.setdefault(("claim", claim, fam), []).append(row)
-    except Exception as exc:  # noqa: BLE001 — attribution is telemetry
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # attribution is telemetry
         warn("policy_compare.attribution", f"{type(exc).__name__}: {exc}")
     return out
 

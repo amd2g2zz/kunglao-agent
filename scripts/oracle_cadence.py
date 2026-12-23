@@ -69,6 +69,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+import yaml  # module-level: the run_cadence except tuple must stay evaluable
+
 import kunglao_log
 from kunglao_log import iter_jsonl  # #863 Family K single source
 
@@ -332,7 +334,7 @@ def run_cadence(ws, *, claim: str | None = None) -> dict:
         # routine (#132 amendment 2) — no discretionary flag anymore.
         report = orun.run(ws.joinpath(*orun.CASES_REL), client_path,
                           mutation=True)
-    except Exception as exc:  # noqa: BLE001 — a runner failure is loud
+    except (OSError, ValueError, KeyError, yaml.YAMLError, RecursionError) as exc:
         _warn(ws, "runner_failed", repr(exc), claim=claim)
         return {"fired": True, "ran": False, "reason": "runner_failed"}
     orun.write_status(ws, report)
@@ -373,7 +375,10 @@ def missing_intent_face(ws) -> dict:
         import roi_settlement
         intended = {r.get("claim_id")
                     for r in roi_settlement.read_intents(ws)}
-    except Exception:  # noqa: BLE001 — a census never raises
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # a census never raises
+        kunglao_log.warn("oracle-cadence-census",
+                         f"{type(exc).__name__}: {exc}")
         intended = set()
     unintended: list[str] = []
     from outcome_capture import read_outcome_rows  # lazy: the read is

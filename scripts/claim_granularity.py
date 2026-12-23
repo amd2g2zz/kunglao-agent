@@ -74,7 +74,9 @@ def _emit(ws: Path | str, action: str, *, claim: str | None = None,
         from kunglao_log import emit
         emit(Path(ws), actor="claim_granularity", action=action,
              claim=claim, detail=detail)
-    except Exception as exc:  # noqa: BLE001 — observability is best-effort
+    except (ImportError, OSError, RuntimeError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        # observability is best-effort
         print(f"[kunglao-agent] claim_granularity telemetry skipped: "
               f"{type(exc).__name__}: {exc}", file=sys.stderr)
 

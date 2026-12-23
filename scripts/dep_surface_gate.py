@@ -174,7 +174,11 @@ def declared_deps(package_root: Path) -> list[str]:
     try:
         import instrument_menu
         return list(instrument_menu.declared_deps(Path(package_root)))
-    except Exception:  # noqa: BLE001 — a broken reader must not fake coverage
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # a broken reader must not fake coverage
+        from kunglao_log import warn
+        warn("dep_surface_gate.declared_deps", f"{type(exc).__name__}: {exc}")
         return []
 
 

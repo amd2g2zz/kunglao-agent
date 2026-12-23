@@ -101,7 +101,8 @@ def read_revisions(ws) -> list[dict]:
                                    schema_prefix="rubric-revision")
                 if isinstance(r, dict)
                 and str(r.get("schema") or "") == REVISION_SCHEMA]
-    except Exception as exc:  # noqa: BLE001 — a read face, never a raise
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("rlvr.rubric.revisions", f"{type(exc).__name__}: {exc}")
         return []
 
@@ -254,7 +255,8 @@ def a1_rows(ws) -> list[dict]:
         return [r for r in rows if isinstance(r, dict)
                 and str(r.get("source") or "") == q_cells.A1_SOURCE
                 and r.get("credit") is not None]
-    except Exception as exc:  # noqa: BLE001 — a read face, never a raise
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         warn("rlvr.rubric.a1_rows", f"{type(exc).__name__}: {exc}")
         return []
 
@@ -285,7 +287,10 @@ def evidence_resolves(ws, claim, ref) -> bool:
         _passed, word, _detail = resolve_verification(
             Path(ws), str(claim), ref)
         return bool(word)
-    except Exception:  # noqa: BLE001 — resolver fault = unresolved
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("rlvr.rubric.evidence_resolves",
+             f"{type(exc).__name__}: {exc}")
         return False
 
 

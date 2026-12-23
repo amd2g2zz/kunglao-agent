@@ -95,7 +95,8 @@ def dispatch_row_key(ws: str | Path, dispatch_id: str) -> DispatchRowKey | None:
         match = q_cells._match_pending_dispatch(ws, did) \
             or _resolved_did_match(ws, did) \
             or q_cells._match_banked_row(ws, did)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never settlement
         warn("credit_keys.dispatch_row_key",
              f"{type(exc).__name__}: {exc} — key join unresolved")
         return None
@@ -132,7 +133,8 @@ def _resolved_did_match(ws, did: str):
             resolved = str(led.get("dispatch_id") or "")
             if resolved and resolved != did:
                 return q_cells._match_pending_dispatch(ws, resolved)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never settlement
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # telemetry, never settlement
         warn("credit_keys.resolved_did",
              f"{type(exc).__name__}: {exc} — id resolve failed")
     return None

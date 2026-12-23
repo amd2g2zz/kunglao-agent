@@ -28,7 +28,10 @@ import json
 import re
 from pathlib import Path
 
+import yaml
+
 from _common import sha256_file as _sha256
+from kunglao_log import warn  # canonical warn: ONE implementation (dedupe + ledger)
 
 
 def extract_provenance_refs(fact_text: str) -> list[dict]:
@@ -55,10 +58,9 @@ def extract_provenance_refs(fact_text: str) -> list[dict]:
 def _parse_provenance_yaml(yaml_text: str) -> list[dict]:
     """Parse a provenance YAML snippet into a list of ref dicts."""
     try:
-        import yaml
-
         parsed = yaml.safe_load(yaml_text) or {}
-    except Exception:
+    except (yaml.YAMLError, RecursionError) as exc:
+        warn("parse_provenance_yaml", f"{type(exc).__name__}: {exc}")
         return []
     if not isinstance(parsed, dict) or "provenance" not in parsed:
         return []

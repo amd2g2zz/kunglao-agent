@@ -62,10 +62,13 @@ def _load_task_spec(ws: Path) -> dict:
     spec_path = ws / "task_spec.yaml"
     if not spec_path.is_file():
         return {}
+    import yaml
     try:
-        import yaml
         return yaml.safe_load(spec_path.read_text(encoding="utf-8")) or {}
-    except Exception:
+    except (OSError, yaml.YAMLError, RecursionError) as exc:
+        from kunglao_log import warn
+        warn("init_recon_gate.spec", f"task_spec unreadable: "
+                                     f"{type(exc).__name__}: {exc}")
         return {}
 
 
@@ -97,7 +100,10 @@ def _cti_keys_present() -> tuple[bool, list[str]]:
     for mcp in candidates:
         try:
             doc = json.loads(mcp.read_text(encoding="utf-8"))
-        except Exception:
+        except (OSError, ValueError) as exc:
+            from kunglao_log import warn
+            warn("init_recon_gate.mcp", f"{mcp} unreadable: "
+                                        f"{type(exc).__name__}: {exc}")
             continue
         blob = json.dumps(doc) if isinstance(doc, dict) else ""
         if blob and CTI_MCP_NAME_RE.search(blob):

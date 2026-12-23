@@ -127,7 +127,10 @@ def dispatch_scaffold_bytes() -> int:
         import dispatch_context
 
         return len(dispatch_context.dispatch_inject({}).encode("utf-8"))
-    except Exception:
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        from kunglao_log import warn
+        warn("context_budget.scaffold", f"{type(exc).__name__}: {exc}")
         return 0
 
 

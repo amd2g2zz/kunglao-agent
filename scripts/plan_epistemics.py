@@ -70,7 +70,8 @@ def _emit(ws: Path, action: str, detail: str) -> None:
     try:
         from kunglao_log import emit
         emit(Path(ws), actor="plan_epistemics", action=action, detail=detail)
-    except Exception as exc:  # noqa: BLE001 — observability is best-effort
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # observability is best-effort
         warn("_emit", f"{type(exc).__name__}: {exc}")
 
 # ---------------------------------------------------------------------------
@@ -592,8 +593,10 @@ def pending_mint(ws: Path) -> list[dict]:
                    for c in existing}
         return [u for u in unknowns
                 if str(u.get("pq_id") or "").strip() not in covered]
-    except Exception as exc:  # noqa: BLE001 — a trigger surface never
-        # blocks the loop (the convergence/canonical warn contract)
+    except (yaml.YAMLError, RecursionError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        # a trigger surface never blocks the loop (the convergence/canonical
+        # warn contract)
         warn("pending_mint", f"{type(exc).__name__}: {exc}")
         return []
 
@@ -719,7 +722,8 @@ def _mint_unknowns(ws: Path, target_class: str | None,
                                            or "")},
                                        log_actor="event_loop",
                                        log_action="info")
-        except Exception as exc:  # noqa: BLE001 — telemetry, loud
+        except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # telemetry, loud
             warn(f"mint.claim emit failed: {type(exc).__name__}: {exc}")
     return {"target_class": target_class, "minted": minted, "report": report}
 

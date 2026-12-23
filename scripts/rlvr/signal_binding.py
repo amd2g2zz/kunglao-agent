@@ -112,7 +112,8 @@ def _micro_family_mass(ws) -> dict:
                       "failure": round(v["failure"], 6),
                       "n_pending": v["n_pending"]}
                 for fam, v in sorted(out.items())}
-    except Exception as exc:  # noqa: BLE001 — a read face, never a raise
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # a read face, never a raise
         warn("rlvr.signal_binding.micro", f"{type(exc).__name__}: {exc}")
         return {}
 
@@ -161,7 +162,8 @@ def _playbook(family: str) -> tuple[str, str]:
         path = family_playbook.playbook_path(family)
         source = (str(path) if path is not None and path.is_file() else "")
         return text, source
-    except Exception as exc:  # noqa: BLE001 — a read face, never a raise
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # a read face, never a raise
         warn("rlvr.signal_binding.playbook", f"{type(exc).__name__}: {exc}")
         return "", ""
 

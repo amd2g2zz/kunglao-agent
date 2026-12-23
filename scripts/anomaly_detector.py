@@ -230,7 +230,7 @@ def _load_baseline() -> BaselineCorpus:
         for md in sorted(re_lib.rglob("*.md")):
             try:
                 _ingest_re_library_doc(md, term_freq, pair_freq, path_freq)
-            except Exception as exc:  # noqa: BLE001 — fail-open, recorded
+            except OSError as exc:
                 warn(f"baseline_doc_ingest:{md.name}",
                      f"{type(exc).__name__}: {exc}")
                 continue  # skip unreadable docs (fail-open)
@@ -340,14 +340,18 @@ DEFAULT_TAINT_THRESHOLD = 2   # distinct high-risk categories
 def _taint_seed_map() -> dict:
     """api -> (category, risk) from the fingerprint seed table (fail-open)."""
     try:
-        import yaml
+        import yaml  # optional soft dep — the module-level face may be None
+    except ImportError as exc:  # no table = no scoring
+        warn("taint_seed_table", f"{type(exc).__name__}: {exc}")
+        return {}
+    try:
         data = yaml.safe_load(TAINT_SEEDS_FILE.read_text(encoding="utf-8"))
         entries = data.get("seeds") if isinstance(data, dict) else None
         return {str(e["api"]): (str(e.get("category", "uncategorized")),
                                 str(e.get("risk", "mid")))
                 for e in (entries or [])
                 if isinstance(e, dict) and e.get("api")}
-    except Exception as exc:  # noqa: BLE001 - fail-open, no table = no scoring
+    except (OSError, ValueError, yaml.YAMLError, RecursionError) as exc:
         warn("taint_seed_table", f"{type(exc).__name__}: {exc}")
         return {}
 

@@ -51,7 +51,7 @@ try:
 # issue 275 batch-3: fail-open handlers leave ONE rate-limited trace —
 # the canonical kunglao_log.warn.
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, OSError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -153,7 +153,8 @@ def _fresh_blocking_fails(ws: Path) -> list[str]:
         dt = datetime.fromisoformat(
             str(data.get("ts", "")).replace("Z", "+00:00"))
         age = (datetime.now(timezone.utc) - dt).total_seconds()
-    except Exception:  # noqa: BLE001 — every read failure fails open
+    except (OSError, ValueError, RecursionError) as exc:
+        warn("env_check_gate.report_read", f"{type(exc).__name__}: {exc}")
         return []
     if age < 0 or age > ENV_CHECK_TTL_SECONDS:
         return []
@@ -235,7 +236,7 @@ def _emit_reject(ws: Path, detail: str) -> None:
         with scripts_on_path():  # #671 scoped membership
             import kunglao_log  # noqa: E402
             kunglao_log.emit(ws, "env_check_gate", "reject", exit=2, detail=detail)
-    except Exception as exc:
+    except (ImportError, OSError, RuntimeError) as exc:
         warn("_emit_reject", f"{type(exc).__name__}: {exc}")
 
 

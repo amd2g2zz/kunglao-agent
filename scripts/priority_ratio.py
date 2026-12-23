@@ -396,7 +396,8 @@ def _emit_rank_feeds(ws, claims: list[dict], evidence: EvidenceView,
             # The last attempt succeeded — the marker clears itself so the
             # health bit recovers without operator action.
             rank_face.clear_fail_marker(ws)
-    except Exception as exc:  # noqa: BLE001 — observability never disturbs the rank
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # observability never disturbs the rank
         # Issue 218: the fail-open contract stays (the ranking result is
         # untouched) — the crash just stops being silent (see rank_face).
         rank_face.write_fail_marker(ws, exc)
@@ -583,7 +584,8 @@ def priority_ratio(claims: list[dict], deps: dict, evidence: EvidenceView,
             factors = _l1p.advisory_factors(
                 evidence.ws, [(a.claim_id, a.cost) for a in actions],
                 rng=random.Random(f"l1rank/{claims_hash}/{evidence_hash}"))
-        except Exception as exc:  # noqa: BLE001 — the rank never breaks
+        except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # the rank never breaks
             warn("priority_ratio.planner",
                  f"{type(exc).__name__}: {exc}")
         moves = {cid: f for cid, f in factors.items() if 0.0 < f < 1.0}
@@ -918,7 +920,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         kunglao_log.emit(ws, actor="priority_ratio",
                          action="priority_deviation", detail="module wired")
-    except Exception as exc:  # noqa: BLE001 — observability never disturbs the run
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # observability never disturbs the run
         warn("main", f"{type(exc).__name__}: {exc}")
     reg = _load_yaml(ws / "claim-register.yaml")
     deps = _load_yaml(ws / "claim_deps.yaml")

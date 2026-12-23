@@ -217,7 +217,10 @@ def guarded_analyses(ws: Path) -> list[dict]:
         try:
             entry = yaml.safe_load(
                 p.read_text(encoding="utf-8", errors="replace")) or {}
-        except Exception:  # noqa: BLE001 — unreadable is not signal
+        except (OSError, yaml.YAMLError, RecursionError) as exc:
+            warn("fix_guard.analyses_read", f"analyses entry {p.name} "
+                                            f"unreadable: "
+                                            f"{type(exc).__name__}: {exc}")
             continue
         if not isinstance(entry, dict):
             continue

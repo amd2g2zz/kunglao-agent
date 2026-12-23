@@ -110,7 +110,8 @@ def facts_by_status(ws: Path) -> dict:
                     if p.name != FACT_INDEX_REL.name)
         try:
             counts = ui.count_by_status(index)
-        except Exception as exc:  # noqa: BLE001 — a torn index falls back
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            # a torn index falls back
             return {**_facts_from_frontmatter(facts_dir),
                     "files_seen": files,
                     "index_error": f"{type(exc).__name__}: {exc}"}

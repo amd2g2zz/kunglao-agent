@@ -472,7 +472,8 @@ def _emit_ruling(ws, input_doc, *, settled: bool, reason, refusal_rail,
                          matched_rule=refusal_rail,
                          detail=json.dumps(detail, sort_keys=True,
                                            ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — never breaks the ruling
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # never breaks the ruling
         from kunglao_log import warn  # noqa: PLC0415
 
         warn("rlvr.settlement_scorer",

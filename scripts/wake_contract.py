@@ -129,7 +129,9 @@ def _emit_faces(ws: Path, row: dict, reasons: list[str]) -> None:
                                "wake_latency_s": row["wake_latency_s"],
                                "dispatchable": row["dispatchable"]},
                               ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — telemetry never gates the loop
+    except (OSError, ValueError, KeyError, TypeError,
+            RuntimeError) as exc:
+        # telemetry never gates the loop (emit seam injectable in tests)
         warn("wake_turn_emit", f"{type(exc).__name__}: {exc}")
     if not reasons:
         return
@@ -142,7 +144,9 @@ def _emit_faces(ws: Path, row: dict, reasons: list[str]) -> None:
                    f"dispatchable={row['dispatchable']}; "
                    f"source={row['source']}; "
                    f"reasons={','.join(reasons)}")
-    except Exception as exc:  # noqa: BLE001 — telemetry never gates
+    except (OSError, ValueError, KeyError, TypeError,
+            RuntimeError) as exc:
+        # telemetry never gates (emit seam injectable in tests)
         warn("wake_alarm_emit", f"{type(exc).__name__}: {exc}")
 
 
@@ -193,5 +197,8 @@ def record_event_turn(ws: Path | str, event: dict,
         record_turn(ws, source=str(event.get("kind") or ""),
                     event_ts=event.get("ts"),
                     dispatchable=dispatchable)
-    except Exception as exc:  # noqa: BLE001 — telemetry never gates the step
+    except (OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # telemetry never gates the step (narrowed: the turn body is
+        # cadence read/judge + internally-caged metric/emit/write faces)
         warn("wake_turn", f"{type(exc).__name__}: {exc}")

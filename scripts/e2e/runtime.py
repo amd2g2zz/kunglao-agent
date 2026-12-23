@@ -213,7 +213,12 @@ def promote_claims(repo: Path, ws: Path, claim_ids: list[str]) -> dict:
             v for v in ep.check(ws)
             if v.startswith("pin store corrupt")
             or any(v.startswith(r + ":") for r in rels)]
-    except Exception as exc:  # noqa: BLE001 — the fixture repos ship no evidence_pin module; every failure stays loud (batch-3 posture)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # the fixture repos ship no evidence_pin module; every failure stays
+        # loud (batch-3 posture). Narrowed: the dynamic module load (import)
+        # + the pin-store read/hash faces (its ValueError face returns
+        # violations internally).
         pin_violations = []
         from kunglao_log import warn  # noqa: PLC0415
         warn("promote_claims.evidence_pin", f"{type(exc).__name__}: {exc}")

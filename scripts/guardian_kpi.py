@@ -58,7 +58,7 @@ from collections import Counter
 from pathlib import Path
 
 from rlvr import ledger as rl
-from kunglao_log import iter_jsonl
+from kunglao_log import iter_jsonl, warn
 
 GUARDIAN_SCHEMA = "guardian-kpi/1"
 VERIFIER_DRIFT_SCHEMA = "verifier-drift/1"
@@ -123,7 +123,9 @@ def _claim_register(ws: Path) -> list[dict]:
     try:
         reg = yaml.safe_load(
             (ws / "claim-register.yaml").read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001 — tolerant read
+    except (OSError, yaml.YAMLError, RecursionError) as exc:
+        warn("guardian_kpi.register", f"claim register unreadable: "
+                                      f"{type(exc).__name__}: {exc}")
         return []
     claims = reg.get("claims")
     return [c for c in claims if isinstance(c, dict)] \

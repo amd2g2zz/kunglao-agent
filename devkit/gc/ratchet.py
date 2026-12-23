@@ -130,7 +130,8 @@ def collect(root: Path) -> dict:
             counts[leg] = COUNT_FNS[leg](root)
         except RuntimeError:
             raise
-        except Exception as exc:  # noqa: BLE001 — name the failing leg
+        except (OSError, subprocess.SubprocessError) as exc:
+            # name the failing leg
             raise RuntimeError(
                 f"{leg} leg scan failed: {type(exc).__name__}: {exc}") from exc
     return counts

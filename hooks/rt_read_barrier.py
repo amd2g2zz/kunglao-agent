@@ -77,7 +77,7 @@ try:
     from _path_hygiene import ensure_scripts_path as _esp406
     _esp406()
     from kunglao_log import warn
-except Exception:  # noqa: BLE001 — fail-open lifeline, never block the hook
+except (ImportError, OSError):  # fail-open lifeline, never block the hook
     def warn(op: str, reason: str) -> None:
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
@@ -432,7 +432,7 @@ def _emit(ws: Path | None, face: str, tool: str, detail: str) -> None:
                 kunglao_log.emit(ws, "hook:rt_read_barrier", "rt_read_blocked",
                                  tool=tool or None, detail=detail, exit=2,
                                  matched_rule=face)
-    except Exception as exc:  # noqa: BLE001
+    except (ImportError, OSError, RuntimeError) as exc:
         warn("_emit", f"{type(exc).__name__}: {exc}")
 
 
@@ -489,7 +489,8 @@ def main_face_user_prompt(payload: dict) -> int:
         agent = str((meta or {}).get("agent") or "")
         if _blind_family(agent):
             arm_session(ws, sid, claim=claim or "", agent=agent)
-    except Exception as exc:  # noqa: BLE001 — recorder, never blocks
+    except (ImportError, OSError, SyntaxError, ValueError, TypeError,
+            KeyError, AttributeError) as exc:  # recorder, never blocks
         warn("rt_read_barrier.arm", f"{type(exc).__name__}: {exc}")
     return 0
 

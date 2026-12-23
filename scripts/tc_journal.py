@@ -74,7 +74,9 @@ def _append(ws, row: dict) -> bool:
         finally:
             os.close(fd)
         return True
-    except Exception as exc:  # noqa: BLE001 — recording never breaks callers
+    except (ImportError, OSError, ValueError, TypeError) as exc:
+        # recording never breaks callers (narrowed: the single-write face
+        # can only fail on fs/json errors)
         warn("append", f"{type(exc).__name__}: {exc}")
         return False
 
@@ -85,7 +87,8 @@ def record_call(ws, dispatch_id: str, tool: str, args_hash=None,
     try:
         return _append(ws, _row(dispatch_id, tool, args_hash, status,
                                 files, ts, actor))
-    except Exception as exc:  # noqa: BLE001 — fail-open
+    except (ImportError, OSError, ValueError, TypeError) as exc:
+        # fail-open: row build (_now / _row) and append are fs/json faces
         warn("record_call", f"{type(exc).__name__}: {exc}")
         return False
 
@@ -178,7 +181,9 @@ def harvest_from_log(ws) -> int:
                 existing.add(_identity(row))
                 appended += 1
         return appended
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the producer
+    except (OSError, ValueError, TypeError) as exc:
+        # telemetry, never the producer (narrowed: read/derive/append are
+        # fs + json faces only)
         warn("harvest_from_log", f"{type(exc).__name__}: {exc}")
         return 0
 

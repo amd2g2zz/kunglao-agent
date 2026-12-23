@@ -96,7 +96,8 @@ def _completed_verified(ws, doc: dict) -> bool:
             ws, str(doc.get("claim")),
             doc.get("outcome", {}).get("evidence_ref") or "")
         return passed
-    except Exception:  # noqa: BLE001 — resolver fault excludes (fail-closed)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError):  # resolver fault excludes (fail-closed)
         return False
 
 

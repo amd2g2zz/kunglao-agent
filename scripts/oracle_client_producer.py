@@ -126,7 +126,8 @@ def _emit(ws, action: str, detail: str) -> None:
         from kunglao_log import emit
         emit(Path(ws), actor="worker:oracle_client_producer", action=action,
              detail=detail)
-    except Exception as exc:  # noqa: BLE001 — observability never gates
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # observability never gates
         print(f"[kunglao-agent] oracle_client_producer WARN (fail-open): "
               f"emit failed ({type(exc).__name__}: {exc})", file=sys.stderr)
 

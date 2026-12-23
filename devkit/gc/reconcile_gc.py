@@ -25,6 +25,8 @@ import re
 import sys
 from pathlib import Path
 
+import yaml  # type: ignore  # narrow catch faces reference yaml.YAMLError
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _common as C  # noqa: E402
 
@@ -288,9 +290,9 @@ def _config_findings(root: Path, cfg: dict, notes: list[str]) -> tuple[list[dict
             if text is None:
                 continue
             try:
-                import yaml
                 doc = yaml.safe_load(text)
-            except Exception as exc:  # noqa: BLE001 — unreadable declaration
+            except (yaml.YAMLError, RecursionError) as exc:
+                # unreadable declaration
                 notes.append(f"warn: {path.relative_to(root).as_posix()} "
                              f"unparseable ({type(exc).__name__}) — skipped")
                 continue
@@ -318,9 +320,9 @@ def _mechanism_findings(root: Path, cfg: dict, notes: list[str]) -> list[dict]:
     if text is None:
         return []
     try:
-        import yaml
         doc = yaml.safe_load(text)
-    except Exception as exc:  # noqa: BLE001 — unreadable declaration
+    except (yaml.YAMLError, RecursionError) as exc:
+        # unreadable declaration
         notes.append(f"warn: {rel} unparseable ({type(exc).__name__}) — skipped")
         return []
     out: list[dict] = []

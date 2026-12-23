@@ -400,7 +400,8 @@ def _emit_budget(ws, action: str, claim: str, detail: dict) -> None:
         kunglao_log.emit(ws, _EMIT_ACTOR, action, claim=claim,
                          detail=json.dumps(detail, sort_keys=True,
                                            ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — never breaks the timer
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # never breaks the timer
         from kunglao_log import warn  # noqa: PLC0415
 
         warn(_EMIT_ACTOR, f"{action} emit failed: {exc}")

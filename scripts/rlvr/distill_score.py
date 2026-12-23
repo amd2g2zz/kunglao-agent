@@ -220,7 +220,13 @@ def _trust_resolves(ws: Path, doc: dict) -> bool:
             Path(ws), str(doc.get("claim")),
             doc.get("outcome", {}).get("evidence_ref") or "")
         return passed
-    except Exception:  # noqa: BLE001 — resolver fault excludes (fail-closed)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # resolver fault excludes (fail-closed)
+        from kunglao_log import warn  # noqa: PLC0415 — lazy
+        warn("rlvr.distill_score.trust",
+             f"{doc.get('claim')}: resolver fault "
+             f"({type(exc).__name__}: {exc}) — excluded")
         return False
 
 

@@ -447,7 +447,10 @@ def read_register_claim_ids(ws: Path) -> tuple[set[str], bool]:
         return set(), False
     try:
         data = yaml.safe_load(reg.read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001 — tolerant read, same posture as parse_frontmatter
+    except (OSError, yaml.YAMLError, RecursionError) as exc:
+        # tolerant read, same posture as parse_frontmatter — but seen
+        warn("lint_facts.register_ids", f"claim register unreadable: "
+                                        f"{type(exc).__name__}: {exc}")
         return set(), False
     claims = data.get("claims") if isinstance(data, dict) else None
     if not isinstance(claims, list):
@@ -484,7 +487,10 @@ def read_register_proven(ws: Path) -> set:
         return set()
     try:
         data = yaml.safe_load(reg.read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001 — tolerant read, the register posture
+    except (OSError, yaml.YAMLError, RecursionError) as exc:
+        # tolerant read, the register posture — but seen
+        warn("lint_facts.register_proven", f"claim register unreadable: "
+                                           f"{type(exc).__name__}: {exc}")
         return set()
     claims = data.get("claims") if isinstance(data, dict) else None
     if not isinstance(claims, list):

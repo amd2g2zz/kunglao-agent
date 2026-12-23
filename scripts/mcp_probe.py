@@ -212,7 +212,9 @@ def _load_json(path: Path) -> dict:
     """Fail-open JSON read (missing/corrupt → {}), same policy as env_check.py."""
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, ValueError) as exc:
+        from kunglao_log import warn
+        warn("mcp_probe.json", f"{path}: {type(exc).__name__}: {exc}")
         return {}
 
 
