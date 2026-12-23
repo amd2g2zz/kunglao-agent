@@ -1087,7 +1087,7 @@ files:
   - src: scripts/rho_checkpoint.py
     dest: .claude/scripts/rho_checkpoint.py
     kind: scaffold
-    sha256: b3d88e0c0651d0ac0b3aacbe7cb083fa0e6aaab2a0a431d8e10a313d2001b01d
+    sha256: 59fcfcf7be9da081fe397219059973de179c1fa1e5c19ab93b66fabaf464fde8
   - src: scripts/rho_verifier.py
     dest: .claude/scripts/rho_verifier.py
     kind: scaffold

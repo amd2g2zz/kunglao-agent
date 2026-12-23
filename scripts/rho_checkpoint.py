@@ -216,8 +216,9 @@ def attach_signals(ws: Path, decision: dict, *, emit: bool = True) -> dict:
         sig["infeasible_candidate"] = infeasible.get("infeasible_candidate", False)
         sig["v_flat_rounds"] = infeasible.get("v_flat_rounds", 0)
     except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError) as exc:
+            AttributeError, RuntimeError) as exc:
         # shadow-signal degrade: no signal is still a valid signal
+        # (RuntimeError: the emit seam is caller-injected)
         warn("attach_signals_1", f"{type(exc).__name__}: {exc}")
         sig["infeasible_candidate"] = False
     # #823-P2: checkpoint rho sampling + (rho, z) pairing rides the same
@@ -227,7 +228,8 @@ def attach_signals(ws: Path, decision: dict, *, emit: bool = True) -> dict:
         import rho_verifier
         rho_verifier.sample_and_pair(ws, emit=emit)
     except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError, yaml.YAMLError, RecursionError) as exc:
+            AttributeError, RuntimeError, yaml.YAMLError,
+            RecursionError) as exc:
         # shadow cage: signals never disturb (rho_verifier reads yaml)
         warn("attach_signals_2", f"{type(exc).__name__}: {exc}")
     decision["value_signals"] = sig

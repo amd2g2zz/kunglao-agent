@@ -408,7 +408,7 @@
       "scripts/retract_claim.py::main": 76,
       "scripts/retract_claim.py::retract_claim": 94,
       "scripts/review_gate.py::main": 105,
-      "scripts/rho_checkpoint.py::attach_signals": 67,
+      "scripts/rho_checkpoint.py::attach_signals": 69,
       "scripts/rho_verifier.py::sample_and_pair": 93,
       "scripts/rl_digest.py::chain_lines": 58,
       "scripts/rl_digest.py::settle_snapshot": 57,
