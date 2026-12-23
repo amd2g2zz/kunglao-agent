@@ -318,7 +318,8 @@ class RecordedDispatcher(Dispatcher):
     def __call__(self, claim_id: str, ws=None) -> tuple[str, list[str]]:
         try:
             d = self.dispatch(claim_id, ws if isinstance(ws, dict) else None)
-        except Exception as exc:  # injected failure
+        except (RuntimeError, OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:  # injected failure
             return ("UNVERIFIED-WITH-GAP", [f"recorded dispatch failed: {exc}"])
         if d.ok and d.evidence:
             return ("CONFIRMED", [])
@@ -559,7 +560,8 @@ def run_episode(case: dict, arm: str, fault: str | None = None, *, seed: int = 0
         dispatched.add(cid)
         try:
             dispatch = dispatcher.dispatch(cid, case.get("task", {}))
-        except Exception as exc:  # unexpected crash → explicit-failure handling
+        except (RuntimeError, OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:  # unexpected crash → explicit-failure handling
             dispatch = DispatchResult(cid, ok=False, evidence=[],
                                       error=f"dispatch crashed: {exc}", failed_kind="explicit")
         state.record_dispatch(cid, dispatch)
@@ -804,7 +806,8 @@ def l2_redteam_capability(claim_id: str, ws, dispatcher=None) -> dict:
     try:
         verdict, gaps = l2_redteam(claim_id, Path(ws) if ws is not None else None,
                                    dispatcher=dispatcher)
-    except Exception as exc:
+    except (RecursionError, RuntimeError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
         return {"verdict": "UNVERIFIED-WITH-GAP", "gaps": [f"l2_redteam call failed: {exc}"],
                 "evidence": False, "dimension": "FAIL", "detail": "l2_redteam raised"}
     if verdict not in ("CONFIRMED", "REFUTED"):

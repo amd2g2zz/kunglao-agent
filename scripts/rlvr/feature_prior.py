@@ -469,7 +469,12 @@ def with_refutation_token(ws, features: Mapping):
         from rlvr import refutation_fold  # noqa: PLC0415 — lazy (import cost)
         face = refutation_fold.fold(ws)
         tok = refutation_fold.tier(face.get("mine", {}).get("rate", 0.0))
-    except Exception:  # noqa: BLE001 — the seam is fail-open by design
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # fail-open seam, now loud too: the input returns unchanged
+        from kunglao_log import warn  # noqa: PLC0415 — lazy
+        warn("rlvr.feature_prior.refutation_seam",
+             f"{type(exc).__name__}: {exc}")
         return features
     if not tok or not isinstance(features, Mapping):
         return features
@@ -494,11 +499,21 @@ def features_from_workspace(ws, task_dir=None) -> dict:
         ws = Path(ws)
         try:
             ptype = init_state.read_project_type(ws)
-        except Exception:  # noqa: BLE001 — presence probe, fail-open
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:
+            # presence probe, fail-open (now loud): nulls, not fabricated kinds
+            from kunglao_log import warn  # noqa: PLC0415 — lazy
+            warn("rlvr.feature_prior.workspace_ptype",
+                 f"{type(exc).__name__}: {exc}")
             ptype = None
         return feature_mining._features(
             {"type": ptype}, ws, Path(task_dir) if task_dir else ws)
-    except Exception:  # noqa: BLE001 — the seam is fail-open by design
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        # extraction seam, fail-open (now loud): {} borrows nothing
+        from kunglao_log import warn  # noqa: PLC0415 — lazy
+        warn("rlvr.feature_prior.workspace_features",
+             f"{type(exc).__name__}: {exc}")
         return {}
 
 

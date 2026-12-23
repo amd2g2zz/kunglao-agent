@@ -325,6 +325,90 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "RuntimeError): the channel decision must land even when the "
             "telemetry emit faults",
     },
+    "scripts/kunglao-decide.py": {
+        "decide":
+            "last-decision-entry containment cage: the DecideOutput "
+            "record + exit-code space (BLOCKED/exit-4, test-pinned) must "
+            "land for any Decide-path crash — a decide fault may never "
+            "look like a converged verdict",
+    },
+    "scripts/rho_checkpoint.py": {
+        "attach_signals":
+            "logging-never-breaks-decide: the checkpoint attach's emit "
+            "cage rides kunglao_log's documented never-raise contract",
+    },
+    "scripts/rlvr/dispatch_reject.py": {
+        "_derive_exhausted_word":
+            "docstring-pinned never-raises-at-import: the exhausted-word "
+            "derivation degrades instead of breaking the reject face",
+        "feedback_face":
+            "guard-the-guard: a broken ledger must never sink the "
+            "decision machine — feedback_face internally cages every "
+            "fault to the static empty face",
+    },
+    "scripts/rlvr/judge_bonus.py": {
+        "_warn":
+            "guard-the-guard warn floor: the warning face must never "
+            "turn into a crash (planner_handler._warn precedent)",
+        "grade_bonus":
+            "FAIL_CLOSED on injected executor callables: any executor "
+            "fault must refuse the bonus, never crash the caller",
+    },
+    "scripts/rlvr/orphan_resolver.py": {
+        "resolve":
+            "never-raises-to-caller (docstring + test pins): per-bucket "
+            "cages and the outer guard keep a resolver fault from "
+            "breaking resolution",
+    },
+    "scripts/signals_stream.py": {
+        "append":
+            "test-pinned NEVER-raises contract: the signal stream must "
+            "not raise on unserializable fields",
+        "append_once":
+            "same never-raise contract as append (docstring-pinned): "
+            "the dedup scan must not crash reward paths",
+        "penalty_counts":
+            "never-raise crash isolation on the reward path "
+            "(docstring-pinned): counts degrade instead of crashing "
+            "settlement",
+    },
+    "scripts/toolchain.py": {
+        "quick_presence":
+            "guard-the-guard probe cage (test-pinned never-raises): a "
+            "probe fault answers not-installed, never crashes toolchain",
+        "preconditions_questions":
+            "same never-raises contract wrapping quick_presence "
+            "(test-pinned)",
+    },
+    "devkit/doc_sync.py": {
+        "_load_ext_scan":
+            "by-path load executes arbitrary ext-scan.py module code — "
+            "docstring-pinned degrade to silence on any load fault",
+    },
+    "devkit/gc/harvest.py": {
+        "_run_leg":
+            "umbrella crash isolation across seven independently "
+            "evolving leg modules: a leg crash becomes a recorded "
+            "{leg, error} row (checkpoints.run_pipeline precedent)",
+    },
+    "hooks/evidence_pin_guard.py": {
+        "<module>":
+            "fail-open warn-lifeline shim at hook import: a missing "
+            "kunglao_log degrades to the stderr fallback",
+    },
+    "hooks/orchestrator_tool_guard.py": {
+        "<module>":
+            "fail-open warn-lifeline shim at hook import: a missing "
+            "kunglao_log degrades to the stderr fallback",
+    },
+    "hooks/user_signal_capture.py": {
+        "process_event":
+            "docstring-pinned fail-open double cage: any fault exits rc 0 "
+            "with zero output (token-zero pin preserved)",
+        "main":
+            "hook entry-point of the same fail-open double cage: rc 0, "
+            "zero output, never blocks the turn",
+    },
 }
 
 

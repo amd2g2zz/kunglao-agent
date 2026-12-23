@@ -80,6 +80,8 @@ import json
 import sys
 from pathlib import Path
 
+import yaml  # module-level: the except tuple must stay evaluable
+
 FROZEN_REL = "runs/learning-key.json"
 FROZEN_SCHEMA = "learning-key/1"
 CHURN_SCHEMA = "fingerprint-churn/1"
@@ -132,14 +134,18 @@ def _mint_doc(ws) -> dict | None:
     from rlvr import state as ssig  # noqa: PLC0415 — lazy, import-clean
     try:
         anchor = ssig.signature_hash(ssig.snapshot(ws))
-    except Exception:  # noqa: BLE001 — fail-open telemetry
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            yaml.YAMLError, RecursionError):
+        # fail-open telemetry: stay not-frozen, never lie (Standard 11:
+        # the module's faces stay structurally silent)
         return None
     doc = {"schema": FROZEN_SCHEMA, "task_signature": anchor,
            "keys": {}}
     from harness_common import utc_now_z  # noqa: PLC0415
     try:
         doc["ts"] = utc_now_z()
-    except Exception as _exc:  # noqa: BLE001 — clock-source outage: no ts
+    except (OSError, ValueError, OverflowError,
+            RuntimeError) as _exc:  # clock-source outage: no ts
         print(f"[kunglao-agent] key_freeze WARN (fail-open): "
               f"ts stamp failed ({type(_exc).__name__}: {_exc})",
               file=sys.stderr)
@@ -230,7 +236,11 @@ def freeze_task_key(ws, method_family: str, *,
         from harness_common import utc_now_z  # noqa: PLC0415
         try:
             ts = utc_now_z()
-        except Exception:  # noqa: BLE001 — clock outage: ts optional
+        except (OSError, ValueError, OverflowError,
+                RuntimeError) as _exc:  # clock outage: ts optional
+            print(f"[kunglao-agent] key_freeze WARN (fail-open): "
+                  f"ts stamp failed ({type(_exc).__name__}: {_exc})",
+                  file=sys.stderr)
             ts = ""
     keys[family] = {"key": key, "opened_ts": str(ts)}
     if not _save(ws, doc):

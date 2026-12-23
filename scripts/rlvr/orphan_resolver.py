@@ -199,7 +199,8 @@ def _resolved_identities(ws: Path) -> dict[tuple[str, str, str], dict]:
     try:
         rows = consolidated_ledger.read(ws, "telemetry",
                                         schema_prefix=SCHEMA)
-    except Exception as exc:  # noqa: BLE001 — telemetry, never the close
+    except (OSError, ValueError, RecursionError) as exc:
+        # telemetry, never the close (the tolerant read is still loud)
         _warn(f"resolution read failed: {exc}")
         return {}
     return {(str(r.get("claim") or ""),
