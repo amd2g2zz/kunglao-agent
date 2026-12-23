@@ -99,14 +99,23 @@ def test_latest_section_shape():
 def test_latest_section_covers_all_waves_and_the_gate_reversal():
     """Wave-anchored, version-relative: the rc5 wave stayed in
     [0.1.6-rc5]; the current release's wave is the rc6 one (#1229 diet /
-    #1219 A1 settle leg / #1230 recon face / #1231 hygiene)."""
+    #1219 A1 settle leg / #1230 recon face / #1231 hygiene, then the
+    #1236 event-mechanism completion, the #1243 tail card, and the
+    #1242 broad-catch campaign)."""
     section = _latest_section()
     # every load-bearing rc6 wave change is recorded with its (#issue)
-    for issue in ("1229", "1219", "1230", "1231"):
+    for issue in ("1229", "1219", "1230", "1231",
+                  "1236", "1237", "1243", "1242"):
         assert f"#{issue}" in section, \
             f"current release does not reference wave issue #{issue}"
     # load-bearing rc6 concepts: the standing-load diet numbers, the A1
     # settle-leg wiring, the recon face, and the retirements
     for hard in ("standing load", "settle_claim_reward", "phi_tree",
                  "recon", "hypothesis_view", "shipfox"):
+        assert hard in section, f"missing load-bearing rc6 concept: {hard}"
+    # the tail-wave concepts: the event-mechanism completion faces and
+    # the broad-catch campaign end state
+    for hard in ("ACTION_SPACE", "environment_update_gate",
+                 "correction_route", "thompson-policy.json",
+                 "1234 -> 0"):
         assert hard in section, f"missing load-bearing rc6 concept: {hard}"
