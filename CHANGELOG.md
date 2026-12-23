@@ -6,7 +6,7 @@ versioning follows PEP 440. The internal iteration markers (v1.9.0–v1.9.38)
 used before v0.1 are development-era labels, folded into the v0.1 first
 release (see the mapping table at the end).
 
-## [0.1.6-rc6] - 2026-12-18
+## [0.1.6-rc6] - 2026-12-23
 
 ### Added
 
@@ -78,7 +78,54 @@ skip; missing CTI keys WARN for next-engagement deployment.
 
 - shipfox ticket-to-pr workflow removed (platform decommissioned). (#1230)
 - `hypothesis_view` unwired module retired (#1231 audit item 1). (#1230)
-- `retirement_gate` skips gitignored paths (eval-corpus local-only ruling). (#1230)## [Unreleased]
+- `retirement_gate` skips gitignored paths (eval-corpus local-only ruling). (#1230)
+
+### Event-mechanism completion (#1236, #1235)
+
+- The external wake bus retired (#1237): the last cron-shaped listener
+  faces removed; event-wakeup topology is the only monitoring surface.
+- Shared posterior for the loop path (#1236): the resident loop loads and
+  persists the decide face's `runs/thompson-policy.json` — cross-run
+  learning without touching decide's dedup.
+- Phantom unstick arms removed (#1236): ACTION_SPACE is
+  (run_chain, wait); a stall is the planner's correction face, never a
+  policy action (the RL-env ruling).
+- Real producers wired (#1236): `monitor.stale` rising edge in the poll
+  face; `dispatch.launched` / `dispatch.completed` lifecycle emits; the
+  A12 deadline arm applies the default cap instead of an immediately-due
+  wake.
+- Dead writer faces deleted (#1236): `review_windows.py` and the
+  vaporware monitor kinds — the event vocabulary carries only kinds with
+  production producers.
+- In-process fast path (#1236): same-process emits land on the live
+  queue directly with per-row eids and (ts, kind, eid) dedup — double
+  delivery absorbed, same-second same-kind rows preserved.
+- The stale-workspace gate (#1238) and the learning-liveness pins
+  (#1241) closed with the tail card (#1243): E —
+  `environment_update_gate` (hard: claim present + decisive verdict;
+  citations annotate) wired into the reconcile transaction;
+  `verdict.delivered` per landed amendment; C — `correction_route`
+  (env_anomaly holds the replan and the open chain self-relays, else
+  full replan) behind the `monitor.step-failure` rising edge; F — the
+  dead (state, arm) posterior row store retired (695 net lines).
+
+### The broad-catch campaign (#1242)
+
+- Every `except Exception` narrowed (#1242): in scripts/, hooks/ and
+  devkit/ to the concrete types the try body raises, or allowlisted as
+  a documented guard-the-guard cage — the ledger-only ratchet went
+  1234 -> 0 across 15 PRs; 112 remaining broad catches carry
+  per-symbol rationales (never-raise telemetry contracts, token-zero
+  display faces, FAIL_CLOSED gates, CLI/hook crash reporters,
+  untrusted-client-code isolation).
+- The gate is permanent (#1242): a new broad catch without an
+  allowlist entry fails lint-hygiene (Gate 11), so the debt cannot
+  regrow.
+- Silent handlers gained warns (#1242): the "no logging on a catch"
+  ruling, except where tests pin the face silent (token-zero hooks,
+  zero-telemetry modules).
+
+### The post-rc5 dev wave (folded into this release)
 
 The post-rc5 dev wave — the monitor retirement's residual faces, the
 ledger compatibility window retired, the revoke-before-migrate tombstone
@@ -86,7 +133,7 @@ reconciliation, group-only settlement, the gc harness legs and the
 structure audit, CI and test-isolation fixes, and the decision-context
 slice.
 
-### Added
+#### Added
 
 - **Group-only settlement (#1152)**: the settlement path accepts a
   verified group-only conclusion — one claim-scoped rollout records the
@@ -120,7 +167,7 @@ slice.
   by construction; `decide_chain` records the slice on the chain
   decision.
 
-### Changed
+#### Changed
 
 - **The ledger compatibility window retired (#1151)**:
   `consolidate_ledgers --retire-legacy` is the only destructive mode —
@@ -130,7 +177,7 @@ slice.
   removed from production readers and writers, and the beike workspace
   was migrated with before/after counts and hashes recorded.
 
-### Fixed
+#### Fixed
 
 - **The `--ensure-stub` remedy is runnable again (#1146)**: the gate
   printed `hypothesis_bridge.py --ensure-stub {ws} {claim_id}` — a
