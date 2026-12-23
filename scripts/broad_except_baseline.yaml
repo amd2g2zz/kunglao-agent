@@ -115,7 +115,6 @@ files:
   scripts/rlvr/key_freeze.py: 3
   scripts/rlvr/l1_planner.py: 4
   scripts/rlvr/learning_seal.py: 2
-  scripts/rlvr/marl.py: 5
   scripts/rlvr/meta_policy.py: 1
   scripts/rlvr/orphan_resolver.py: 3
   scripts/rlvr/parking.py: 2
@@ -133,10 +132,7 @@ files:
   scripts/rlvr/signal_binding.py: 2
   scripts/rlvr/signal_guard.py: 1
   scripts/rlvr/skill_arms.py: 1
-  scripts/rlvr/skill_store.py: 5
   scripts/rlvr/skill_usage.py: 2
-  scripts/rlvr/step_credit.py: 5
-  scripts/rlvr/termination.py: 5
   scripts/rlvr/triples.py: 1
   scripts/rotation_induction.py: 1
   scripts/route_capability.py: 3
@@ -146,8 +142,6 @@ files:
   scripts/structural_check.py: 1
   scripts/target_ladder.py: 1
   scripts/tc_journal.py: 3
-  scripts/terminal_settlement.py: 5
-  scripts/think_seat.py: 5
   scripts/timeline_face.py: 2
   scripts/tool_tiers.py: 2
   scripts/tool_value.py: 5

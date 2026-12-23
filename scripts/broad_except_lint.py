@@ -267,6 +267,12 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "checker crash lands as a recorded UNVERIFIED-WITH-GAP row "
             "with error_class — it must never pass or crash the verdict",
     },
+    "scripts/think_seat.py": {
+        "main":
+            "CLI crash reporter: any seat crash must exit 0 with the "
+            "JSON {\"reason\": \"seat-crashed\"} marker — the caller "
+            "treats unparseable stdout as seat unavailable",
+    },
 }
 
 

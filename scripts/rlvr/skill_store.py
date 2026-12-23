@@ -551,8 +551,10 @@ def promote_staged(ws) -> list[dict]:
                     < MIN_INDEPENDENT_OUTCOMES:
                 continue
             out.append(promote(ws_path, skill))
-        except Exception as exc:  # noqa: BLE001 — one bad skill never
-            warn("rlvr.skill_store.promote_staged",  # stops the sweep
+        except (ImportError, OSError, RuntimeError, ValueError, KeyError,
+                TypeError, AttributeError) as exc:  # noqa: BLE001
+            # one bad skill never stops the sweep
+            warn("rlvr.skill_store.promote_staged",
                  f"{skill}: {type(exc).__name__}: {exc}")
             out.append({"promoted": False, "reason": "error", "skill": skill})
     return out
@@ -697,8 +699,10 @@ def _attribute_skill_use(ws_path, skill, claim_text, here, verdict,
             ws_path, skill, claim=claim_text, outcome_ws=ws_path,
             verdict=verdict, dispatch_id=did, attributed=True,
             credit_units=credit_units)
-    except Exception as exc:  # noqa: BLE001 — one bad skill never
-        warn("rlvr.skill_store.attribute_claim_outcomes",  # stops sweep
+    except (ImportError, OSError, RuntimeError, ValueError,
+            KeyError, TypeError, AttributeError) as exc:  # noqa: BLE001
+        # one bad skill never stops the sweep
+        warn("rlvr.skill_store.attribute_claim_outcomes",
              f"{skill}: {type(exc).__name__}: {exc}")
         return None
 
@@ -718,7 +722,9 @@ def attribute_claim_outcomes(ws, claim, status) -> list[dict]:
     try:
         names = sorted(set(list_active(ws_path))
                        | set(list_candidates(ws_path)))
-    except Exception as exc:  # noqa: BLE001 — never the settle pass
+    except (ImportError, OSError, RuntimeError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001
+        # never the settle pass
         warn("rlvr.skill_store.attribute_claim_outcomes",
              f"{type(exc).__name__}: {exc}")
         return out
@@ -789,10 +795,14 @@ def demote_failed_uses(ws, claim, status) -> list[dict]:
                 if not res.get("demoted"):
                     warn("rlvr.skill_store.demote_failed_uses",
                          f"{skill}: {res.get('reason')}")
-            except Exception as exc:  # noqa: BLE001 — one bad skill never
-                warn("rlvr.skill_store.demote_failed_uses",  # stops the sweep
+            except (ImportError, OSError, RuntimeError, ValueError,
+                    KeyError, TypeError, AttributeError) as exc:  # noqa
+                # one bad skill never stops the sweep
+                warn("rlvr.skill_store.demote_failed_uses",
                      f"{skill}: {type(exc).__name__}: {exc}")
-    except Exception as exc:  # noqa: BLE001 — never the settle pass
+    except (ImportError, OSError, RuntimeError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:  # noqa: BLE001
+        # never the settle pass
         warn("rlvr.skill_store.demote_failed_uses",
              f"{type(exc).__name__}: {exc}")
     return out

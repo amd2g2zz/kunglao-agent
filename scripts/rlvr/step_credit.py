@@ -67,6 +67,7 @@ from __future__ import annotations
 
 import math
 import random
+import yaml
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -285,7 +286,6 @@ def reward_envelope_open(ws, claim) -> tuple[bool, str]:
     Negative micro credit is always admitted — it is the correct lesson."""
     claim = str(claim or "")
     try:
-        import yaml  # noqa: PLC0415 — the register's parser
         doc = yaml.safe_load(
             (Path(ws) / "claim-register.yaml").read_text(
                 encoding="utf-8")) or {}
@@ -295,7 +295,9 @@ def reward_envelope_open(ws, claim) -> tuple[bool, str]:
                 if status in ENVELOPE_FAIL_STATUSES:
                     return False, f"claim terminal {status}"
                 break
-    except Exception as exc:  # noqa: BLE001 — the A1 face still decides
+    except (yaml.YAMLError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError) as exc:
+        # the A1 face still decides
         warn("rlvr.step_credit.envelope", f"{type(exc).__name__}: {exc}")
     try:
         from rlvr import rubric  # noqa: PLC0415 — the A1 read face
@@ -308,7 +310,8 @@ def reward_envelope_open(ws, claim) -> tuple[bool, str]:
             if isinstance(r, (int, float)) and not isinstance(r, bool) \
                     and float(r) < 0.0:
                 return False, f"macro reward r={float(r):.6g} is negative"
-    except Exception as exc:  # noqa: BLE001 — a read face, never a raise
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # a read face, never a raise
         warn("rlvr.step_credit.envelope", f"{type(exc).__name__}: {exc}")
     return True, ""
 
@@ -369,7 +372,7 @@ def settled_evidence(ws, claim) -> list[dict]:
     try:
         from verifier_integrity import (canonical_records,
                                         resolve_verification)
-    except Exception as exc:  # noqa: BLE001 — read face, never a raise
+    except ImportError as exc:  # read face, never a raise
         warn("rlvr.step_credit.settled_evidence",
              f"{type(exc).__name__}: {exc}")
         return []
@@ -380,7 +383,8 @@ def settled_evidence(ws, claim) -> list[dict]:
                 continue
             passed, word, _detail = resolve_verification(
                 Path(ws), claim, rel)
-        except Exception as exc:  # noqa: BLE001 — skip the record
+        except (OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:  # skip the record
             warn("rlvr.step_credit.settled_evidence",
                  f"{rel}: {type(exc).__name__}: {exc}")
             continue
@@ -412,7 +416,6 @@ def _epoch(ts) -> float | None:
 def _frontmatter(path: Path) -> dict | None:
     """One fact file's frontmatter dict; malformed / non-mapping ->
     None (not evidence — lint_facts owns the loudness)."""
-    import yaml
     try:
         parts = path.read_text(
             encoding="utf-8", errors="replace").split("---", 2)
@@ -478,7 +481,8 @@ def evidence_in_window(ws, *, claim: str, since_ts,
                 continue
             out.append(dict(meta, id=str(meta.get("id") or path.stem)))
         return out
-    except Exception as exc:  # noqa: BLE001 — fail-open telemetry
+    except (yaml.YAMLError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RecursionError) as exc:  # fail-open telemetry
         warn("rlvr.step_credit.evidence_in_window",
              f"{type(exc).__name__}: {exc}")
         return []
