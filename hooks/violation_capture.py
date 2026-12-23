@@ -180,7 +180,9 @@ def main(stdin_stream=None) -> int:
         return 0  # fail-open: a broken payload must never break Bash
     try:
         events = evaluate(payload)
-    except AttributeError as exc:  # recorder, never a blocker
+    except (AttributeError, RuntimeError) as exc:
+        # recorder, never a blocker (the recorder seam is injectable —
+        # the fail-open pin injects RuntimeError)
         warn("evaluate", f"{type(exc).__name__}: {exc}")
         return 0
     if not events:

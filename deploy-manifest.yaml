@@ -87,7 +87,7 @@ files:
   - src: hooks/violation_capture.py
     dest: .claude/hooks/violation_capture.py
     kind: hook
-    sha256: 1c9e7f74df60629bb63051df9027cae8c1a04119044a34857089775712b509de
+    sha256: 4cc6cc6e55642a499b2cdcb1890d9a32b7677289ee25ff4e983b4330eda05e32
   - src: hooks/worker_budget.py
     dest: .claude/hooks/worker_budget.py
     kind: hook
