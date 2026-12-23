@@ -249,6 +249,11 @@ ALLOWLIST: dict[str, dict[str, str]] = {
         "_maybe_prune":
             "retention sweep crash isolation on the emit write path: a "
             "prune failure warns and continues — emit never raises",
+        "_repo_sha":
+            "the emit() version-probe git call: emit's documented "
+            "contract is NEVER raises on write failure — any fault "
+            "(hostile or mocked subprocess seam included) degrades to "
+            "sha=None",
     },
     "scripts/kunglao_resume.py": {
         "main":

@@ -251,7 +251,7 @@ files:
   - src: scripts/broad_except_lint.py
     dest: .claude/scripts/broad_except_lint.py
     kind: scaffold
-    sha256: 2c6c6447e9182361137b7f27eeffbeb467f1f591e2e611e94e6a9658b9e2d417
+    sha256: 09bd53030a03301aff7a69f72aabfb2a6a69741557d501ca6b6250534851f355
   - src: scripts/cadence_advisor.py
     dest: .claude/scripts/cadence_advisor.py
     kind: scaffold
@@ -763,7 +763,7 @@ files:
   - src: scripts/kunglao_log.py
     dest: .claude/scripts/kunglao_log.py
     kind: scaffold
-    sha256: 77dd5677700cf19ed583b858126a1338f8a972b1331bacaf27bd4729c79faec8
+    sha256: 88b7cd88e50b333f1a05b1c8a5dc3af60bb08eed29f3cc71a79dbefa8538b2e9
   - src: scripts/kunglao_record.py
     dest: .claude/scripts/kunglao_record.py
     kind: scaffold

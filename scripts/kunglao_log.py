@@ -568,7 +568,10 @@ def _repo_sha() -> str | None:
             capture_output=True, text=True, timeout=5, encoding="utf-8", errors="replace")
         sha = out.stdout.strip() if out.returncode == 0 else ""
         _REPO_SHA = sha or None
-    except (OSError, subprocess.SubprocessError) as exc:
+    except Exception as exc:
+        # this probe rides the emit() write path, whose documented
+        # contract is NEVER raises on write failure — any fault (hostile
+        # or mocked subprocess seam included) degrades to sha=None
         warn("repo_sha", f"git rev-parse failed: {type(exc).__name__}: {exc}")
         _REPO_SHA = None
     return _REPO_SHA
