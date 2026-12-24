@@ -154,8 +154,8 @@ class TestHybridMath:
         cand_tfidf = [lexical_partial, emb_only]
         cand_embs = np.array([[1.0, 0.0], [0.0, 1.0]],
                              dtype="float32")            # cos: 0.0, 1.0
-        scores = rr._score_candidates(q_tfidf, q_emb, cand_tfidf, cand_embs,
-                                      rr.HYBRID_ALPHA)
+        scores = rr.HybridSearch.hybrid_scores(q_tfidf, q_emb, cand_tfidf,
+                                               cand_embs, rr.HYBRID_ALPHA)
         assert scores[1] > scores[0], \
             "the embedding-agreeing candidate must outrank pure lexical"
 
@@ -167,11 +167,11 @@ class TestHybridMath:
         q_emb = np.array([1.0, 0.0], dtype="float32")
         lexical_match = {"mach": 1.0}
         emb_partial = {"noise": 1.0}
-        scores = rr._score_candidates(q_tfidf, q_emb,
-                                      [lexical_match, emb_partial],
-                                      np.array([[0.0, 1.0], [1.0, 1.0]],
-                                               dtype="float32"),
-                                      rr.HYBRID_ALPHA)
+        scores = rr.HybridSearch.hybrid_scores(q_tfidf, q_emb,
+                                               [lexical_match, emb_partial],
+                                               np.array([[0.0, 1.0], [1.0, 1.0]],
+                                                        dtype="float32"),
+                                               rr.HYBRID_ALPHA)
         assert scores[0] > scores[1]
 
 

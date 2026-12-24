@@ -1086,6 +1086,10 @@ _EXEMPT_EXACT = (
     "runs/.hooks-selfcheck.json",
     PENDING_MERGE_REL,
     PENDING_MERGE_DIFF_REL,
+    # rc7 s0b (#1264): the recall compile step's artifact — init and the
+    # upgrade post-success face write it; compiled retrieval data, never
+    # analysis data (D4 telemetry class, same as .init-report).
+    "runs/.recall-index/index.json",
 )
 
 

@@ -26,6 +26,11 @@
       "symbol": "scripts/kunglao.py::cmd_chains",
       "rationale": "the unified CLI's argparse subcommand handler - invoked by argparse dispatch (p_chains.set_defaults(func=cmd_chains) inside main()), which the static call graph cannot see (the set_defaults seam); the face is the operational/audit read of terminal chain history, never a worker planning input",
       "issue": "#1236"
+    },
+    {
+      "symbol": "scripts/recall_index.py::TfidfBlock",
+      "rationale": "the compiled lexical leg is consumed by references_recall.HybridSearch through a LAZY in-function import (import recall_index as _ri inside run(), attribute chain _ri.TfidfBlock.from_doc) - the static call graph cannot see across the lazy seam (the documented blind spot; #1236 decide_face precedent); production chain: HybridSearch.run -> block_for -> TfidfBlock.from_doc, reached from the references_recall CLI face",
+      "issue": "#1264"
     }
   ]
 }

@@ -704,277 +704,351 @@ def gather_joint_inputs(ws: Path, max_titles: int) -> tuple[str, list[str]]:
 
 
 # ---------- rc7 s0b (#1264): the hybrid retrieval face ----------
-
-def _frontmatter_text(path: Path) -> str:
-    """A note's frontmatter STRUCTURAL fields as searchable text ("k: v"
-    lines, insertion order; the free-text body is never indexed — notes
-    are agent-authored, the frontmatter is the ledger-grade face)."""
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError as exc:
-        warn("recall-live-docs", f"{path}: {type(exc).__name__}: {exc}")
-        return ""
-    m = re.match(r"\A---\s*\n(.*?)\n---\s*(\n|\Z)", text, re.DOTALL)
-    if not m or _yaml is None:
-        return ""
-    try:
-        doc = _yaml.safe_load(m.group(1))
-    except (OSError, TypeError, AttributeError, _yaml.YAMLError,
-            RecursionError) as exc:
-        warn("recall-live-docs", f"{path.name}: {type(exc).__name__}: {exc}")
-        return ""
-    if not isinstance(doc, dict):
-        return ""
-    return "\n".join(f"{k}: {v}" for k, v in doc.items()
-                     if isinstance(v, (str, int, float, bool))
-                     and str(v).strip())
+# Owner 12-24 OOP ruling: the retrieval face is a class; the module-level
+# ``search()`` keeps the s0b signature as the compat wrapper.
 
 
-def _live_doc_sections(ws: Path) -> list[dict]:
-    """Workspace self-produced candidates (Task 0.4② gather 索引扩展):
-    notes/*.md (frontmatter structural fields only) + runs/*-report.md
-    heading sections. Deterministic: sorted paths. Absent dirs -> []."""
-    out: list[dict] = []
-    notes = ws / "notes"
-    if notes.is_dir():
-        for p in sorted(notes.glob("*.md")):
-            text = _frontmatter_text(p)
-            if not text:
-                continue
-            m = re.search(r"^claim:\s*(\S+)", text, re.MULTILINE)
-            out.append({"file": f"notes/{p.name}",
-                        "heading": m.group(1) if m else p.stem,
-                        "text": text, "source": "note"})
-    runs = ws / "runs"
-    if runs.is_dir():
+class HybridSearch:
+    """The hybrid retrieval face (#1264, ONE retrieval path): compiled
+    index (runs/.recall-index, built on demand) + live workspace docs ->
+    hybrid score (numpy on both legs) -> top-N rerank (field score +
+    recall_ledger rank + _INDEX quality pin) -> top-K. Same query + same
+    index -> same order. No index / build impossible -> the lexical
+    scorer with ONE warn (init never HARD-fails on the embedding leg).
+    Every run emits the ``recall_hybrid`` action with {query, alpha,
+    n_candidates, top_k}."""
+
+    def __init__(self, ws, index: "Index | None" = None,
+                 k: int = RERANK_K) -> None:
+        self.ws = Path(ws)
+        self.index = index
+        self.k = k
+
+    # ---- entry ------------------------------------------------------
+
+    def run(self, query: str) -> RecallResult:
+        """One hybrid retrieval (the face the CLI and the S3 compile-time
+        recall consume)."""
+        idx = self.index
+        if idx is None:
+            try:
+                idx = build_index(default_index_path())
+            except OSError as exc:
+                warn("recall-hybrid", f"_INDEX unreadable: {exc}")
+                return RecallResult(query=query, kind="none")
+        entries, scenes = list(idx.entries), list(idx.scenes)
         try:
-            from recall_index import file_sections
-        except ImportError:
-            file_sections = None
-        if file_sections is not None:
-            for p in sorted(runs.glob("*-report.md")):
-                for s in file_sections(p):
-                    out.append({"file": p.relative_to(ws).as_posix(),
-                                "heading": s["heading"], "text": s["text"],
-                                "source": "report"})
-    return out
+            import recall_index as _ri
+            doc = _ri.ensure(self.ws)
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as exc:
+            warn("recall-hybrid",
+                 f"index ensure failed ({type(exc).__name__}: {exc}) — "
+                 f"lexical fallback")
+            doc = None
+        if doc is None:
+            warn("recall-hybrid", "no compiled index — lexical fallback")
+            return recall(entries, scenes, query)
 
+        tfidf = _ri.block_for(doc)
+        enc = _ri.encoder()
+        emb_block = _ri.emb_for(doc) \
+            if enc is not None and doc.get("vectors") else None
+        live = self._live_docs(self.ws)
+        live_texts: list[str] = []
+        if live:
+            from recall_index import MAX_LIVE_DOCS
+            live = live[:MAX_LIVE_DOCS]
+            live_texts = [f"{s['heading']}\n{s['text']}" for s in live]
 
-def _query_tfidf(query: str, vocab_pos: dict[str, int],
-                 idf: list[float]) -> dict[int, float]:
-    """L2-normalized sparse query vector over the compiled vocabulary
-    (query tokens outside the vocabulary are skipped — the vocab is the
-    analyzer's closed world)."""
-    weights = {vocab_pos[t]: float(idf[vocab_pos[t]])
-               for t in set(_tokenize(query)) if t in vocab_pos}
-    norm = float(np.sqrt(sum(w * w for w in weights.values()))) or 1.0
-    return {i: w / norm for i, w in weights.items()}
+        # Extended space: live docs may carry terms the compiled vocab
+        # never saw — projecting them through the closed vocabulary would
+        # make novel self-produced knowledge invisible (the MIN_HYBRID
+        # cut would then swallow every note). The live matrix + query
+        # project over vocab ∪ live-terms; novel terms get the mean
+        # compiled IDF (bounded default).
+        q_dense, live_matrix = self._project_extended(tfidf, query,
+                                                      live_texts)
+        live_embs = self._encode_block(enc, live_texts) \
+            if emb_block is not None and live_texts else None
+        q_emb = self._encode_block(enc, [query])
+        q_vec = q_emb[0] if q_emb is not None else None
 
+        compiled = self._blend(tfidf.scores(q_dense),
+                               _ri.EmbeddingBlock(emb_block).scores(q_vec)
+                               if emb_block is not None else None,
+                               HYBRID_ALPHA)
+        blocks = [compiled]
+        if live_matrix is not None:
+            live_lexical = (live_matrix @ q_dense).astype("float32")
+            live_semantic = _ri.EmbeddingBlock(emb_block).scores(
+                q_vec, block=live_embs) \
+                if emb_block is not None and live_embs is not None else None
+            blocks.append(self._blend(live_lexical, live_semantic,
+                                      HYBRID_ALPHA))
+        elif live:
+            blocks.append(np.zeros(len(live), dtype="float32"))
+        scores = np.concatenate(blocks)
 
-def _tfidf_rows(doc: dict) -> list[dict[int, float]]:
-    """Per-section sparse rows from the compiled CSR-style arrays (each
-    row is already L2-normalized at build time)."""
-    tf = doc["tfidf"]
-    ip, ix, da = tf["indptr"], tf["indices"], tf["data"]
-    return [dict(zip(ix[ip[s]:ip[s + 1]], da[ip[s]:ip[s + 1]]))
-            for s in range(len(ip) - 1)]
+        all_sections = [{k2: s[k2] for k2 in ("file", "heading")}
+                        for s in doc["sections"]]
+        all_sections.extend({"file": s["file"], "heading": s["heading"]}
+                            for s in live)
+        order = sorted(range(len(all_sections)),
+                       key=lambda i: (-float(scores[i]), i))
+        order = [i for i in order if scores[i] > MIN_HYBRID_SCORE]
+        by_file: dict[str, int] = {}
+        for i in order:
+            by_file.setdefault(all_sections[i]["file"], i)
+            if len(by_file) >= RERANK_N:
+                break
+        if not by_file:
+            return RecallResult(query=query, kind="none")
+        scored = self._rerank(query, entries, live, all_sections, by_file,
+                              scores)
+        if not scored:
+            return RecallResult(query=query, kind="none")
+        _emit_hybrid(self.ws, query, len(all_sections), scored)
+        return RecallResult(query=query, kind="scored", scored=scored)
 
+    # ---- scoring ----------------------------------------------------
 
-def _score_candidates(q_tfidf: dict[int, float], q_emb, cand_tfidf,
-                      cand_embs, alpha: float) -> np.ndarray:
-    """The hybrid scorer: ``α·emb_cos + (1−α)·tfidf_cos`` per candidate.
-    Both legs are L2-normalized HERE (cosines guaranteed regardless of
-    the caller's vectors — the compiled rows and _query_tfidf are
-    pre-normalized; hand-built vectors in tests are not), so the scales
-    align; if an A/B ever shows them diverging, RRF is the recorded
-    alternative."""
-    qn = float(np.sqrt(sum(w * w for w in q_tfidf.values()))) or 1.0
-    scores = np.zeros(len(cand_tfidf), dtype="float32")
-    for r, row in enumerate(cand_tfidf):
-        rn = float(np.sqrt(sum(w * w for w in row.values()))) or 1.0
-        dot = sum(qw * row[i] for i, qw in q_tfidf.items() if i in row)
-        scores[r] += (1.0 - alpha) * dot / (qn * rn)
-    if q_emb is not None and cand_embs is not None and len(cand_embs):
-        qe = np.asarray(q_emb, dtype="float32")
-        qe = qe / (float(np.linalg.norm(qe)) or 1.0)
-        ce = np.asarray(cand_embs, dtype="float32")
-        norms = np.linalg.norm(ce, axis=1, keepdims=True)
-        norms[norms == 0.0] = 1.0
-        scores += alpha * ((ce / norms) @ qe).astype("float32")
-    return scores
+    @staticmethod
+    def _blend(tfidf_scores, emb_scores, alpha: float) -> np.ndarray:
+        """α·emb_cos + (1−α)·tfidf_cos; both legs L2-normalized (the
+        scales align — RRF is the recorded alternative if an A/B ever
+        shows divergence)."""
+        lexical = np.asarray(tfidf_scores, dtype="float32")
+        if emb_scores is None or len(emb_scores) != len(lexical):
+            return lexical * (1.0 - alpha)
+        return ((1.0 - alpha) * lexical
+                + alpha * np.asarray(emb_scores, dtype="float32"))
 
+    @staticmethod
+    def hybrid_scores(q_tfidf: dict, q_emb, cand_tfidf, cand_embs,
+                      alpha: float) -> np.ndarray:
+        """The reference hybrid math on hand-built inputs (the math pin
+        face for tests): per-candidate cosine against dict rows, fully
+        vectorized (scatter + bincount — no per-element python loop).
+        Rows and the query are L2-normalized here, so callers may pass
+        un-normalized vectors and still get cosines."""
+        universe = sorted({str(k) for row in cand_tfidf for k in row}
+                          | {str(k) for k in q_tfidf})
+        upos = {t: i for i, t in enumerate(universe)}
+        lens = np.fromiter((len(r) for r in cand_tfidf), dtype=np.int64,
+                           count=len(cand_tfidf))
+        total = int(lens.sum())
+        cols = np.fromiter((upos[str(k)] for row in cand_tfidf
+                            for k in sorted(row, key=str)),
+                           dtype=np.int64, count=total)
+        vals = np.fromiter((row[k] for row in cand_tfidf for k in
+                            sorted(row, key=str)), dtype="float32",
+                           count=total)
+        rows = np.repeat(np.arange(len(cand_tfidf), dtype=np.int64), lens)
+        q_dense = np.zeros(len(universe), dtype="float32")
+        if q_tfidf:
+            qk = np.fromiter((upos[str(k)] for k in q_tfidf),
+                             dtype=np.int64)
+            qv = np.fromiter(q_tfidf.values(), dtype="float32")
+            q_dense[qk] = qv
+        qn = float(np.linalg.norm(q_dense)) or 1.0
+        sq = np.bincount(rows, weights=vals * vals,
+                         minlength=len(cand_tfidf))
+        rn = np.sqrt(sq)
+        rn[rn == 0.0] = 1.0
+        dots = np.bincount(rows, weights=q_dense[cols] * vals,
+                           minlength=len(cand_tfidf))
+        scores = (1.0 - alpha) * dots / (qn * rn)
+        if q_emb is not None and cand_embs is not None and len(cand_embs):
+            qe = np.asarray(q_emb, dtype="float32")
+            qe = qe / (float(np.linalg.norm(qe)) or 1.0)
+            ce = np.asarray(cand_embs, dtype="float32")
+            en = np.linalg.norm(ce, axis=1, keepdims=True)
+            en[en == 0.0] = 1.0
+            scores += alpha * ((ce / en) @ qe).astype("float32")
+        return scores.astype("float32")
+
+    @staticmethod
+    def _project_extended(tfidf, query: str,
+                          live_texts: list[str]) -> tuple[np.ndarray,
+                                                          np.ndarray | None]:
+        """Project the query and the live docs over the EXTENDED space
+        (compiled vocab ∪ live-doc terms; novel terms take the mean
+        compiled IDF). Returns (q_dense_over_extended, live_matrix |
+        None) — both L2-normalized, live rows None when there are no
+        live texts. numpy scatter + norm; no per-element loop."""
+        from references_recall import _tokenize
+        live_toks = [set(_tokenize(t)) for t in live_texts]
+        all_terms = ({t for toks in live_toks for t in toks}
+                     | set(_tokenize(query)))
+        ext = sorted(all_terms - set(tfidf.vocab_pos))
+        n_base = len(tfidf.vocab)
+        mean_idf = float(np.mean(tfidf.idf)) if len(tfidf.idf) else 1.0
+        width = n_base + len(ext)
+        ext_pos = {t: n_base + i for i, t in enumerate(ext)}
+        idf_ext = np.concatenate((tfidf.idf, np.full(len(ext), mean_idf)))
+
+        def _project(text: str, toks: set | None = None) -> np.ndarray:
+            vec = np.zeros(width, dtype="float32")
+            toks = toks if toks is not None else set(_tokenize(text))
+            idx = [tfidf.vocab_pos[t] if t in tfidf.vocab_pos
+                   else ext_pos[t] for t in toks
+                   if t in tfidf.vocab_pos or t in ext_pos]
+            if not idx:
+                return vec
+            pos = np.asarray(idx, dtype=np.int64)
+            w = idf_ext[pos]
+            norm = float(np.sqrt(np.sum(w * w))) or 1.0
+            vec[pos] = (w / norm).astype("float32")
+            return vec
+
+        q_dense = _project(query)
+        if not live_texts:
+            return q_dense, None
+        rows = np.stack([_project(t, toks)
+                         for t, toks in zip(live_texts, live_toks)])
+        return q_dense, rows
+
+    @staticmethod
+    def _encode_block(enc, texts: list[str]) -> np.ndarray | None:
+        """Batched query/live encode; None on any failure (the leg
+        degrades inside the face, never raises out of it)."""
+        if enc is None or not texts:
+            return None
+        try:
+            return np.asarray(enc.encode(texts), dtype="float32")
+        except (OSError, ValueError, TypeError, KeyError, AttributeError,
+                RuntimeError):
+            return None
+
+    # ---- candidates -------------------------------------------------
+
+    @staticmethod
+    def _frontmatter_text(path: Path) -> str:
+        """A note's frontmatter STRUCTURAL fields as searchable text
+        ("k: v" lines, insertion order; the free-text body is never
+        indexed — notes are agent-authored, the frontmatter is the
+        ledger-grade face)."""
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            warn("recall-live-docs", f"{path}: {type(exc).__name__}: {exc}")
+            return ""
+        m = re.match(r"\A---\s*\n(.*?)\n---\s*(\n|\Z)", text, re.DOTALL)
+        if not m or _yaml is None:
+            return ""
+        try:
+            doc = _yaml.safe_load(m.group(1))
+        except (OSError, TypeError, AttributeError, _yaml.YAMLError,
+                RecursionError) as exc:
+            warn("recall-live-docs", f"{path.name}: {type(exc).__name__}: "
+                                     f"{exc}")
+            return ""
+        if not isinstance(doc, dict):
+            return ""
+        return "\n".join(f"{k}: {v}" for k, v in doc.items()
+                         if isinstance(v, (str, int, float, bool))
+                         and str(v).strip())
+
+    def _live_docs(self, ws: Path) -> list[dict]:
+        """Workspace self-produced candidates (Task 0.4② gather 索引扩展):
+        notes/*.md (frontmatter structural fields only) + runs/*-report.md
+        heading sections. Deterministic: sorted paths. Absent dirs -> []."""
+        out: list[dict] = []
+        notes = ws / "notes"
+        if notes.is_dir():
+            for p in sorted(notes.glob("*.md")):
+                text = self._frontmatter_text(p)
+                if not text:
+                    continue
+                m = re.search(r"^claim:\s*(\S+)", text, re.MULTILINE)
+                out.append({"file": f"notes/{p.name}",
+                            "heading": m.group(1) if m else p.stem,
+                            "text": text, "source": "note"})
+        runs = ws / "runs"
+        if runs.is_dir():
+            try:
+                from recall_index import file_sections
+            except ImportError:  # pragma: no cover
+                file_sections = None
+            if file_sections is not None:
+                for p in sorted(runs.glob("*-report.md")):
+                    for s in file_sections(p):
+                        out.append({
+                            "file": p.relative_to(ws).as_posix(),
+                            "heading": s["heading"], "text": s["text"],
+                            "source": "report"})
+        return out
+
+    # ---- rerank -----------------------------------------------------
+
+    def _rerank(self, query: str, entries: list, live: list[dict],
+                all_sections: list[dict], by_file: dict[str, int],
+                scores: np.ndarray) -> list[ScoredEntry]:
+        """Top-N files -> feature rerank: the lexical field score (via
+        _score_entry — filename>category>symptom priority preserved as a
+        FEATURE, not a pre-filter), the recall_ledger rank (s0a's rank
+        face production caller — the wiring-allowlist entry died here),
+        the _INDEX.yaml symptom-map quality pin and the heading-exact
+        hit. Deterministic: (-rerank, first-appearance index)."""
+        catalog = {e.path: e for e in entries}
+        cards = list(by_file)
+        try:
+            from rlvr import recall_ledger as _rl
+            ledger_scores = _rl.rank(self.ws, cards)
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError) as exc:
+            warn("recall-hybrid",
+                 f"ledger rank unavailable ({type(exc).__name__}: {exc})")
+            ledger_scores = {c: 0.0 for c in cards}
+        demotions = demotion_map(self.ws)
+        qset, q_norm = set(_tokenize(query)), _norm(query)
+
+        reranked: list[tuple[float, int, tuple[str, ...]]] = []
+        for card in cards:
+            i = by_file[card]
+            source = next((s["source"] for s in live
+                           if s["file"] == card), "references")
+            entry = catalog.get(card) if source == "references" else None
+            if entry is None:
+                entry = Entry(path=card, category=source,
+                              purpose=all_sections[i]["heading"], when="")
+            lex, _ = _score_entry(entry, qset, q_norm, demotions=demotions)
+            boosts: list[str] = []
+            rerank = float(scores[i])
+            if lex > 0:
+                rerank += RERANK_LEX_W * float(np.log1p(lex))
+                boosts.append(f"lex:{round(float(np.log1p(lex)), 3)}")
+            lr = float(ledger_scores.get(card, 0.0))
+            if lr != 0.0:
+                rerank += RERANK_LEDGER_W * lr
+                boosts.append(f"ledger:{round(lr, 3)}")
+            pin = min(1.0, len(entry.symptoms) / 3.0)
+            if pin > 0:
+                rerank += RERANK_PIN_W * pin
+                boosts.append("pin")
+            if _norm(all_sections[i]["heading"]) == q_norm:
+                rerank += RERANK_HEADING_W
+                boosts.append("heading-exact")
+            reranked.append((rerank, i, tuple(boosts)))
+        reranked.sort(key=lambda t: (-t[0], t[1]))
+
+        scored: list[ScoredEntry] = []
+        for s, i, r in reranked[:self.k]:
+            sec = all_sections[i]
+            card = sec["file"]
+            source = next((s2["source"] for s2 in live
+                           if s2["file"] == card), "references")
+            scored.append(ScoredEntry(
+                entry=_synthetic_or_catalog(catalog, card, sec, source),
+                score=round(s, 4), reasons=r))
+        return scored
 
 def search(ws, query: str, k: int = RERANK_K,
-           index: Index | None = None) -> RecallResult:
-    """The hybrid retrieval face (#1264, ONE retrieval path): compiled
-    index (runs/.recall-index, built on demand) + live workspace docs
-    -> hybrid score -> top-N rerank (field score + recall_ledger rank +
-    _INDEX quality pin) -> top-K. Same query + same index -> same order.
-    No index / build impossible -> the lexical scorer with ONE warn
-    (init never HARD-fails on the embedding leg). Every call emits the
-    ``recall_hybrid`` action with {query, alpha, n_candidates, top_k}."""
-    ws = Path(ws)
-    idx = index
-    if idx is None:
-        try:
-            idx = build_index(default_index_path())
-        except OSError as exc:
-            warn("recall-hybrid", f"_INDEX unreadable: {exc}")
-            return RecallResult(query=query, kind="none")
-    entries, scenes = list(idx.entries), list(idx.scenes)
-    try:
-        import recall_index as _ri
-        doc = _ri.ensure(ws)
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError, RuntimeError) as exc:
-        warn("recall-hybrid",
-             f"index ensure failed ({type(exc).__name__}: {exc}) — "
-             f"lexical fallback")
-        doc = None
-        _ri = None
-    if doc is None:
-        warn("recall-hybrid", "no compiled index — lexical fallback")
-        return recall(entries, scenes, query)
-
-    vocab_pos = {t: i for i, t in enumerate(doc["vocab"])}
-    q_tfidf = _query_tfidf(query, vocab_pos, doc["idf"])
-    enc = _ri.encoder() if _ri is not None else None
-    vectors = doc.get("vectors")
-    use_emb = enc is not None and bool(vectors)
-    cand_embs = np.asarray(vectors, dtype="float32") if use_emb else None
-    live = _live_doc_sections(ws)
-    live_tfidf: list[dict] = []
-    live_embs = None
-    if live:
-        from recall_index import MAX_LIVE_DOCS
-        live = live[:MAX_LIVE_DOCS]
-        for s in live:
-            weights = {vocab_pos[t]: float(doc["idf"][vocab_pos[t]])
-                       for t in set(_tokenize(f"{s['heading']}\n"
-                                              f"{s['text']}"))
-                       if t in vocab_pos}
-            norm = float(np.sqrt(sum(w * w
-                                     for w in weights.values()))) or 1.0
-            live_tfidf.append({i: w / norm for i, w in weights.items()})
-        if use_emb and live:
-            live_texts = [f"{s['heading']}\n{s['text']}" for s in live]
-            try:
-                live_embs = np.asarray(enc.encode(live_texts),
-                                       dtype="float32")
-            except (OSError, ValueError, TypeError, KeyError,
-                    AttributeError, RuntimeError) as exc:
-                warn("recall-live-docs",
-                     f"encode failed ({type(exc).__name__}: {exc}) — "
-                     f"live docs score tfidf-only")
-                live_embs = None
-
-    all_sections = [{k2: s[k2] for k2 in ("file", "heading")}
-                    for s in doc["sections"]]
-    all_sections.extend({"file": s["file"], "heading": s["heading"]}
-                        for s in live)
-    q_emb = None
-    if use_emb:
-        try:
-            q_emb = np.asarray(enc.encode([query]), dtype="float32")[0]
-        except (OSError, ValueError, TypeError, KeyError, AttributeError,
-                RuntimeError) as use_emb_exc:
-            warn("recall-hybrid",
-                 f"query encode failed ({type(use_emb_exc).__name__}: "
-                 f"{use_emb_exc}) — tfidf-only leg")
-            q_emb = None
-
-    # compiled block: CSR matvec (vectorized — the 50 ms budget); live
-    # docs: the reference dict scorer (<= MAX_LIVE_DOCS rows)
-    tf = doc["tfidf"]
-    q_dense = np.zeros(len(doc["vocab"]), dtype="float32")
-    if q_tfidf:
-        idxs = np.fromiter(q_tfidf.keys(), dtype=np.int64)
-        w = np.fromiter(q_tfidf.values(), dtype="float32")
-        q_dense[idxs] = w
-    vals = q_dense[tf["indices"]] * np.asarray(tf["data"],
-                                               dtype="float32")
-    n_rows = len(tf["indptr"]) - 1
-    tfidf_scores = (np.add.reduceat(vals, np.asarray(tf["indptr"][:-1]))
-                    if n_rows else np.zeros(0, dtype="float32"))
-    emb_scores = np.zeros(n_rows, dtype="float32")
-    if use_emb and q_emb is not None and cand_embs is not None:
-        qe = q_emb / (float(np.linalg.norm(q_emb)) or 1.0)
-        norms = np.linalg.norm(cand_embs, axis=1, keepdims=True)
-        norms[norms == 0.0] = 1.0
-        emb_scores = ((cand_embs / norms) @ qe).astype("float32")
-    compiled_scores = ((1.0 - HYBRID_ALPHA) * tfidf_scores
-                       + HYBRID_ALPHA * emb_scores)
-    live_scores = np.zeros(0, dtype="float32")
-    if live:
-        live_scores = _score_candidates(q_tfidf, q_emb, live_tfidf,
-                                        live_embs, HYBRID_ALPHA)
-    scores = np.concatenate([compiled_scores, live_scores])
-
-    order = sorted(range(len(all_sections)),
-                   key=lambda i: (-float(scores[i]), i))
-    by_file: dict[str, int] = {}
-    for i in order:
-        by_file.setdefault(all_sections[i]["file"], i)
-        if len(by_file) >= RERANK_N:
-            break
-
-    catalog = {e.path: e for e in entries}
-    cards = list(by_file)
-    try:
-        from rlvr import recall_ledger as _rl
-        ledger_scores = _rl.rank(ws, cards)
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError) as exc:
-        warn("recall-hybrid",
-             f"ledger rank unavailable ({type(exc).__name__}: {exc})")
-        ledger_scores = {c: 0.0 for c in cards}
-    demotions = demotion_map(ws)
-    qset, q_norm = set(_tokenize(query)), _norm(query)
-
-    reranked: list[tuple[float, int, tuple[str, ...]]] = []
-    for card in cards:
-        i = by_file[card]
-        source = next((s["source"] for s in live
-                       if s["file"] == card), "references")
-        entry = catalog.get(card) if source == "references" else None
-        if entry is None:
-            entry = Entry(path=card, category=source,
-                          purpose=all_sections[i]["heading"], when="")
-        lex, lex_reasons = _score_entry(entry, qset, q_norm,
-                                        demotions=demotions)
-        boosts: list[str] = []
-        rerank = float(scores[i])
-        if lex > 0:
-            rerank += RERANK_LEX_W * float(np.log1p(lex))
-            boosts.append(f"lex:{round(float(np.log1p(lex)), 3)}")
-        lr = float(ledger_scores.get(card, 0.0))
-        if lr != 0.0:
-            rerank += RERANK_LEDGER_W * lr
-            boosts.append(f"ledger:{round(lr, 3)}")
-        pin = min(1.0, len(entry.symptoms) / 3.0)
-        if pin > 0:
-            rerank += RERANK_PIN_W * pin
-            boosts.append("pin")
-        if _norm(all_sections[i]["heading"]) == q_norm:
-            rerank += RERANK_HEADING_W
-            boosts.append("heading-exact")
-        reranked.append((rerank, i, tuple(boosts)))
-    reranked.sort(key=lambda t: (-t[0], t[1]))
-
-    scored: list[ScoredEntry] = []
-    for s, i, r in reranked[:k]:
-        sec = all_sections[i]
-        card = sec["file"]
-        source = next((s2["source"] for s2 in live
-                       if s2["file"] == card), "references")
-        scored.append(ScoredEntry(
-            entry=_synthetic_or_catalog(catalog, card, sec, source),
-            score=round(s, 4), reasons=r))
-    scored = tuple(scored)
-    if not scored:
-        return RecallResult(query=query, kind="none")
-    _emit_hybrid(ws, query, len(all_sections), scored)
-    return RecallResult(query=query, kind="scored", scored=scored)
+           index: "Index | None" = None) -> RecallResult:
+    """The s0b compat wrapper (CLI + tests + S3 compile-time recall):
+    one HybridSearch run per query."""
+    return HybridSearch(ws, index=index, k=k).run(query)
 
 
 def _synthetic_or_catalog(catalog: dict, card: str, sec: dict,

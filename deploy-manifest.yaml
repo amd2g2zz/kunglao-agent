@@ -779,7 +779,7 @@ files:
   - src: scripts/kunglao_upgrade.py
     dest: .claude/scripts/kunglao_upgrade.py
     kind: scaffold
-    sha256: 630a94bde2c86b3e18cbd82b5134fbdc656eb108935f0daf788679fcb63bd596
+    sha256: 2f33793793fe77b9b4fb015524bc91b88cf2b4b028aa50b009ee097fb844e5b1
   - src: scripts/kunglao_verify.py
     dest: .claude/scripts/kunglao_verify.py
     kind: scaffold
@@ -1007,7 +1007,7 @@ files:
   - src: scripts/recall_index.py
     dest: .claude/scripts/recall_index.py
     kind: scaffold
-    sha256: f28c7b94bf03f3461f46012619ee157a5da37d92cf7b999a2b4df49343529a9a
+    sha256: 5a57073ae8b4b8d0a0ba931b0ef75694cd561866dcb129e059badb442c56124b
   - src: scripts/recall_metrics.py
     dest: .claude/scripts/recall_metrics.py
     kind: scaffold
@@ -1035,7 +1035,7 @@ files:
   - src: scripts/references_recall.py
     dest: .claude/scripts/references_recall.py
     kind: scaffold
-    sha256: 53cc7a9265f400d30f4a454e97beeb1a2bc977607468b28516568b55474dc7db
+    sha256: d46e8361a6d36eabe01413e8b026e27882a47fae158458d1d3c265a7a1e56ea9
   - src: scripts/refutation_propagate.py
     dest: .claude/scripts/refutation_propagate.py
     kind: scaffold
@@ -1783,11 +1783,11 @@ files:
   - src: scripts/formal_code_baseline.yaml
     dest: .claude/scripts/formal_code_baseline.yaml
     kind: scaffold
-    sha256: 9ea2ded081cb3fe2e0c352927acd13ecc3c16ed2a1eff1f249734f902e87c97e
+    sha256: ff41627decf96cf00812dd3e245ff8cc6726d8a30abb44edb8f208c62288e31b
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 3600e68e0adc2c0bd4066a41940a9856e73448e5ac480794fc684eb2a3f4aef3
+    sha256: a71fdc7db2695e393067e3e1b99ce96e493dc0fad30a813bd2a9564161154173
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
