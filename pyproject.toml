@@ -33,6 +33,14 @@ dependencies = [
     "pandas>=2.3.3",
     "pydantic>=2.11",  # the credit-key contract models (rlvr.credit_keys;
     # already in the lock via the agent SDK — now declared directly)
+    # rc7 #1264 hybrid-recall embedding leg. Encoder selection (measured
+    # 2026-12-24, PR-internal trial): model2vec potion-base-8M — ~16 MB
+    # wheels + 0.7 MB model on disk, static-lookup encode ~0 ms warm,
+    # offline-cached load OK; fastembed (ONNX MiniLM) lost on footprint
+    # (69 MB onnxruntime + ~90 MB model) and per-doc latency, so it is
+    # deliberately NOT declared. Encoder failure degrades to tfidf-only
+    # (recall_index: embedding: null) — never a HARD gate.
+    "model2vec>=0.13",
 ]
 
 # Console scripts (issue #416): the `kunglao` CLI family was previously only

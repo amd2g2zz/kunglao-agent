@@ -555,7 +555,7 @@ files:
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
-    sha256: 40cbe7aa5a01f9f807527f819db01393621e8ab4feb4b9ca395bd73d64e24a24
+    sha256: 82580c19b5c71236b81d2679c994b45ed5b440414d965ffa25c54dbdc8d1553f
   - src: scripts/evidence_certify.py
     dest: .claude/scripts/evidence_certify.py
     kind: scaffold
@@ -731,7 +731,7 @@ files:
   - src: scripts/kunglao-init.py
     dest: .claude/scripts/kunglao-init.py
     kind: scaffold
-    sha256: 7291f9b76742b946e74774249b30209ba1d29d3aa583cf1a4d96e91e1c6220de
+    sha256: c3552ab4f56cd97b60c28ce73a434d45f3d78e94141367c762bb235894e36280
   - src: scripts/kunglao-monitor.py
     dest: .claude/scripts/kunglao-monitor.py
     kind: scaffold
@@ -779,7 +779,7 @@ files:
   - src: scripts/kunglao_upgrade.py
     dest: .claude/scripts/kunglao_upgrade.py
     kind: scaffold
-    sha256: 2a8ed0b5cb8d7f614ba5c5a7ac6172c883bcaa4bc7f11f1301439dcdafc85022
+    sha256: 630a94bde2c86b3e18cbd82b5134fbdc656eb108935f0daf788679fcb63bd596
   - src: scripts/kunglao_verify.py
     dest: .claude/scripts/kunglao_verify.py
     kind: scaffold
@@ -1004,6 +1004,10 @@ files:
     dest: .claude/scripts/re_pin_references.py
     kind: scaffold
     sha256: 8c389601e25e7a3d5627d24a0b3c22de4276ae299802c094f8a704128415a6bd
+  - src: scripts/recall_index.py
+    dest: .claude/scripts/recall_index.py
+    kind: scaffold
+    sha256: f28c7b94bf03f3461f46012619ee157a5da37d92cf7b999a2b4df49343529a9a
   - src: scripts/recall_metrics.py
     dest: .claude/scripts/recall_metrics.py
     kind: scaffold
@@ -1031,7 +1035,7 @@ files:
   - src: scripts/references_recall.py
     dest: .claude/scripts/references_recall.py
     kind: scaffold
-    sha256: 2bb7c71f0793a60fc336c2d6820e21383228bd40261e8ea12c9f28d8b1ea6eef
+    sha256: 53cc7a9265f400d30f4a454e97beeb1a2bc977607468b28516568b55474dc7db
   - src: scripts/refutation_propagate.py
     dest: .claude/scripts/refutation_propagate.py
     kind: scaffold
@@ -1783,7 +1787,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 57591de54ffc9549f314a5dd347be1015eda058fd2920826129fd94faa388c5d
+    sha256: 3600e68e0adc2c0bd4066a41940a9856e73448e5ac480794fc684eb2a3f4aef3
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -2471,7 +2475,7 @@ files:
   - src: tools/_INDEX.ext.yaml
     dest: .claude/tools/_INDEX.ext.yaml
     kind: asset
-    sha256: cad60649b45ff6502893794665f5d7c22939c6da5a6e89636bcaf77e5ef002fa
+    sha256: 354a24e71c20ccbefd3e8a749386219c2162cbee8aa01a3fb357cc7042f6f6db
   - src: tools/_INDEX.md
     dest: .claude/tools/_INDEX.md
     kind: asset

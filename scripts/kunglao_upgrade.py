@@ -989,6 +989,7 @@ def _carry_tail(ws: Path, dry: bool) -> list[str]:
         _item_retired_agents_sweep(ws, dry),     # rc5: specialists -> playbooks
         _item_claudemd_merge(ws, dry),            # G3/T2/A3 carry
         _item_template_stamp_refresh_quiet(ws, dry),  # G4-gated carry
+        _item_recall_index(ws, dry),              # rc7 s0b (#1264) compile step
     ]
 
 
@@ -2036,6 +2037,31 @@ def _item_toolchain_manifest(ws: Path, dry: bool) -> str:
     return f"toolchain_manifest_check(refreshed {detail})"
 
 
+def _item_recall_index(ws: Path, dry: bool) -> str:
+    """rc7 s0b (#1264) — the recall compile step's plan face: a WARN-only
+    STATUS REPORT riding the carry tail (the build itself never runs
+    inside the transaction — a runs/ write would trip the iron rule on
+    any later rollback and break the byte-identical pin; the actual
+    build/refresh is the post-success guarded face in upgrade()). It
+    reports absent/current/stale; every probe failure is ONE canonical
+    WARN — never a raise, never an upgrade blocker."""
+    if dry:
+        return "recall_index(dry)"
+    try:
+        import recall_index as _ri
+        state = "current" if _ri.load(ws) is not None \
+            else "absent-or-stale"
+        detail = f"recall_index({state})"
+        _emit(ws, "upgrade_item", detail)
+        return detail
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        _warn(f"kunglao-upgrade: WARN — recall index status probe failed: "
+              f"{type(exc).__name__}: {exc}",
+              f"{type(exc).__name__}: {exc}", "upgrade_item", ws)
+        return "recall_index(warn: status probe failed)"
+
+
 # --------------------------------------------------------------------------
 # A7 install-venv sync (#755 T4)
 # --------------------------------------------------------------------------
@@ -2602,6 +2628,28 @@ def upgrade(ws: Path, dry_run: bool = False,
                   f"error:{type(sweep_exc).__name__}")
             _warn_line(f"kunglao-upgrade: WARN - install-reference sweep "
                        f"skipped ({type(sweep_exc).__name__}: {sweep_exc})")
+        # ---- rc7 s0b (#1264): the recall compile step -----------------
+        # Post-success guarded face (the _install_reference_sweep
+        # pattern): the transaction items never write runs/, so a plan
+        # that later rolls back leaves byte-identical user data; the
+        # build/refresh runs only after the run has fully succeeded and
+        # a failure is ONE stderr WARN + a telemetry row — it neither
+        # flips the run to RC_INCOMPLETE nor passes silently.
+        try:
+            import recall_index as _ri
+            _hdr = _ri.build(ws)
+            _leg = _hdr["model"]["name"] if _hdr and _hdr.get("model") \
+                else "tfidf-only"
+            _emit(ws, "upgrade_item", f"recall_index_built({_leg})")
+            print(f"kunglao-upgrade: recall index built ({_leg})")
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RuntimeError) as recall_exc:
+            _emit(ws, "upgrade_item",
+                  f"recall_index_built(error:{type(recall_exc).__name__})")
+            _warn_line(f"kunglao-upgrade: WARN - recall index build "
+                       f"skipped ({type(recall_exc).__name__}: "
+                       f"{recall_exc})")
+
         # ---- transaction step 6: the reload prompt ---------------------
         # The skill package just moved; Claude Code picks the new
         # slash-commands/hooks up only after a plugin reload, and the

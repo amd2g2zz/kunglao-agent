@@ -3842,6 +3842,26 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
     phase_log.append({"name": "scaffold", "status": "PASS", "ts": utc_now()})
     kunglao_log.emit(ws, actor="init", action="dispatch",
                      detail="scaffold complete")
+
+    # rc7 s0b (#1264): the recall compile step rides init — TF-IDF +
+    # embedding vectors over references/ are built ONCE here so per-query
+    # retrieval never recomputes them. WARN-tier instrument (never gates):
+    # the embedding leg degrades to tfidf-only and ANY failure is one
+    # loud line — init rc is unaffected in every path.
+    try:
+        import recall_index as _recall_index
+        _hdr = _recall_index.build(ws)
+        if _hdr is None:
+            print("kunglao-init: recall index skipped (no reference "
+                  "content)", file=sys.stderr)
+        else:
+            _leg = _hdr["model"]["name"] if _hdr["model"] else "tfidf-only"
+            print(f"kunglao-init: recall index built ({_leg}, "
+                  f"{_hdr['sections']} sections)")
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:
+        print(f"kunglao-init: WARNING recall index build failed: "
+              f"{type(exc).__name__}: {exc}", file=sys.stderr)
     try:
         final_rc = initialize(ws, hooks_json, project_type=project_type,
                               no_mcp=no_mcp, created=created,

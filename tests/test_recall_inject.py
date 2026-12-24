@@ -696,9 +696,10 @@ def test_injection_persists_files_for_ledger_attribution(tmp_path):
 def test_recall_useful_verdict_books_ledger_rows(tmp_path):
     """A declared `recall_useful: misleading` DONE line -> one ledger row
     per injected card (verdict mapped yes->useful / no->unused /
-    misleading->misleading; hybrid_rank/rerank_rank null until s0b's
-    hybrid face lands). Re-harvest of the same status file books nothing
-    (idempotent per (dispatch_id, card))."""
+    misleading->misleading). rc7 s0b: each row carries the injection-time
+    rank (1-based position in the injected list — the ranking face's
+    final order) in BOTH hybrid_rank and rerank_rank. Re-harvest of the
+    same status file books nothing (idempotent per (dispatch_id, card))."""
     from references_recall import harvest_feedback
     from rlvr import recall_ledger
 
@@ -719,8 +720,11 @@ def test_recall_useful_verdict_books_ledger_rows(tmp_path):
     assert rows, "a declared verdict must leave ledger rows"
     assert {r["verdict"] for r in rows} == {"misleading"}
     assert {r["card"] for r in rows} == set(injected)
-    assert all(r["hybrid_rank"] is None and r["rerank_rank"] is None
-               for r in rows)
+    # s0b backfill: the injection-time position is a real rank now
+    assert sorted(r["rerank_rank"] for r in rows) == \
+        list(range(1, len(injected) + 1)), injected
+    assert all(r["hybrid_rank"] == r["rerank_rank"] for r in rows), \
+        "the hook path books one ordering; both rank fields record it"
     assert all(r["dispatch_id"].startswith("worker-status:")
                for r in rows)
 

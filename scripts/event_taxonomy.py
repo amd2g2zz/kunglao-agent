@@ -324,6 +324,7 @@ EMIT_ACTIONS = [
     "rank_feeds",        # #157/#792 priority_ratio per-RUN case-value feeds + input fingerprint (claims/evidence/posterior hashes; rng_base retired as null) — replayable ranking
     "read_targets_advisory",  # coordinates-first dispatch (v1 phase: advisory) — read_targets block status (ok/missing/opt_out/malformed), logged never gating
     "read_targets_gate",  # coordinates-first dispatch (v2: enforced) — same status payload; missing/malformed REJECTs
+    "recall_hybrid",      # rc7 s0b (#1264): one row per hybrid retrieval — {query, alpha, n_candidates, top_k}; the rerank-feature tuning face
     "recall_injected",    # #814 recall hook injected knowledge files
     "recall_skip",        # #814 recall hook pass-through with attribution
     "recipe_deviation",   # #695 declared tool-chain recipe != the gate's own arm draw (recorded decision, never a reject; registered/unregistered + reason ride detail)
