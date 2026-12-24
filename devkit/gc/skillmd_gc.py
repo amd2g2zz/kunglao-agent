@@ -12,20 +12,21 @@
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import re
 import sys
 from pathlib import Path
 
-#: load the gc _common by explicit path under a PRIVATE module name: the
-#: bare `_common` name is contested in-process (tests import scripts/_common
-#: of the same name), so a plain `import _common` can bind the wrong module
-#: when the gc legs run inside a test process.
-_gc_spec = importlib.util.spec_from_file_location(
-    "_gc_common", Path(__file__).resolve().parent / "_common.py")
-C = importlib.util.module_from_spec(_gc_spec)  # type: ignore[arg-type]
-_gc_spec.loader.exec_module(C)
+#: self-dir sys.path guard (guarded APPEND — never insert(0), #671 twin
+#: shadow discipline) so the bridge import resolves in every process
+#: shape: script run / ratchet subprocess / test by-path load.
+_gc_dir = str(Path(__file__).resolve().parent)
+if _gc_dir not in sys.path:
+    sys.path.append(_gc_dir)
+#: #863 Family B: _common loads through the delegated by-path loader
+#: (hooks/_path_hygiene, via the devkit/gc bridge — the private
+#: "_gc_common" name keeps the scripts/_common twin from shadowing)
+from _hooks_bridge import C  # noqa: E402  (delegated loader, see above)
 
 
 LEG = "skillmd_gc"
