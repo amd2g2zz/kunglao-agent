@@ -179,7 +179,7 @@ files:
   scripts/event_loop.py:
     r1: 9
   scripts/event_taxonomy.py:
-    r1: 133
+    r1: 134
     r2: 1
   scripts/evidence_certify.py:
     r1: 2
@@ -250,7 +250,7 @@ files:
   scripts/kunglao-digest.py:
     r1: 1
   scripts/kunglao-init.py:
-    r1: 198
+    r1: 199
   scripts/kunglao-monitor.py:
     r1: 11
   scripts/kunglao-status.py:
@@ -270,7 +270,7 @@ files:
   scripts/kunglao_status.py:
     r1: 7
   scripts/kunglao_upgrade.py:
-    r1: 93
+    r1: 97
   scripts/kunglao_verify.py:
     r1: 29
   scripts/kunglao_wait.py:
@@ -348,6 +348,8 @@ files:
   scripts/re_pin_references.py:
     r1: 1
     r2: 1
+  scripts/recall_index.py:
+    r1: 1
   scripts/recall_metrics.py:
     r1: 2
   scripts/reconcile_workers.py:
@@ -359,7 +361,7 @@ files:
   scripts/reference_link_walk.py:
     r1: 1
   scripts/references_recall.py:
-    r1: 18
+    r1: 23
   scripts/refutation_propagate.py:
     r1: 3
   scripts/register_proven_gate.py:
@@ -1486,6 +1488,12 @@ files:
     r1: 7
   tests/test_rc1_checkpoints_hardening_601.py:
     r1: 11
+  tests/test_recall_default_771.py:
+    r1: 2
+  tests/test_recall_hybrid.py:
+    r1: 2
+  tests/test_recall_index.py:
+    r1: 1
   tests/test_recall_inject.py:
     r1: 5
   tests/test_recall_quality_814.py:

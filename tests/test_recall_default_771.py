@@ -210,3 +210,24 @@ def test_redteam_demand_gate_needs_keywords(tmp_path, monkeypatch):
     assert rc == 0 and ctx is None, "no keywords -> no injection"
     rich = "verify-redteam plan attacks against the license algorithm claim"
     assert queries_for_question(rich), "question tokens open the gate"
+
+
+# ---- rc7 s0b (#1264): candidates extend to self-produced knowledge ----
+
+
+def test_notes_enter_recall_candidates(tmp_path, monkeypatch):
+    """A workspace note enters the hybrid-search candidates (#1264 Task
+    0.4②): the loop notes→recall→envelope physically closes at the
+    retrieval face — a note's frontmatter fields are searchable."""
+    monkeypatch.setenv("KUNGLAO_RECALL", "1")
+    ws = _kunglao_ws(tmp_path)
+    (ws / "notes").mkdir()
+    (ws / "notes" / "C-771.md").write_text(
+        "---\nclaim: C-771\nstatus: PROVEN\nstatement: frida injection "
+        "fails on the hardened dispatch case — the x64dbg lane recovered "
+        "the license rejection static path instead\n---\n", encoding="utf-8")
+    from references_recall import RERANK_N, search as rr_search
+    paths = [se.entry.path
+             for se in rr_search(ws, "hardened dispatch frida",
+                                 k=RERANK_N).scored]
+    assert "notes/C-771.md" in paths, paths

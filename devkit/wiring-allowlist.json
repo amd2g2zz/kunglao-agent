@@ -28,8 +28,8 @@
       "issue": "#1236"
     },
     {
-      "symbol": "scripts/rlvr/recall_ledger.py::rank",
-      "rationale": "the recall-ledger rank face's production consumers land with s0b's hybrid rerank (the ledger hit-rate feature orders candidates) and S3's compile-time recall ((situation, operator_class, card) grid reads); s0a ships the read face per plan rc7-self-learning-closure Task 0.3 while the hook path only writes rows",
+      "symbol": "scripts/recall_index.py::TfidfBlock",
+      "rationale": "the compiled lexical leg is consumed by references_recall.HybridSearch through a LAZY in-function import (import recall_index as _ri inside run(), attribute chain _ri.TfidfBlock.from_doc) - the static call graph cannot see across the lazy seam (the documented blind spot; #1236 decide_face precedent); production chain: HybridSearch.run -> block_for -> TfidfBlock.from_doc, reached from the references_recall CLI face",
       "issue": "#1264"
     }
   ]

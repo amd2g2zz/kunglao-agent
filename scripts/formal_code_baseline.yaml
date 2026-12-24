@@ -129,7 +129,7 @@ files:
   scripts/exogenous.py: 7
   scripts/experience_triples.py: 2
   scripts/experiments/rc1_econ_replay.py: 5
-  scripts/failure_analysis_gate.py: 58
+  scripts/failure_analysis_gate.py: 57
   scripts/feature_mining.py: 5
   scripts/feedback.py: 3
   scripts/fix_guard.py: 2
@@ -158,7 +158,7 @@ files:
   scripts/intelligent_scheduling.py: 1
   scripts/jadx_exec.py: 21
   scripts/kunglao-decide.py: 11
-  scripts/kunglao-init.py: 285
+  scripts/kunglao-init.py: 286
   scripts/kunglao-monitor.py: 13
   scripts/kunglao-status.py: 1
   scripts/kunglao.py: 24
@@ -168,7 +168,7 @@ files:
   scripts/kunglao_record.py: 10
   scripts/kunglao_resume.py: 28
   scripts/kunglao_status.py: 10
-  scripts/kunglao_upgrade.py: 148
+  scripts/kunglao_upgrade.py: 152
   scripts/kunglao_verify.py: 30
   scripts/kunglao_wait.py: 10
   scripts/lane_spec.py: 2
@@ -212,12 +212,13 @@ files:
   scripts/query_formulation.py: 4
   scripts/rank_face.py: 8
   scripts/re_pin_references.py: 1
+  scripts/recall_index.py: 1
   scripts/recall_metrics.py: 3
   scripts/reconcile_workers.py: 6
   scripts/recov_metrics.py: 1
   scripts/reference_index_build.py: 1
   scripts/reference_link_walk.py: 1
-  scripts/references_recall.py: 25
+  scripts/references_recall.py: 30
   scripts/refutation_propagate.py: 7
   scripts/register_proven_gate.py: 24
   scripts/release_check_selfcheck.py: 4
@@ -233,7 +234,7 @@ files:
   scripts/rlvr/attribution.py: 4
   scripts/rlvr/censored_review.py: 4
   scripts/rlvr/commit_semantics.py: 2
-  scripts/rlvr/compose.py: 17
+  scripts/rlvr/compose.py: 16
   scripts/rlvr/consolidated_ledger.py: 1
   scripts/rlvr/crystallize.py: 1
   scripts/rlvr/dispatch_selection.py: 3
@@ -258,7 +259,7 @@ files:
   scripts/rlvr/playbook_distill.py: 1
   scripts/rlvr/policy_compare.py: 5
   scripts/rlvr/pool_indexer.py: 2
-  scripts/rlvr/posteriors.py: 13
+  scripts/rlvr/posteriors.py: 7
   scripts/rlvr/prediction_ledger.py: 6
   scripts/rlvr/priors.py: 18
   scripts/rlvr/q_cells.py: 139

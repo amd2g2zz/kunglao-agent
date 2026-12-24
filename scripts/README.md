@@ -348,6 +348,7 @@ scripts (count in parens) · `tests` = exercised by tests/ only.
 | `normalize_trace.py` | dynamic trace normalization | tools, tests |
 | `fixture_excerpt_lint.py` | fixture excerpt lint (standalone CLI) | tests, docs |
 | `references_recall.py` | references scored-recall CLI over the layered index — scenario → primary/supplementary; keyword → top-K ranked rows with score (no file dumps); `--list-categories` / `--scene-map` / `--ws` | tests, docs |
+| `recall_index.py` | rc7 s0b the recall compile step (#1264) — section 级 TF-IDF（analyzer 复用 references_recall._tokenize，CJK 分词不替换）+ model2vec embedding 向量一次编译进 `runs/.recall-index/index.json`（header: schema 戳 + references 内容哈希 + 模型名/维度；无时间戳——同 references 字节同一索引）；encoder 不可用 → `model: null` tfidf-only，检索两腿皆可用；哈希/模型漂移 → 下次读取 loud 重建；`build/load/ensure` 为检索面（references_recall.search）与 init（scaffold 后）/upgrade（`_item_recall_index` WARN-only carry 尾项）编译挂点共同入口 | references_recall.search（hybrid 面）, kunglao-init, kunglao_upgrade, tests |
 | `recall_metrics.py` | recall 注入质量度量面 (#814) — record/summarize over runs/.recall-metrics.jsonl (injected/skipped/no_match)；#833 优化器输入口 | hooks, tests |
 | `retirement_gate.py` | 机器绑定治理门 (#861) — RETIRED 正则散副本 + DEPRECATED 活体 caller 检查; 基线棘轮（已知债务挂账 #867）| hooks, tests |
 | `wire_up_settings.py` | hook REGISTRY + deprecated alias -> hook_activation.register_hooks (#445; retirement #446) | hooks, lib(1), tests |
