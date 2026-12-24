@@ -1,0 +1,53 @@
+# devkit/gc/semgrep-rules/legacy-patterns.yaml — the legacy-pattern rule pack
+# (rc7 s0gc). AST-level corroboration for the legacy census leg: each rule
+# carries a POSITIVE and a NEGATIVE sample in
+# tests/test_gc_semgrep_rules.py. Structural rules only — no data shape
+# rules, no path-based rules: the census owns the grading, semgrep owns the
+# syntactic nomination.
+rules:
+  - id: legacy-prefix-assignment
+    languages: [python]
+    severity: WARNING
+    message: "legacy-prefixed identifier assignment (compat residue nomination)"
+    patterns:
+      - pattern-either:
+          - pattern: "$VAR = $VAL"
+          - pattern: "$VAR: $T = $VAL"
+      - metavariable-regex:
+          metavariable: $VAR
+          regex: "(?i)^(?:.*_)?legacy.*$"
+
+  - id: legacy-member-check
+    languages: [python]
+    severity: WARNING
+    message: "membership/comparison against a legacy-prefixed registry"
+    patterns:
+      - pattern-either:
+          - pattern: "$X in $COLL"
+          - pattern: "$X == $COLL"
+      - metavariable-regex:
+          metavariable: $COLL
+          regex: "(?i)^(?:.*_)?legacy.*$"
+
+  - id: retire-migrate-callable
+    languages: [python]
+    severity: WARNING
+    message: "retire/migrate-named callable (legacy-machinery nomination)"
+    patterns:
+      - pattern-either:
+          - pattern: "def $FUNC(...): ..."
+          - pattern: "$RET = $FUNC(...)"
+      - metavariable-regex:
+          metavariable: $FUNC
+          regex: "(?i)^.*(?:retire|migrat).*$"
+
+  - id: retired-era-literal-compare
+    languages: [python]
+    severity: WARNING
+    message: "comparison against a retired-era literal"
+    patterns:
+      - pattern-either:
+          - pattern: '$X == "legacy"'
+          - pattern: '$X != "legacy"'
+          - pattern: '$X == "v0"'
+          - pattern: '$X != "v0"'

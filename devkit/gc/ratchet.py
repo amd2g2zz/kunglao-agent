@@ -11,6 +11,11 @@ baseline fails; a count below it is reported and never auto-recorded.
 
 The count surface is canonical, not machine-local:
   * code/doc/spec/test are repository-content legs;
+  * legacy/skillmd/outface are the rc7-s0gc report-only census faces
+    (legacy census incl. the structural semgrep rule pack, SKILL.md
+    diary signals over the git-tracked surface, runtime-output issue
+    references); skillmd's governed count is tracked-files-only, so
+    local and CI counts stay comparable;
   * spec_gc runs with an empty issue-state map, so its count covers the
     local rules only (the standalone leg still performs the gh-backed
     lifecycle check);
@@ -37,15 +42,22 @@ import tempfile
 from pathlib import Path
 
 GC_DIR = Path(__file__).resolve().parent
-LEGS = ("code", "doc", "spec", "test", "worktree")
+LEGS = ("code", "doc", "spec", "test", "worktree",
+        "legacy", "skillmd", "outface")
 #: repository-content legs: an increase always fails
-GOVERNED_LEGS = ("code", "doc", "spec", "test")
+GOVERNED_LEGS = ("code", "doc", "spec", "test",
+                 "legacy", "skillmd", "outface")
 SCHEMA = "gc-baseline/1"
 BASELINE_REL = Path("devkit") / "gc" / "baseline.json"
 SPEC_CANDIDATE_PREFIXES = ("ARCHIVED", "SUSPECT", "DUPLICATE", "LIFECYCLE")
 TEST_CANDIDATE_PREFIX = "CANDIDATE_DELETE:"
 WORKTREE_CANDIDATE_PREFIX = "candidate:"
-LEG_TIMEOUT = 600
+#: the legacy leg's semgrep face measures ~4min idle; the cap absorbs a
+#: loaded dev machine (a flaky infra-red is worse than a slow check)
+LEG_TIMEOUT = 1500
+#: the count key each leg's JSON report carries (default: counts.total;
+#: doc reports candidates; skillmd's governed face excludes local files)
+JSON_COUNT_KEY = {"skillmd": "governed", "doc": "candidates"}
 
 
 def _run_leg(root: Path, leg: str) -> subprocess.CompletedProcess:
@@ -61,6 +73,9 @@ def _run_leg(root: Path, leg: str) -> subprocess.CompletedProcess:
     argv = {
         "code": [str(GC_DIR / "code_gc.py"), "scan", "--json"],
         "doc": [str(GC_DIR / "doc_gc.py"), "--json"],
+        "legacy": [str(GC_DIR / "legacy_gc.py"), "scan", "--json"],
+        "skillmd": [str(GC_DIR / "skillmd_gc.py"), "scan", "--json"],
+        "outface": [str(GC_DIR / "outface_gc.py"), "scan", "--json"],
         "test": [str(GC_DIR / "test_gc.py"), "scan"],
         "worktree": [str(GC_DIR / "worktree_gc.py"), "scan"],
     }[leg]
@@ -80,8 +95,9 @@ def _leg_stdout(root: Path, leg: str) -> str:
 def _json_count(text: str, leg: str) -> int:
     try:
         report = json.loads(text)
-        return int(report["counts"]["total"] if leg == "code"
-                   else report["counts"]["candidates"])
+        counts = report["counts"]
+        key = JSON_COUNT_KEY.get(leg, "total")
+        return int(counts[key])
     except (ValueError, KeyError, TypeError) as exc:
         raise RuntimeError(
             f"{leg} leg emitted no usable count: {exc}") from exc
@@ -113,12 +129,20 @@ def _count_worktree(root: Path) -> int:
                         (WORKTREE_CANDIDATE_PREFIX,))
 
 
+#: legacy/skillmd/outface report JSON counts — the shared JSON reader
+def _count_json_leg(root: Path, leg: str) -> int:
+    return _json_count(_leg_stdout(root, leg), leg)
+
+
 COUNT_FNS = {
     "code": _count_code,
     "doc": _count_doc,
     "spec": _count_spec,
     "test": _count_test,
     "worktree": _count_worktree,
+    "legacy": lambda root: _count_json_leg(root, "legacy"),
+    "skillmd": lambda root: _count_json_leg(root, "skillmd"),
+    "outface": lambda root: _count_json_leg(root, "outface"),
 }
 
 

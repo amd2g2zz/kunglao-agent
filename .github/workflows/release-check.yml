@@ -164,6 +164,13 @@ jobs:
     - name: Install dependencies (locked)
       run: uv sync --locked
 
+    - name: GC candidate-count ratchet (PR face, shrink-only)
+      # Trigger wiring: the gc ratchet rides the fast tier every PR runs
+      # (previously only the release-train integration job carried it).
+      # Same command as the integration job; counts are deterministic
+      # because the census faces scan tracked surfaces only.
+      run: uv run python devkit/gc/ratchet.py check
+
     - name: Validate release manifest + CLI surface
       run: uv run python scripts/release_receipt.py --check
 

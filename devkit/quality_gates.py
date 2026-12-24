@@ -89,8 +89,10 @@ import argparse
 import importlib.util
 import inspect
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
@@ -612,6 +614,96 @@ def _observation_artifact_budget(verbose: bool = True,
             "        New artifact justification: <reason>")
 
 
+def _gc_empty_issue_states() -> str:
+    """Spec leg needs an empty issue-state map (the ratchet's convention):
+    the observe path measures the LOCAL rule counts only, never the gh
+    face."""
+    tmp = Path(tempfile.gettempdir()) / f"gc-observe-issue-states-{os.getpid()}.json"
+    tmp.write_text("{}", encoding="utf-8")
+    return str(tmp)
+
+
+#: per-leg observe timeout — a census subprocess that hangs degrades to a
+#: loud [warn]; it never stalls the gate run
+GC_OBSERVE_TIMEOUT = 300
+
+
+#: per-leg candidate-count readers: JSON keys or stdout line prefixes
+#: (spec/test print text; the others carry JSON counts)
+GC_OBSERVE_READERS = {
+    "spec": ("lines", ("ARCHIVED", "SUSPECT", "DUPLICATE", "LIFECYCLE")),
+    "test": ("lines", ("CANDIDATE_DELETE:",)),
+}
+
+
+def _gc_count_from_output(name: str, stdout: str) -> int:
+    reader = GC_OBSERVE_READERS.get(name)
+    if reader is None:
+        report = json.loads(stdout)
+        counts = report["counts"]
+        key = "governed" if name == "skillmd" else \
+            "candidates" if name == "doc" else \
+            "stale_suspect" if name == "semantic" else "total"
+        return int(counts[key])
+    prefix, needles = reader
+    if prefix != "lines":
+        raise ValueError(f"unknown reader shape: {prefix}")
+    return sum(1 for line in stdout.splitlines()
+               if line.lstrip().startswith(needles))
+
+
+def _observation_gc_scan(verbose: bool = True) -> None:
+    """Print the gc report-only census counts (rc7 s0gc trigger wiring).
+
+    NOT a gate — observation per the trigger-point handoff: the six-leg
+    gc scan never ran automatically anywhere, so the census reports
+    (code/semantic/reconcile/spec/doc/test + the s0gc census faces) now
+    ride the gate runs every segment already performs. Per-leg subprocess
+    timeout with loud degradation: an unavailable leg prints [warn] and
+    the observation continues — never gate-blocking. The legacy leg runs
+    --no-semgrep (fast path); the ratchet runs the full face."""
+    gc_dir = REPO_ROOT / "devkit" / "gc"
+
+    def _leg(name: str) -> list[str]:
+        return [sys.executable, str(gc_dir / name), "scan", "--json"]
+
+    legs: dict[str, list[str]] = {
+        "code": _leg("code_gc.py"),
+        "semantic": _leg("semantic_gc.py"),
+        "reconcile": _leg("reconcile_gc.py"),
+        "spec": [sys.executable, str(gc_dir / "spec_gc.py"), "scan",
+                 "--issue-states", _gc_empty_issue_states()],
+        "doc": [sys.executable, str(gc_dir / "doc_gc.py"), "--json"],
+        "test": [sys.executable, str(gc_dir / "test_gc.py"), "scan"],
+        "legacy": [sys.executable, str(gc_dir / "legacy_gc.py"), "scan",
+                   "--json", "--no-semgrep"],
+        "skillmd": _leg("skillmd_gc.py"),
+        "outface": _leg("outface_gc.py"),
+    }
+    counts: dict[str, object] = {}
+    for name, argv in legs.items():
+        try:
+            proc = subprocess.run(argv, cwd=str(REPO_ROOT),
+                                  capture_output=True, text=True,
+                                  timeout=GC_OBSERVE_TIMEOUT)
+            if proc.returncode != 0:
+                raise RuntimeError(
+                    (proc.stderr or proc.stdout or "no output")
+                    .strip().splitlines()[-1])
+            counts[name] = _gc_count_from_output(name, proc.stdout)
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError,
+                TypeError, RuntimeError, IndexError) as exc:
+            counts[name] = None
+            print(f"  [warn] gc observe: {name} leg unavailable "
+                  f"({type(exc).__name__}: {str(exc)[:120]})", file=sys.stderr)
+    shown = " ".join(
+        f"{name}={counts[name]}" if counts[name] is not None
+        else f"{name}=?"
+        for name in legs)
+    print(f"  [observe] gc census: {shown} (report-only; "
+          "legacy=--no-semgrep fast path)")
+
+
 def _build_parser() -> argparse.ArgumentParser:
     """Parser factory (test seam). NOTE (#758 G1a fallout): argparse on the
     PINNED py3.11 validates an empty `nargs="*"` against `choices` and dies
@@ -661,6 +753,7 @@ def main(argv: list[str] | None = None) -> int:
     print("\n--- observation only (not a gate) ---")
     _observation_pass_rate(verbose=verbose)
     _observation_artifact_budget(verbose=verbose)
+    _observation_gc_scan()
 
     if failed:
         print(f"\n=== result: FAIL (gates {failed} failed) ===",
