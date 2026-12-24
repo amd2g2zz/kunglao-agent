@@ -48,6 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _common as C  # noqa: E402
+from gitnexus_client import GitNexusClient  # noqa: E402
 
 LEG = "code_gc"
 CODE_SUBDIRS = ("scripts", "tools", "hooks", "devkit/gc")
@@ -201,12 +202,28 @@ def _module_facts(root: Path, rels: list[str]) -> dict[str, dict]:
                     imports.add(node.module.rsplit(".", 1)[-1])
                 imports.update(a.name for a in node.names)
         facts[rel] = {
-            "imports": imports, "names": names,
+            "imports": imports, "names": names, "main": _has_main(tree),
             "symbols": [(n.name, n.lineno) for n in tree.body
                         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef,
                                           ast.ClassDef))],
         }
     return facts
+
+
+def _has_main(tree: ast.AST) -> bool:
+    """True when a module carries a `if __name__ == "__main__":` entry
+    guard — the CLI-tool-face shape the discovery catalog routes."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If):
+            test = node.test
+            if (isinstance(test, ast.Compare) and len(test.ops) == 1
+                    and isinstance(test.left, ast.Name)
+                    and test.left.id == "__name__"):
+                for comparator in test.comparators:
+                    if (isinstance(comparator, ast.Constant)
+                            and comparator.value == "__main__"):
+                        return True
+    return False
 
 
 def _module_tokens(rel: str) -> tuple[str, ...]:
@@ -341,14 +358,42 @@ def _liveness(inventory: list[str], facts: dict[str, dict],
     return live, sorted(pending)
 
 
+#: the discovery catalogs — a row here + a __main__ guard = the CLI tool
+#: face, which the runtime agent dispatches BY DISCOVERY (Gate 9's
+#: discovery face makes registration reachability for exactly this class).
+#: Non-CLI modules keep the stricter rule: a catalog row is registration
+#: evidence, never liveness.
+DISCOVERY_SURFACES = ("tools/_INDEX.yaml", "tools/_INDEX.ext.yaml")
+
+
+def _discovery_texts(root: Path) -> list[tuple[str, str]]:
+    texts: list[tuple[str, str]] = []
+    for rel in DISCOVERY_SURFACES:
+        p = root / rel
+        if not p.is_file():
+            continue
+        try:
+            texts.append((rel, p.read_text(
+                encoding="utf-8", errors="replace").lower()))
+        except OSError:
+            continue
+    return texts
+
+
 def class_c(root: Path, inventory: list[str], facts: dict[str, dict],
             liveness: list[tuple[str, str]],
             decl_patterns: tuple[str, ...]) -> tuple[list[dict], Liveness, list[str]]:
     """Liveness map: rel -> (witness kind, witness evidence)."""
     live, unwired = _liveness(inventory, facts, liveness)
+    discovery = _discovery_texts(root)
     suspects: list[dict] = []
     notes: list[str] = []
     for rel in unwired:
+        if facts[rel].get("main"):
+            hit = _first_hit(rel, discovery)
+            if hit is not None:
+                live[rel] = ("cli_discovery", hit)
+                continue
         declared = _declared_in(root, rel, decl_patterns)
         suspects.append({
             "class": "orphan_module", "tier": "SUSPECT",
@@ -365,28 +410,9 @@ def class_c(root: Path, inventory: list[str], facts: dict[str, dict],
 
 def _gitnexus_probe(root: Path, name: str) -> tuple[str, str]:
     """Incoming-call observer: (verdict, index-commit-if-visible).
-    Absent/broken index fails open as 'unavailable' — evidence only."""
-    runner = root / ".gitnexus" / "run.cjs"
-    if not runner.is_file():
-        return "unavailable", ""
-    try:
-        proc = subprocess.run(
-            ["node", str(runner), "context", name, "--repo", str(root)],
-            cwd=str(root), capture_output=True, text=True,
-            timeout=GITNEXUS_TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired):
-        return "unavailable", ""
-    if proc.returncode != 0:
-        return "unavailable", ""
-    # the probe executes the SCANNED repo's run.cjs — trusted repos only
-    out = proc.stdout or ""
-    commit_m = SHA40_RE.search(out)
-    commit = commit_m.group(0) if commit_m else ""
-    low = out.lower()
-    if not out.strip() or "0 incoming" in low or "no incoming" in low \
-            or "no results" in low or "no callers" in low:
-        return "zero-incoming", commit
-    return "witness", commit
+    Absent/broken index fails open as 'unavailable' — evidence only.
+    Delegates to the GitNexusClient adapter (timeout + honest degradation)."""
+    return GitNexusClient(root).context_probe(name)
 
 
 def _reference_index(facts: dict[str, dict]) -> dict[str, set[str]]:
@@ -574,9 +600,14 @@ def _seed_candidates(root: Path, cfg: dict) -> list[dict]:
 
 def scan(root: Path, as_json: bool) -> int:
     cfg = C.load_config(root)
-    # The freshness gate runs before any GitNexus observer: a stale or
+    notes: list[str] = []
+    # the freshness gate runs before any GitNexus observer: a stale or
     # missing index may supply evidence, never an unlabelled keep-alive.
     index = index_freshness(root)
+    recommendation = GitNexusClient.reindex_recommendation(index)
+    if recommendation:
+        index["recommendation"] = recommendation
+        notes.append(f"note: {recommendation}")
     liveness_pats = _surface_key(cfg, "liveness_surfaces",
                                  DEFAULT_LIVENESS_SURFACES)
     decl_pats = _surface_key(cfg, "declaration_surfaces",
@@ -592,12 +623,6 @@ def scan(root: Path, as_json: bool) -> int:
                if not rel.startswith(_SELF_PREFIX)]
     facts = _module_facts(root, sorted(set(inventory) | set(callers)))
 
-    notes: list[str] = []
-    # SEED candidates (the demolition ruling's config table): a path the
-    # ruling demoted is reported with its OWN witness edges as evidence —
-    # the edges that keep it alive are themselves demolition candidates,
-    # so liveness here reads as "the edge list to cut", never as a
-    # keep-alive. Mechanical: seeds come from config code.dead_seeds.
     seed_candidates = _seed_candidates(root, cfg)
     confirmed, notes_b = class_b(root)
     notes.extend(notes_b)

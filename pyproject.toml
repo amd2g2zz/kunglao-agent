@@ -79,6 +79,10 @@ dev = [
     "mutmut>=2.4",
     "ruff>=0.6",
     "pytest-xdist>=3.8.0",
+    "semgrep>=1.120,<1.183; sys_platform == 'darwin'",
+    # semgrep-core stopped shipping Intel-macOS binaries at 1.183 — the
+    # darwin pin keeps a WORKING local engine; linux CI rides current.
+    "semgrep>=1.183; sys_platform != 'darwin'",
 ]
 
 # NOTE: pytest configuration lives in pytest.ini (single source of truth).

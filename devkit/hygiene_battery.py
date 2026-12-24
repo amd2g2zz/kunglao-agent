@@ -70,6 +70,8 @@ def _ruff(_root: Path, _scan_root: Path) -> list[str]:
 CHECKS: tuple[Check, ...] = (
     Check("release_check_selfcheck",
           lambda root, _scan: _python(root, "scripts/release_check_selfcheck.py")),
+    Check("gc_ratchet",
+          lambda root, _scan: _python(root, "devkit/gc/ratchet.py", "check")),
     Check("release_receipt",
           lambda root, _scan: _python(root, "scripts/release_receipt.py",
                                       "--check")),

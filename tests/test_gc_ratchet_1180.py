@@ -32,7 +32,8 @@ WORKFLOW = ROOT / ".github" / "workflows" / "release-check.yml"
 
 
 def _baseline(legs: dict | None = None) -> dict:
-    base = {"code": 10, "doc": 20, "spec": 0, "test": 5, "worktree": 0}
+    base = {"code": 10, "doc": 20, "spec": 0, "test": 5, "worktree": 0,
+            "legacy": 40, "skillmd": 0, "outface": 250}
     if legs:
         base.update(legs)
     return {"schema": ratchet.SCHEMA, "legs": base}
@@ -46,7 +47,8 @@ def _write_baseline(root: Path, doc: dict) -> Path:
 
 
 def _counts(**legs) -> dict:
-    base = {"code": 10, "doc": 20, "spec": 0, "test": 5, "worktree": 0}
+    base = {"code": 10, "doc": 20, "spec": 0, "test": 5, "worktree": 0,
+            "legacy": 40, "skillmd": 0, "outface": 250}
     base.update(legs)
     return base
 
@@ -141,6 +143,27 @@ def test_ci_release_gate_runs_the_ratchet() -> None:
     text = WORKFLOW.read_text(encoding="utf-8")
 
     assert "devkit/gc/ratchet.py check" in text
+
+
+def test_pr_ci_lint_hygiene_job_runs_the_ratchet() -> None:
+    """The PR CI face: the ratchet step lives in the lint-hygiene job (the
+    fast tier every PR runs) — the owner's trigger wiring, not just the
+    release-train integration job."""
+    text = WORKFLOW.read_text(encoding="utf-8")
+    job = text.split("  lint-hygiene:", 1)[1].split("\n  docs-contract:", 1)[0]
+    assert "devkit/gc/ratchet.py check" in job, job[-400:]
+
+
+def test_new_leg_increase_fails() -> None:
+    violations, _notes = ratchet.compare(
+        _counts(outface=251), _baseline(), canonical_worktree=True)
+
+    assert any("outface" in v for v in violations), violations
+
+
+def test_new_report_only_legs_are_governed() -> None:
+    for leg in ("legacy", "skillmd", "outface"):
+        assert leg in ratchet.GOVERNED_LEGS, leg
 
 
 def test_committed_baseline_covers_every_leg() -> None:
