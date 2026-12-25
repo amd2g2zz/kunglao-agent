@@ -74,10 +74,20 @@ Before merge, all PRs must pass the 1-reviewer gate enforced by
 5. **Ground truth hierarchy** — raw artifact > local tool > sandbox > CTI. CTI
    is a falsifiable claim, never truth (workspace CLAUDE.md V3).
 
+6. **Privacy on public surfaces** — GitHub issues/PRs/docs are public domain.
+   Never write target-site identity (domains, companies, business semantics),
+   protection-vendor names or mechanism details (bot-manager products,
+   challenge mechanics, response tokens), target-combinable details, or
+   owner/session quotes and process narrative (timelines, spend). Real-run
+   cases are always generalized ("the target site's commercial bot-manager",
+   "a JS-challenge handshake"); issue bodies are pure technical description.
+   Internal workspace codenames are fine. Grep for target-identifying terms
+   before filing.
+
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **kunglao-agent** (50920 symbols, 108841 relationships, 300 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
+This project is indexed by GitNexus as **kunglao-agent** (58995 symbols, 126384 relationships, 300 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
 
 > Index stale? Run `node .gitnexus/run.cjs analyze` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? `npx gitnexus analyze` (npm 11 crash → `npm i -g gitnexus`; #1939).
 
