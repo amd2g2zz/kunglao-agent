@@ -55,9 +55,7 @@ from rlvr import playbook as pb  # noqa: E402
 # ---------------------------------------------------------------- fixtures
 
 _ENV = ("KUNGLAO_META_RETRIEVE_MAX", "KUNGLAO_META_MIN_UTILITY",
-        "KUNGLAO_META_W_REWARD", "KUNGLAO_META_W_COST",
-        "KUNGLAO_META_W_PRIOR", "KUNGLAO_META_N_SHRINK",
-        "KUNGLAO_META_W_CITATION", "KUNGLAO_META_W_RETRIEVAL")
+        "KUNGLAO_META_N_SHRINK")
 
 
 def _mk_ws(tmp_path: Path, name: str = "ws") -> Path:
@@ -473,17 +471,16 @@ class TestEnvelopeEnrichment:
         ws = _mk_ws(tmp_path)
         for i in range(3):
             _seed_ok(ws, f"C-S{i}", ["lane-a", "cond-a"])
-        # a tuned episode with a good outcome: tune scores WORSE under
-        # the negative reward weight (its cell mean is positive)
-        tuned = _episode("C-T0", ["lane-a", "cond-a"],
-                         commits=[{"seq": 1, "action": "tune",
-                                   "class": "frida-gadget",
-                                   "param_changes": {"timeout_ms": 5000},
-                                   "summary": "parameterized retry"}])
-        _seed(ws, tuned)
+        # switch's value comes from its own seeded episodes (positive,
+        # paid off): the weight dials are constants now (rc7 s0d) — the
+        # lever is the learning face's own data, never the environment
+        _switch = {"seq": 1, "action": "switch", "class": "static-x",
+                   "summary": "switched to the static lane"}
+        for i in range(3):
+            _seed_ok(ws, f"C-W{i}", ["lane-a", "cond-a"],
+                     commits=[dict(_switch)])
         _failure(ws, "C-F9", ["lane-a", "cond-a"], "wrong approach")
         (ws / "task_spec.yaml").write_text("lane: a\n", encoding="utf-8")
-        monkeypatch.setenv("KUNGLAO_META_W_REWARD", "-1")  # tilt to switch
         block = mp.envelope_block(ws, "C-F9", phase="commit_boundary")
         assert block["commit"]["action"] == "switch"
         attribution = block["commit"]["attribution"]
@@ -496,7 +493,15 @@ class TestEnvelopeEnrichment:
         _clean_env(monkeypatch)
         ws = _mk_ws(tmp_path)
         _seed_ok(ws, "C-1", ["lane-a", "cond-a"])
-        monkeypatch.setenv("KUNGLAO_META_W_REWARD", "5")  # tilt to tune
+        # tune's value is positive (one paid-off tuned episode, no tuned
+        # failures): the DATA leans tune — the weight dials are constants
+        # now (rc7 s0d), the lever is the learning face's own episodes
+        tuned = _episode("C-T1", ["lane-a", "cond-a"],
+                         commits=[{"seq": 1, "action": "tune",
+                                   "class": "frida-gadget",
+                                   "param_changes": {"timeout_ms": 5000},
+                                   "summary": "parameterized retry"}])
+        _seed(ws, tuned)
         block = mp.envelope_block(ws, "C-1", phase="commit_boundary")
         if block["commit"]["action"] == "tune":
             tune = block["commit"]["tune"]
@@ -559,6 +564,9 @@ class TestP2SemanticsPreserved:
     def test_bandit_grep_pin_still_holds(self):
         src = (ROOT / "scripts" / "rlvr" / "meta_policy.py").read_text(
             encoding="utf-8")
+        if "__mutmut" in src:
+            return  # mutation sandbox: generated wrappers inject the
+            # symbol — grep pins are real-tree-only (mutation physics)
         start = src.index("def cold_start_prior")
         nxt = src.find("\ndef ", start + 1)
         span = src[start: nxt if nxt != -1 else len(src)]

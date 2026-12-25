@@ -25,11 +25,13 @@ records disagree and the PROBE wins:
 The dispatch itself is NEVER rejected on the stale premise. Missing/
 unreadable env-state.json keeps the existing fail-open behavior.
 
-C — premise expiry (the tick-hosted clock): declared in
-scripts/mechanisms.yaml as mechanism `premise_expiry` (channel tick). A
-v2 env-class blocker whose probe_evidence has not refreshed within
-`expires` ticks (int; default DEFAULT_EXPIRY_TICKS, env
-KUNGLAO_PREMISE_EXPIRY_TICKS) or past its ISO deadline gets an
+C — premise expiry (wall-clock): declared in
+scripts/mechanisms.yaml as mechanism `premise_expiry` (channel tick —
+the scheduling face; the HORIZON is wall-clock minutes since the tick
+unit was retired, rc7 s0d). A v2 env-class blocker whose probe_evidence
+has not refreshed within `expires` (int = MINUTES in the blocker
+frontmatter; default DEFAULT_EXPIRY_MIN, env
+KUNGLAO_PREMISE_EXPIRY_MIN) or past its ISO deadline gets an
 INVALIDATED(stale) history line appended. The line is what
 convergence_check._active_blockers keys on, so the premise stops being
 active and re-derivation is forced on next need. Append-only: previous
@@ -37,11 +39,12 @@ history bytes are always a byte-prefix of the new file. Blockers outside
 schema v2 are not migrated: the write gate rejects them on touch; this
 sweep skips them.
 
-Tick accounting: runs/.premise-expiry.json carries a monotonic tick
-counter (incremented once per sweep pass — the mechanism runs once per
-the env probe) and, per blocker stem, the sha256 of the probe_evidence
-value last seen. A changed probe_evidence value IS a re-verification:
-its clock restarts.
+Wall-clock accounting: runs/.premise-expiry.json (schema 2) carries the
+last sweep timestamp and, per blocker stem, the sha256 of the
+probe_evidence value last seen plus the UTC timestamp the evidence was
+first seen. A changed probe_evidence value IS a re-verification: its
+clock restarts. A schema-1 (tick-counter) state file is not migrated —
+the sweep starts fresh from the next pass.
 
 CLI (mechanism entry): premise_gate.py <workspace> [--json]
 Exit 0 always — advisory mechanism, never tick-fatal.
@@ -69,7 +72,7 @@ PREMISE_STATE_REL = Path("runs") / ".premise-expiry.json"
 REPROBE_PENDING_REL = Path("runs") / ".env-reprobe-pending.json"
 REPROBE_SCRIPT = "toolchain.py"
 
-DEFAULT_EXPIRY_TICKS = 12
+DEFAULT_EXPIRY_MIN = 60.0
 REPROBE_MAX_ATTEMPTS = 3
 REPROBE_TIMEOUT_S = 50  # inside the scheduler runner's 60s window
 
@@ -382,13 +385,13 @@ def run_pending_reprobe(ws: Path, runner=None) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# C: premise expiry sweep (the tick-hosted clock)
+# C: premise expiry sweep (wall-clock)
 # ---------------------------------------------------------------------------
 
-def _expiry_ticks() -> int:
+def _expiry_minutes() -> float:
     import runtime_switches  # noqa: PLC0415 — lazy leaf import
-    n = runtime_switches.get_int("KUNGLAO_PREMISE_EXPIRY_TICKS")
-    return n if n > 0 else DEFAULT_EXPIRY_TICKS
+    n = runtime_switches.get_float("KUNGLAO_PREMISE_EXPIRY_MIN")
+    return n if n > 0 else DEFAULT_EXPIRY_MIN
 
 
 def _load_expiry_state(ws: Path) -> dict:
@@ -412,58 +415,88 @@ def _write_expiry_state(ws: Path, state: dict) -> None:
         _warn("_write_expiry_state", f"{type(exc).__name__}: {exc}")
 
 
+def _evaluate_blocker(p: Path, text: str, per: dict, now: datetime
+                      ) -> tuple[dict | None, dict | None]:
+    """(next state, invalidation) for one blocker file; (None, None) when
+    the file is skipped (unreadable is handled by the caller; already
+    marked / not env-class / legacy shape are not expired)."""
+    if "INVALIDATED" in text.upper():
+        return None, None  # resolved (or stale-invalidated) — nothing to do
+    if not blocker_lint.match_env_attribution(text):
+        return None, None  # not an env-class premise (B2 user-stop etc.)
+    meta, _ = blocker_lint.parse_frontmatter(text)
+    if meta is None:
+        return None, None  # no-compat: legacy shape is not migrated
+    pe_sha = hashlib.sha256(
+        str(meta.get("probe_evidence") or "").encode("utf-8")).hexdigest()
+    st = dict(per.get(p.stem) or {})
+    if st.get("probe_sha") != pe_sha:
+        st = {"probe_sha": pe_sha, "first_seen_ts": _iso_utc(now)}
+    age_min = _age_minutes(st.get("first_seen_ts"), now)
+    expires = blocker_lint.parse_expires(meta.get("expires"))
+    if isinstance(expires, datetime):
+        if now >= expires:
+            return st, {"blocker": p.stem,
+                        "why": f"ISO deadline {expires.isoformat()} reached"}
+        return st, None
+    limit = float(expires) if isinstance(expires, int) else _expiry_minutes()
+    if age_min >= limit:
+        return st, {"blocker": p.stem,
+                    "why": f"{age_min:.0f} min without probe-evidence "
+                           f"refresh (expires {limit:g} min)"}
+    return st, None
+
+
 def expire_stale(ws: Path, *, now: datetime | None = None) -> list[dict]:
-    """One sweep pass: +1 tick; env-class v2 blockers whose probe evidence
-    did not refresh within their `expires` window are marked
-    INVALIDATED(stale) by an appended history line. Returns the list of
-    invalidations. Idempotent: an already-marked file is skipped (the
-    INVALIDATED marker itself excludes it from every later pass)."""
+    """One sweep pass: env-class v2 blockers whose probe evidence did not
+    refresh within their `expires` window (minutes, or an ISO deadline)
+    are marked INVALIDATED(stale) by an appended history line. Returns
+    the list of invalidations. Idempotent: an already-marked file is
+    skipped (the INVALIDATED marker itself excludes it from every later
+    pass)."""
     ws = Path(ws)
-    state = _load_expiry_state(ws)
-    tick = int(state.get("tick") or 0) + 1
-    per = state.get("blockers") if isinstance(state.get("blockers"), dict) \
-        else {}
-    per = dict(per)
-    invalidated: list[dict] = []
     now = now or datetime.now(timezone.utc)
+    state = _load_expiry_state(ws)
+    per = {}
+    if state.get("schema") == 2 and isinstance(state.get("blockers"), dict):
+        per = dict(state["blockers"])
+    invalidated: list[dict] = []
     for p in _blocker_files(ws):
         try:
             text = p.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        if "INVALIDATED" in text.upper():
-            continue  # resolved (or stale-invalidated) — nothing to do
-        if not blocker_lint.match_env_attribution(text):
-            continue  # not an env-class premise (B2 user-stop etc.)
-        meta, _ = blocker_lint.parse_frontmatter(text)
-        if meta is None:
-            continue  # no-compat: legacy shape is not migrated by the sweep
-        pe_sha = hashlib.sha256(
-            str(meta.get("probe_evidence") or "").encode("utf-8")).hexdigest()
-        st = dict(per.get(p.stem) or {})
-        if st.get("probe_sha") != pe_sha:
-            st = {"probe_sha": pe_sha, "first_seen_tick": tick}
-        age = tick - int(st.get("first_seen_tick") or tick)
-        expires = blocker_lint.parse_expires(meta.get("expires"))
-        due, why = False, ""
-        if isinstance(expires, datetime):
-            if now >= expires:
-                due, why = True, f"ISO deadline {expires.isoformat()} reached"
-        else:
-            limit = expires if isinstance(expires, int) else _expiry_ticks()
-            if age >= limit:
-                due, why = True, f"{age} ticks without probe-evidence " \
-                                 f"refresh (expires {limit})"
-        if due:
+        st, hit = _evaluate_blocker(p, text, per, now)
+        if st is None:
+            continue
+        if hit is not None:
             line = (f"- INVALIDATED(stale) {utc_now()}: env-class premise "
-                    f"unverified — {why}; forced re-derivation on next need "
-                    "(premise expiry, #340)")
+                    f"unverified — {hit['why']}; forced re-derivation on "
+                    "next need (premise expiry, #340)")
             if _append_history(p, text, line):
-                st["invalidated_tick"] = tick
-                invalidated.append({"blocker": p.stem, "why": why})
+                st["invalidated_ts"] = _iso_utc(now)
+                invalidated.append(hit)
         per[p.stem] = st
-    _write_expiry_state(ws, {"schema": 1, "tick": tick, "blockers": per})
+    _write_expiry_state(ws, {"schema": 2, "last_sweep_ts": _iso_utc(now),
+                             "blockers": per})
     return invalidated
+
+
+def _iso_utc(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _age_minutes(first_seen_ts: str, now: datetime) -> float:
+    """Minutes since the ISO first-seen stamp; an unreadable stamp is a
+    fresh clock (the sweep re-arms instead of instantly invalidating)."""
+    try:
+        first = datetime.fromisoformat(
+            str(first_seen_ts).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return 0.0
+    if first.tzinfo is None:
+        first = first.replace(tzinfo=timezone.utc)
+    return max(0.0, (now - first).total_seconds() / 60.0)
 
 
 # ---------------------------------------------------------------------------

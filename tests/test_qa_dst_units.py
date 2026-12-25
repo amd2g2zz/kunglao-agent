@@ -85,25 +85,31 @@ class TestVarResolution:
 class TestScenarioModel:
     def test_library_loads_and_is_sorted(self) -> None:
         docs = list_scenarios()
-        assert len(docs) == 10
+        assert len(docs) == 11
         ids = [d.scenario_id for d in docs]
         assert ids == sorted(ids)
 
     def test_library_profile(self) -> None:
         """8 fault scenarios expect red (the tr-air derived forms) +
-        fi-02 (the already-held replay pin) + the green baseline."""
+        fi-02 (the already-held replay pin) + the green baseline + the
+        rc7 s0d env-overrides observability pin (a non-hook face)."""
         docs = {d.scenario_id: d for d in list_scenarios()}
-        assert len(docs) == 10
+        assert len(docs) == 11
         reds = [d for d in docs.values() if d.expect == "red"]
         greens = [d for d in docs.values() if d.expect == "green"]
         assert len(reds) == 8
-        assert len(greens) == 2
+        assert len(greens) == 3
         assert "green-baseline-seven-steps" in docs
         assert docs["green-baseline-seven-steps"].kind == "green"
+        assert docs["env-overrides-nonempty"].kind == "green"
 
     def test_every_scenario_declares_real_hooks(self) -> None:
+        """Every hook-chain scenario deploys the real chain; the s0d
+        observability pin is the sanctioned non-hook exception (its face
+        is the registry overrides observer, not the enforcement chain)."""
         for doc in list_scenarios():
-            assert doc.hooks  # every scenario deploys the real chain
+            assert doc.hooks or \
+                doc.scenario_id == "env-overrides-nonempty"
 
     def test_bad_schema_refuses(self, tmp_path: Path) -> None:
         p = tmp_path / "s.yaml"
@@ -412,3 +418,68 @@ class TestHarnessVerdicts:
         r2 = DstHarness(doc, seed=7).run()
         assert r1.verdict == r2.verdict
         assert r1.trace == r2.trace
+
+
+# ---- scenario validation edge branches (s0d mutation strengthening) --------
+
+class TestScenarioValidationEdges:
+    def _write(self, tmp_path: Path, text: str) -> Path:
+        p = tmp_path / "s.yaml"
+        p.write_text(text, encoding="utf-8")
+        return p
+
+    def test_unreadable_and_non_mapping_refuse(self, tmp_path: Path) -> None:
+        from devkit.testsuites.scenario import ScenarioError, load_scenario
+
+        with pytest.raises(ScenarioError, match="unreadable"):
+            load_scenario(tmp_path / "absent.yaml")
+        p = tmp_path / "list.yaml"
+        p.write_text("- not\n- a\n- mapping\n", encoding="utf-8")
+        with pytest.raises(ScenarioError, match="not a mapping"):
+            load_scenario(p)
+
+    def test_missing_id_bad_kind_empty_ops_refuse(self, tmp_path: Path) -> None:
+        from devkit.testsuites.scenario import ScenarioError, load_scenario
+
+        p = self._write(tmp_path, "schema: dst-scenario/1\nkind: fault\n"
+                                  "expect: red\nops:\n  - {op: sample}\n")
+        with pytest.raises(ScenarioError, match="missing id"):
+            load_scenario(p)
+        p = self._write(tmp_path, "schema: dst-scenario/1\nid: x\n"
+                                  "kind: maybe\nexpect: red\n"
+                                  "ops:\n  - {op: sample}\n")
+        with pytest.raises(ScenarioError, match="kind must be"):
+            load_scenario(p)
+        p = self._write(tmp_path, "schema: dst-scenario/1\nid: x\n"
+                                  "kind: fault\nexpect: red\nops: []\n")
+        with pytest.raises(ScenarioError, match="empty op program"):
+            load_scenario(p)
+
+    def test_minimal_scenario_defaults_and_seed(self, tmp_path: Path) -> None:
+        from devkit.testsuites.scenario import load_scenario
+
+        p = self._write(tmp_path, "schema: dst-scenario/1\nid: x\n"
+                                  "kind: green\nexpect: green\n"
+                                  "ops:\n  - {op: advance_clock}\n")
+        doc = load_scenario(p)
+        assert doc.scenario_id == "x"
+        assert doc.hooks == () and doc.properties == ()
+        assert doc.faults == {} and doc.seed == 0
+        p.write_text(p.read_text(encoding="utf-8") + "seed: 9\n",
+                     encoding="utf-8")
+        assert load_scenario(p).seed == 9
+
+    def test_scenario_dir_is_the_library_and_listing_sorts(
+            self, tmp_path: Path) -> None:
+        from devkit.testsuites.scenario import (
+            list_scenarios, scenario_dir)
+
+        assert scenario_dir().name == "scenarios"
+        assert any(p.suffix == ".yaml" for p in scenario_dir().iterdir())
+        for name, sid in (("b.yaml", "b-id"), ("a.yaml", "a-id")):
+            (tmp_path / name).write_text(
+                "schema: dst-scenario/1\nid: " + sid + "\nkind: green\n"
+                "expect: green\nops:\n  - {op: advance_clock}\n",
+                encoding="utf-8")
+        docs = list_scenarios(tmp_path)
+        assert [d.scenario_id for d in docs] == ["a-id", "b-id"]

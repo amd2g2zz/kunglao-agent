@@ -60,3 +60,36 @@ def test_guard_still_fails_on_test_mutation(monkeypatch) -> None:
     with pytest.raises(BaseException) as ei:
         _drive(monkeypatch, env_present=False)
     assert "#770" in str(ei.value)
+
+
+def test_mutmut_target_aliases_cover_package_relative_imports() -> None:
+    """A scripts/ subpackage target (scripts/rlvr/meta_policy.py) is
+    imported by tests as rlvr.meta_policy — the bridge must bind that
+    package-relative name too, or every mutant in the module is an
+    unmapped no-tests row."""
+    conftest = _load_conftest()
+    assert conftest._mutmut_target_aliases(
+        "scripts.runtime_switches") == ("runtime_switches",)
+    assert conftest._mutmut_target_aliases(
+        "scripts.rlvr.meta_policy") == ("meta_policy", "rlvr.meta_policy")
+    assert conftest._mutmut_target_aliases(
+        "devkit.testsuites.scenario") == ("scenario",)
+
+
+def test_mutmut_relabel_carries_through_trampoline_wrapped() -> None:
+    """The trampoline compares the WRAPPED function's __module__ with the
+    mutant key's module prefix — the relabel must reach it too, or every
+    mutant of the target survives (the function bypasses to the original)."""
+    import functools
+
+    conftest = _load_conftest()
+
+    def orb():
+        return "orig"
+
+    orb.__module__ = "rlvr.meta_policy"
+    wrapped = functools.wraps(orb)(lambda: orb())
+    wrapped.__module__ = "rlvr.meta_policy"
+    conftest._mutmut_relabel_function(wrapped, "scripts.rlvr.meta_policy")
+    assert wrapped.__module__ == "scripts.rlvr.meta_policy"
+    assert wrapped.__wrapped__.__module__ == "scripts.rlvr.meta_policy"

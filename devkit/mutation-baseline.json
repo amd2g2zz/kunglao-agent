@@ -2,45 +2,54 @@
   "schema": "mutation-baseline/1",
   "tool": "mutmut",
   "tool_version": "3.7.0",
-  "recorded_at": "2026-12-25T16:24:26Z",
-  "base_commit": "5acaa418536894ac8c35d9f796025bafe0db6efe",
+  "recorded_at": "2026-12-25T21:53:48Z",
+  "base_commit": "2376aba7ce86efb099329d976bbc0b005378b454",
   "scope": {
     "source_paths": [
       "scripts",
-      "devkit/testsuites",
+      "devkit",
       "devkit/quality_gates.py",
       "devkit/mutation_baseline.py"
     ],
     "only_mutate": [
-      "devkit/testsuites/invariants.py",
-      "devkit/testsuites/liveness.py",
+      "scripts/runtime_switches.py",
+      "scripts/premise_gate.py",
+      "scripts/rlvr/meta_policy.py",
+      "scripts/kunglao_status.py",
+      "devkit/env_doc.py",
       "devkit/testsuites/scenario.py",
-      "devkit/testsuites/dst_harness.py",
-      "devkit/testsuites/machinery.py",
-      "devkit/testsuites/properties.py"
+      "devkit/testsuites/dst_harness.py"
     ],
     "test_selection": [
+      "tests/test_env_governance_1274.py",
+      "tests/test_runtime_switches_985.py",
+      "tests/test_premise_gate_340.py",
+      "tests/test_meta_policy_825.py",
+      "tests/test_attribution_playbook_826.py",
+      "tests/test_kunglao_status.py",
       "tests/test_qa_dst_units.py",
-      "tests/test_qa_dst_ops.py",
-      "tests/test_gate4_baseline_663.py"
+      "tests/test_qa_dst_ops.py"
     ],
     "e2e_only": [
       "devkit/quality_gates.py",
       "devkit/testsuites/__init__.py",
-      "devkit/mutation_baseline.py"
+      "devkit/mutation_baseline.py",
+      "scripts/event_loop.py",
+      "scripts/acceptance_check.py",
+      "scripts/wire_up_settings.py"
     ]
   },
   "totals": {
-    "killed": 2178,
-    "survived": 793,
+    "killed": 3356,
+    "survived": 724,
     "timeout": 0,
     "suspicious": 0,
     "skipped": 0,
-    "no_tests": 130,
+    "no_tests": 15,
     "type_check_error": 0,
     "interrupted": 0,
     "not_checked": 0,
-    "total": 3101
+    "total": 4095
   },
-  "score": 0.7024
+  "score": 0.8195
 }

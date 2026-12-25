@@ -28,10 +28,13 @@ principled structure):
   (b) utility-score weights  W_CITATION / W_RETRIEVAL
   (c) retrieval threshold/count (the context budget)  RETRIEVE_MAX /
       MIN_UTILITY
-Env-overridable, documented defaults, nothing fitted at runtime. The
-former component-ablation switches (KUNGLAO_META_RETRIEVAL /
-VALUE_TABLE / ATTRIBUTION / PLAYBOOK) are retired: every component now
-runs unconditionally on the dispatch path it feeds.
+The weight groups (a)/(b) are DOCUMENTED POLICY CONSTANTS with no
+environment override path — the override dials were deleted (rc7 s0d,
+the learning-layer autonomy axiom: weights reach the policy only from
+the learning faces and the rubric). Group (c) stays a declared
+operator dial (retrieval budget is context sizing, not a weight).
+Every component now runs unconditionally on the dispatch path it
+feeds; nothing is fitted at runtime.
 
 `envelope_block` builds the meta-policy block of the dispatch envelope
 (schema `meta-policy/1`: commit + context + budget) — the SINGLE
@@ -68,9 +71,19 @@ DYN_SHIFT = 0.25     # the dynamic-constraint penalty on `tune`
 ENVELOPE_SCHEMA = "meta-policy/1"
 RENDER_MARKER = "kunglao meta-policy"
 
-
-def _env_float(name: str) -> float:
-    return runtime_switches.get_float(name)
+#: the weight constants (documented policy constants, not fitted, not
+#: env-overridable — the override dials were deleted, rc7 s0d: weights
+#: reach the policy only from the learning faces and the rubric)
+WEIGHTS: dict[str, float] = {
+    # (a) value-table weights
+    "w_reward": 1.0,
+    "w_cost": 0.5,
+    "w_prior": 1.0,
+    "n_shrink": 4.0,
+    # (b) utility-score weights
+    "w_citation": 2.0,
+    "w_retrieval": 1.0,
+}
 
 
 def _env_int(name: str) -> int:
@@ -78,20 +91,14 @@ def _env_int(name: str) -> int:
 
 
 def knobs() -> dict:
-    """The three learnable knob groups, read through the runtime-switch
-    registry (the single default source)."""
+    """The three knob groups: the weight constants (the learning faces'
+    domain) plus the declared retrieval-budget dials read through the
+    runtime-switch registry (the single default source)."""
     return {
-        # (a) value-table weights
-        "w_reward": _env_float("KUNGLAO_META_W_REWARD"),
-        "w_cost": _env_float("KUNGLAO_META_W_COST"),
-        "w_prior": _env_float("KUNGLAO_META_W_PRIOR"),
-        "n_shrink": _env_float("KUNGLAO_META_N_SHRINK"),
-        # (b) utility-score weights
-        "w_citation": _env_float("KUNGLAO_META_W_CITATION"),
-        "w_retrieval": _env_float("KUNGLAO_META_W_RETRIEVAL"),
+        **WEIGHTS,
         # (c) retrieval threshold / count (the context budget)
         "retrieve_max": _env_int("KUNGLAO_META_RETRIEVE_MAX"),
-        "min_utility": _env_float("KUNGLAO_META_MIN_UTILITY"),
+        "min_utility": runtime_switches.get_float("KUNGLAO_META_MIN_UTILITY"),
     }
 
 

@@ -43,6 +43,14 @@ the scanner can prove the name is declared) and an allowlist reason:
   * GITHUB_SHA — the CI tarball-runner revision fallback, not a
     kunglao-controlled switch.
 
+SHELL-FACE SWITCHES
+
+  KUNGLAO_DEV_GATE2 is read by devkit/githooks/pre-commit (a shell face
+  the Python scanner cannot route). It is declared here so the generated
+  doc and the override observer cover it; the hook keeps its inline
+  default-expansion read (``${VAR:-0}``) — the declaration is the
+  documentation and the default source, not a runtime route.
+
 The registry is stdlib-only and pure: no I/O, no module state mutation.
 """
 from __future__ import annotations
@@ -74,6 +82,7 @@ class Switch:
     owner: str
     doc: str
     allowlist_reason: str = ""
+    host_fact: bool = False
 
 
 #: (name, type, default, direction, declared face, owner, doc[, allowlist])
@@ -88,8 +97,8 @@ _ENTRIES: tuple[tuple, ...] = (
      "agent-teams flag; any truthy value rejects the dispatch"),
     ("KUNGLAO_VERIFY_STALE_MINUTES", "float", 60.0, "protection", "operator",
      "scripts/convergence_check.py",
-     "stale-verification threshold, minutes (the retired tick unit "
-     "re-expressed in wall-clock units — rc7 s0c)"),
+     "stale-verification threshold, minutes (the tick unit re-expressed "
+     "in wall-clock units — rc7 s0c)"),
     ("KUNGLAO_COST_BREAKER", "bool", True, "protection", "operator",
      "hooks/worker_budget_sinks.py",
      "control-plane cost breaker: refuse a dispatch while machine input "
@@ -109,9 +118,10 @@ _ENTRIES: tuple[tuple, ...] = (
     ("KUNGLAO_T2_STALL_MIN", "float", 60.0, "protection", "operator",
      "scripts/verification_ladder.py",
      "tier-2 stall threshold, minutes"),
-    ("KUNGLAO_PREMISE_EXPIRY_TICKS", "int", 12, "protection", "operator",
+    ("KUNGLAO_PREMISE_EXPIRY_MIN", "float", 60.0, "protection", "operator",
      "scripts/premise_gate.py",
-     "premise expiry sweep horizon, ticks"),
+     "premise expiry sweep horizon, minutes (the tick unit re-expressed "
+     "in wall-clock units — rc7 s0d)"),
     ("KUNGLAO_NOOP_BREAKER_N", "int", 6, "protection", "operator",
      "scripts/mechanism_scheduler.py",
      "consecutive noop ticks before the heartbeat breaker trips"),
@@ -126,18 +136,6 @@ _ENTRIES: tuple[tuple, ...] = (
     ("KUNGLAO_PREDICT_BEFORE_TRY", "bool", False, "learning", "arm",
      "scripts/intake_promise.py",
      "feature-conditioned prior activation; OFF unless an arm declares it"),
-    ("KUNGLAO_META_W_REWARD", "float", 1.0, "learning", "operator",
-     "scripts/rlvr/meta_policy.py", "value-table reward weight"),
-    ("KUNGLAO_META_W_COST", "float", 0.5, "learning", "operator",
-     "scripts/rlvr/meta_policy.py", "value-table cost weight"),
-    ("KUNGLAO_META_W_PRIOR", "float", 1.0, "learning", "operator",
-     "scripts/rlvr/meta_policy.py", "value-table prior weight"),
-    ("KUNGLAO_META_N_SHRINK", "float", 4.0, "learning", "operator",
-     "scripts/rlvr/meta_policy.py", "value-table shrinkage strength"),
-    ("KUNGLAO_META_W_CITATION", "float", 2.0, "learning", "operator",
-     "scripts/rlvr/meta_policy.py", "utility-score citation weight"),
-    ("KUNGLAO_META_W_RETRIEVAL", "float", 1.0, "learning", "operator",
-     "scripts/rlvr/meta_policy.py", "utility-score retrieval weight"),
     ("KUNGLAO_META_RETRIEVE_MAX", "int", 3, "learning", "operator",
      "scripts/rlvr/meta_policy.py", "retrieved case budget"),
     ("KUNGLAO_META_MIN_UTILITY", "float", 0.0, "learning", "operator",
@@ -155,6 +153,10 @@ _ENTRIES: tuple[tuple, ...] = (
     # ------------------------------------------------------------ ops
     ("KUNGLAO_WG_DEBUG", "bool", False, "ops", "operator",
      "hooks/write_guard.py", "write-guard debug lines; exact 1 enables"),
+    ("KUNGLAO_DEV_GATE2", "bool", False, "ops", "operator",
+     "devkit/githooks/pre-commit",
+     "opt-in full-pytest Gate 2 at commit time; exact 1 enables (the "
+     "default skips the slow full battery, gates 1,3-11 always run)"),
     ("KUNGLAO_DASHBOARD", "bool", False, "ops", "operator",
      "scripts/rlvr/dashboard.py",
      "opt-in extended dashboard; the tick face re-renders "
@@ -339,7 +341,20 @@ _ENTRIES: tuple[tuple, ...] = (
      "scripts/verifier_identity.py", "authoring-session identity"),
 )
 
-SWITCHES: dict[str, Switch] = {row[0]: Switch(*row) for row in _ENTRIES}
+#: names the code READS as host environment facts (cwd-adjacent mirrors:
+#: the process environment itself, session/CI identity) — declared so the
+#: scanner can prove the name is declared, but NOT operator steering
+#: dials: the overrides observer skips them and the generated doc lists
+#: them separately
+_HOST_FACTS = frozenset({
+    "PATH", "TEMP", "APPDATA", "VIRTUAL_ENV", "CLAUDE_SESSION_ID",
+    "GITHUB_SHA",
+})
+
+SWITCHES: dict[str, Switch] = {
+    row[0]: Switch(*row, host_fact=row[0] in _HOST_FACTS)
+    for row in _ENTRIES
+}
 
 #: raw reads deliberately left at their call sites (name -> files)
 ALLOWLIST_SITES: dict[str, frozenset[str]] = {
@@ -484,3 +499,116 @@ def declared_values(mapping: Mapping[str, str] | None = None) -> dict:
         "declared_defaults": defaults,
         "sources": sources,
     }
+
+
+class EnvRegistry:
+    """The declared-switch registry as an object face.
+
+    The single authoritative source stays the module-level ``SWITCHES``
+    table; this class is the typed read/write access layer the doc
+    generator and the observability faces consume (no second registry).
+    """
+
+    def __init__(self, switches: Mapping[str, Switch] | None = None) -> None:
+        self._switches = dict(switches if switches is not None
+                              else SWITCHES)
+
+    def switches(self) -> dict[str, Switch]:
+        """A copy of the declared switch table (insertion = declaration
+        order, which groups by direction)."""
+        return dict(self._switches)
+
+    def names(self) -> tuple[str, ...]:
+        return tuple(self._switches)
+
+    def by_direction(self) -> dict[str, list[Switch]]:
+        """Declared switches grouped under DIRECTIONS order; a direction
+        with no entries is an empty list, never missing."""
+        grouped: dict[str, list[Switch]] = {
+            direction: [] for direction in DIRECTIONS}
+        for switch in self._switches.values():
+            grouped[switch.direction].append(switch)
+        return grouped
+
+    def allowlisted(self) -> dict[str, frozenset[str]]:
+        """The documented raw-read sites (name -> files), copied."""
+        return {name: frozenset(sites)
+                for name, sites in ALLOWLIST_SITES.items()}
+
+
+@dataclass(frozen=True)
+class OverrideRecord:
+    """One env-steered switch: the effective value left its default."""
+
+    name: str
+    value: Any
+    default: Any
+    direction: str
+    owner: str
+
+
+class OverridesObserver:
+    """The active-overrides observability face.
+
+    Lists every declared switch whose effective value is steered by the
+    environment AWAY from its declared default — the direct cure for a
+    switch that fires "silently": at startup/status the steering vars
+    are named or the face prints that none is active. Silence is an
+    EMPTY list, never a missing section.
+
+    Read errors keep the registry's fail-closed boundary: an unparseable
+    boolean value raises (no silent guess), and an override whose value
+    merely EQUALS the default is not an override (the run is not being
+    steered).
+    """
+
+    def __init__(self, *,
+                 mapping: Mapping[str, str] | None = None,
+                 registry: EnvRegistry | None = None) -> None:
+        # an OBSERVATION is a snapshot: taken once, at construction, so
+        # startup/status prints cannot drift mid-render
+        self._env: dict[str, str] = dict(
+            os.environ if mapping is None else mapping)
+        self._registry = registry or EnvRegistry()
+
+    def records(self) -> tuple[OverrideRecord, ...]:
+        out: list[OverrideRecord] = []
+        for name, switch in self._registry.switches().items():
+            if switch.host_fact:
+                continue  # a host mirror is not operator steering
+            present = self._env.get(name)
+            if present in (None, ""):
+                continue  # unset/empty = the declared default speaks
+            value = get(name, mapping=self._env)
+            if value == switch.default:
+                continue  # env-sourced but not steering: not an override
+            out.append(OverrideRecord(
+                name=name, value=value, default=switch.default,
+                direction=switch.direction, owner=switch.owner))
+        return tuple(out)
+
+    def active(self) -> bool:
+        return bool(self.records())
+
+    def __len__(self) -> int:
+        return len(self.records())
+
+    def render(self) -> str:
+        """Deterministic multi-line text face for startup/status."""
+        records = self.records()
+        if not records:
+            return "(none — all switches at declared defaults)"
+        lines = []
+        for rec in records:
+            lines.append(
+                f"{rec.name}={rec.value} (default {rec.default}, "
+                f"{rec.direction}, owner {rec.owner})")
+        return "\n".join(lines)
+
+    def compact(self) -> str:
+        """One-line face: comma-joined ``name=value`` pairs, or the
+        none-active sentence."""
+        records = self.records()
+        if not records:
+            return "(none — all switches at declared defaults)"
+        return ", ".join(f"{rec.name}={rec.value}" for rec in records)

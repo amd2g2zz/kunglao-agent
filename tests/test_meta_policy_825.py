@@ -51,9 +51,7 @@ import dispatch_context as dc  # noqa: E402
 # ---------------------------------------------------------------- fixtures
 
 _META_ENV = ("KUNGLAO_META_RETRIEVE_MAX", "KUNGLAO_META_MIN_UTILITY",
-             "KUNGLAO_META_W_REWARD", "KUNGLAO_META_W_COST",
-             "KUNGLAO_META_W_PRIOR", "KUNGLAO_META_N_SHRINK",
-             "KUNGLAO_META_W_CITATION", "KUNGLAO_META_W_RETRIEVAL")
+             "KUNGLAO_META_N_SHRINK")
 
 
 def _mk_ws(tmp_path: Path, name: str = "ws") -> Path:
@@ -252,7 +250,8 @@ class TestCommitSelection:
         dyn = mp.cold_start_prior(ws, ["lane-malware", "dyn-forbidden"])
         assert dyn["tune"] < base["tune"] == base["switch"]
 
-    def test_cost_weight_is_a_knob(self, tmp_path, monkeypatch):
+    def test_cost_weight_is_a_documented_constant(self, tmp_path,
+                                                  monkeypatch):
         for name in _META_ENV:
             monkeypatch.delenv(name, raising=False)
         ws = _mk_ws(tmp_path)
@@ -261,9 +260,12 @@ class TestCommitSelection:
         menu = ("persist", "switch")
         out = mp.select_commit(ws, ["fam-x"], actions=menu)
         assert out["action"] == "switch"  # cheaper at equal reward
+        # the weight is a policy constant with no env override path
+        # (rc7 s0d): the cheaper action wins under the declared 0.5,
+        # regardless of what the environment claims
         monkeypatch.setenv("KUNGLAO_META_W_COST", "0")
         out2 = mp.select_commit(ws, ["fam-x"], actions=menu)
-        assert out2["action"] == "persist"  # cost ignored: canonical tie
+        assert out2["action"] == out["action"] == "switch"
 
     def test_deterministic_repeat(self, tmp_path, monkeypatch):
         for name in _META_ENV:
@@ -319,9 +321,11 @@ class TestRetrievalAssembly:
         _seed(ws, c2)
         ctx = mr.assemble(ws, ["fam-x"], phase="episode_start")
         assert ctx["cases"][0]["claim"] == "C-1"
+        # the utility weights are policy constants with no env override
+        # path (rc7 s0d): the ranking ignores the environment
         monkeypatch.setenv("KUNGLAO_META_W_CITATION", "0")
         ctx2 = mr.assemble(ws, ["fam-x"], phase="episode_start")
-        assert ctx2["cases"][0]["claim"] == "C-2"
+        assert ctx2["cases"][0]["claim"] == ctx["cases"][0]["claim"] == "C-1"
 
     def test_playbook_rides_the_context(self, tmp_path, monkeypatch):
         for name in _META_ENV:
@@ -455,11 +459,13 @@ class TestKnobs:
             monkeypatch.delenv(name, raising=False)
         monkeypatch.setenv("KUNGLAO_META_RETRIEVE_MAX", "7")
         monkeypatch.setenv("KUNGLAO_META_MIN_UTILITY", "0.25")
-        monkeypatch.setenv("KUNGLAO_META_W_PRIOR", "0.5")
         k = mp.knobs()
         assert k["retrieve_max"] == 7
         assert k["min_utility"] == pytest.approx(0.25)
-        assert k["w_prior"] == pytest.approx(0.5)
+        # the weight face has no env override path (rc7 s0d): the constant
+        # holds regardless of the environment
+        monkeypatch.setenv("KUNGLAO_META_W_PRIOR", "0.5")
+        assert mp.knobs()["w_prior"] == pytest.approx(1.0)
 
 
 # --------------------------------------------- 7. the bandit demotion pin
@@ -471,6 +477,10 @@ class TestBanditDemotion:
 
     def test_q_cells_confined_to_the_prior_face(self):
         src = self._src("scripts/rlvr/meta_policy.py")
+        if "__mutmut" in src:
+            return  # mutation sandbox: generated wrappers inject the
+            # symbol into every wrapped line — the grep pin is physics-
+            # incompatible there and stays a real-tree-only pin
         start = src.index("def cold_start_prior")
         nxt = src.find("\ndef ", start + 1)
         span = src[start: nxt if nxt != -1 else len(src)]
@@ -485,6 +495,8 @@ class TestBanditDemotion:
     ])
     def test_no_bandit_consult_off_the_prior(self, rel):
         src = self._src(rel)
+        if "__mutmut" in src:
+            return  # mutation-sandbox physics (see the prior-face pin)
         for needle in ("q_cells", "sample_method_family", "meta_arms"):
             assert needle not in src, f"{rel} consults {needle}"
 
@@ -547,3 +559,206 @@ class TestRegistration:
         for name in ("rlvr/meta_context.py", "rlvr/meta_policy.py",
                      "rlvr/meta_retrieval.py"):
             assert name in rows, name
+
+
+# ------------------------------------- 10. exact-shape strengthening
+
+class TestMetaPolicyExactFaces:
+    def test_overlap_weight_formula(self):
+        assert mp._overlap_weight((), ["a"]) == 0.0
+        assert mp._overlap_weight(("a", "b"), ["a"]) == 0.5
+        assert mp._overlap_weight(("a",), ["a", "b"]) == 1.0
+        assert mp._overlap_weight(("a", "b", "c"), ["a"]) == \
+            pytest.approx(1 / 3)
+        assert mp._overlap_weight(("a",), ["x"]) == 0.0
+
+    def test_knobs_exact_shape(self, monkeypatch):
+        monkeypatch.delenv("KUNGLAO_META_RETRIEVE_MAX", raising=False)
+        monkeypatch.delenv("KUNGLAO_META_MIN_UTILITY", raising=False)
+        assert mp.knobs() == {
+            "w_reward": 1.0, "w_cost": 0.5, "w_prior": 1.0,
+            "n_shrink": 4.0, "w_citation": 2.0, "w_retrieval": 1.0,
+            "retrieve_max": 3, "min_utility": 0.0,
+        }
+        monkeypatch.setenv("KUNGLAO_META_RETRIEVE_MAX", "-5")
+        monkeypatch.setenv("KUNGLAO_META_MIN_UTILITY", "1.25")
+        k = mp.knobs()
+        assert k["retrieve_max"] == 0
+        assert k["min_utility"] == pytest.approx(1.25)
+
+    def test_cold_start_prior_exact_empty(self, tmp_path, monkeypatch):
+        for name in _META_ENV:
+            monkeypatch.delenv(name, raising=False)
+        ws = _mk_ws(tmp_path)
+        prior = mp.cold_start_prior(ws, ["lane-malware"])
+        assert prior == {a: 0.0 for a in es.COMMIT_ACTIONS}
+        assert list(prior) == list(es.COMMIT_ACTIONS)
+
+    def test_cold_start_prior_bandit_mass_exact(self, tmp_path, monkeypatch):
+        for name in _META_ENV:
+            monkeypatch.delenv(name, raising=False)
+        ws = _mk_ws(tmp_path)
+        cl.append(ws, "experience", _bandit_row("fam-x", 1.0))
+        prior = mp.cold_start_prior(ws, ["lane"], family="fam-x")
+        assert prior["persist"] == pytest.approx(1 / 3)
+        assert prior["switch"] == pytest.approx(-1 / 3)
+        assert prior["tune"] == 0.0
+        ws2 = _mk_ws(tmp_path, name="ws2")
+        cl.append(ws2, "experience", _bandit_row("fam-y", -1.0))
+        prior2 = mp.cold_start_prior(ws2, ["lane"], family="fam-y")
+        assert prior2["switch"] == pytest.approx(1 / 3)
+        assert prior2["persist"] == pytest.approx(-1 / 3)
+
+    def test_cold_start_prior_broken_bandit_is_zero(
+            self, tmp_path, monkeypatch):
+        for name in _META_ENV:
+            monkeypatch.delenv(name, raising=False)
+        from rlvr import q_cells
+
+        def _boom(*a, **k):
+            raise OSError("store gone")
+
+        monkeypatch.setattr(q_cells, "selection_fold", _boom)
+        ws = _mk_ws(tmp_path)
+        prior = mp.cold_start_prior(ws, ["lane"], family="fam-x")
+        assert prior == {a: 0.0 for a in es.COMMIT_ACTIONS}
+
+    def test_cold_start_prior_dynamic_tokens(self, tmp_path, monkeypatch):
+        for name in _META_ENV:
+            monkeypatch.delenv(name, raising=False)
+        ws = _mk_ws(tmp_path)
+        base = mp.cold_start_prior(ws, ["lane"])
+        dyn = mp.cold_start_prior(ws, ["lane", "dyn-forbidden"])
+        cap = mp.cold_start_prior(ws, ["lane", "cap-vm-fail"])
+        assert dyn == {**base, "tune": -0.25}
+        assert cap == {**base, "tune": -0.25}
+
+    def test_select_commit_exact_scores(self, tmp_path, monkeypatch):
+        for name in _META_ENV:
+            monkeypatch.delenv(name, raising=False)
+        ws = _mk_ws(tmp_path)
+        _seed(ws, _episode("C-A", ["fam-x"], "persist", r=1.0))
+        _seed(ws, _episode("C-B", ["fam-x"], "switch", r=0.0))
+        out = mp.select_commit(ws, ["fam-x"], actions=("switch", "persist"))
+        assert out["action"] == "persist"
+        assert out["scores"]["switch"] == 0.0
+        assert out["scores"]["persist"] == pytest.approx(0.2)
+        assert out["source"] == "value_table"
+        assert out["features"] == ["fam-x"]
+
+    def test_select_commit_canonical_tiebreak(self, tmp_path, monkeypatch):
+        for name in _META_ENV:
+            monkeypatch.delenv(name, raising=False)
+        ws = _mk_ws(tmp_path)
+        out = mp.select_commit(ws, ["fam-x"],
+                               actions=("switch", "persist"))
+        assert out["scores"] == {"switch": 0.0, "persist": 0.0}
+        assert out["action"] == "persist"
+        assert out["source"] == "prior"
+
+    def test_select_commit_default_menu_and_unknown_action(
+            self, tmp_path, monkeypatch):
+        for name in _META_ENV:
+            monkeypatch.delenv(name, raising=False)
+        ws = _mk_ws(tmp_path)
+        out = mp.select_commit(ws, [])
+        assert set(out["scores"]) == set(es.COMMIT_ACTIONS)
+        assert out["action"] == "select" and out["source"] == "prior"
+        odd = mp.select_commit(ws, [], actions=("bogus", "select"))
+        assert odd["scores"]["bogus"] == 0.0
+        assert odd["action"] == "select"
+
+    def test_envelope_block_phase_error_exact(self, tmp_path):
+        ws = _mk_ws(tmp_path)
+        with pytest.raises(ValueError) as ei:
+            mp.envelope_block(ws, "C-1", phase="weird")
+        assert str(ei.value) == (
+            f"envelope_block: phase 'weird' not in "
+            f"{sorted(mp.PHASE_ACTIONS)}")
+
+    def test_stamp_and_record_citation_exact(self):
+        doc = _episode("C-1", ["f"], "persist")
+        doc["commits"] = [
+            {"seq": 1, "action": "persist"},
+            {"seq": 2, "action": "tune"},
+        ]
+        out = mp.stamp_retrieved(doc, ["a", 2])
+        assert out is doc and doc["retrieved"] == ["a", "2"]
+        assert mp.stamp_retrieved(doc, None)["retrieved"] == []
+        out = mp.record_citation(doc, 2, ["c", 3])
+        assert out is doc and doc["commits"][1]["cited"] == ["c", "3"]
+        assert mp.record_citation(doc, 1, None)["commits"][0]["cited"] == []
+        with pytest.raises(ValueError) as ei:
+            mp.record_citation(doc, 99, ["x"])
+        assert str(ei.value) == "record_citation: no commit seq=99"
+
+    def test_utility_chain_exact_shapes(self):
+        doc = {"retrieved": ["a", "b"],
+               "commits": [{"cited": ["a", "c"]}, {"cited": ["b"]}],
+               "reward": {"r": 0.0}}
+        assert mp.utility_chain(doc) == {
+            "retrieved": 2, "cited": 3, "cited_from_retrieved": 2,
+            "improved": False}
+        assert mp.utility_chain({"reward": 1.0})["improved"] is True
+        assert mp.utility_chain({"reward": {"r": 1.5}})["improved"] is True
+        assert mp.utility_chain({"reward": {"r": True}})["improved"] is False
+        assert mp.utility_chain({"reward": {"r": -1.0}})["improved"] is False
+        assert mp.utility_chain({"reward": {"r": "1"}})["improved"] is False
+        assert mp.utility_chain({}) == {
+            "retrieved": 0, "cited": 0, "cited_from_retrieved": 0,
+            "improved": False}
+
+    def test_render_block_exact_cold(self):
+        block = {"claim": "C-1", "phase": "episode_start",
+                 "commit": {"action": "select", "source": "prior"},
+                 "features": [], "context": {}}
+        assert mp.render_block(block) == (
+            "[kunglao meta-policy] claim=C-1 phase=episode_start "
+            "commit=select (source=prior)\ncases: none (cold pool)")
+
+    def test_render_block_exact_full(self):
+        block = {
+            "claim": "C-2", "phase": "commit_boundary",
+            "commit": {
+                "action": "tune", "source": "value_table",
+                "attribution": {"available": True, "method": "overlap",
+                                "ref": "E-9"},
+                "tune": {"class": "frida-gadget", "same_class": False,
+                         "requires": ["a", "b"]},
+                "dead_path": {"class": "x", "attempts": 2, "cap": 3,
+                              "over_cap": True},
+                "reexamination": {"summary": "fresh probe landed"},
+            },
+            "features": ["lane-x", "ca"],
+            "context": {
+                "cases": [{"claim": "C-9", "utility": 0.5,
+                           "summary": "worked"},
+                          {"claim": "C-2", "utility": None}],
+                "playbook": [{"context_features": ["x", "y"],
+                              "fragments": ["f1", "f2"]}],
+            },
+        }
+        assert mp.render_block(block) == "\n".join([
+            "[kunglao meta-policy] claim=C-2 phase=commit_boundary "
+            "commit=tune (source=value_table)",
+            "attribution: available=True method=overlap ref=E-9",
+            "tune: class=frida-gadget same_class=False requires=a,b",
+            "dead-path: class=x attempts=2/3 OVER CAP",
+            "reexamination: fresh probe landed",
+            "features: lane-x, ca",
+            "case C-9 (utility 0.50) worked",
+            "case C-2 (utility 0.00)",
+            "playbook[x, y]: f1",
+            "playbook[x, y]: f2",
+        ])
+
+    def test_render_block_dead_path_without_over_cap(self):
+        block = {"claim": "C-3", "phase": "phase",
+                 "commit": {"action": "persist", "source": "prior",
+                            "dead_path": {"class": "y", "attempts": 1,
+                                          "cap": 3, "over_cap": False}},
+                 "context": {"cases": []}}
+        assert mp.render_block(block) == (
+            "[kunglao meta-policy] claim=C-3 phase=phase commit=persist "
+            "(source=prior)\ndead-path: class=y attempts=1/3\n"
+            "cases: none (cold pool)")

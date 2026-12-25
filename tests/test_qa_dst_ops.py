@@ -650,7 +650,7 @@ class TestExactObservables:
         from devkit.testsuites.dst_harness import _cli_list
         assert _cli_list() == 0
         out = capsys.readouterr().out
-        assert "scenarios: 10" in out
+        assert "scenarios: 11" in out
         assert "kind=green expect=green" in out
         assert "kind=fault expect=red" in out
 

@@ -190,7 +190,7 @@ from harness_common import utc_now_z as utc_now  # noqa: E402
 
 import runtime_switches  # noqa: E402
 
-KUNGLAO_ROOT = Path("/kunglao") if Path("/kunglao").exists() else Path(__file__).resolve().parent.parent
+REPO_ROOT = Path("/kunglao") if Path("/kunglao").exists() else Path(__file__).resolve().parent.parent
 OUT_DIR = Path(runtime_switches.get_str("KUNGLAO_OUT"))
 TIMEOUT_S = runtime_switches.get_int("KUNGLAO_TIMEOUT")
 MUTATION_BUDGET = runtime_switches.get_int("KUNGLAO_MUTATION_BUDGET")
@@ -245,7 +245,7 @@ def category_regression() -> dict:
         cmd.append("--timeout=300")
     except ImportError as exc:
         warn("category_regression", f"{type(exc).__name__}: {exc}")
-    rc, stdout, stderr, duration = _run(cmd, KUNGLAO_ROOT, TIMEOUT_S)
+    rc, stdout, stderr, duration = _run(cmd, REPO_ROOT, TIMEOUT_S)
 
     (out_dir / "stdout.log").write_text(stdout or "", encoding="utf-8", errors="replace")
     (out_dir / "stderr.log").write_text(stderr or "", encoding="utf-8", errors="replace")
@@ -271,7 +271,7 @@ def category_integration() -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     junit = out_dir / "junit.xml"
 
-    target = KUNGLAO_ROOT / "tests" / "v013_acceptance" / "test_integration_v013.py"
+    target = REPO_ROOT / "tests" / "v013_acceptance" / "test_integration_v013.py"
     cmd = [sys.executable, "-m", "pytest", "-v", "--junitxml", str(junit),
            "-m", "v013 and integration", str(target),
            "--tb=short"]
@@ -280,7 +280,7 @@ def category_integration() -> dict:
         cmd.append("--timeout=120")
     except ImportError as exc:
         warn("category_integration", f"{type(exc).__name__}: {exc}")
-    rc, stdout, stderr, duration = _run(cmd, KUNGLAO_ROOT, TIMEOUT_S // 2)
+    rc, stdout, stderr, duration = _run(cmd, REPO_ROOT, TIMEOUT_S // 2)
 
     (out_dir / "stdout.log").write_text(stdout or "", encoding="utf-8", errors="replace")
     (out_dir / "stderr.log").write_text(stderr or "", encoding="utf-8", errors="replace")
@@ -306,7 +306,7 @@ def category_fault() -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     junit = out_dir / "junit.xml"
 
-    target = KUNGLAO_ROOT / "tests" / "v013_acceptance" / "test_fault_injection_v013.py"
+    target = REPO_ROOT / "tests" / "v013_acceptance" / "test_fault_injection_v013.py"
     cmd = [sys.executable, "-m", "pytest", "-v", "--junitxml", str(junit),
            "-m", "v013 and fault", str(target),
            "--tb=long"]
@@ -315,7 +315,7 @@ def category_fault() -> dict:
         cmd.append("--timeout=60")
     except ImportError as exc:
         warn("category_fault", f"{type(exc).__name__}: {exc}")
-    rc, stdout, stderr, duration = _run(cmd, KUNGLAO_ROOT, TIMEOUT_S // 2)
+    rc, stdout, stderr, duration = _run(cmd, REPO_ROOT, TIMEOUT_S // 2)
 
     (out_dir / "stdout.log").write_text(stdout or "", encoding="utf-8", errors="replace")
     (out_dir / "stderr.log").write_text(stderr or "", encoding="utf-8", errors="replace")
@@ -368,18 +368,18 @@ def category_mutation() -> dict:
 
     env = {
         "PYTHONPATH": ":".join([
-            str(KUNGLAO_ROOT),
-            str(KUNGLAO_ROOT / "scripts"),
-            str(KUNGLAO_ROOT / "hooks"),
-            str(KUNGLAO_ROOT / "tools"),
-            str(KUNGLAO_ROOT / "tools/_lib"),
+            str(REPO_ROOT),
+            str(REPO_ROOT / "scripts"),
+            str(REPO_ROOT / "hooks"),
+            str(REPO_ROOT / "tools"),
+            str(REPO_ROOT / "tools/_lib"),
         ]),
     }
 
     cmd = ["mutmut", "run", "--max-children", "1"]
-    rc, stdout, stderr, duration = _run(cmd, KUNGLAO_ROOT, min(TIMEOUT_S, 1500), env=env)
+    rc, stdout, stderr, duration = _run(cmd, REPO_ROOT, min(TIMEOUT_S, 1500), env=env)
 
-    results_path = KUNGLAO_ROOT / "results.json"
+    results_path = REPO_ROOT / "results.json"
     mutmut_stats: dict = {}
     if results_path.exists():
         try:
@@ -430,7 +430,7 @@ def category_smoke() -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     junit = out_dir / "junit.xml"
 
-    target = KUNGLAO_ROOT / "tests" / "v013_acceptance" / "test_smoke_v013.py"
+    target = REPO_ROOT / "tests" / "v013_acceptance" / "test_smoke_v013.py"
     cmd = [sys.executable, "-m", "pytest", "-v", "--junitxml", str(junit),
            "-m", "v013 and smoke", str(target), "--tb=short"]
     try:
@@ -438,7 +438,7 @@ def category_smoke() -> dict:
         cmd.append("--timeout=30")
     except ImportError as exc:
         warn("category_smoke", f"{type(exc).__name__}: {exc}")
-    rc, stdout, stderr, duration = _run(cmd, KUNGLAO_ROOT, 120)
+    rc, stdout, stderr, duration = _run(cmd, REPO_ROOT, 120)
 
     # Full logs (NOT truncated) — per user feedback that app logs are part of
     # the artifact surface and truncation defeats the point.
@@ -476,7 +476,7 @@ def category_complexity() -> dict:
                 ["vulture", "scripts", "hooks", "tools",
                  "--min-confidence", "80",
                  "--sort-by-size"],
-                KUNGLAO_ROOT, 120,
+                REPO_ROOT, 120,
             )
         findings["vulture"] = {
             "exit_code": rc,
@@ -493,7 +493,7 @@ def category_complexity() -> dict:
         rc, out, err, _ = _run(
                 ["radon", "cc", "scripts", "hooks", "tools",
                  "-a", "-s", "--total-average"],
-                KUNGLAO_ROOT, 120,
+                REPO_ROOT, 120,
             )
         findings["radon_cc"] = {
             "exit_code": rc,
@@ -510,7 +510,7 @@ def category_complexity() -> dict:
         rc, out, err, _ = _run(
                 ["ruff", "check", "scripts", "hooks", "tools",
                  "--select", "F,C901", "--statistics"],
-                KUNGLAO_ROOT, 60,
+                REPO_ROOT, 60,
             )
         findings["ruff_redundancy"] = {
             "exit_code": rc,

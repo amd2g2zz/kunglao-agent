@@ -152,6 +152,18 @@ def _hhmmss(ts: str) -> str:
         return ts[11:19] if len(ts) >= 19 else ts
 
 
+def _overrides_lines(color: bool) -> list[str]:
+    """The active-overrides face: every env-steered non-default
+    switch this run is under, or the explicit none-active line — a
+    silent switch is named, never invisible. Snapshot at render time;
+    the observer's own failure modes (unparseable boolean) propagate."""
+    import runtime_switches  # noqa: PLC0415 — lazy leaf import
+
+    observer = runtime_switches.OverridesObserver()
+    lines = observer.render().splitlines()
+    return [f"  {line}" for line in lines]
+
+
 def _recent_events(ws: Path, limit: int = EVENT_LIMIT) -> list[dict]:
     """Last `limit` events across all runs/logs/kunglao-*.jsonl, chronological."""
     logs = ws / "runs" / "logs"
@@ -207,6 +219,8 @@ def render_status(ws: Path, *, color: bool) -> str:
     parts.extend(_worker_lines(ws, color))
     parts.append(_bold("convergence progress", color))
     parts.extend(_convergence_lines(ws, color))
+    parts.append(_bold("runtime overrides", color))
+    parts.extend(_overrides_lines(color))
     parts.append(_bold("recent events", color))
     events = _recent_events(ws)
     if events:
