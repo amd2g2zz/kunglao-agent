@@ -488,7 +488,8 @@ def test_zero_arg_pending_workspace_first(tmp_path: Path):
 
 def test_zero_arg_resolve_workspace_continues(tmp_path: Path):
     """The workspace answer re-enters the flow and reaches the next pending
-    round (target/type) — the chain is walkable."""
+    round — rc7 s0c fail-closed lane contract: the round after workspace is
+    the lane ask, and the answered lane walks the chain to target/type."""
     ws = tmp_path / "ws"
     (ws / "bins").mkdir(parents=True)
     (ws / "runs").mkdir()
@@ -498,7 +499,17 @@ def test_zero_arg_resolve_workspace_continues(tmp_path: Path):
                   profile_root=tmp_path / "profile-root")
     assert r.returncode == RC_PENDING_DECISIONS, f"{r.stdout}{r.stderr}"
     ids = [d["decision_id"] for d in _pending(r)["decisions"]]
-    assert "type" in ids
+    assert "lane" in ids, f"the undeclared lane is asked first: {ids}"
+
+    answers2 = _write_answers(tmp_path, "a-ws-lane.json",
+                              {"workspace": str(ws), "lane": "malware"})
+    r2 = _run_init(None, ["--skip-toolchain", "--resolve", str(answers2)],
+                   profile_root=tmp_path / "profile-root")
+    assert r2.returncode == RC_PENDING_DECISIONS, f"{r2.stdout}{r2.stderr}"
+    # the lane-recorded log line precedes the JSON document on stdout
+    out2 = r2.stdout[r2.stdout.index('{'):]
+    ids2 = [d["decision_id"] for d in json.loads(out2)["decisions"]]
+    assert "type" in ids2
 
 
 def test_malformed_flag_still_rc_error(init_ws: Path):
@@ -536,6 +547,7 @@ def test_no_input_calls_in_scripts():
 def _write_task_spec(ws: Path, vm_detonation: str = "forbidden",
                      out: list[str] | None = None) -> None:
     (ws / "task_spec.yaml").write_text(
+        "lane: malware\n"
         "goal_verbatim: recover the license check\n"
         "success_criterion: key matches the captured blob\n"
         "verification_method: static\n"
@@ -561,16 +573,31 @@ def test_claudemd_carries_task_spec_constraints(init_ws: Path):
     assert "anti_analysis_strings" in claude
 
 
-def test_claudemd_without_task_spec_pends_before_render(init_ws: Path):
+def test_claudemd_without_task_spec_pends_before_render(init_ws: Path,
+                                                        tmp_path: Path):
     """An absent task_spec means absent anchors: the interview pends
     (exit 8) and no CLAUDE.md is ever rendered from an unanswered
-    contract (the anchor answers are first-class task_spec fields)."""
+    contract (the anchor answers are first-class task_spec fields).
+    rc7 s0c: the lane ask precedes the anchor ask in the pend."""
     (init_ws / "task_spec.yaml").unlink(missing_ok=True)
     _make_pe(init_ws, "sample.exe")
     r = _run_init(init_ws, ["--skip-toolchain", "--type", "windows"])
     assert r.returncode == RC_PENDING_DECISIONS, f"{r.stdout}{r.stderr}"
     assert not (init_ws / "CLAUDE.md").exists()
-    assert "goal_verbatim" in _pending(r)["decisions"][0]["decision_id"]
+    ids = [d["decision_id"] for d in _pending(r)["decisions"]]
+    assert ids == ["lane"], f"the lane ask ends this round alone: {ids}"
+
+    # the answered lane re-enters and reaches the anchor interview round
+    answers = _write_answers(tmp_path, "a-lane.json",
+                             {"lane": "malware",
+                              "host_exec_protection": "enabled"})
+    r2 = _run_init(init_ws, ["--skip-toolchain", "--type", "windows",
+                             "--resolve", str(answers)])
+    assert r2.returncode == RC_PENDING_DECISIONS, f"{r2.stdout}{r2.stderr}"
+    # the lane-recorded log line precedes the JSON document on stdout
+    out2 = r2.stdout[r2.stdout.index('{'):]
+    ids2 = [d["decision_id"] for d in json.loads(out2)["decisions"]]
+    assert "goal_verbatim" in ids2, f"anchors asked after the lane: {ids2}"
 
 
 def test_claudemd_corrupt_task_spec_fails_closed(init_ws: Path):
@@ -603,13 +630,25 @@ def test_intake_chain_zero_arg_to_android_report(tmp_path: Path, monkeypatch):
     assert r0.returncode == RC_PENDING_DECISIONS
     assert _pending(r0)["decisions"][0]["decision_id"] == "workspace"
 
-    # step 1: workspace resolved -> next pending round (target_object + type)
+    # step 1: workspace resolved -> the lane ask (rc7 s0c fail-closed
+    # contract: lane precedes target/type in the pend) -> answered lane
+    # walks to the next round (target_object + type)
     a1 = _write_answers(tmp_path, "chain-1.json", {"workspace": str(ws)})
     r1 = _run_init(None, ["--skip-toolchain", "--resolve", str(a1)],
                    profile_root=tmp_path / "profile-root")
     assert r1.returncode == RC_PENDING_DECISIONS, f"{r1.stdout}{r1.stderr}"
     ids1 = [d["decision_id"] for d in _pending(r1)["decisions"]]
-    assert "target_object" in ids1 and "type" in ids1
+    assert "lane" in ids1, f"the undeclared lane is asked first: {ids1}"
+
+    a1b = _write_answers(tmp_path, "chain-1b.json",
+                         {"workspace": str(ws), "lane": "malware"})
+    r1b = _run_init(None, ["--skip-toolchain", "--resolve", str(a1b)],
+                    profile_root=tmp_path / "profile-root")
+    assert r1b.returncode == RC_PENDING_DECISIONS, f"{r1b.stdout}{r1b.stderr}"
+    # the lane-recorded log line precedes the JSON document on stdout
+    out1b = r1b.stdout[r1b.stdout.index('{'):]
+    ids1b = [d["decision_id"] for d in json.loads(out1b)["decisions"]]
+    assert "target_object" in ids1b and "type" in ids1b
 
     # step 2 (requirements slot, #449's): task_spec lands in the workspace
     _write_task_spec(ws, vm_detonation="forbidden", out=["network_exfil"])
