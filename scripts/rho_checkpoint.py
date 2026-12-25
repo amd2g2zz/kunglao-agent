@@ -140,18 +140,6 @@ def parse_verifier_response(text: str) -> dict[str, dict] | None:
     return out
 
 
-def build_verifier_prompt(pqs: list[str], trajectory_digest: str) -> str:
-    """Per-PQ criterion decomposition prompt (paper §3 form). The runner
-    pastes this to the verifier model each checkpoint; the reply goes to
-    parse_verifier_response."""
-    lines = ["Grade CURRENT progress toward each primary question (0.0-1.0).",
-             "Grade evidence actually on record, not plans or intent.",
-             "", "Trajectory digest:", trajectory_digest, "", "Questions:"]
-    lines += [f"- {pq}" for pq in pqs]
-    lines += ["", 'Reply with JSON only: {"per_pq": [{"pq_id": "...", "grade": 0.0}]}']
-    return "\n".join(lines)
-
-
 # ---------- D(t) + ETA ----------
 
 def update_difficulty(d_prev: float | None, trigger: str, magnitude: float) -> float:

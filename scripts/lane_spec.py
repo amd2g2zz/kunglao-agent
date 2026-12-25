@@ -18,10 +18,10 @@ answer > persisted value > pending; a sniff is never a source):
 
     --lane <lane>  >  --resolve {"lane": ...}  >  task_spec.yaml lane:
 
-An undeclared lane is NOT guessed: a workspace with a task contract (or a
-mounted sample) keeps the pre-lane malware default byte-for-byte, and a
-workspace that declares nothing at all is ASKED through the exit-8
-pending-decision channel (no default). An out-of-enum value fails closed.
+An undeclared lane is NOT guessed (rc7 s0c: the lane-less default is
+retired) — every workspace without a declared lane is ASKED through the
+exit-8 pending-decision channel (no default). An out-of-enum value fails
+closed.
 
 Consumers:
     kunglao-init     lane intake (ask / resolve / persist) + render + seeds
@@ -39,13 +39,15 @@ from pathlib import Path
 
 import yaml
 
-# The enum, in ask order. `malware` is first because it is the historical
-# contract (a lane-less workspace behaves as malware; see DEFAULT_LEGACY).
+# The enum, in ask order. `malware` is first because it is the binary
+# sample lane (bins/<sha> required) that every other lane replaced.
 LANES: tuple[str, ...] = ("malware", "algorithm", "protocol", "web", "data", "app")
 
-# The pre-lane behavior: a workspace that has a task contract but no lane
-# field (or a mounted sample) is the malware lane — never re-interviewed.
-DEFAULT_LEGACY = "malware"
+# The binary-sample lane value — the selector for the bins/<sha> contract
+# (the sample-identity seeds, the no-sample refusal, the per-type checker
+# dispatch). An ABSENT lane is never this value: the lane-less default is
+# retired (rc7 s0c) — an undeclared lane is asked (exit 8), never guessed.
+MALWARE = "malware"
 
 # Agent-frontmatter marker: agents whose methodology hard-binds the malware
 # binary lane declare `lane: malware` and are refused on other lanes.
@@ -111,8 +113,7 @@ STATE_DECLARED = "declared"      # a lane in the enum
 STATE_INVALID = "invalid"        # a lane value outside the enum
 
 _HINT = ("lane must be one of " + " | ".join(LANES)
-         + " (or absent: a lane-less contract keeps the malware lane's "
-           "current behavior)")
+         + " (a lane-less contract is asked, never defaulted)")
 
 
 def normalize(value) -> str | None:
@@ -162,8 +163,9 @@ def _read_spec(ws) -> tuple[dict, str]:
 def read_state(ws) -> tuple[str | None, str]:
     """(declared lane, state) — the state-aware contract read.
 
-    A blank or missing field is STATE_UNDECLARED (the legacy shape); a
-    non-enum value is STATE_INVALID (the caller refuses, never defaults).
+    A blank or missing field is STATE_UNDECLARED (an ASKED state since
+    rc7 s0c — never a default); a non-enum value is STATE_INVALID (the
+    caller refuses, never defaults).
     """
     doc, state = _read_spec(ws)
     if state != STATE_UNDECLARED:
@@ -218,13 +220,13 @@ def resolve(ws, explicit=None, answers=None,
     """Resolve the lane: (lane, source, error).
 
     source: "explicit" (--lane) | "answer" (--resolve) | "declared"
-            (task_spec.yaml) | "absent" | "corrupt" | "legacy" (a contract
-            without the field).
+            (task_spec.yaml) | "absent" | "corrupt" | "undeclared" (a
+            contract without the field).
     error: the refusal text when a supplied/declared value is not a lane.
 
-    lane is None for the undeclared states — the CALLER decides between
-    the legacy malware default and the exit-8 ask; this module never
-    picks one silently.
+    lane is None for the undeclared states — the caller asks (the exit-8
+    pending decision); the lane-less default is retired (rc7 s0c), so
+    there is no legacy pick left to make.
     """
     answers = answers or {}
     value = explicit

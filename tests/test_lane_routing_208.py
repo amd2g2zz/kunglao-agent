@@ -16,8 +16,8 @@ Contract pinned here:
      channel — no default, zero scaffold
   3. --resolve carries the answer; the declared lane persists into
      task_spec.yaml and wins on every later run (no re-ask)
-  4. a legacy task_spec WITHOUT a lane field defaults to current
-     (malware) behavior — byte-identical render, sample seed claims kept
+  4. a task_spec WITHOUT a lane field is ASKED (exit 8) — the lane-less
+     default is retired (rc7 s0c); lane=malware is a declared value
   5. lane=malware keeps RC_NO_SAMPLE=5 on an empty bins/ (unchanged)
   6. an invalid lane answer fails closed (RC_ERROR), never a guessed lane
 """
@@ -115,8 +115,10 @@ def test_lane_vocabulary_is_single_source():
     """scripts/lane_spec.py owns the lane enum (import is the API)."""
     import lane_spec
     assert tuple(lane_spec.LANES) == LANES
-    # the pre-lane contract: an undeclared lane means today's behavior
-    assert lane_spec.DEFAULT_LEGACY == "malware"
+    # rc7 s0c: the lane-less default is retired — the binary lane is a
+    # declared value now, never an implicit one.
+    assert lane_spec.MALWARE == "malware"
+    assert not hasattr(lane_spec, "DEFAULT_LEGACY")
     for lane in LANES:
         assert lane_spec.material(lane), f"lane {lane} lacks a material line"
 
@@ -222,34 +224,30 @@ def test_non_utf8_contract_is_corrupt_not_a_crash(tmp_path):
 
 # ------------------------------------------- 3. legacy + malware contracts
 
-def test_legacy_spec_without_lane_defaults_to_malware(tmp_path):
-    """A lane-less task_spec + a sample under bins/ = today's behavior:
-    exit 0, sample seed claims, sample section rendered."""
+def test_legacy_spec_without_lane_asks_exit8(tmp_path):
+    """rc7 s0c legacy purge: the lane-less malware default is retired —
+    a task_spec without the lane field (even with a mounted sample)
+    pends the lane question (exit 8, zero scaffold), never a silent
+    malware default."""
     ws = tmp_path / "ws"
     seed_bins(ws)
     (ws / "runs").mkdir()
-    seed_oracle_anchors(ws)  # legacy contract: anchors, no lane
+    seed_oracle_anchors(ws, lane=None)  # anchors only, NO lane: the ask
     r = _run_init(ws, ["--type", "windows"])
-    assert r.returncode == RC_OK, \
-        f"legacy spec must keep working: {r.returncode}: {r.stdout}{r.stderr}"
-    reg = (ws / "claim-register.yaml").read_text(encoding="utf-8")
-    assert "Sample artifact identity" in reg, \
-        "legacy default must keep the sample identity seed"
-    assert "Sample sha256" in reg
-    text = (ws / "CLAUDE.md").read_text(encoding="utf-8")
-    assert "## Sample under analysis" in text
-    assert "bins/sample.exe" in text
+    assert r.returncode == RC_PENDING_DECISIONS, \
+        f"expected the lane ask (8), got {r.returncode}: {r.stdout}{r.stderr}"
+    d = _lane_decision(_pending_doc(r.stdout))
+    assert d["kind"] == "choice"
+    assert tuple(d["options"]) == LANES
+    assert d["default"] is None, "the lane is never defaulted (#455 posture)"
+    # fail-closed: the ask precedes every scaffold write
+    assert not (ws / "claim-register.yaml").exists()
 
 
-def test_explicit_malware_lane_is_byte_identical_to_legacy(tmp_path):
-    """lane=malware renders exactly what the lane-less contract renders."""
-    legacy = tmp_path / "legacy"
-    seed_bins(legacy)
-    (legacy / "runs").mkdir()
-    seed_oracle_anchors(legacy)
-    r1 = _run_init(legacy, ["--type", "linux"])
-    assert r1.returncode == RC_OK, r1.stderr
-
+def test_explicit_malware_lane_renders_the_binary_contract(tmp_path):
+    """rc7 s0c: the lane-less contract is gone — lane=malware (explicit)
+    is the binary contract: sample identity seeds + the sample render,
+    the shape the retired default used to produce implicitly."""
     explicit = tmp_path / "explicit"
     seed_bins(explicit)
     (explicit / "runs").mkdir()
@@ -260,18 +258,12 @@ def test_explicit_malware_lane_is_byte_identical_to_legacy(tmp_path):
     r2 = _run_init(explicit, ["--type", "linux", "--resolve", str(f)])
     assert r2.returncode == RC_OK, r2.stderr
 
-    # the render embeds each workspace's own runtime path (workspace-rooted
-    # deployment); the LANE contract is about lane-dependent content, so
-    # normalize the environmental path before comparing.
-    def _norm(path: Path, ws: Path) -> str:
-        text = path.read_text(encoding="utf-8")
-        return text.replace(str(ws.resolve()), "<WS>").replace(str(ws), "<WS>")
-
-    assert _norm(explicit / "CLAUDE.md", explicit) == \
-        _norm(legacy / "CLAUDE.md", legacy), \
-        "lane=malware must render identically to the legacy contract"
-    legacy_seeds = _seed_titles(legacy)
-    assert _seed_titles(explicit) == legacy_seeds
+    # the binary contract: sample identity seeds + the sample render
+    reg = (explicit / "claim-register.yaml").read_text(encoding="utf-8")
+    assert "Sample artifact identity" in reg
+    text = (explicit / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "## Sample under analysis" in text
+    assert "bins/sample.exe" in text
 
 
 def _seed_titles(ws: Path) -> list[str]:
@@ -575,7 +567,7 @@ def test_hook_lane_enum_matches_lane_spec():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert tuple(mod.LANE_ENUM) == tuple(lane_spec.LANES)
-    assert mod.MALWARE_LANE == lane_spec.DEFAULT_LEGACY
+    assert mod.MALWARE_LANE == "malware"  # the binary lane selector
 
 
 @pytest.mark.parametrize("agent", MALWARE_LANE_PLAYBOOKS)

@@ -34,11 +34,11 @@ SMART = narrow + alive-only:
     the dispatch row consumed by priority_ratio's novelty (opt-in).
 
 #452 (派发协议结构化) — dispatch protocol:
-  v1 (new, JSON):
+  v1 (the only protocol): the canonical JSON envelope
     {"kunglao_dispatch": {"version": 1, "claim": "C-409", "tier": 1,
       "tools": [...], "agent": "ghidra-light", ...}}
-  v0 (legacy, regex): [T<N> tools=a,b] claim C-NN ...
-  v1 takes precedence; v0 still supported. Parsing lives in
+  The v0 regex prefix is retired (the compat-rot sweep) and the
+  protocol label is consumed nowhere (rc7 s0c). Parsing lives in
   hooks/lib_kunglao.py:parse_dispatch (single source). On parse failure,
   this hook emits a stderr warning + hookSpecificOutput warning so a broken
   prompt is NOT silent (the pre-#452 silent-return-0 hid protocol drift).
@@ -232,7 +232,9 @@ def _extract_prompt_text(payload: dict) -> str:
 
 
 def _parse_dispatch(text: str) -> tuple[str | None, str | None]:
-    """Parse dispatch protocol (v0 regex OR v1 JSON).
+    """Parse the dispatch protocol: the v1 canonical JSON envelope (the
+    only protocol — the v0 regex is retired by the compat-rot sweep;
+    parsing lives in hooks/lib_kunglao.py:parse_dispatch, single source).
 
     Returns (claim_id, protocol_version) or (None, reason). The shared
     parser lives in hooks/lib_kunglao.py; this thin wrapper exists so the
@@ -240,20 +242,14 @@ def _parse_dispatch(text: str) -> tuple[str | None, str | None]:
     try:
         _shared_parse = load_hooks_lib().parse_dispatch
     except (OSError, ImportError, SyntaxError) as exc:  # pragma: no cover — defensive
-        # No local v0 regex fallback: a lib_kunglao outage must surface
+        # No local fallback: a lib_kunglao outage must surface
         # as an explicit failure — a silent degrade would resurrect the
         # double-representation the protocol owners exist to prevent.
         return (None, f"lib_kunglao import failed ({exc!r})")
-    tier, tools, claim_id = _shared_parse(text)
+    _tier, _tools, claim_id = _shared_parse(text)
     if claim_id is None:
-        return (None, "v0/v1 both unmatched")
-    # Re-detect which protocol matched by re-running the v1 path inline
-    try:
-        if load_hooks_lib().parse_dispatch_json(text)[2] is not None:
-            return (claim_id, "v1")
-    except (OSError, ImportError, SyntaxError, ValueError, TypeError) as exc:
-        warn("_parse_dispatch", f"{type(exc).__name__}: {exc}")
-    return (claim_id, "v0")
+        return (None, "v1 envelope unmatched")
+    return (claim_id, "v1")
 
 
 def _declared_irreversible(text: str) -> bool:
@@ -287,7 +283,7 @@ def _warn_unparseable(claim_id: str | None, reason: str | None) -> None:
     (and CI / logs) can see the gate did NOT recognise the dispatch."""
     print(
         "dispatch_gate: unrecognized dispatch protocol "
-        f"(v0/v1 both failed: {reason})",
+        f"(v1 envelope unmatched: {reason})",
         file=sys.stderr,
         flush=True,
     )
@@ -296,7 +292,7 @@ def _warn_unparseable(claim_id: str | None, reason: str | None) -> None:
             "hookEventName": "PreToolUse",
             "additionalContext": (
                 "dispatch_gate: WARN — unrecognized dispatch protocol "
-                "(v0/v1 both unmatched). Gate is INACTIVE for this dispatch. "
+                "(v1 envelope unmatched). Gate is INACTIVE for this dispatch. "
                 "See references/orchestration/dispatch-protocol.md. Add a JSON "
                 '{"kunglao_dispatch":{"version":1,"claim":"C-NN","tier":N,...}} '
                 "prefix to the Agent prompt."
@@ -1583,8 +1579,9 @@ def _tools_rack_warn(payload: dict, prompt_text: str) -> None:
 # observes that — so the enforceable point is the dispatch: the lane gate
 # refuses to hand a malware-lane-only methodology to a workspace whose
 # task contract declares another lane, with a structured message naming
-# the agent, the lane and the routing fix. Absent/legacy lane
-# (= today's workspaces) keeps current behavior; unknown/kept agents pass.
+# the agent, the lane and the routing fix. The lane-less default is
+# retired (rc7 s0c): a workspace that declares NO lane refuses
+# lane-bound dispatches with the declare-the-lane guidance.
 #
 # #342: a checker may hold MORE than one lane — kunglao-redteam declares
 # `lane: malware|web` so the unified verifier is dispatchable on the web
@@ -1676,8 +1673,24 @@ def _lane_gate(payload: dict, prompt_text: str, ws: Path) -> int | None:
     if not declared:
         return None
     lane = _workspace_lane(ws)
-    if lane is None or lane in declared:
-        return None  # legacy / undeclared: current malware-lane behavior
+    if lane is None:
+        # rc7 s0c legacy purge: the lane-less default is retired — a
+        # workspace that declares NO lane is not silently the malware
+        # lane. A lane-bound agent has no admitted lane here: refuse
+        # with the declare-the-lane guidance (the lane-gate message shape).
+        return _reject_with_guidance(
+            "lane_routing",
+            f"{agent_name} is a lane-bound agent "
+            f"({' | '.join(f'lane: {d}' for d in declared)}) and this "
+            f"workspace declares NO lane — the lane-less default is "
+            f"retired; the gate cannot route a lane-bound methodology "
+            f"without a declared lane.",
+            f"record the matching `lane:` in task_spec.yaml (the lane "
+            f"comes from the task contract, never from the dispatch) "
+            f"and re-dispatch — or dispatch an agent that declares no "
+            f"`lane:` (kunglao-worker is the default executor).")
+    if lane in declared:
+        return None
     return _reject_with_guidance(
         "lane_routing",
         f"{agent_name} is a lane-bound agent "

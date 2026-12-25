@@ -100,6 +100,9 @@ MONITOR_STALE_KIND = "monitor.stale"
 MONITOR_STEP_FAILURE_KIND = "monitor.step-failure"
 VERDICT_DELIVERED_KIND = "verdict.delivered"
 HANDLER_TIMEOUT_KIND = "handler.timeout"
+#: the async-completion receipt event (the vocabulary face below
+#: declares it; the offload face emits it on handler completion)
+HANDLER_COMPLETED_KIND = "loop.handler-completed"
 SPINE_DEAD_KIND = "loop.spine-dead"
 
 # ---------------------------------------------------------------------------
@@ -186,11 +189,6 @@ EVENTS: dict[str, dict] = {
         "severity": "info", "payload_schema": ["arm"],
         "producer": "scripts/rlvr/settlement_scorer.py",
         "description": "credit banked to a policy arm",
-    },
-    "credit.censored": {
-        "severity": "warn", "payload_schema": ["arm", "reason"],
-        "producer": "scripts/rlvr/settlement_scorer.py",
-        "description": "credit censored (harness fault, not a task verdict)",
     },
     "credit.clawback": {
         "severity": "warn", "payload_schema": ["arm", "reason"],
@@ -1970,9 +1968,12 @@ class EventEmitter:
                   "handler": spec.get("handler_fn") or "",
                   "budget_s": budget})
             return
-        # the completion receipt returns to the queue (P3)
+        # the completion receipt returns to the queue (P3) — and it is an
+        # event (the loop.handler-completed declaration promised the
+        # origin=async-completion receipt; rc7 s0c wired the producer)
         receipt = {"event_kind": kind, "ts": _now()}
         self._offload_receipts.append(receipt)
+        emit(self.ws, HANDLER_COMPLETED_KIND, receipt)
 
     async def _call_handler(self, kind: str, ctx: HandlerContext) -> None:
         result = self._resolved[kind](ctx)

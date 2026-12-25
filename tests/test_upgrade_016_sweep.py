@@ -442,7 +442,13 @@ def test_init_resume_refuses_mismatched_stamp(tmp_path):
 
 
 def test_init_resume_proceeds_on_exact_match(tmp_path):
+    """rc7 s0c: resume needs a COMPLETE init (project_type present) — an
+    incomplete one refuses at 9 (the upgrade pointer, pinned elsewhere);
+    this pin is the exact-match-stamp resume, so the workspace carries
+    the completed state."""
     ws = synth_ws(tmp_path, stamp=CUR, tag="initcur")
+    (ws / ".kunglao-init.json").write_text(
+        json.dumps({"project_type": "windows"}), encoding="utf-8")
     proc = _run_cli(SCRIPTS / "kunglao-init.py", str(ws),
                     home=str(tmp_path / "init-home"))
     assert proc.returncode != 9, f"{proc.stdout}{proc.stderr}"
@@ -540,9 +546,10 @@ def test_prescan_obligation_is_lane_aware(tmp_path):
     # native lane keeps the current obligation
     native = ip.build(report, {"lane": "malware"}, ws)["prescan_obligation"]
     assert native["required"] == list(ip.OBLIGATION)
-    # undeclared lane keeps the pre-lane malware default
+    # rc7 s0c: an undeclared lane keeps NO native obligation (the
+    # lane-less default is retired — withheld, never guessed)
     undeclared = ip.build(report, {}, ws)["prescan_obligation"]
-    assert undeclared["required"] == list(ip.OBLIGATION)
+    assert undeclared["required"] == []
 
 
 def test_user_visible_output_free_of_dev_era_versions(tmp_path):

@@ -652,13 +652,6 @@ GATES = {
 # scheduling
 # ---------------------------------------------------------------------------
 
-def _budget_s() -> float:
-    import runtime_switches  # noqa: PLC0415 — lazy leaf import
-    declared = runtime_switches.SWITCHES[BUDGET_ENV]
-    value = runtime_switches.get_float(declared.name)
-    return value if value >= 0 else declared.default
-
-
 def next_eligible_for(entry: dict) -> str:
     """The human answer to "when does this run next" (one-command face)."""
     channel = entry.get("channel")

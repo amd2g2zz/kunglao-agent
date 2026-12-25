@@ -238,9 +238,11 @@ def build(report, task_spec, ws) -> dict:
 NATIVE_OBLIGATION_LANES = frozenset({"malware"})
 
 
-def _obligation_lane(task_spec, ws: Path) -> str:
-    """The workspace's declared lane; undeclared keeps the malware default
-    (the pre-lane contract — lane_spec.DEFAULT_LEGACY)."""
+def _obligation_lane(task_spec, ws: Path) -> str | None:
+    """The workspace's declared lane; undeclared stays undeclared — the
+    lane-less malware default is retired (rc7 s0c). The caller reads a
+    ``None`` as "no native obligation" with the loud WARN naming the gap
+    (declare `lane:` in task_spec.yaml)."""
     lane = (task_spec or {}).get("lane")
     if isinstance(lane, str) and lane.strip():
         resolved = lane.strip()
@@ -250,29 +252,26 @@ def _obligation_lane(task_spec, ws: Path) -> str:
             declared = lane_spec.declared(ws)
             resolved = (declared.strip()
                         if isinstance(declared, str) and declared.strip()
-                        else "malware")
+                        else None)
         except (ImportError, yaml.YAMLError, OSError, ValueError, KeyError,
                 TypeError, AttributeError, RecursionError) as exc:
             # yaml parse via lane_spec: deeply-nested YAML raises RecursionError
             print(f"intake-promise: WARN (fail-open) lane probe failed "
-                  f"({type(exc).__name__}: {exc}) — defaulting to the "
-                  f"malware lane obligation", file=sys.stderr)
-            resolved = "malware"
-    # the fail-open fallback must be LOUD — an out-of-registry lane
-    # silently receiving the binary battery is how the lane-blindness
-    # came back through the registry's back door.
+                  f"({type(exc).__name__}: {exc}) — native obligations "
+                  f"withheld (declare `lane:` in task_spec.yaml)",
+                  file=sys.stderr)
+            resolved = None
+    # the fail-closed profile probe must be LOUD — an out-of-registry
+    # lane silently receiving the binary battery is how the
+    # lane-blindness came back through the registry's back door.
     try:
         import lane_profile
-        _prof, exact = lane_profile.profile_for(resolved)
-        if not exact:
-            print(f"intake-promise: WARN lane_profile fallback — lane "
-                  f"{resolved!r} is not in the lane registry; the binary "
-                  f"battery applies (fail-open to the legacy yaml)",
-                  file=sys.stderr)
+        lane_profile.profile_for(resolved)
     except (ImportError, OSError, ValueError, KeyError,
             TypeError, AttributeError) as exc:  # the WARN never blocks the promise
         print(f"intake-promise: WARN (fail-open) lane_profile probe failed "
-              f"({type(exc).__name__}: {exc})", file=sys.stderr)
+              f"({type(exc).__name__}: {exc}) — declare `lane:` in "
+              f"task_spec.yaml", file=sys.stderr)
     return resolved
 
 

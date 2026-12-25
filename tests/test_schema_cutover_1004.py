@@ -6,10 +6,9 @@ the four consolidated files. The pins:
 
   1. Introspection  the module carries no LEGACY / SWITCHED /
                     DEFAULT_MIGRATION / ARCHIVE_DIR_REL attribute and
-                    read() takes no include_legacy parameter; migrate()
-                    takes its source list explicitly (the migration
-                    registry lives in the R4 CLI surface,
-                    scripts/consolidate_ledgers.py).
+                    read() takes no include_legacy parameter (rc7 s0c:
+                    the migrate face itself is retired — see
+                    test_ledger_retire_1004).
   2. Family-only    read() returns exactly the consolidated file's rows:
                     a legacy rel on disk leaks NOTHING into any read
                     (filtered or not, any family).
@@ -21,9 +20,8 @@ the four consolidated files. The pins:
                     moved writers' stamps — the consolidated-file
                     liveness of every series that predates the
                     consolidation survives the cutover.
-  5. Repo scan      no production .py (scripts/ + hooks/, excluding the
-                    R4 CLI surface scripts/consolidate_ledgers.py) names
-                    any of the 15 legacy rel literals.
+  5. Repo scan      no production .py (scripts/ + hooks/) names any
+                    of the 15 legacy rel literals.
   6. Readers        the narrowed cost/signal readers (episode_settle,
                     disposition_measure, disposition_reward) ride the
                     plain family read — no include_legacy call site
@@ -91,8 +89,8 @@ LIVE_WRITER_STAMPS = {
 }
 
 #: the sanctioned legacy-face surfaces excluded from the repo scan
-#: (the R4 retire CLI owns the migration source list until it retires it)
-SANCTIONED_SURFACES = ("scripts/consolidate_ledgers.py",)
+#: (empty since rc7 s0c: the retire CLI is retired, no naming site left)
+SANCTIONED_SURFACES = ()
 
 
 def _ws(tmp_path: Path) -> Path:
@@ -119,21 +117,6 @@ class TestCutoverIntrospection:
     def test_read_takes_no_legacy_parameter(self):
         assert "include_legacy" not in \
             inspect.signature(cl.read).parameters
-
-    def test_migrate_takes_an_explicit_source_list(self):
-        params = inspect.signature(cl.migrate).parameters
-        assert "sources" in params, "migrate lost its source list"
-        p = params["sources"]
-        assert p.kind is inspect.Parameter.KEYWORD_ONLY
-        assert p.default is inspect.Parameter.empty
-
-    def test_the_r4_cli_carries_the_migration_source_list(self):
-        import consolidate_ledgers as cli  # noqa: PLC0415 — scripts on path
-        registry = getattr(cli, "MIGRATION_SOURCES", None)
-        assert isinstance(registry, dict)
-        assert set(registry) == set(cl.FAMILIES)
-        rels = [rel for rels in registry.values() for rel in rels]
-        assert sorted(rels) == sorted(LEGACY_RELS)
 
     def test_liveness_reads_no_legacy_flag(self):
         src = inspect.getsource(cl.liveness)
@@ -296,8 +279,8 @@ class TestNoLegacyRelLiterals:
                         f"{path.relative_to(ROOT)}: {rel}")
         assert not offenders, (
             "production sources must not name a legacy rel literal "
-            "(issue-1004 R3 cut the window over; the R4 CLI surface is "
-            "the only sanctioned naming site):\n" + "\n".join(offenders))
+            "(issue-1004 R3 cut the window over; rc7 s0c retired the "
+            "naming site too):\n" + "\n".join(offenders))
 
     def test_feature_mining_carries_no_retired_rel_constant(self):
         """The miner's retired rel is dead as a CONSTANT too — the
@@ -342,35 +325,3 @@ class TestNarrowedReaders:
         assert disposition_reward._existing_signal(ws, signal) is True
 
 
-# ------------------------------------------------ 7. the window sweep
-
-class TestRevocationOverRetire:
-    def test_revoke_then_migrate_never_resurrects_a_revoked_row(
-            self, tmp_path, monkeypatch):
-        """Revocation after the full migration: the family file is the
-        only revocation face, and a re-run of the retire CLI has no
-        pre-move rel left to resurrect."""
-        from rlvr import crystallize as crystallize_mod  # noqa: PLC0415
-        from rlvr.strategy_store import workspace_id_of
-        monkeypatch.delenv(cl.STORE_ENV, raising=False)
-        ws = _ws(tmp_path)
-        _seed(ws / "marl-negative.jsonl", [
-            {"schema": "marl-negative/1", "ts": TS,
-             "workspace_id": workspace_id_of(ws), "claim_ref": "C-9", "method_family": "old",
-             "fails": 1},
-            {"schema": "marl-negative/1", "ts": TS,
-             "claim_ref": "C-keep", "method_family": "keep",
-             "fails": 2}])
-        import consolidate_ledgers as cli  # noqa: PLC0415 — the registry
-        report = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
-        assert report["knowledge"]["marl-negative.jsonl"]["status"] \
-            == "retired"
-        out = crystallize_mod.revoke_claim(ws, "C-9")
-        assert out["negatives_removed"] == 1
-        # the re-run has nothing left to append — the revoked claim
-        # NEVER re-enters the family read
-        again = cl.migrate(ws, sources=cli.MIGRATION_SOURCES)
-        assert again["knowledge"]["marl-negative.jsonl"]["status"] \
-            == "absent"
-        rows = cl.read(ws, "knowledge", schema_prefix="marl-negative")
-        assert [r["claim_ref"] for r in rows] == ["C-keep"]

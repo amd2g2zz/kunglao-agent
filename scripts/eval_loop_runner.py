@@ -151,6 +151,52 @@ except ImportError:  # pragma: no cover - env guard, mirrors eval_dataset
 ARM = "loop"
 ENV_SESSION_CMD = "KUNGLAO_LOOP_SESSION_CMD"
 
+#: the run-lifecycle events the loop's stop face consumes
+#: (event_loop.LoopState.update is the ONLY converged/exhausted flag
+#: writer — without a producer the loop could never stop on its own
+#: terminal judgments; rc7 s0c wired the declared producer)
+_RUN_COMPLETED_KIND = "run.completed"
+_RUN_EXHAUSTED_KIND = "run.exhausted"
+
+
+class RunLifecycleEvents:
+    """The declared producer for run.completed / run.exhausted.
+
+    The loop's stop condition reads these two events (LoopState.update
+    flips converged/exhausted — event_loop._should_stop reads ONLY these
+    flags, budget, and refs), so a task run that lands its terminal row
+    must announce itself. Fail-open: a broken emit is one loud WARN,
+    never a verdict-row fault."""
+
+    def __init__(self, ws: Path | None) -> None:
+        self._ws = ws
+
+    def completed(self, task: str, verdict: str) -> None:
+        self._emit(_RUN_COMPLETED_KIND, {"task": task, "verdict": verdict})
+
+    def exhausted(self, task: str) -> None:
+        self._emit(_RUN_EXHAUSTED_KIND, {"task": task})
+
+    def terminal(self, task: str, *, status: str, verdict: str) -> None:
+        """The row-terminal dispatch: an exhausted status announces
+        run.exhausted; any other landing announces run.completed."""
+        if status == "exhausted":
+            self.exhausted(task)
+        else:
+            self.completed(task, verdict)
+
+    def _emit(self, kind: str, detail: dict) -> None:
+        if self._ws is None:
+            return
+        try:
+            import event_loop  # noqa: PLC0415 — leaf, fail-open face
+            event_loop.emit(self._ws, kind, detail)
+        except Exception as exc:  # noqa: BLE001 — telemetry, never the verdict
+            print(f"[kunglao-agent] run-lifecycle event emit FAILED "
+                  f"({type(exc).__name__}: {exc}) — verdict row unaffected",
+                  file=sys.stderr)
+
+
 DEFAULT_BUDGET_USD = 2.0
 DEFAULT_WALL_CAP_S = 1800.0
 INIT_TIMEOUT_S = 300.0
@@ -2796,6 +2842,10 @@ def run_loop_task(task_ref: str, out: Path, *, budget_usd: float
     print(f"VERDICT {tdir.name} {res['verdict']} "
           f"(loop: {status}, decision={metrics['decision']}"
           f"{', gap_redo' if gap_redo['ran'] else ''})")
+    # the run-lifecycle announcement (the loop stop face's only flag
+    # writers — see RunLifecycleEvents above; fail-open telemetry)
+    RunLifecycleEvents(ws).terminal(tdir.name, status=status,
+                                    verdict=str(res["verdict"]))
     export_ws_store(ws)
     return row
 

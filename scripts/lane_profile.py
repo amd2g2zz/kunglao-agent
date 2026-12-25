@@ -29,21 +29,18 @@ Profiles (per lane, the enum is lane_spec.LANES):
                         "device has no root" narration lacked — the
                         live-run logs review)
 
-Fail-open contract: an unknown lane value resolves to the malware profile
-(the pre-lane historical contract) with exact=False — callers must emit a
-loud WARN; today's binary-shaped yaml is the fallback, never a guess of a
-new shape.
+Fail-closed contract (rc7 s0c): an unknown/undeclared lane value raises
+ValueError — the lane is REQUIRED and never guessed from a profile
+fallback. Callers surface the refusal as their loud WARN face.
 
 stdlib only (consumed by init-face modules that promise stdlib+yaml).
 """
 from __future__ import annotations
 
-import lane_spec
-
-# The pre-lane historical contract: an unknown lane behaves as malware
-# (lane_spec.DEFAULT_LEGACY), and the profile fallback keeps the binary
-# battery so today's yaml is the floor (fail-open, never a new guess).
-DEFAULT_LANE = lane_spec.DEFAULT_LEGACY
+# rc7 s0c legacy purge: the fail-open fallback to the binary profile is
+# retired with the lane-less default — an unknown/undeclared lane is a
+# REFUSAL (ValueError, "the lane is required"), never a silent binary
+# battery. Callers surface the refusal as their loud WARN face.
 
 _WEB_BATTERY_NOTE = (
     "web-native prescan battery (captures present / bundle inventory / "
@@ -124,33 +121,36 @@ CAPABILITY_TOOL_FAMILIES: dict[str, tuple[str, ...]] = {
 }
 
 
-def profile_for(lane: str | None) -> tuple[dict, bool]:
-    """(profile, exact) — exact=False marks the fail-open fallback; the
-    caller OWNS the loud WARN (this module never prints)."""
+def profile_for(lane: str | None) -> dict:
+    """The lane's profile — ValueError on an unknown/undeclared lane
+    (fail-closed: the profile is never guessed; the caller owns the loud
+    WARN face for the refusal)."""
     key = str(lane or "").strip().lower()
     prof = LANE_PROFILES.get(key)
-    if prof is not None:
-        return prof, True
-    return LANE_PROFILES[DEFAULT_LANE], False
+    if prof is None:
+        raise ValueError(
+            f"lane {lane!r} is not in the lane registry — the lane is "
+            "required (declare `lane:` in task_spec.yaml); no profile "
+            "fallback exists")
+    return prof
 
 
 def prescan_probes(lane: str | None) -> tuple[str, ...]:
-    prof, _ = profile_for(lane)
-    return tuple(prof["prescan_probes"])
+    return tuple(profile_for(lane)["prescan_probes"])
 
 
 def obligation_artifacts(lane: str | None) -> tuple[str, ...]:
-    prof, _ = profile_for(lane)
+    prof = profile_for(lane)
     return tuple(prof["obligation_artifacts"])
 
 
 def factor_set(lane: str | None) -> str:
-    prof, _ = profile_for(lane)
+    prof = profile_for(lane)
     return str(prof["factor_set"])
 
 
 def lane_capabilities(lane: str | None) -> tuple[str, ...]:
-    prof, _ = profile_for(lane)
+    prof = profile_for(lane)
     return tuple(prof["capabilities"])
 
 
@@ -167,7 +167,7 @@ def analysis_chains(lane: str | None) -> tuple[dict, ...]:
 def has_binary_face(lane: str | None) -> bool:
     """True when the lane's analysis subject is a native binary (the
     java_reachability / obfuscation_prior promise faces exist there)."""
-    prof, _ = profile_for(lane)
+    prof = profile_for(lane)
     return bool(prof.get("java_reachability"))
 
 

@@ -46,7 +46,8 @@ STATIC_ONLY_SPEC = {"constraints": {"dynamic_re": "forbidden",
 
 # the three required intake answers (the init interview asks them BEFORE
 # any environment decision, so init-facing fixtures carry them)
-ANSWERS = {"goal_verbatim": "recover the license check",
+ANSWERS = {"lane": "malware",
+           "goal_verbatim": "recover the license check",
            "success_criterion": "key matches the captured blob",
            "verification_method": "manual"}
 
@@ -254,17 +255,17 @@ def test_load_task_spec_non_utf8_fails_closed(tmp_path, monkeypatch, capsys):
     with pytest.raises(ValueError):
         tc.load_task_spec(ws)
     # consumer path: kunglao-init gate under the same hostile env as the
-    # unparseable test — WARNING + conservative HARD, never a crash.
+    # corrupt contract (rc7 s0c): the lane intake refuses an unreadable
+    # contract LOUD (never interviewed, never relaxed) before any probe.
     _hermetic_env(monkeypatch, claude_json=_fake_registry(tmp_path, []))
     mod = _load_init_module()
     rc = mod.run(ws, project_type="windows",
-                 profile_root=tmp_path / "profile-root", answers={"host_exec_protection": "enabled"})
+                 profile_root=tmp_path / "profile-root",
+                 answers={"host_exec_protection": "enabled"})
     err = capsys.readouterr().err
-    assert rc == RC_TOOLCHAIN_REFUSE, \
-        f"non-UTF-8 task_spec must not relax the gate: {rc}: {err}"
-    assert "kunglao-init: WARNING" in err, err
-    assert "conservative HARD" in err, err
-    assert "[FAIL] vm_reachable" in err, err
+    assert rc == 1, \
+        f"non-UTF-8 task_spec must refuse loud: {rc}: {err}"
+    assert "corrupt task_spec.yaml" in err, err
     assert "Traceback" not in err, err
 
 
@@ -412,7 +413,9 @@ def test_init_absent_task_spec_pends_before_the_probe(
 
     monkeypatch.setattr(mod.toolchain, "check", fake_check)
     rc = mod.run(ws, project_type="windows",
-                 profile_root=tmp_path / "profile-root", answers={"host_exec_protection": "enabled"})
+                 profile_root=tmp_path / "profile-root",
+                 answers={"host_exec_protection": "enabled",
+                          "lane": "malware"})
     captured = capsys.readouterr()
     assert rc == 8, f"absent-spec init must pend: {rc}: {captured.err}"
     assert "goal_verbatim" in captured.out, captured.out
@@ -444,24 +447,24 @@ def test_init_passes_task_spec_to_check_when_present(tmp_path, monkeypatch,
 
 
 def test_init_unparseable_task_spec_stays_hard(tmp_path, monkeypatch, capsys):
-    """A present-but-garbage task_spec: WARNING line + conservative HARD —
-    init still refuses on the unreachable VM (never relaxes on garbage);
-    the CLAUDE.md render fails closed on the same defect later."""
+    """A present-but-garbage task_spec: the lane intake refuses LOUD
+    (rc 1, never interviewed — rc7 s0c); the pre-lane conservative-HARD
+    gate posture (never relax on garbage) is preserved by the earlier
+    refusal."""
     ws = _ws_with_sample(tmp_path)
     (ws / "task_spec.yaml").write_text("{{{ not yaml", encoding="utf-8")
     _hermetic_env(monkeypatch, claude_json=_fake_registry(tmp_path, []))
     mod = _load_init_module()
     rc = mod.run(ws, project_type="windows",
-                 profile_root=tmp_path / "profile-root", answers={"host_exec_protection": "enabled"})
+                 profile_root=tmp_path / "profile-root",
+                 answers={"host_exec_protection": "enabled"})
     err = capsys.readouterr().err
-    assert rc == RC_TOOLCHAIN_REFUSE, \
-        f"garbage task_spec must not relax the gate: {rc}: {err}"
-    # W-1 (fault-inject M7): exact WARNING prefix, no loose OR — a gate
-    # that never reads task_spec prints no such line and must fail here.
-    assert "kunglao-init: WARNING task_spec.yaml unparseable" in err, err
-    assert "conservative HARD" in err, err
-    assert "task_spec.yaml absent" not in err, err  # distinct scenario
-    assert "[FAIL] vm_reachable" in err, err
+    assert rc == 1, \
+        f"garbage task_spec must refuse loud: {rc}: {err}"
+    # rc7 s0c: the corrupt-contract refusal at the intake — the exact
+    # message names the file and the repair path.
+    assert "corrupt task_spec.yaml" in err, err
+    assert "Traceback" not in err, err
 
 
 # ---------- issue evidence 2 fixed as the negative example ----------
@@ -515,7 +518,9 @@ def test_init_static_only_control_without_task_spec_interviews(
     ws = _complete_static_env(tmp_path, monkeypatch)
     mod = _load_init_module()
     rc = mod.run(ws, project_type="windows",
-                 profile_root=tmp_path / "profile-root", answers={"host_exec_protection": "enabled"})
+                 profile_root=tmp_path / "profile-root",
+                 answers={"host_exec_protection": "enabled",
+                          "lane": "malware"})
     captured = capsys.readouterr()
     assert rc == 8, \
         f"no task_spec must pend the interview: {rc}: {captured.err}"

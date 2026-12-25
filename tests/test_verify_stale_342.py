@@ -8,7 +8,7 @@ enforcement (blind_gate) works; the defect is TIMELINESS.
 
 Contract (2026-09-22 owner restraint ruling: verification cadence only):
   - New SCHEDULE event VERIFY_STALE, evaluated FIRST, fires when any PARTIAL
-    fact's frontmatter age exceeds N ticks (default 12, ~1h at the 5-min
+    fact's frontmatter age exceeds N wall-clock minutes (default 60;
     cadence) AND a free slot exists. Mirrors the #595 precedent
     (STUCK_WORKERS_PRESENT inserted before the saturation tail so a stuck
     worker can never be masked) — here a stale partial can never be masked
@@ -26,8 +26,8 @@ Contract (2026-09-22 owner restraint ruling: verification cadence only):
   - Fail-open: an unparseable/missing date yields age None -> never stale
     (a fact whose age cannot be read does not force verification); a
     future-dated frontmatter clamps to age 0 (clock-skew tolerant).
-  - Threshold source: liveness_policy.VERIFY_STALE_TICKS (the #597 single
-    source), runtime override via KUNGLAO_VERIFY_STALE_TICKS (the
+  - Threshold source: liveness_policy.VERIFY_STALE_MINUTES (the #597 single
+    source), runtime override via KUNGLAO_VERIFY_STALE_MINUTES (the
     KUNGLAO_NOOP_BREAKER_N env pattern).
 
 Fast tier: in-process main()/partial_fact_ages calls against tmp_path
@@ -48,11 +48,9 @@ if str(SCRIPTS) not in sys.path:
 
 import convergence_check as cc  # noqa: E402
 from _factories import stamp_current, write_claims_register, write_worker_status  # noqa: E402
-from liveness_policy import TICK_INTERVAL_DEFAULT_MIN  # noqa: E402
+ENV_N = "KUNGLAO_VERIFY_STALE_MINUTES"
 
-ENV_N = "KUNGLAO_VERIFY_STALE_TICKS"
-
-# Two days ago: with the default N=12 ticks (12 x 5 min = 1h), a fact
+# Two days ago: with the default threshold of 60 minutes, a fact
 # created two days ago is stale at ANY wall-clock test time — the stale
 # fixtures never depend on when the suite runs.
 STALE_DAY = (datetime.now(timezone.utc) - timedelta(days=2)).date().isoformat()
@@ -185,8 +183,8 @@ def test_fresh_partial_routes_to_verifier_exit_2(tmp_path, monkeypatch):
 
 def test_default_threshold_keeps_recent_verify_attempt_fresh(tmp_path):
     """The `verified` extension field resets the staleness clock: a fact
-    created long ago but L1-verified 30 min ago (6 ticks) is NOT stale at
-    the default N=12 (no premature re-verification). Full ISO datetime on
+    created long ago but L1-verified 30 min ago is NOT stale at
+    the default 60-minute threshold (no premature re-verification). Full ISO datetime on
     `verified` keeps the boundary off the wall clock."""
     recent = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat()
     fact = _write_fact_file(tmp_path, "F001-config-xor", STALE_DAY,
@@ -203,25 +201,23 @@ def test_default_threshold_keeps_recent_verify_attempt_fresh(tmp_path):
 # threshold boundary + fail-open (unit level, injected clock)
 # ------------------------------------------------------------------
 
-def test_boundary_exactly_n_ticks_is_not_stale(tmp_path):
-    """Exceeds N is strict: age == N does not fire. (Full ISO datetime in
-    `created` — the reader accepts date-only and datetime forms; the
-    datetime form makes the boundary exact.)"""
+def test_boundary_exactly_threshold_is_not_stale(tmp_path):
+    """Exceeds N is strict: age == threshold does not fire. (Full ISO
+    datetime in `created` — the reader accepts date-only and datetime
+    forms; the datetime form makes the boundary exact.)"""
     now = datetime(2026, 9, 22, 12, 0, 0)
-    created = (now - timedelta(seconds=12 * TICK_INTERVAL_DEFAULT_MIN * 60)
-               ).isoformat()
+    created = (now - timedelta(seconds=60 * 60)).isoformat()
     fact = _write_fact_file(tmp_path, "F001", created)
     ws = _make_ws(tmp_path, index_rows=["F001 | PARTIAL | C-001 | x"],
                   facts=[fact])
     rows = cc.partial_fact_ages(ws, now=now.replace(tzinfo=timezone.utc))
     assert rows and rows[0]["stale"] is False
-    assert rows[0]["age_ticks"] == pytest.approx(12.0)
+    assert rows[0]["age_minutes"] == pytest.approx(60.0)
 
 
-def test_just_past_n_ticks_is_stale(tmp_path):
+def test_just_past_threshold_is_stale(tmp_path):
     now = datetime(2026, 9, 22, 12, 0, 0)
-    anchor = (now - timedelta(seconds=13 * TICK_INTERVAL_DEFAULT_MIN * 60)
-              ).isoformat()
+    anchor = (now - timedelta(seconds=61 * 60)).isoformat()
     fact = _write_fact_file(tmp_path, "F001", anchor)
     ws = _make_ws(tmp_path, index_rows=["F001 | PARTIAL | C-001 | x"],
                   facts=[fact])
@@ -250,15 +246,13 @@ def test_future_created_clamps_to_fresh(tmp_path):
     ws = _make_ws(tmp_path, index_rows=["F001 | PARTIAL | C-001 | x"],
                   facts=[fact])
     rows = cc.partial_fact_ages(ws)
-    assert rows[0]["age_ticks"] == 0.0
+    assert rows[0]["age_minutes"] == 0.0
     assert rows[0]["stale"] is False
 
 
 def test_env_threshold_override_changes_the_verdict(tmp_path, monkeypatch):
-    """KUNGLAO_VERIFY_STALE_TICKS (the noop-breaker env pattern): N=1 makes
-    a ~2h-old fact stale even though the default N=12 would not... at date
-    granularity 2 days is stale at any N <= ~500 — here we pin the OTHER
-    direction: a huge N keeps the same fact fresh."""
+    """KUNGLAO_VERIFY_STALE_MINUTES: a huge threshold keeps the same
+    stale fixture fresh (the env override beats the policy default)."""
     monkeypatch.setenv(ENV_N, "999999")
     fact = _write_fact_file(tmp_path, "F001", STALE_DAY)
     ws = _make_ws(tmp_path, index_rows=["F001 | PARTIAL | C-001 | x"],
@@ -319,5 +313,5 @@ def test_verify_backlog_face_shares_the_age_reader(tmp_path):
     rows = cc.partial_fact_ages(ws)
     assert len(rows) == 1
     assert rows[0]["fact"] == "F001"
-    assert rows[0]["age_ticks"] > 12
+    assert rows[0]["age_minutes"] > 60
     assert rows[0]["stale"] is True

@@ -493,26 +493,6 @@ class TestStoreRootResolution:
             if (tmp_path / "outside-store").exists() else True
         assert _family_rows(ws)
 
-    def test_legacy_rels_resolve_under_the_workspace(
-            self, tmp_path, monkeypatch):
-        """The migration-only resolution: every knowledge legacy rel
-        resolves ws-relative post-issue-1005 — the guarded-root rels
-        read absent under a real workspace (no cross-project carry-in
-        by design; the global store file is simply no longer touched)."""
-        monkeypatch.delenv(STORE_ENV, raising=False)
-        ws = _ws(tmp_path)
-        assert cl.migration_source_path(ws, "knowledge", "posterior-store.jsonl") \
-            == ws / "posterior-store.jsonl"
-        assert cl.migration_source_path(ws, "knowledge", "marl-negative.jsonl") \
-            == ws / "marl-negative.jsonl"
-        assert cl.migration_source_path(ws, "knowledge",
-                              "runs/posterior-store.jsonl") \
-            == ws / "runs" / "posterior-store.jsonl"
-        assert cl.migration_source_path(ws, "knowledge",
-                              "runs/feature-table.jsonl") \
-            == ws / "runs" / "feature-table.jsonl"
-
-
 # ---------- 7. the miner family face ----------
 
 def _mine_root(tmp: Path) -> Path:
@@ -865,50 +845,6 @@ class TestRevokeScoping:
                       if str(r.get("claim") or "").startswith("C-keep"))
         assert kept == [f"C-keep-{i}" for i in range(4)]
         assert not [r for r in rows if r.get("claim") == "C-gone"]
-
-
-class TestRetireCollision:
-    def test_both_posterior_store_rels_retire_without_double_count(
-            self, tmp_path, monkeypatch):
-        """The knowledge family registers BOTH posterior-store rels
-        (the pre-move store rel + the ws-local rel) — the same file
-        name. The retire appends each row EXACTLY once and deletes both
-        rels; no runs/archive is created."""
-        monkeypatch.delenv(STORE_ENV, raising=False)
-        ws = _ws(tmp_path)
-        _write_rows(ws / "posterior-store.jsonl", [
-            {"schema": POSTERIOR_STAMP, "ts": "2026-11-01T00:00:00Z",
-             "workspace_id": "old", "arm_key": "g", "method_family": "g",
-             "feature_key": "none", "fingerprint": None, "status": "ok",
-             "credit": 1.0, "censored": False, "facts_citing": 0,
-             "propensity": None, "phi_delta": None,
-             "provenance": {"dispatch_id": ""}},
-            {"schema": POSTERIOR_STAMP, "ts": "2026-11-02T00:00:00Z",
-             "workspace_id": "old", "arm_key": "g", "method_family": "g",
-             "feature_key": "none", "fingerprint": None, "status": "ok",
-             "credit": 0.5, "censored": False, "facts_citing": 0,
-             "propensity": None, "phi_delta": None,
-             "provenance": {"dispatch_id": ""}}])
-        _write_rows(ws / "runs" / "posterior-store.jsonl", [
-            _credit_row("ws", 0.9, "C-0")])
-        import consolidate_ledgers as _cli  # noqa: PLC0415 — the registry
-        report = cl.migrate(ws, ["knowledge"],
-                            sources=_cli.MIGRATION_SOURCES)
-        statuses = {rel: entry["status"]
-                    for rel, entry in report["knowledge"].items()}
-        assert statuses == {
-            "posterior-store.jsonl": "retired",
-            "marl-negative.jsonl": "absent",
-            "runs/feature-table.jsonl": "absent",
-            "runs/posterior-store.jsonl": "retired"}
-        # both rels gone from their pre-move locations
-        assert not (ws / "posterior-store.jsonl").exists()
-        assert not (ws / "runs" / "posterior-store.jsonl").exists()
-        # the family read returns each row EXACTLY once (no
-        # double-count from an un-deleted rel)
-        rows = cl.read(ws, "knowledge", schema_prefix="posterior-store")
-        assert len(rows) == 3
-        assert not (ws / "runs" / "archive").exists()
 
 
 class TestBreakerSeriesSealed:

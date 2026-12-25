@@ -61,4 +61,4 @@ def test_face_module_standalone(tmp_path):
     _seed_partial(ws, "F001", STALE_DAY)
     face = verify_backlog_face.face(ws)
     assert face["verify_backlog"]["count"] == 1
-    assert face["verify_backlog"]["max_age_ticks"] > 12
+    assert face["verify_backlog"]["max_age_minutes"] > 60

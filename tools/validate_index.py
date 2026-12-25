@@ -15,8 +15,8 @@ Validates the machine-readable tool index against the contract:
                 (what it does + when to choose it) — issue #356 W1
   when_not:     optional — when NOT to use the tool (non-empty if present)
 
-#692 WP1 capability-provider annotation block (design D1/D2; OPT-IN — an
-# entry without `provider` never raises annotation errors):
+#692 WP1 capability-provider annotation block (design D1/D2; #863 made
+# it MANDATORY on every entry):
   provider:    unique provider identity (matches a toolchain FIXES key or
                an mcp_probe.MANIFEST name); one entry per provider
   produces:    non-empty list of "<domain>:<operation>" tags; MUST include
@@ -57,10 +57,9 @@ from pathlib import Path
 # UTF-8 with errors="replace" as belt-and-braces for lone surrogates.
 
 # ---- #729 annotation gate constants ------------------------------------
-# Rule A — annotation gate (#863): EVERY entry must carry a provider block.
-# The LEGACY_UNANNOTATED whitelist (29 frozen names tolerated without
-# annotation) is retired — the mechanical catalog backfill landed the
-# annotation blocks in tools/_INDEX.yaml, so the tolerated set is empty.
+# Rule A — annotation gate (#863): EVERY entry must carry a provider block
+# (the LEGACY_UNANNOTATED whitelist was retired when the mechanical
+# catalog backfill landed the annotation blocks in tools/_INDEX.yaml).
 # Rule B — CAPABILITY_TAGS closed vocabulary (#729).
 # Every <domain>:<operation> tag that appears in any `produces` field must
 # be listed here. Expanding this constant is an intentional, review-visible
@@ -140,39 +139,6 @@ _CAPABILITY_TAGS = frozenset({
     # decompilation) joins the routing vocabulary, mirroring ghidra:decompile.
     # One tool = one tag; the ida-decompile entry's primary capability.
     "ida:decompile",
-    # aux: — #863 mechanical catalog backfill: the legacy CLIs' own primary
-    # capabilities joined the closed vocabulary (1:1 from the entries'
-    # capability fields — no invented semantics).
-    "aux:blind-coverage",
-    "aux:cold-start-metrics",
-    "aux:golden-capture",
-    "aux:proven-audit",
-    # ghidra: — #863 mechanical backfill (legacy ghidra family primaries)
-    "ghidra:annotate",
-    "ghidra:decompile",
-    "ghidra:recon",
-    "ghidra:vtable",
-    "ghidra:xref-scan",
-    # pipeline: — #863 mechanical backfill
-    "pipeline:evidence-index",
-    # static: — #863 mechanical backfill (legacy static family primaries)
-    "static:buildinfo-carve",
-    "static:byte-sweep",
-    "static:callsite-args",
-    "static:decompile-normalize",
-    "static:disasm",
-    "static:disasm-check",
-    "static:identify",
-    "static:opaque-predicate",
-    "static:overlay-scan",
-    "static:pe-parse",
-    "static:rust-dep-strings",
-    "static:shellcode-scan",
-    "static:stack-strings",
-    "static:strings-classify",
-    "static:syscall-extract",
-    "static:yara-gen",
-    "static:yara-scan",
 })
 # ---- end annotation gate constants -------------------------------------
 
@@ -212,11 +178,8 @@ def _is_nonempty_io(value) -> bool:
 def _check_provider_annotations(entry: dict, loc: str, i: int,
                                 seen_providers: dict[str, int],
                                 errors: list[str]) -> None:
-    """#692 WP1: the opt-in capability-provider annotation block (D1).
-
-    Only runs when `provider` is present (#863: present on every entry —
-    the legacy tolerance is retired).
-    """
+    """#692 WP1: the capability-provider annotation block (D1) — #863
+    made it mandatory on every entry."""
     provider = entry.get("provider")
     if not _is_nonempty_str(provider):
         errors.append(f"{loc}: 'provider' must be a non-empty string")
@@ -364,18 +327,13 @@ def validate_index(data) -> list[str]:
         if when_not is not None and not _is_nonempty_str(when_not):
             errors.append(f"{loc}: optional 'when_not' must be a non-empty string")
 
-        # #729 Rule A / #863: EVERY entry must carry a provider block — the
-        # LEGACY_UNANNOTATED whitelist is retired (mechanical catalog
-        # backfill landed annotations for all formerly-legacy entries).
+        # #729 Rule A / #863: EVERY entry must carry a provider block.
         if "provider" not in entry:
             errors.append(
                 f"{loc}: entry '{name}' has no 'provider' block — every "
-                "entry must carry an annotation block (#863 retired the "
-                "legacy unannotated tolerance)"
+                "entry must carry an annotation block (#863)"
             )
-
-        # #692 WP1: opt-in annotation block (skipped for legacy entries)
-        if "provider" in entry:
+        else:
             _check_provider_annotations(entry, loc, i, seen_providers, errors)
 
     return errors

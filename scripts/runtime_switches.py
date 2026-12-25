@@ -86,9 +86,10 @@ _ENTRIES: tuple[tuple, ...] = (
     ("CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS", "str", "", "protection",
      "operator", "hooks/env_check_gate.py",
      "agent-teams flag; any truthy value rejects the dispatch"),
-    ("KUNGLAO_VERIFY_STALE_TICKS", "float", 12.0, "protection", "operator",
+    ("KUNGLAO_VERIFY_STALE_MINUTES", "float", 60.0, "protection", "operator",
      "scripts/convergence_check.py",
-     "stale-verification threshold in ticks"),
+     "stale-verification threshold, minutes (the retired tick unit "
+     "re-expressed in wall-clock units — rc7 s0c)"),
     ("KUNGLAO_COST_BREAKER", "bool", True, "protection", "operator",
      "hooks/worker_budget_sinks.py",
      "control-plane cost breaker: refuse a dispatch while machine input "
@@ -459,11 +460,6 @@ def get_float(name: str, *, mapping: Mapping[str, str] | None = None) -> float:
 
 def get_str(name: str, *, mapping: Mapping[str, str] | None = None) -> str:
     return _typed(name, "str", mapping)
-
-
-def get_path(name: str, *, mapping: Mapping[str, str] | None = None) \
-        -> Path | None:
-    return _typed(name, "path", mapping)
 
 
 def declared_values(mapping: Mapping[str, str] | None = None) -> dict:

@@ -143,9 +143,12 @@ def test_scan_cli_writes_nothing_and_exits_zero(tmp_path: Path, capsys) -> None:
 #: Tier freedom: a pin may also be reported on an adjacent line of the same
 #: statement/docstring block, so matching is by file + tier-class coverage.
 RECALL_PINS = (
-    ("scripts/lane_spec.py", "live_path"),
-    ("scripts/lane_profile.py", "live_path"),
-    ("scripts/toolchain.py", "live_path"),
+    # rc7 s0c: the purge removed the confirmed sites in lane_spec /
+    # lane_profile / toolchain — the census now confirms their residual
+    # vocabulary tier (the honest record of the retired design)
+    ("scripts/lane_spec.py", "vocabulary"),
+    ("scripts/lane_profile.py", "vocabulary"),
+    ("scripts/toolchain.py", "vocabulary"),
     ("scripts/oracle_runner.py", "live_path"),
     ("scripts/oracle_runner.py", "vocabulary"),
     ("scripts/kunglao-init.py", "vocabulary"),
@@ -155,6 +158,10 @@ RECALL_PINS = (
     ("hooks/dispatch_gate.py", "live_path"),
     ("hooks/dispatch_gate.py", "vocabulary"),
     ("tools/validate_index.py", "vocabulary"),
+    # rc7 s0c: the tick-unit vocabulary the census learned (the stale-
+    # verify threshold's *_TICKS policy constants + the "tick unit" prose)
+    ("scripts/liveness_policy.py", "live_path"),
+    ("scripts/convergence_check.py", "vocabulary"),
 )
 
 

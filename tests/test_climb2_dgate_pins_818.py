@@ -559,6 +559,21 @@ class TestLaneFaces:
         assert dg._lane_gate(_payload(_v1_prompt("C-1"), "free"),
                              _v1_prompt("C-1"), ws) is None
 
+    def test_lane_less_workspace_refuses_lane_bound_agent(
+            self, tmp_path, agent_dir, capsys) -> None:
+        """rc7 s0c: the lane-less default is retired — a workspace that
+        declares NO lane cannot take a lane-bound agent (the malware
+        default used to admit it silently). The demotion names the gap:
+        declare the lane in the contract."""
+        import dispatch_gate as dg
+        ws = _mk_ws(tmp_path)  # task_spec without a lane field
+        rc = dg._lane_gate(_payload(_v1_prompt("C-1"), "lane-bound"),
+                           _v1_prompt("C-1"), ws)
+        assert rc == 0  # the #801 format-class face: demoted, never a block
+        captured = capsys.readouterr()
+        assert "lane_routing" in captured.err
+        assert "NO lane" in captured.err
+
 
 # ---------------- 12. PQ history faces (#109) ----------------
 

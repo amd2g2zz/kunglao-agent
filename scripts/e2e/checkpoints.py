@@ -562,27 +562,6 @@ from e2e.envelopes import (  # noqa: E402 — after the module-level context
     _verifier_envelope, _worker_envelope)
 
 
-def _pooled_or_flat(store, counts: dict[str, int],
-                    ws: str) -> dict[str, float]:
-    """#524 item 5: settled dispatch rows feed the META-ARM hierarchical
-    pool (strong shrinkage + fingerprint tempering); the declaration
-    counts remain the no-outcome / pooling-failure face."""
-    settled_rows = [r for r in store.observations()
-                    if isinstance(r, dict) and r.get("credit") is not None]
-    try:
-        from rlvr import meta_arms as _ma
-        fp = _ma.env_fingerprint(ws)
-        # #523 G2 K2: the settled filter wraps the pool — extreme
-        # posteriors floor to the exploration minimum (zero-info skip)
-        pooled = _settled_filtered_prior(settled_rows, sorted(counts), fp)
-        return {fam: pooled.get(fam, float(counts[fam]))
-                for fam in sorted(counts)}
-    except (ImportError, OSError, ValueError, TypeError, KeyError) as exc:
-        kunglao_log.warn("e2e.pooled_or_flat",
-                         f"{type(exc).__name__}: {exc}")
-        return {fam: float(n) for fam, n in sorted(counts.items())}
-
-
 # the harness-without-learning face: the env var flips the envelope
 # sampler's behavior policy to flat-uniform over the registered
 # vocabulary (the measurement arm that isolates the LEARNING's value as
@@ -2874,10 +2853,6 @@ def run_pipeline(args: model.PipelineArgs, cmd_runner=None, clock=None,
                 final_status = "BLOCKED"
             break
     return finalize(exit_code, final_status)
-
-
-def _make_clock():
-    return _MonotonicClock()
 
 
 class _MonotonicClock:

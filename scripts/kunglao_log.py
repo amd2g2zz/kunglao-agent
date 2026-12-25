@@ -501,9 +501,6 @@ LEGACY_ACTORS = frozenset({
     "env_check_gate",
     "env_repair_l1",
     "evidence_certify",  # #803 certification face (evidence_certified/evidence_replayed)
-    "external_kicker",
-    "heartbeat_tick",  # legacy rows only — no live emitter (the tick face is retired)
-    "heartbeat_touch",
     "hook",
     "hook_activation",
     "hypothesis_bridge",  # issue-252 family-ledger sync + bridge lint writer
@@ -537,7 +534,6 @@ LEGACY_ACTORS = frozenset({
     "statusline_snapshot",  # #883 statusline health-snapshot writer (event-driven, #142)
     "target_ladder",  # issue 293 tagged decision emission (sibling fan-out + settlement gate)
     "telemetry",
-    "tick",
     "toolchain_install",
     "update_index",
     "user",

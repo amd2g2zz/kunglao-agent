@@ -11,14 +11,10 @@ The card's pins:
      orphan-store bug class #721 exists to kill).
   2. Migration APPENDS, never rewrites — after the rows land in the
      family file (values preserved; a schema stamp is the only
-     structural addition, and only where a pre-stamp row lacked it) the
-     legacy rel and its ledger lock are DELETED; no runs/archive is
-     created. A re-run reports the rel absent and appends nothing. The
-     migration source list is EXPLICIT (the R4 CLI's MIGRATION_SOURCES
-     registry — the Issue 1004 R3 schema cutover deleted the in-core
-     compat window, so no dual-read pins remain: the family read is the
-     ONE read; the R4 suite pins the retire semantics in
-     test_ledger_retire_1004).
+     face is RETIRED (rc7 s0c legacy purge): the family files have been
+     the only ledgers since the issue-1004 R3 schema cutover — no dual
+     read, no migrate, no archive; the retired-face neg-pins live in
+     test_ledger_retire_1004.
   3. Per-schema liveness counters are visible — every registered schema
      reports a count (a dead schema reads 0, never silently absent).
 
@@ -42,12 +38,6 @@ for p in (SCRIPTS, SCRIPTS.parent / "tests", ROOT / "hooks"):
 from rlvr import consolidated_ledger as cl  # noqa: E402
 
 TS = "2026-10-16T00:00:00Z"
-
-#: the migration source list — single-sourced from the R4 CLI surface
-#: (the issue-1004 R3 schema cutover moved the registry there)
-import consolidate_ledgers as _cli  # noqa: E402
-SOURCES = _cli.MIGRATION_SOURCES
-
 
 def _ws(tmp_path: Path) -> Path:
     ws = tmp_path / "ws"
@@ -102,87 +92,6 @@ def test_appends_stay_well_formed_under_concurrency(tmp_path):
     rows = _lines(ws / "runs" / "experience.jsonl")
     assert len(rows) == n_threads * per_thread  # no torn/merged lines
     assert all(r["schema"] == "step-record/1" for r in rows)
-
-
-# ------------------------------------------- pin 2: append-only migration
-
-def test_migration_appends_then_deletes_the_legacy_rels(tmp_path,
-                                                        monkeypatch):
-    monkeypatch.delenv(cl.STORE_ENV, raising=False)
-    ws = _ws(tmp_path)
-    runs = ws / "runs"
-    obs = {"schema": "q-cell-obs/1", "ts": TS, "source": "settlement",
-           "signature_hash": "sig", "method_family": "web-re",
-           "claim": "C-1", "credit": 1.0}
-    step = {"schema": "step-record/1", "ts": TS, "session_id": "s1",
-            "tool": "Bash"}
-    ev = {"schema": "evidence-item/1", "ts": TS, "id": "e1",
-          "kind": "confirm"}
-    (runs / "transitions.jsonl").write_text(
-        json.dumps({"ts": TS, "dispatch_id": "C-1", "r_incr": 0.5}) + "\n"
-        + json.dumps({"ts": TS, "dispatch_id": "C-2", "r_incr": -1.0})
-        + "\n", "utf-8")
-    (runs / "q-cell-log.jsonl").write_text(json.dumps(obs) + "\n", "utf-8")
-    (runs / "step-ledger.jsonl").write_text(json.dumps(step) + "\n",
-                                            "utf-8")
-    (runs / "evidence-credit.jsonl").write_text(json.dumps(ev) + "\n",
-                                                "utf-8")
-    for name in ("transitions", "q-cell-log", "step-ledger",
-                 "evidence-credit"):
-        (runs / f".{name}.lock").write_text("", "utf-8")
-
-    report = cl.migrate(ws, sources=SOURCES)
-    # the legacy rels and their locks are DELETED — never archived
-    for name in ("transitions.jsonl", "q-cell-log.jsonl",
-                 "step-ledger.jsonl", "evidence-credit.jsonl"):
-        assert not (runs / name).exists(), name
-    for name in ("transitions", "q-cell-log", "step-ledger",
-                 "evidence-credit"):
-        assert not (runs / f".{name}.lock").exists(), name
-    assert not (runs / "archive").exists()
-    # every historical row survives; intra-schema order preserved; the
-    # missing stamp is the ONLY structural addition
-    rows = _lines(runs / "experience.jsonl")
-    assert rows == [
-        {"ts": TS, "dispatch_id": "C-1", "r_incr": 0.5,
-         "schema": "transition/1"},
-        {"ts": TS, "dispatch_id": "C-2", "r_incr": -1.0,
-         "schema": "transition/1"},
-        obs, step, ev,
-    ]
-    assert report["experience"]["runs/transitions.jsonl"]["appended"] == 2
-    assert report["experience"]["runs/transitions.jsonl"]["status"] \
-        == "retired"
-
-    # a re-run appends NOTHING (idempotent — never a duplicated history)
-    again = cl.migrate(ws, sources=SOURCES)
-    assert _lines(runs / "experience.jsonl") == rows
-    assert again["experience"]["runs/transitions.jsonl"]["status"] \
-        == "absent"
-
-    # dry-run writes nothing at all
-    dry_ws = _ws(tmp_path / "d")
-    (dry_ws / "runs" / "transitions.jsonl").write_text(
-        json.dumps({"ts": TS, "dispatch_id": "C-9"}) + "\n", "utf-8")
-    dry = cl.migrate(dry_ws, sources=SOURCES, dry_run=True)
-    assert dry["experience"]["runs/transitions.jsonl"]["status"] \
-        == "dry-run"
-    assert not (dry_ws / "runs" / "experience.jsonl").exists()
-    assert (dry_ws / "runs" / "transitions.jsonl").is_file()
-
-
-def test_migration_never_guesses_a_second_schema_stamp(tmp_path,
-                                                       monkeypatch):
-    """A rel with TWO registered stamps (step-ledger: step-record/1+2)
-    copying an unstamped row must NOT invent a stamp — verbatim copy."""
-    monkeypatch.delenv(cl.STORE_ENV, raising=False)
-    ws = _ws(tmp_path)
-    (ws / "runs" / "step-ledger.jsonl").write_text(
-        json.dumps({"ts": TS, "session_id": "s1"}) + "\n", "utf-8")
-    cl.migrate(ws, sources=SOURCES)
-    assert not (ws / "runs" / "step-ledger.jsonl").exists()
-    rows = _lines(ws / "runs" / "experience.jsonl")
-    assert rows == [{"ts": TS, "session_id": "s1"}]  # verbatim, no guess
 
 
 def test_per_schema_liveness_counters_visible(tmp_path, monkeypatch):
@@ -250,38 +159,39 @@ def test_read_accepts_a_tuple_of_prefixes(tmp_path):
                                                 "step-record/1"]
 
 
-# ------------------------------------------------------- the migration CLI
+# ------------------------------------------------- the liveness CLI face
 
-def test_cli_retires_reports_and_reads_liveness(tmp_path, monkeypatch,
-                                                capsys):
+def test_cli_liveness_reads_and_the_retire_face_refuses(tmp_path,
+                                                        monkeypatch,
+                                                        capsys):
+    """rc7 s0c: the retire face is gone — the CLI is the liveness
+    readout only; a bare or retire-shaped invocation refuses (exit 2)
+    without touching any file."""
     monkeypatch.delenv(cl.STORE_ENV, raising=False)
     ws = _ws(tmp_path)
     (ws / "runs" / "transitions.jsonl").write_text(
         json.dumps({"ts": TS, "dispatch_id": "C-1"}) + "\n", "utf-8")
     import consolidate_ledgers as cli  # noqa: PLC0415 — scripts on path
 
-    # a bare invocation is refused — the retire is destructive
+    # a bare invocation refuses — there is no migrate face to arm
     assert cli.main([str(ws)]) == 2
     assert (ws / "runs" / "transitions.jsonl").is_file()
-    # dry-run writes nothing
-    assert cli.main([str(ws), "--dry-run"]) == 0
+    # the retired flags refuse at the parser (SystemExit 2)
+    import pytest
+    for flag in ("--dry-run", "--retire-legacy"):
+        with pytest.raises(SystemExit) as ei:
+            cli.main([str(ws), flag])
+        assert ei.value.code == 2
+    assert not (ws / "runs" / "experience.jsonl").exists()
     assert (ws / "runs" / "transitions.jsonl").is_file()
-    assert "dry-run" in capsys.readouterr().out
-    # the real retire appends + verifies + deletes; never an archive
-    assert cli.main([str(ws), "--retire-legacy"]) == 0
-    assert not (ws / "runs" / "transitions.jsonl").exists()
-    assert not (ws / "runs" / "archive").exists()
-    assert "retired" in capsys.readouterr().out
-    # liveness: the migrated row is visible under its stamp, and a dead
-    # registered schema still reports 0 (the alarm, never silence)
+    # liveness: dead registered schemas report 0 (the alarm, never
+    # silence), an unregistered legacy rel adds no bucket
     assert cli.main([str(ws), "--liveness"]) == 0
     out = capsys.readouterr().out
-    assert "experience:transition/1\t1" in out
+    assert "experience:transition/1\t0" in out
     assert "experience:step-record/1\t0" in out
-    # bad args: missing workspace / unknown family
+    # bad args: missing workspace
     assert cli.main([str(tmp_path / "nope")]) == 2
-    assert cli.main([str(ws), "--retire-legacy",
-                     "--families", "bogus"]) == 2
 
 
 def test_knowledge_family_rides_the_workspace_store_root(

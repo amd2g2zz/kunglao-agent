@@ -669,9 +669,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="issue 208 analysis lane: "
                              + "|".join(lane_spec.LANES)
                              + " (default: the declared task_spec.yaml lane; "
-                               "a lane-less contract keeps the malware lane's "
-                               "current behavior; a workspace with no contract "
-                               "and no sample is asked)")
+                               "a lane-less contract is asked, never "
+                               "defaulted — rc7 s0c)")
     parser.add_argument("--target", metavar="NAME", default=None,
                         help="explicit analysis target — a file name under bins/ "
                              "(containers get a target_object round)")
@@ -849,7 +848,7 @@ def seed_claims(sample: str, project_type: str, sample_sha: str,
     artifact like before).
     """
     evidence = "init-verified by construction (scaffold gate)"
-    if lane is not None and lane != lane_spec.DEFAULT_LEGACY:
+    if lane is not None and lane != lane_spec.MALWARE:
         return [
             {"id": "C-001", "status": "PROVEN", "claim_class": "scaffold",
              "boundary_type": "positive_observation",
@@ -888,14 +887,14 @@ def claim_register_text(sample: str, sample_sha: str, state_hash: str,
                         project_type: str, lane: str | None = None) -> str:
     """Full claim-register.yaml text: [initialized] marker header + structural seed claims body."""
     claims = seed_claims(sample, project_type, sample_sha, lane)
-    if lane is not None and lane != lane_spec.DEFAULT_LEGACY:
+    if lane is not None and lane != lane_spec.MALWARE:
         identity = f"lane={lane}"
     else:
         identity = f"sample={sample}"
     lines = [
         f"# [initialized] kunglao-init state_hash={state_hash} seeds={len(claims)} {identity}",
         (f"# sha256={sample_sha} ts={utc_now()}" if lane is None
-         or lane == lane_spec.DEFAULT_LEGACY
+         or lane == lane_spec.MALWARE
          else f"# lane={lane} ts={utc_now()}"),
         # #536: template version stamp — init writes, hooks_selfcheck/
         # env_check verify (same shape as state_hash). Comment form keeps
@@ -903,7 +902,7 @@ def claim_register_text(sample: str, sample_sha: str, state_hash: str,
         template_version.stamp_line(template_version.read_skill_version()),
         ("# kunglao-init structural seed claims — scaffold facts only "
          "(lane / project type / material; #412: no analysis conclusions)"
-         if lane is not None and lane != lane_spec.DEFAULT_LEGACY else
+         if lane is not None and lane != lane_spec.MALWARE else
          "# kunglao-init structural seed claims — scaffold facts only "
          "(artifact identity / project type / sample hash; #412: no analysis conclusions)"),
         "claims:",
@@ -1399,15 +1398,22 @@ def _lane_intake(ws: Path, explicit_lane: str | None,
 
     Precedence (shared pending-decision contract): --lane > --resolve answer >
     task_spec.yaml lane:. An explicit/answered lane is persisted into the
-    contract so later runs never re-ask. An undeclared lane defaults to the
-    malware lane when the workspace already carries a task contract or a
-    mounted sample — the sample's structural signature. A workspace that
-    declares NOTHING (no lane, no contract, no sample) is ASKED: exit
-    RC_PENDING_DECISIONS with the lane decision, zero scaffold.
+    contract so later runs never re-ask. A CORRUPT contract refuses loud
+    (an unreadable contract is never interviewed). The lane-less default
+    is retired (rc7 s0c): every workspace without a declared lane is
+    ASKED — exit RC_PENDING_DECISIONS with the lane decision, zero
+    scaffold, whatever else it carries.
     Returns (lane, exit_code | None)."""
     lane, source, error = lane_spec.resolve(ws, explicit_lane, answers)
     if error is not None:
         print(f"kunglao-init: ERROR lane refused: {error}", file=sys.stderr)
+        return None, RC_ERROR
+    if source == "corrupt":
+        # an unreadable contract is never interviewed (the re-entry would
+        # deadlock) — the loud refusal predates the lane ask
+        print("kunglao-init: ERROR corrupt task_spec.yaml — the contract "
+              "is unreadable; repair it (full re-init) before the lane "
+              "intake can proceed", file=sys.stderr)
         return None, RC_ERROR
     if lane is not None:
         if source in ("explicit", "answer"):
@@ -1419,11 +1425,10 @@ def _lane_intake(ws: Path, explicit_lane: str | None,
                 return None, RC_ERROR
             print(f"kunglao-init: lane={lane} recorded (task_spec.yaml)")
         return lane, None
-    if (ws / lane_spec.TASK_SPEC_FILENAME).exists() or files:
-        # A task_spec without the lane field, or a mounted sample (the
-        # malware lane's structural signature): the malware lane applies,
-        # never re-interviewed.
-        return lane_spec.DEFAULT_LEGACY, None
+    # rc7 s0c legacy purge: the lane-less default is retired — a
+    # workspace that declares nothing (no lane, no answer) is ASKED,
+    # even when a task_spec or a mounted sample exists (the sample's
+    # structural signature is no longer an implicit lane declaration).
     return None, emit_pending(ws, [lane_decision()])
 
 
@@ -1585,7 +1590,7 @@ def _aligned_host_exec_protection(
                   file=sys.stderr)
             return None, None, RC_ERROR
         return val, None, None
-    if lane is not None and lane != lane_spec.DEFAULT_LEGACY:
+    if lane is not None and lane != lane_spec.MALWARE:
         return "not-applicable", None, None  # issue 208: no host-executable sample
     if project_type is not None and project_type not in HOST_EXEC_PROTECTION_HOST_TYPES:
         return "not-applicable", None, None
@@ -2116,7 +2121,7 @@ def quick_start_scaffold(project_type: str | None,
     #432: both faces append the dispatch-envelope line (the envelope
     template doc face — method_family is a required, gate-validated
     field)."""
-    if lane is not None and lane != lane_spec.DEFAULT_LEGACY:
+    if lane is not None and lane != lane_spec.MALWARE:
         return (
             f"**Material**: {lane_spec.material(lane)}.\n"
             f"**Lane**: `{lane}` — no binary sample is mounted; the "
@@ -2236,7 +2241,7 @@ def material_section(sample_name: str, sample_sha: str,
 
     sample_type / sample_path are the upgrade-parity overrides
     (the collect-and-merge face carries the old render's values forward); None keeps init's defaults."""
-    if lane is None or lane == lane_spec.DEFAULT_LEGACY:
+    if lane is None or lane == lane_spec.MALWARE:
         return (
             "## Sample under analysis\n"
             "\n"
@@ -2929,8 +2934,8 @@ def resume(ws: Path, text: str) -> int:
 def bootstrap_observability(ws: Path, hooks_json: Path | None = None,
                             no_hooks: bool = False,
                             plugin_mode: bool = False) -> int:
-    """LAST step of every init exit-0 path (fresh initialize / resume
-    / legacy type-upgrade). Wire the full hook registry through THE #445
+    """LAST step of every init exit-0 path (fresh initialize / resume).
+    Wire the full hook registry through THE #445
     canonical registration entry. Monitoring is NOT registered here: the
     event-loop face owns liveness, and the orchestrator registers a LIVE
     listener process at analysis entry (scripts/event_loop.py register) —
@@ -2967,7 +2972,7 @@ def bootstrap_observability(ws: Path, hooks_json: Path | None = None,
 
 def emit_activation_handoff(ws) -> int:
     """The mechanical handoff printed at the end of every init exit-0 path
-    (fresh initialize / resume / legacy type-upgrade). The hook registry is
+    (fresh initialize / resume). The hook registry is
     the engineering layer (wire-up + the arm hint); monitoring is the
     event-loop face: the orchestrator registers a LIVE listener process
     (scripts/event_loop.py <ws> register) and liveness is process
@@ -3060,7 +3065,7 @@ def initialize(ws: Path, hooks_json: Path | None,
     non-malware lane skips the sample-only probes (memory gate) and renders
     its own material block + seeds.
     """
-    _is_malware_lane = lane is None or lane == lane_spec.DEFAULT_LEGACY
+    _is_malware_lane = lane is None or lane == lane_spec.MALWARE
     if created is None:
         created = scaffold(ws)
     if ensure_agent_teams_state(ws):
@@ -3425,41 +3430,22 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
                 if seal_rc != RC_OK:
                     return seal_rc
                 return resume(ws, text)
-            # F1 (#304 review): marker present but project_type missing
-            # (pre-#304 workspace). resume() alone would exit 0 forever and
-            # env_check_gate would keep rejecting — no mechanical repair path.
-            # Write the missing type (explicit > --resolve > state >
-            # pending) and exit 0; register/marker/seeds untouched.
-            if project_type is None:
-                project_type = answers.get("type") or read_project_type(ws)
-                if project_type not in VALID_TYPES:
-                    # #455: no sniff-and-accept — pending decision instead
-                    return emit_pending(ws, [decision_pending.PendingDecision(
-                        decision_id="type",
-                        question="Project type (environment contract selector)?",
-                        kind=decision_pending.KIND_CHOICE,
-                        options=tuple(VALID_TYPES), default=None,
-                        context={"suggested_type": None},
-                    )])
-            write_project_type(ws, project_type)
+            # rc7 s0c legacy purge: the in-place type-upgrade face is
+            # retired — an initialized-but-incomplete workspace (marker
+            # present, project_type missing/invalid) is an upgrade's job,
+            # not init's. Fail closed pointing at the transactional
+            # kunglao_upgrade; nothing is written (same posture as the
+            # version gate above: no best-effort repair of old shapes).
             print(
-                f"kunglao-init: upgraded {ws} — wrote project_type={project_type} "
-                f"(pre-issue- workspace: [initialized] without project_type)"
+                "kunglao-init: REFUSE — workspace carries the [initialized] "
+                "marker but its init is incomplete (project_type missing "
+                "or invalid). In-place repair is retired: the transactional "
+                "upgrade is the only path forward. Run: "
+                f"python scripts/kunglao_upgrade.py {ws} — then re-run init "
+                "if a repair re-entry is still needed.",
+                file=sys.stderr,
             )
-            # The legacy type-upgrade never reports success with blank
-            # anchors: interview before the success report (the project_type
-            # write above is state repair, not scaffold).
-            anchor_rc = _anchor_intake(ws, answers)
-            if anchor_rc is not None:
-                return anchor_rc
-            # #461: legacy type-upgrade is an exit-0 path too — bootstrap
-            # the observer spine so the upgraded workspace is self-armed.
-            rc = bootstrap_observability(ws, hooks_json=hooks_json,
-                                         no_hooks=no_hooks,
-                                         plugin_mode=plugin_mode)
-            if rc != RC_OK:
-                return rc
-            return 0
+            return RC_VERSION_MISMATCH
     if force and reg.exists():
         backup = backup_register(reg)
         print(f"kunglao-init: --force backup -> {backup}")
@@ -3472,8 +3458,8 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
     lane, lane_rc = _lane_intake(ws, lane, answers, files)
     if lane_rc is not None:
         return lane_rc
-    assert lane is not None  # resolved: explicit | answer | declared | legacy
-    if not files and lane == lane_spec.DEFAULT_LEGACY:
+    assert lane is not None  # resolved: explicit | answer | declared
+    if not files and lane == lane_spec.MALWARE:
         print(
             "kunglao-init: no analysis target found — place a sample into bins/ "
             "or specify a path, then re-run "
@@ -3499,7 +3485,7 @@ def run(ws: Path | None, force: bool = False, hooks_json: Path | None = None,
         ws, files, target, project_type, answers, lane)
     if pending_rc is not None:
         return pending_rc
-    if lane == lane_spec.DEFAULT_LEGACY:
+    if lane == lane_spec.MALWARE:
         # the malware gate guarantees a bins/ sample; a non-malware lane
         # has no sample to align (issue 208)
         assert target_name is not None

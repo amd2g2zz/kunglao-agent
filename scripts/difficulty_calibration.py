@@ -463,9 +463,9 @@ def _workspace_factor_set(ws: Path) -> str:
     try:
         import lane_profile
         return lane_profile.factor_set(lane)
-    except (ImportError, KeyError) as exc:
-        # registry unreadable: binary map (narrowed: sibling import + the
-        # profile-table lookup)
+    except (ImportError, KeyError, ValueError) as exc:
+        # registry unreadable OR the lane refused (rc7 s0c: an unknown/
+        # undeclared lane is a loud ValueError, never a silent binary map)
         warn("workspace_factor_set", f"{type(exc).__name__}: {exc}")
         return DEFAULT_FACTOR_SET
 

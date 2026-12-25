@@ -186,6 +186,10 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "FAIL_CLOSED tick-arming verdict: import/registry or "
             "event_loop.armed crash must REFUSE (unarmed) — an unprovable "
             "live listener is an unarmed loop, never fail open",
+        "_emit":
+            "run-lifecycle telemetry cage (rc7 s0c, RunLifecycleEvents): a "
+            "broken event emit is one loud WARN, never a verdict-row fault "
+            "— the loop's stop flags ride the events, the eval row does not",
         "_record_experience":
             "intentional telemetry blanket (fail-open, warns via "
             "_warn_fail_open): any recording failure must never break the "

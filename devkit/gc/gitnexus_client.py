@@ -31,7 +31,13 @@ class GitNexusClient:
     def context_probe(self, name: str) -> tuple[str, str]:
         """Incoming-call probe for one symbol: (verdict, indexed-commit).
         Verdicts: witness | zero-incoming | unavailable. Absent/broken
-        runner or any subprocess failure degrades to 'unavailable'."""
+        runner or any subprocess failure degrades to 'unavailable'.
+
+        The CLI answers in JSON (`{"status": "found", "incoming": {...}}`)
+        or not-found prose; both faces parse here. The empty-incoming JSON
+        object is the zero-incoming verdict — treating a found symbol with
+        no incoming edges as a witness would keep-alive every dead symbol
+        (the s0c triage hit exactly that: 152/152 false witnesses)."""
         if not self.runner_present():
             return "unavailable", ""
         try:
@@ -50,6 +56,8 @@ class GitNexusClient:
         low = out.lower()
         if not out.strip() or "0 incoming" in low or "no incoming" in low \
                 or "no results" in low or "no callers" in low:
+            return "zero-incoming", commit
+        if '"incoming": {}' in low or '"incoming":[]' in low:
             return "zero-incoming", commit
         return "witness", commit
 
