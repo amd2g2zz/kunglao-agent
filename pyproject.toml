@@ -258,16 +258,17 @@ max-complexity = 12
 # constants-only module maps nothing). Expanding the scope is a policy act
 # recorded in the artifact's `scope` field, never a silent default.
 [tool.mutmut]
-source_paths = ["scripts", "devkit/testsuites", "devkit/quality_gates.py",
+source_paths = ["scripts", "devkit", "devkit/quality_gates.py",
                 "devkit/mutation_baseline.py"]
 also_copy = ["tests", "conftest.py", "pytest.ini", "hooks", "tools",
-             "devkit/mutation-baseline.json"]
-only_mutate = ["devkit/testsuites/invariants.py",
-               "devkit/testsuites/liveness.py",
+             "devkit/mutation-baseline.json", "devkit/githooks", "docs"]
+only_mutate = ["scripts/runtime_switches.py",
+               "scripts/premise_gate.py",
+               "scripts/rlvr/meta_policy.py",
+               "scripts/kunglao_status.py",
+               "devkit/env_doc.py",
                "devkit/testsuites/scenario.py",
-               "devkit/testsuites/dst_harness.py",
-               "devkit/testsuites/machinery.py",
-               "devkit/testsuites/properties.py"]
+               "devkit/testsuites/dst_harness.py"]
 # e2e_only: changed files whose tests are SUBPROCESS-driven or by-path
 # exec_module-loaded (they execute the real module, so the stats mapping
 # cannot attribute in-process mutant kills to them — mutmut physics). A
@@ -276,8 +277,16 @@ only_mutate = ["devkit/testsuites/invariants.py",
 # artifact's scope.e2e_only (never a silent default).
 e2e_only = ["devkit/quality_gates.py",
             "devkit/testsuites/__init__.py",
-            "devkit/mutation_baseline.py"]
-pytest_add_cli_args_test_selection = ["tests/test_qa_dst_units.py",
-                                      "tests/test_qa_dst_ops.py",
-                                      "tests/test_gate4_baseline_663.py"]
+            "devkit/mutation_baseline.py",
+            "scripts/event_loop.py",
+            "scripts/acceptance_check.py",
+            "scripts/wire_up_settings.py"]
+pytest_add_cli_args_test_selection = ["tests/test_env_governance_1274.py",
+                                      "tests/test_runtime_switches_985.py",
+                                      "tests/test_premise_gate_340.py",
+                                      "tests/test_meta_policy_825.py",
+                                      "tests/test_attribution_playbook_826.py",
+                                      "tests/test_kunglao_status.py",
+                                      "tests/test_qa_dst_units.py",
+                                      "tests/test_qa_dst_ops.py"]
 

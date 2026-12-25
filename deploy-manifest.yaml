@@ -163,7 +163,7 @@ files:
   - src: scripts/acceptance_check.py
     dest: .claude/scripts/acceptance_check.py
     kind: scaffold
-    sha256: f54a4111d3a24d86b14264a83810148b3b0f3f4a958211cb0fef188bafdc2647
+    sha256: e329c470b49628cc243ef388a550360e20cc8114a1ed42b307cf3146dbf7cc5d
   - src: scripts/action_space.py
     dest: .claude/scripts/action_space.py
     kind: scaffold
@@ -551,7 +551,7 @@ files:
   - src: scripts/event_loop.py
     dest: .claude/scripts/event_loop.py
     kind: scaffold
-    sha256: 26f871c91ebf8a70afad8e29c8d088cddde8f6dc31311b9fb9e56fb84c48d363
+    sha256: 9387471b3f168cbb6b458c7331b1afb38aad5b9c53b8bc3887f5c7f20fb705c9
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
@@ -775,7 +775,7 @@ files:
   - src: scripts/kunglao_status.py
     dest: .claude/scripts/kunglao_status.py
     kind: scaffold
-    sha256: 351b38b3a6e591da06ddc1f7c98ce89819f76e11b783b3c6b86d2f82a6e0f8f9
+    sha256: 4253478ceeb08d377e06841b8b9542d1880840d36a381ebf21f469a8decddcb6
   - src: scripts/kunglao_upgrade.py
     dest: .claude/scripts/kunglao_upgrade.py
     kind: scaffold
@@ -971,7 +971,7 @@ files:
   - src: scripts/premise_gate.py
     dest: .claude/scripts/premise_gate.py
     kind: scaffold
-    sha256: 69e09ca741027196cdce58eb5f33af1646bc317ecbba1d4128f406fc917b972e
+    sha256: 5ab080e2bab5bd2586d4c68a24752602af5263fdea16c3fc1826fa0922422e9a
   - src: scripts/priority_ratio.py
     dest: .claude/scripts/priority_ratio.py
     kind: scaffold
@@ -1123,7 +1123,7 @@ files:
   - src: scripts/runtime_switches.py
     dest: .claude/scripts/runtime_switches.py
     kind: scaffold
-    sha256: cecaaefbbded2104e810fb7e1f3a6eded1836c06fe74104cd6fb2e22c6311563
+    sha256: d4a5d1f0cbb6f0710e609222dc8bdb48adddbe7094a37804f00bc68b42f3b833
   - src: scripts/scalar_settlement.py
     dest: .claude/scripts/scalar_settlement.py
     kind: scaffold
@@ -1339,7 +1339,7 @@ files:
   - src: scripts/wire_up_settings.py
     dest: .claude/scripts/wire_up_settings.py
     kind: scaffold
-    sha256: 49d13569753d91873d330326f4d95335c0110e0367564e4fb1f0473a605d7c5b
+    sha256: 409ad682bdb209e172877b0a4f6fcdfad05256f09e7b4c1703f1913d204d1101
   - src: scripts/worker_death.py
     dest: .claude/scripts/worker_death.py
     kind: scaffold
@@ -1547,7 +1547,7 @@ files:
   - src: scripts/rlvr/meta_policy.py
     dest: .claude/scripts/rlvr/meta_policy.py
     kind: scaffold
-    sha256: 561b669277d0fe9fe1f807f245106aeddf57b378633a22b4c4161dc163305379
+    sha256: a23a3b33b9bf66edd5100ff540ac99e231afc18f052bec01b0dbedfc6801fe20
   - src: scripts/rlvr/meta_retrieval.py
     dest: .claude/scripts/rlvr/meta_retrieval.py
     kind: scaffold
@@ -1791,7 +1791,7 @@ files:
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
-    sha256: 367a291ef22f7f87f9fb44b60aba3b2ead6d6f871d3798c50e65bbbe066514a7
+    sha256: c2198fec537769f915db15b42caee187d9b725e82a7d1c70b61dd02a35f98806
   - src: scripts/method_families.yaml
     dest: .claude/scripts/method_families.yaml
     kind: scaffold

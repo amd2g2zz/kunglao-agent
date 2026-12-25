@@ -102,9 +102,9 @@ WIRE_UP_HOOK_WIRING = (
 # files wire_up_settings actually registers — recall_inject/completion_gate
 # silently invisible to the env_check deployment gate). The registrations
 # below MUST keep this set in sync; tests/test_hook_registry_singlesource.py
-# pins the set-equality so drift is loud. Deliberate narrow subsets
-# (hooks_selfcheck.KONG_HOOK_FILES, external_kicker.KUNGLAO_HOOK_ENTRIES)
-# pin their file sets to this registry via derive_hook_subset() below (#381).
+# pins the set-equality so drift is loud. Deliberate narrow subsets (e.g.
+# hooks_selfcheck.KONG_HOOK_FILES) pin their file sets to this registry
+# via derive_hook_subset() below (#381).
 # #683: derived from WIRE_UP_HOOK_WIRING — the file set can no longer drift
 # from the row table (it WAS the drift: two files in the rows, not here).
 WIRE_UP_HOOK_FILES = frozenset(f for _, _, f in WIRE_UP_HOOK_WIRING)

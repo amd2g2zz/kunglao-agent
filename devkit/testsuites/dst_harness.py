@@ -447,6 +447,42 @@ class OpRunner:
         return {"now": self.h.clock.advance(
             minutes=float(spec.get("minutes") or 0))}
 
+    def op_env_overrides_probe(self, spec: dict) -> dict:
+        """Env injection -> the active-overrides observability face
+        (rc7 s0d): build a REAL-environment snapshot (dict(os.environ)),
+        inject the declared switches into the snapshot, and observe —
+        the same OverridesObserver face production reads os.environ
+        with. The declared `expect` names MUST appear in the output —
+        an empty/missing list is a program failure, never a green.
+        The process environment itself is never mutated."""
+        import os
+
+        import runtime_switches
+
+        inject = dict(spec.get("set") or {})
+        expect_names = [str(n) for n in (spec.get("expect_names") or [])]
+        if not expect_names:
+            raise HarnessError(
+                "env_overrides_probe: expect_names is required (the "
+                "observability face must be pinned non-empty)")
+        unknown = [n for n in list(inject) + expect_names
+                   if n not in runtime_switches.SWITCHES]
+        if unknown:
+            raise HarnessError(
+                f"env_overrides_probe: undeclared switch(es) {unknown}")
+        env = dict(os.environ)
+        env.update({name: str(value) for name, value in inject.items()})
+        observer = runtime_switches.OverridesObserver(mapping=env)
+        observed = [rec.name for rec in observer.records()]
+        text = observer.render()
+        missing = [n for n in expect_names if n not in observed]
+        if missing:
+            raise HarnessError(
+                f"env_overrides_probe: overrides face did not report "
+                f"{missing} (observed: {observed})")
+        self.h.vars["env_overrides_observed"] = observed
+        return {"observed": observed, "render_nonempty": bool(text)}
+
 
 def claims_store_begin(ws: Path, claim: str, agent: str) -> dict:
     """The dispatch transaction's open step (the real face): the

@@ -62,6 +62,7 @@ OP_NAMES = (
     "transition",         # real claims_store terminal transition
     "resample",           # sample again (the replay-detection seam)
     "advance_clock",      # controlled clock tick
+    "env_overrides_probe",  # env injection -> observability face (#1274)
 )
 
 #: the result-level property ids (invariant ids + harness-level faces)

@@ -575,6 +575,14 @@ Channel probes run only for dynamic tasks; ssh-channel execution flows
 through the **ssh-mcp** control plane (`npm i -g ssh-mcp`), plain CLI ssh
 as fallback.
 
+The full runtime-switch inventory — every `KUNGLAO_*` dial with its
+semantics, default, owning face and safety direction — is GENERATED from
+the runtime-switch registry: see
+[docs/env-switches.md](docs/env-switches.md) (never hand-edit it; a
+registry change without a doc regen is a red test). The `kunglao-status`
+panel and the loop startup line print the switches your run actually
+steers (the active-overrides face).
+
 ---
 
 ## MCP servers

@@ -2202,6 +2202,19 @@ def _poll_faces(ws: Path | str) -> None:
     self_check(ws)
 
 
+def _print_startup_overrides(ws: Path) -> Path:
+    """Startup observability: name every env-steered non-default
+    switch this loop run is under, or print the explicit none-active
+    line — a silently-triggered env var is named at startup, never
+    invisible. Returns the resolved workspace."""
+    import runtime_switches  # noqa: PLC0415 — lazy leaf import
+
+    ws = Path(ws).resolve()
+    print(f"event_loop: runtime overrides: "
+          f"{runtime_switches.OverridesObserver().compact()}")
+    return ws
+
+
 async def run_loop(ws: Path | str, handlers: dict | None = None,
                    actions: dict | None = None, *,
                    session: str | None = None,
@@ -2321,6 +2334,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "status":
         return _status_cli(ws)
     # listen — the blocking runner (the loop dies with this process)
+    ws = _print_startup_overrides(ws)
     reason = asyncio.run(run_loop(ws, session=args.session))
     print(f"event_loop: loop exited ({reason})")
     return 0

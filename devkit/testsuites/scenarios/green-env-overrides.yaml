@@ -1,0 +1,19 @@
+schema: dst-scenario/1
+id: env-overrides-nonempty
+kind: green
+origin: "rc7 s0d (#1274 deliverable 3): the active-overrides observability
+  face is test-pinned by a library scenario — env injection (a real
+  environment snapshot carrying the injected switches) produces a
+  non-empty overrides listing naming the steered switches"
+hooks: []
+properties: []
+ops:
+  - op: env_overrides_probe
+    set:
+      KUNGLAO_CHANNEL: ssh
+      KUNGLAO_VERIFY_STALE_MINUTES: "15"
+    expect_names:
+      - KUNGLAO_CHANNEL
+      - KUNGLAO_VERIFY_STALE_MINUTES
+expect: green
+seed: 0

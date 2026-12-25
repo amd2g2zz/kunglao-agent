@@ -201,10 +201,66 @@ def _serialize_load_sensitive(request):
 # object so the trampoline records the keys mutmut expects; normal runs
 # never enter this branch. Best-effort: mutmut's own diagnostics remain
 # the loud face when the bridge cannot run.
+def _mutmut_target_aliases(qualified: str) -> tuple[str, ...]:
+    """Every name the configured tests import a mutated target under:
+    the flat leaf (pytest.ini pythonpath puts scripts/ on the path) and,
+    for a scripts/ subpackage target, the package-relative name the
+    tests write (scripts/rlvr/meta_policy.py -> rlvr.meta_policy)."""
+    aliases = [qualified.rsplit(".", 1)[-1]]
+    if qualified.startswith("scripts."):
+        relative = qualified[len("scripts."):]
+        if "." in relative:
+            aliases.append(relative)
+    return tuple(aliases)
+
+
+def _mutmut_relabel_function(func, qualified: str) -> None:
+    """Carry the path-qualified name onto a function and the function a
+    trampoline wrapper closes over (the trampoline compares the latter's
+    __module__ against the mutant key's module prefix)."""
+    import types
+
+    func.__module__ = qualified
+    wrapped = getattr(func, "__wrapped__", None)
+    if isinstance(wrapped, types.FunctionType):
+        wrapped.__module__ = qualified
+
+
+def _mutmut_relabel_module(module, qualified: str) -> None:
+    """Give a module imported under the tests' package-relative name the
+    path-qualified __module__ mutmut's trampoline and stats map key by
+    (the module object every caller already imported is shared, so the
+    relabel covers all of them at once)."""
+    import types
+
+    module.__name__ = qualified
+    for value in vars(module).values():
+        if isinstance(value, types.FunctionType):
+            _mutmut_relabel_function(value, qualified)
+        elif isinstance(value, type):
+            for member in vars(value).values():
+                func = getattr(member, "__func__", member)
+                if isinstance(func, types.FunctionType):
+                    _mutmut_relabel_function(func, qualified)
+
+
+def _mutmut_load_target(target: str):
+    """Import one configured target where the tests import it, labelled
+    with mutmut's path-qualified module name."""
+    import importlib
+
+    qualified = str(target)[:-3].replace("/", ".")
+    relative = qualified[len("scripts."):] \
+        if qualified.startswith("scripts.") else qualified
+    if "." in relative and relative != qualified:
+        module = importlib.import_module(relative)
+        _mutmut_relabel_module(module, qualified)
+        return module
+    return importlib.import_module(qualified)
+
+
 if "MUTANT_UNDER_TEST" in os.environ:  # noqa: SIM102 - single guarded block
     try:
-        import importlib
-
         # tomllib is 3.11+; the repo floor is 3.10 — sanctioned tomli
         # fallback contract (tests/test_python_floor.py anchors the shape).
         try:
@@ -219,9 +275,9 @@ if "MUTANT_UNDER_TEST" in os.environ:  # noqa: SIM102 - single guarded block
             if not str(_target).endswith(".py"):
                 continue
             _qualified = str(_target)[:-3].replace("/", ".")
-            sys.modules.setdefault(
-                _qualified.rsplit(".", 1)[-1],
-                importlib.import_module(_qualified))
+            _module = _mutmut_load_target(str(_target))
+            for _alias in _mutmut_target_aliases(_qualified):
+                sys.modules.setdefault(_alias, _module)
     except Exception:  # noqa: BLE001 - bridge is best-effort, never a gate
         pass
 
