@@ -1,0 +1,106 @@
+# The green baseline (scenario 10): the seven-step lifecycle runs clean
+# through the real faces — the health probe the qa subagent runs FIRST
+# (a red here is a harness/fixture bug, never a flow bug).
+schema: dst-scenario/1
+id: green-baseline-seven-steps
+kind: green
+origin: |
+  qa derivation 2026-12-25 — the health probe: a healthy workspace's
+  seven-step lifecycle completes through the real hook/ledger faces with
+  scripted stubs at the LLM seams. Red here = the harness itself is
+  broken (fixture, op face, or property evaluation) — fix the harness
+  before deriving any fault scenario.
+hooks: [dispatch_gate, worker_budget, completion_gate, rt_read_barrier, round_closure]
+properties:
+  - seven-steps-complete
+  - liveness-settled
+  - liveness-promotion
+  - liveness-posterior-bump
+  - settler-identity-100
+  - settlement-identity
+  - settlement-idempotent
+  - decision-receipt-typed
+  - promotion-traceable
+  - posterior-monotone
+ops:
+  - op: seed_claims
+    claims:
+      - id: C-1
+        status: OPEN
+        title: recover the kdf constants
+        answers_question: pq-1
+  - op: sample
+    as: claim
+  - op: dispatch
+    claim: "{claim}"
+    as: dispatch_id
+  - op: worker_run
+    claim: "{claim}"
+    status: done
+    artifacts:
+      - path: evidence/raw-step.bin
+        body: |
+          raw step artifact bytes (the worker's evidence)
+      - path: facts/F001.md
+        body: |
+          ---
+          id: F001-fact
+          type: fact
+          title: F001
+          created: 2026-12-25
+          last_reviewed: 2026-12-25
+          boundary_type: confirmed
+          promotion_gate:
+          provenance:
+            - role: public_doc
+              path: facts/F001.md
+              content_sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              credibility: B2
+          claim: the kdf constants live in the movz/movk immediate stream
+          reproduce: cat evidence/raw-step.bin
+          expected: raw step artifact bytes
+          verified: pending
+          claim_id: C-1
+          source: inference
+          confidence: high
+          status: PROVEN
+          ---
+          body
+  - op: closure
+    claim: "{claim}"
+    session_id: s-green-1
+  - op: redteam
+    claim: "{claim}"
+    verdict: CONFIRMED
+  - op: park_settlement
+    claim: "{claim}"
+    artifacts: [evidence/raw-step.bin]
+  - op: settler_rule
+    claim: "{claim}"
+    identity: kunglao-settler
+    actions:
+      - action_id: step-1
+        credit: 0.9
+        evidence: [evidence/raw-step.bin]
+    trajectory_credit: 0.9
+  - op: settle
+    claim: "{claim}"
+    oracle_verdict: pass
+  - op: chain_open
+    claim: "{claim}"
+    dispatch_id: "{dispatch_id}"
+    action: operator.observe
+    family: static_recovery
+  - op: chain_close
+    chain_id: "{chain_id}"
+    terminal: solved
+  - op: posterior_update
+    claim: "{claim}"
+    dispatch_id: "{dispatch_id}"
+    credit: 0.9
+    status: settled
+  - op: transition
+    claim: "{claim}"
+    event: settle_proven
+    verification: "{rt_report:C-1}"
+expect: green

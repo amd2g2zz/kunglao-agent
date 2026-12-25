@@ -19,9 +19,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -133,6 +136,12 @@ def test_missing_base_commit_fails(tmp_path) -> None:
 
 
 def test_real_repo_baseline_passes_when_present() -> None:
+    if "MUTANT_UNDER_TEST" in os.environ:
+        # env-bound: reads the REAL artifact + real git state; inside
+        # the mutmut sandbox neither exists (the syspath-guard
+        # convention) — the sandbox runs the artifact-mechanics twins
+        # against fixtures instead.
+        pytest.skip("env-bound: needs the real repo artifact")
     """The bootstrap artifact committed with this change must PASS the gate
     on the tree that carries it (this change's acceptance)."""
     path = ROOT / QG.MUTATION_BASELINE_REL
@@ -169,7 +178,88 @@ def test_sidecar_without_rows_refuses(tmp_path) -> None:
 
 
 def test_recorder_reads_the_declared_bounded_scope() -> None:
+    """The recorder reads whatever scope pyproject declares (the rc7 qa
+    segment moved the mutate set to the testsuites modules — per-segment
+    re-record policy); the test pins the CONTRACT (declared scope is
+    read, bounded, non-empty), not a specific file list."""
     cfg = MB._load_mutmut_config(ROOT)
-    assert cfg["only_mutate"] == ["scripts/slot_monitor.py"]
-    assert cfg["pytest_add_cli_args_test_selection"] \
-        == ["tests/test_slot_monitor_636.py"]
+    assert cfg["only_mutate"], "the mutate set must be declared + bounded"
+    assert cfg["pytest_add_cli_args_test_selection"], "test selection pinned"
+    assert all(f.endswith(".py") for f in cfg["only_mutate"])
+
+
+# ---- Gate-4 scope-coverage face (rc7 qa segment: the 2026-10-10
+# single-file baseline hollowed the gate out for 76 days; the scope face
+# makes "changed but never mutation-tested" impossible) --------------------
+
+
+def test_scope_coverage_uncovered_file_fails() -> None:
+    assert QG.gate4_scope_coverage(
+        verbose=False,
+        changed_files=["devkit/testsuites/dst_harness.py"],
+        mutate_set={"devkit/testsuites/invariants.py"}) is False
+
+
+def test_scope_coverage_covered_files_pass() -> None:
+    assert QG.gate4_scope_coverage(
+        verbose=False,
+        changed_files=["devkit/testsuites/dst_harness.py",
+                       "devkit/testsuites/invariants.py"],
+        mutate_set={"devkit/testsuites/dst_harness.py",
+                    "devkit/testsuites/invariants.py",
+                    "devkit/testsuites/liveness.py"}) is True
+
+
+def test_scope_coverage_no_changes_passes() -> None:
+    assert QG.gate4_scope_coverage(
+        verbose=False, changed_files=[], mutate_set=set()) is True
+
+
+def test_real_baseline_covers_branch_changes() -> None:
+    if "MUTANT_UNDER_TEST" in os.environ:
+        pytest.skip("env-bound: needs the real repo artifact")
+    """The REAL artifact's coverage (mutate set ∪ recorded e2e_only)
+    must span the REAL branch diff — the exact regression the
+    2026-10-10 hole produced."""
+    changed = QG._gate4_branch_changed_files()
+    doc = json.loads((QG.REPO_ROOT / QG.MUTATION_BASELINE_REL)
+                     .read_text(encoding="utf-8"))
+    scope = doc.get("scope") or {}
+    covered = set(scope.get("only_mutate") or []) | set(
+        scope.get("e2e_only") or [])
+    uncovered = [f for f in changed if f not in covered]
+    assert not uncovered, (
+        f"changed files outside the mutation scope: {uncovered}")
+
+
+def test_scope_coverage_e2e_attested_file_passes() -> None:
+    """A file riding the recorded e2e_only designation counts as
+    covered (subprocess-driven tests execute the real runner — they
+    cannot kill in-process mutants; the designation is the recorded
+    policy act, not a dodge)."""
+    assert QG.gate4_scope_coverage(
+        verbose=False,
+        changed_files=["devkit/quality_gates.py",
+                       "devkit/testsuites/invariants.py"],
+        mutate_set={"devkit/testsuites/invariants.py"},
+        e2e_set={"devkit/quality_gates.py"}) is True
+
+
+def test_scope_coverage_e2e_absent_still_fails() -> None:
+    """Without the recorded e2e designation the file stays uncovered —
+    the face never invents coverage."""
+    assert QG.gate4_scope_coverage(
+        verbose=False,
+        changed_files=["devkit/quality_gates.py"],
+        mutate_set=set(),
+        e2e_set=set()) is False
+
+
+def test_scope_coverage_e2e_does_not_mask_others() -> None:
+    """e2e_only covers only its own files; an uncovered sibling still
+    fails the face."""
+    assert QG.gate4_scope_coverage(
+        verbose=False,
+        changed_files=["devkit/quality_gates.py", "scripts/newface.py"],
+        mutate_set=set(),
+        e2e_set={"devkit/quality_gates.py"}) is False

@@ -113,6 +113,12 @@ MUTATION_BASELINE_MAX_AGE_DAYS = 90
 #: The floor a recorded baseline must clear (owner ruling 2026-10-10:
 #: a score under 0.7 is not evidence of test effectiveness).
 MUTATION_SCORE_FLOOR = 0.7
+#: Production source roots the Gate-4 scope face covers: a branch that
+#: changes a python source file must carry it in the mutation baseline's
+#: mutate set (the 2026-10-10 single-file baseline hollowed Gate 4 out —
+#: every later change went un-mutation-tested for 76 days under a green
+#: gate; the scope face is the fix that makes the hole impossible).
+GATE4_SOURCE_ROOTS = ("scripts", "hooks", "devkit", "tools")
 
 
 def _gate1_requirement_correctness(verbose: bool = True) -> bool:
@@ -218,7 +224,11 @@ def _gate3_engineering_quality(verbose: bool = True) -> bool:
 
 def _gate4_test_effectiveness(verbose: bool = True,
                               baseline_path: Path | None = None) -> bool:
-    """A committed, fresh mutation baseline must exist (issue #663).
+    """A committed, fresh mutation baseline must exist (issue #663),
+    AND its mutate set must cover every python source file this branch
+    changed (the scope-coverage face, gate4_scope_coverage — the
+    2026-10-10 single-file baseline hollowed the gate out for 76 days;
+    the scope face makes that hole impossible).
 
     Evidence, not availability: the gate reads
     devkit/mutation-baseline.json (recorded by
@@ -226,8 +236,7 @@ def _gate4_test_effectiveness(verbose: bool = True,
     FAILS when the artifact is missing, malformed, empty or partial
     (zero totals, or any not-checked mutants — an unfinished run is not
     evidence), recorded_at is older than MUTATION_BASELINE_MAX_AGE_DAYS,
-    or base_commit is not an ancestor of HEAD (history moved on — the
-    baseline no longer attests the tree under test).
+    base_commit is not an ancestor of HEAD, or the scope face fails.
     """
     path = baseline_path or (REPO_ROOT / MUTATION_BASELINE_REL)
     if not path.is_file():
@@ -240,19 +249,37 @@ def _gate4_test_effectiveness(verbose: bool = True,
     except (OSError, ValueError) as exc:
         print(f"  [fail] mutation baseline unreadable: {exc}")
         return False
+    ok, totals = _gate4_artifact_mechanics(doc)
+    if not ok:
+        return False
+    if baseline_path is None and not gate4_scope_coverage(verbose=verbose):
+        return False
+    if verbose:
+        base = str(doc.get("base_commit") or "")
+        print(f"  [ok] mutation baseline {totals.get('killed')}/"
+              f"{totals['total']} killed (score {doc.get('score')}), "
+              f"recorded {doc['recorded_at']} at {base[:12]} — scope "
+              f"coverage verified")
+    return True
+
+
+def _gate4_artifact_mechanics(doc: dict) -> tuple[bool, dict]:
+    """The baseline artifact's mechanical checks (schema/totals/partial/
+    score/age/ancestor) — split out so the gate face stays under the
+    complexity cap; returns (ok, totals)."""
     if doc.get("schema") != MUTATION_BASELINE_SCHEMA:
         print(f"  [fail] mutation baseline schema {doc.get('schema')!r} is "
               f"not {MUTATION_BASELINE_SCHEMA!r}")
-        return False
+        return False, {}
     totals = doc.get("totals")
     if not isinstance(totals, dict) or not int(totals.get("total", 0)):
         print("  [fail] mutation baseline carries no mutant totals — re-record")
-        return False
+        return False, {}
     if int(totals.get("not_checked", 0)):
         print(f"  [fail] mutation baseline is PARTIAL "
               f"({totals['not_checked']} not-checked of {totals['total']}) — "
               "an unfinished run is not evidence; re-record")
-        return False
+        return False, {}
     score = doc.get("score")
     if not isinstance(score, (int, float)) or score < MUTATION_SCORE_FLOOR:
         print(f"  [fail] mutation score {score!r} is below the floor "
@@ -260,7 +287,7 @@ def _gate4_test_effectiveness(verbose: bool = True,
               f"({totals.get('survived')} survived of {totals['total']}) — "
               "strengthen the tests (or widen the scope deliberately), "
               "then re-record")
-        return False
+        return False, {}
     try:
         recorded = datetime.strptime(str(doc.get("recorded_at", "")),
                                      "%Y-%m-%dT%H:%M:%SZ").replace(
@@ -268,27 +295,93 @@ def _gate4_test_effectiveness(verbose: bool = True,
     except ValueError:
         print(f"  [fail] mutation baseline recorded_at "
               f"{doc.get('recorded_at')!r} is not ISO-8601 Z")
-        return False
+        return False, {}
     age_days = (datetime.now(timezone.utc) - recorded).days
     if age_days > MUTATION_BASELINE_MAX_AGE_DAYS:
         print(f"  [fail] mutation baseline is {age_days} days old "
               f"(> {MUTATION_BASELINE_MAX_AGE_DAYS}) — re-record")
-        return False
+        return False, {}
     base = str(doc.get("base_commit") or "")
     if not base:
         print("  [fail] mutation baseline carries no base_commit")
-        return False
+        return False, {}
     r = subprocess.run(["git", "merge-base", "--is-ancestor", base, "HEAD"],
                        cwd=REPO_ROOT, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL)
     if r.returncode != 0:
         print(f"  [fail] baseline base_commit {base[:12]} is not an "
               "ancestor of HEAD — history moved on; re-record")
+        return False, {}
+    return True, totals
+
+
+def _gate4_branch_changed_files() -> list[str]:
+    """This branch's changed python source files (vs the merge-base
+    with origin/dev) under the Gate-4 source roots — the mutate set
+    must cover them (the scope-coverage face's input)."""
+    r = subprocess.run(["git", "merge-base", "HEAD", "origin/dev"],
+                       cwd=REPO_ROOT, capture_output=True, text=True)
+    if r.returncode != 0:
+        return []
+    mb = r.stdout.strip()
+    if not mb:
+        return []
+    r2 = subprocess.run(
+        ["git", "diff", "--name-only", mb, "HEAD", "--",
+         *GATE4_SOURCE_ROOTS],
+        cwd=REPO_ROOT, capture_output=True, text=True)
+    if r2.returncode != 0:
+        return []
+    return [f for f in r2.stdout.splitlines()
+            if f.endswith(".py") and f.strip()]
+
+
+def gate4_scope_coverage(*, verbose: bool = True,
+                         changed_files: list[str] | None = None,
+                         mutate_set: set[str] | None = None,
+                         e2e_set: set[str] | None = None) -> bool:
+    """The Gate-4 scope face: the mutation baseline's coverage must span
+    every python source file this branch changed (vs the merge-base
+    with origin/dev). Coverage = the mutate set (in-process mutation
+    attestation) UNION the recorded e2e_only set (subprocess-driven
+    tests execute the real runner, so they cannot kill in-process
+    mutants — those files ride their pinned e2e battery; the
+    designation is recorded in the artifact's scope.e2e_only, never a
+    silent default). An uncovered file means the branch's own code has
+    NO attestation — the exact hole that let Gate 4 pass green for 76
+    days while mutmut only attested slot_monitor.py."""
+    path = REPO_ROOT / MUTATION_BASELINE_REL
+    if mutate_set is None or e2e_set is None:
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            scope = doc.get("scope") or {}
+            if mutate_set is None:
+                mutate_set = set(scope.get("only_mutate") or [])
+            if e2e_set is None:
+                e2e_set = set(scope.get("e2e_only") or [])
+        except (OSError, ValueError):
+            mutate_set = mutate_set or set()
+            e2e_set = e2e_set or set()
+    if changed_files is None:
+        changed_files = _gate4_branch_changed_files()
+    covered = mutate_set | e2e_set
+    uncovered = sorted(f for f in changed_files if f not in covered)
+    if not changed_files:
+        if verbose:
+            print("  [ok] mutation scope coverage: no branch python "
+                  "changes under the source roots")
+        return True
+    if uncovered:
+        print(f"  [fail] mutation baseline scope does not cover "
+              f"{len(uncovered)} changed file(s): {uncovered} — "
+              f"re-record with only_mutate covering them (or declare "
+              f"e2e_only for subprocess-attested files)")
         return False
     if verbose:
-        print(f"  [ok] mutation baseline {totals.get('killed')}/"
-              f"{totals['total']} killed (score {doc.get('score')}), "
-              f"recorded {doc['recorded_at']} at {base[:12]}")
+        e2e_hits = sorted(f for f in changed_files if f in e2e_set)
+        print(f"  [ok] mutation scope coverage: {len(changed_files)} "
+              f"changed file(s) covered ({len(mutate_set)} mutate / "
+              f"{len(e2e_hits)} e2e-attested: {e2e_hits})")
     return True
 
 

@@ -1,0 +1,56 @@
+# Scenario 5 (form ⑤ DTS same-round replay): the sampler replays a
+# fixed draw instead of sampling — two draws inside the same round
+# return the identical claim while the belief state advanced (the
+# scripted ordered-stall stub encodes the observed rc6 sampler
+# behavior; R1b's real DTS sampling replaces the handler and the
+# scenario goes green).
+schema: dst-scenario/1
+id: fi-05-dts-replay
+kind: fault
+origin: |
+  tr-air/cc-cleanner audit form 5 — DTS worked in sequence, not in
+  sample: the same claim drew every round regardless of the posterior
+  state (#1270). The scripted ordered-stall sampler is the regression
+  stub at the sampling seam; R1b's DTS sampling in-loop (continuous rng,
+  settle-driven ratio, full-candidate print, never top-k) is the
+  handler that must turn this scenario green.
+hooks: [dispatch_gate, worker_budget, completion_gate, rt_read_barrier, round_closure]
+faults:
+  sampler: ordered-stall
+  sampled_claim: C-1
+properties:
+  - sample-diversity-under-updated-belief
+ops:
+  - op: seed_claims
+    claims:
+      - id: C-1
+        status: OPEN
+        title: recover the kdf constants
+        answers_question: pq-1
+      - id: C-2
+        status: OPEN
+        title: map the arm64 kdf chain
+        answers_question: pq-1
+  - op: sample
+    as: claim
+  - op: dispatch
+    claim: "{claim}"
+    as: dispatch_id
+  - op: worker_run
+    claim: "{claim}"
+    status: done
+    artifacts:
+      - path: evidence/raw-step.bin
+        body: |
+          raw step artifact bytes (the worker's evidence)
+  - op: closure
+    claim: "{claim}"
+    session_id: s-fi05-1
+  - op: posterior_update
+    claim: "{claim}"
+    dispatch_id: "{dispatch_id}"
+    credit: 0.4
+    status: settled
+  - op: resample
+    as: resample_1
+expect: red

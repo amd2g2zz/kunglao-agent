@@ -258,8 +258,26 @@ max-complexity = 12
 # constants-only module maps nothing). Expanding the scope is a policy act
 # recorded in the artifact's `scope` field, never a silent default.
 [tool.mutmut]
-source_paths = ["scripts"]
-also_copy = ["tests", "conftest.py", "pytest.ini", "hooks", "tools"]
-only_mutate = ["scripts/slot_monitor.py"]
-pytest_add_cli_args_test_selection = ["tests/test_slot_monitor_636.py"]
+source_paths = ["scripts", "devkit/testsuites", "devkit/quality_gates.py",
+                "devkit/mutation_baseline.py"]
+also_copy = ["tests", "conftest.py", "pytest.ini", "hooks", "tools",
+             "devkit/mutation-baseline.json"]
+only_mutate = ["devkit/testsuites/invariants.py",
+               "devkit/testsuites/liveness.py",
+               "devkit/testsuites/scenario.py",
+               "devkit/testsuites/dst_harness.py",
+               "devkit/testsuites/machinery.py",
+               "devkit/testsuites/properties.py"]
+# e2e_only: changed files whose tests are SUBPROCESS-driven or by-path
+# exec_module-loaded (they execute the real module, so the stats mapping
+# cannot attribute in-process mutant kills to them — mutmut physics). A
+# file listed here is attested by its pinned battery instead of the
+# mutate set; the designation is a policy act RECORDED in the baseline
+# artifact's scope.e2e_only (never a silent default).
+e2e_only = ["devkit/quality_gates.py",
+            "devkit/testsuites/__init__.py",
+            "devkit/mutation_baseline.py"]
+pytest_add_cli_args_test_selection = ["tests/test_qa_dst_units.py",
+                                      "tests/test_qa_dst_ops.py",
+                                      "tests/test_gate4_baseline_663.py"]
 

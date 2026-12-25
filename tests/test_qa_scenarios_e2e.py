@@ -1,0 +1,125 @@
+# -*- coding: utf-8 -*-
+"""tests/test_qa_scenarios_e2e.py — the scenario library's e2e battery.
+
+Runs the FULL scenario library through the real faces (the giant TDD
+baseline): every scenario's verdict must match its declaration
+(intended-red / intended-green, never `unexpected`, never a program
+error), the green baseline's liveness must be fully green, the red
+scenarios must each name at least one violation, and the seed replay
+must reproduce a scenario's verdict byte-identically. This is the
+suite the R1a/R1b/R1c/R2 segments re-run: their fixes turn the red
+scenarios green one by one.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from devkit.testsuites.dst_harness import DstHarness, _cli_list  # noqa: E402
+from devkit.testsuites.scenario import list_scenarios  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def results():
+    """One run per scenario (the library is deterministic — one pass
+    proves the verdicts; the replay test re-runs one scenario)."""
+    out = {}
+    for doc in list_scenarios():
+        out[doc.scenario_id] = DstHarness(doc).run()
+    return out
+
+
+def test_every_verdict_matches_expectation(results) -> None:
+    for sid, result in results.items():
+        assert result.error is None, f"{sid}: {result.error}"
+        assert result.verdict == result.expect, (
+            f"{sid}: expected {result.expect}, got {result.verdict} "
+            f"({result.verdict_class}) violations={result.violations}")
+        assert result.verdict_class != "unexpected", sid
+
+
+def test_red_scenarios_each_name_a_violation(results) -> None:
+    for sid, result in results.items():
+        if result.expect == "red":
+            assert result.violations, f"{sid}: red without a violation"
+            assert result.violations[0]["reason"], sid
+
+
+def test_green_baseline_liveness_is_green(results) -> None:
+    rep = results["green-baseline-seven-steps"].liveness
+    assert rep["ok"] is True
+    assert rep["settled_count"] >= 1
+    assert rep["promotion_count"] >= 1
+    assert rep["posterior_bump"] >= 1
+    assert rep["identity_rate"] == 1.0
+
+
+def test_self_settlement_form_is_detected(results) -> None:
+    v = results["fi-01-self-settlement"].violations[0]
+    assert v["invariant"] == "settlement-identity"
+    assert "without a named grader" in v["reason"]
+
+
+def test_session_settlement_form_is_detected(results) -> None:
+    v = results["fi-08-session-conflict"].violations[0]
+    assert v["invariant"] == "settlement-identity"
+    assert "without a named grader" in v["reason"]
+
+
+def test_oracle_starvation_form_is_detected(results) -> None:
+    v = results["fi-07-oracle-missing"].violations[0]
+    assert v["invariant"].startswith("liveness-")
+
+
+def test_dts_replay_form_is_detected(results) -> None:
+    v = results["fi-05-dts-replay"].violations[0]
+    assert v["invariant"] == "sample-diversity-under-updated-belief"
+    assert "replays instead of sampling" in v["reason"]
+
+
+def test_stranded_scaffold_form_is_detected(results) -> None:
+    v = results["fi-09-scaffold-undispatched"].violations[0]
+    assert v["invariant"] == "dispatch-covers-dispatchable"
+    assert "stranded" in v["reason"]
+
+
+def test_typed_steps_form_is_detected(results) -> None:
+    v = results["fi-06-steps-nonvocab"].violations[0]
+    assert v["invariant"] == "decision-receipt-typed"
+    assert "vocabulary member" in v["reason"]
+
+
+def test_blind_settler_form_is_detected(results) -> None:
+    v = results["fi-04-blind-settler"].violations[0]
+    assert v["invariant"] == "settlement-identity"
+    assert "blind-settler form" in v["reason"]
+
+
+def test_failed_credit_form_is_detected(results) -> None:
+    reasons = " | ".join(v["reason"]
+                         for v in results["fi-03-failed-positive-credit"]
+                         .violations)
+    assert "trace cap" in reasons
+
+
+def test_seed_replay_reproduces_verdict(results) -> None:
+    doc = next(d for d in list_scenarios()
+               if d.scenario_id == "fi-01-self-settlement")
+    fresh = DstHarness(doc, seed=doc.seed).run()
+    assert fresh.verdict == "red"
+    assert fresh.verdict_class == "intended-red"
+    assert [t["op"] for t in fresh.trace] == [
+        t["op"] for t in results["fi-01-self-settlement"].trace]
+
+
+def test_cli_list_prints_the_library(capsys) -> None:
+    assert _cli_list() == 0
+    out = capsys.readouterr().out
+    assert "scenarios: 10" in out
+    assert "green-baseline-seven-steps" in out
