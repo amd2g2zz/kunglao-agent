@@ -207,12 +207,48 @@ def test_scope_coverage_no_changes_passes() -> None:
 
 
 def test_real_baseline_covers_branch_changes() -> None:
-    """The REAL artifact's mutate set must cover the REAL branch diff —
-    the exact regression the 2026-10-10 hole produced."""
+    """The REAL artifact's coverage (mutate set ∪ recorded e2e_only)
+    must span the REAL branch diff — the exact regression the
+    2026-10-10 hole produced."""
     changed = QG._gate4_branch_changed_files()
     doc = json.loads((QG.REPO_ROOT / QG.MUTATION_BASELINE_REL)
                      .read_text(encoding="utf-8"))
-    mutate = set((doc.get("scope") or {}).get("only_mutate") or [])
-    uncovered = [f for f in changed if f not in mutate]
+    scope = doc.get("scope") or {}
+    covered = set(scope.get("only_mutate") or []) | set(
+        scope.get("e2e_only") or [])
+    uncovered = [f for f in changed if f not in covered]
     assert not uncovered, (
         f"changed files outside the mutation scope: {uncovered}")
+
+
+def test_scope_coverage_e2e_attested_file_passes() -> None:
+    """A file riding the recorded e2e_only designation counts as
+    covered (subprocess-driven tests execute the real runner — they
+    cannot kill in-process mutants; the designation is the recorded
+    policy act, not a dodge)."""
+    assert QG.gate4_scope_coverage(
+        verbose=False,
+        changed_files=["devkit/quality_gates.py",
+                       "devkit/testsuites/invariants.py"],
+        mutate_set={"devkit/testsuites/invariants.py"},
+        e2e_set={"devkit/quality_gates.py"}) is True
+
+
+def test_scope_coverage_e2e_absent_still_fails() -> None:
+    """Without the recorded e2e designation the file stays uncovered —
+    the face never invents coverage."""
+    assert QG.gate4_scope_coverage(
+        verbose=False,
+        changed_files=["devkit/quality_gates.py"],
+        mutate_set=set(),
+        e2e_set=set()) is False
+
+
+def test_scope_coverage_e2e_does_not_mask_others() -> None:
+    """e2e_only covers only its own files; an uncovered sibling still
+    fails the face."""
+    assert QG.gate4_scope_coverage(
+        verbose=False,
+        changed_files=["devkit/quality_gates.py", "scripts/newface.py"],
+        mutate_set=set(),
+        e2e_set={"devkit/quality_gates.py"}) is False

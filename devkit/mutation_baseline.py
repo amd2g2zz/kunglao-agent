@@ -142,6 +142,11 @@ def record(root: Path = REPO_ROOT) -> dict:
             "only_mutate": list(cfg["only_mutate"]),
             "test_selection": list(
                 cfg.get("pytest_add_cli_args_test_selection", [])),
+            # the e2e-attested designation (the recorded policy act —
+            # subprocess-driven tests cannot kill in-process mutants,
+            # so those files ride their pinned e2e battery instead;
+            # the Gate-4 scope face reads this list explicitly)
+            "e2e_only": list(cfg.get("e2e_only", [])),
         },
         "totals": {**totals, "total": total},
         "score": round(totals["killed"] / total, 4),

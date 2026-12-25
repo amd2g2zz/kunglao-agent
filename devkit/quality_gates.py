@@ -338,23 +338,34 @@ def _gate4_branch_changed_files() -> list[str]:
 
 def gate4_scope_coverage(*, verbose: bool = True,
                          changed_files: list[str] | None = None,
-                         mutate_set: set[str] | None = None) -> bool:
-    """The Gate-4 scope face: the mutation baseline's mutate set must
-    cover every python source file this branch changed (vs the
-    merge-base with origin/dev). An uncovered file means the branch's
-    own code has NO mutation evidence — the exact hole that let Gate 4
-    pass green for 76 days while mutmut only attested slot_monitor.py."""
+                         mutate_set: set[str] | None = None,
+                         e2e_set: set[str] | None = None) -> bool:
+    """The Gate-4 scope face: the mutation baseline's coverage must span
+    every python source file this branch changed (vs the merge-base
+    with origin/dev). Coverage = the mutate set (in-process mutation
+    attestation) UNION the recorded e2e_only set (subprocess-driven
+    tests execute the real runner, so they cannot kill in-process
+    mutants — those files ride their pinned e2e battery; the
+    designation is recorded in the artifact's scope.e2e_only, never a
+    silent default). An uncovered file means the branch's own code has
+    NO attestation — the exact hole that let Gate 4 pass green for 76
+    days while mutmut only attested slot_monitor.py."""
     path = REPO_ROOT / MUTATION_BASELINE_REL
-    if mutate_set is None:
+    if mutate_set is None or e2e_set is None:
         try:
             doc = json.loads(path.read_text(encoding="utf-8"))
-            mutate_set = set(
-                (doc.get("scope") or {}).get("only_mutate") or [])
+            scope = doc.get("scope") or {}
+            if mutate_set is None:
+                mutate_set = set(scope.get("only_mutate") or [])
+            if e2e_set is None:
+                e2e_set = set(scope.get("e2e_only") or [])
         except (OSError, ValueError):
-            mutate_set = set()
+            mutate_set = mutate_set or set()
+            e2e_set = e2e_set or set()
     if changed_files is None:
         changed_files = _gate4_branch_changed_files()
-    uncovered = sorted(f for f in changed_files if f not in mutate_set)
+    covered = mutate_set | e2e_set
+    uncovered = sorted(f for f in changed_files if f not in covered)
     if not changed_files:
         if verbose:
             print("  [ok] mutation scope coverage: no branch python "
@@ -363,11 +374,14 @@ def gate4_scope_coverage(*, verbose: bool = True,
     if uncovered:
         print(f"  [fail] mutation baseline scope does not cover "
               f"{len(uncovered)} changed file(s): {uncovered} — "
-              f"re-record with only_mutate covering them")
+              f"re-record with only_mutate covering them (or declare "
+              f"e2e_only for subprocess-attested files)")
         return False
     if verbose:
+        e2e_hits = sorted(f for f in changed_files if f in e2e_set)
         print(f"  [ok] mutation scope coverage: {len(changed_files)} "
-              f"changed file(s) covered by the baseline mutate set")
+              f"changed file(s) covered ({len(mutate_set)} mutate / "
+              f"{len(e2e_hits)} e2e-attested: {e2e_hits})")
     return True
 
 

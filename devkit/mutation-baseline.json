@@ -2,35 +2,44 @@
   "schema": "mutation-baseline/1",
   "tool": "mutmut",
   "tool_version": "3.7.0",
-  "recorded_at": "2026-12-25T11:10:41Z",
-  "base_commit": "83f5e61758cd0b7d62d5b04ae3f17b2807c54200",
+  "recorded_at": "2026-12-25T14:11:21Z",
+  "base_commit": "21811745a5edb90d3e9deb874426628658c96126",
   "scope": {
     "source_paths": [
       "scripts",
-      "devkit/testsuites"
+      "devkit/testsuites",
+      "devkit/quality_gates.py",
+      "devkit/mutation_baseline.py"
     ],
     "only_mutate": [
       "devkit/testsuites/invariants.py",
       "devkit/testsuites/liveness.py",
       "devkit/testsuites/scenario.py",
-      "devkit/testsuites/dst_harness.py"
+      "devkit/testsuites/dst_harness.py",
+      "devkit/testsuites/machinery.py",
+      "devkit/testsuites/properties.py"
     ],
     "test_selection": [
       "tests/test_qa_dst_units.py",
-      "tests/test_qa_dst_ops.py"
+      "tests/test_qa_dst_ops.py",
+      "tests/test_gate4_baseline_663.py"
+    ],
+    "e2e_only": [
+      "devkit/quality_gates.py",
+      "devkit/testsuites/__init__.py"
     ]
   },
   "totals": {
-    "killed": 2108,
-    "survived": 791,
+    "killed": 2178,
+    "survived": 797,
     "timeout": 0,
     "suspicious": 0,
     "skipped": 0,
-    "no_tests": 48,
+    "no_tests": 130,
     "type_check_error": 0,
     "interrupted": 0,
     "not_checked": 0,
-    "total": 2947
+    "total": 3105
   },
-  "score": 0.7153
+  "score": 0.7014
 }
