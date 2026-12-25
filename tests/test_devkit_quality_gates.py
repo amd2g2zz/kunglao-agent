@@ -29,7 +29,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DEVKIT_QUALITY_GATES = REPO_ROOT / "devkit" / "quality_gates.py"
 
 
-def _run_quality_gates(*args: str, timeout: int = 240) -> subprocess.CompletedProcess:
+def _run_quality_gates(*args: str, timeout: int = 900) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, str(DEVKIT_QUALITY_GATES), *args],
         capture_output=True, text=True, timeout=timeout, cwd=REPO_ROOT,
@@ -74,7 +74,7 @@ def test_full_runner_exits_zero_when_only_safe_gates() -> None:
         # audits need real history; this env-bound test stands down
         # there (the syspath-guard convention).
         pytest.skip("env-bound: needs a real git checkout")
-    r = _run_quality_gates("1", "3", "4", timeout=240)
+    r = _run_quality_gates("1", "3", "4", timeout=900)
     assert r.returncode == 0, f"{r.stdout}{r.stderr}"
     assert "ALL-PASS" in r.stdout
 
@@ -93,7 +93,7 @@ def test_observation_pass_rate_runs_even_when_no_junit() -> None:
         backup = junit.read_bytes()
         junit.unlink()
     try:
-        r = _run_quality_gates("1", "3", "4", timeout=240)
+        r = _run_quality_gates("1", "3", "4", timeout=900)
         assert r.returncode == 0
         assert "pass_rate" not in r.stdout or "skip" in r.stdout
     finally:

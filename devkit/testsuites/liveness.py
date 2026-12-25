@@ -32,6 +32,23 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+#: the canonical warn face (ONE implementation, scripts/kunglao_log.py).
+#: Import-first: pytest.ini's pythonpath already carries scripts/ for the
+#: test session, and the CLI face gets it from the repo checkout — a
+#: sys.path insertion happens ONLY when scripts/ is genuinely absent
+#: (a bare `python devkit/testsuites/liveness.py --ws ...`), so the
+#: #770 shared-name twin guard never sees a session path change.
+try:
+    from kunglao_log import warn
+except ImportError:  # pragma: no cover — the bare-python CLI shape
+    _TS_DIR = Path(__file__).resolve().parent
+    _REPO = _TS_DIR.parents[2]
+    for _p in (_REPO, _REPO / "scripts"):
+        sp = str(_p)
+        if sp not in sys.path:
+            sys.path.insert(0, sp)
+    from kunglao_log import warn
+
 #: the decisive pass statuses counted as promotion (the register face)
 PROMOTION_STATUSES = ("PROVEN", "VERIFIED")
 
@@ -192,11 +209,6 @@ def main(argv: list[str] | None = None) -> int:
     """CLI: audit one workspace; exit 0 green / 1 red / 2 usage."""
     ap = _build_parser()
     args = ap.parse_args(argv)
-    try:
-        from kunglao_log import warn
-    except ImportError:
-        def warn(_src: str, msg: str) -> None:
-            print(f"[warn] {msg}", file=sys.stderr)
     audit = LivenessAudit(Path(args.ws), warn_sink=lambda m: warn(
         "devkit.testsuites.liveness", m))
     report = audit.audit()

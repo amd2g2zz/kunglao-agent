@@ -19,9 +19,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -133,6 +136,12 @@ def test_missing_base_commit_fails(tmp_path) -> None:
 
 
 def test_real_repo_baseline_passes_when_present() -> None:
+    if "MUTANT_UNDER_TEST" in os.environ:
+        # env-bound: reads the REAL artifact + real git state; inside
+        # the mutmut sandbox neither exists (the syspath-guard
+        # convention) — the sandbox runs the artifact-mechanics twins
+        # against fixtures instead.
+        pytest.skip("env-bound: needs the real repo artifact")
     """The bootstrap artifact committed with this change must PASS the gate
     on the tree that carries it (this change's acceptance)."""
     path = ROOT / QG.MUTATION_BASELINE_REL
@@ -207,6 +216,8 @@ def test_scope_coverage_no_changes_passes() -> None:
 
 
 def test_real_baseline_covers_branch_changes() -> None:
+    if "MUTANT_UNDER_TEST" in os.environ:
+        pytest.skip("env-bound: needs the real repo artifact")
     """The REAL artifact's coverage (mutate set ∪ recorded e2e_only)
     must span the REAL branch diff — the exact regression the
     2026-10-10 hole produced."""

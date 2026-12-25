@@ -24,7 +24,8 @@ from devkit.testsuites.dst_harness import (  # noqa: E402
     claims_store_commit)
 from devkit.testsuites.invariants import InvariantSet  # noqa: E402
 from devkit.testsuites.liveness import LivenessAudit  # noqa: E402
-from devkit.testsuites.scenario import load_scenario  # noqa: E402
+from devkit.testsuites.scenario import (  # noqa: E402
+    ScenarioError, load_scenario)
 
 MINI_YAML = (
     "schema: dst-scenario/1\nid: mini\nkind: fault\nexpect: green\n"
@@ -1131,21 +1132,18 @@ class TestExactKwargsPassThrough:
         assert seen["deps"] == {"blocked": []}
         assert d == {"sampled": "C-1", "sampler": "ranker", "score": 1.5}
 
-    def test_liveness_warn_fallback_stderr(self, tmp_path, capsys,
-                                           monkeypatch) -> None:
-        import builtins
-        real_import = builtins.__import__
-
-        def no_kunglao(name, *a, **k):
-            if name == "kunglao_log":
-                raise ImportError("blocked")
-            return real_import(name, *a, **k)
-        monkeypatch.setattr(builtins, "__import__", no_kunglao)
+    def test_liveness_cli_warns_via_canonical_face(self, tmp_path,
+                                                   capsys) -> None:
+        """The CLI degradation warn rides the canonical kunglao_log
+        face — no raw stderr prints)."""
+        import devkit.testsuites.liveness as lv
         from devkit.testsuites.liveness import main as lm
         ws = _base_ws(tmp_path)
-        assert lm(["--ws", str(ws)]) == 1
-        err = capsys.readouterr().err
-        assert "[warn] liveness audit: duckdb unavailable" in err
+        assert lm(['--ws', str(ws)]) == 1
+        # the 406 contract pinned at the source level: the CLI warns
+        # via kunglao_log, never a raw stderr print
+        source = Path(lv.__file__).read_text(encoding="utf-8")
+        assert "file=sys.stderr" not in source
 
 
 class TestExactObservables4:
@@ -1203,3 +1201,89 @@ class TestExactObservables4:
         (facts / "broken.md").write_text("not frontmatter",
                                          encoding="utf-8")
         assert InvariantSet().check_one(ws, "promotion-traceable") == []
+
+
+class TestLivenessPreamble:
+    """The liveness module's canonical-warn preamble (the 406 face):
+    scripts/ on sys.path + the warn face IS kunglao_log.warn."""
+
+    def test_warn_is_kunglao_log_warn(self) -> None:
+        import kunglao_log
+        import devkit.testsuites.liveness as lv
+        assert lv.warn is kunglao_log.warn
+
+    def test_scripts_on_path_for_warn_face(self) -> None:
+        import devkit.testsuites.liveness as lv
+        assert lv.warn("devkit.testsuites.liveness", "probe") in (None, True)
+
+    def test_no_raw_stderr_print_in_module(self, tmp_path) -> None:
+        import devkit.testsuites.liveness as lv
+        source = Path(lv.__file__).read_text(encoding="utf-8")
+        assert "file=sys.stderr" not in source
+        assert "print(f" not in source
+
+
+class TestExactObservables5:
+    """Seventh pass: equivalence-class pins for the surviving mutant
+    families (settled_ts exclusion, the type-key fallback, the beta
+    branch, the ops-shape refusal)."""
+
+    def test_idempotent_differs_only_in_settled_ts(self, tmp_path) -> None:
+        """Two amendment blocks differing ONLY in settled_ts are the SAME
+        settlement replayed (the core compare excludes settled_ts)."""
+        ws = _base_ws(tmp_path)
+        row = {"schema": "rollout-ledger/1", "ts": "2026-12-25T00:00:00Z",
+               "rollout_id": "round_credit/C-1", "reward": 0.5,
+               "settlement": {"reward": 0.5, "band": "TRAJECTORY",
+                              "rule_id": "r1", "evidence_refs": [],
+                              "settled_ts": "2026-12-25T00:00:00Z"}}
+        _append(ws, "settlement", dict(row))
+        later = dict(row)
+        later["settlement"] = dict(base := row["settlement"],
+                                   settled_ts="2026-12-26T00:00:00Z")
+        _append(ws, "settlement", later)
+        vs = InvariantSet().check_one(ws, "settlement-idempotent")
+        assert vs and "replay through an un-deduped entrance" in vs[0].reason
+
+    def test_decision_receipt_type_key_fallback(self, tmp_path) -> None:
+        """A plan step carrying `type` (not `action`) resolves through
+        the fallback key."""
+        ws = _base_ws(tmp_path)
+        _append(ws, "chains", {
+            "schema": "rollout-chain/1", "ts": "2026-12-25T00:00:00Z",
+            "chain_id": "rl-7", "status": "open", "claim": "C-1",
+            "family": "static_recovery", "action": "operator.observe",
+            "dispatch_id": "d1", "agent": "w-stub",
+            "plan": [{"type": "operator.trace"}]})
+        assert InvariantSet().check_one(ws, "decision-receipt-typed") == []
+
+    def test_alpha_beta_direction_pinned(self, tmp_path) -> None:
+        """Beta must equal 1 + failed observations (the beta branch of
+        the reconciliation, not just alpha)."""
+        ws = _base_ws(tmp_path)
+        (ws / "runs" / "posteriors.yaml").write_text(
+            "cases:\n  case-4:\n    alpha: 1.0\n    beta: 4.0\n",
+            encoding="utf-8")
+        _append(ws, "experience", {
+            "schema": "case-observation/1", "ts": "2026-12-25T00:00:00Z",
+            "case_id": "case-4", "claim_id": "C-1", "passed": False})
+        vs = InvariantSet().check_one(ws, "posterior-monotone")
+        assert any("beta 4.0 != 1 + 1 failed" in v.reason for v in vs)
+
+    def test_scenario_ops_shape_refusals(self, tmp_path) -> None:
+        """Loader refusals: ops not a list / empty program."""
+        p = tmp_path / "s.yaml"
+        p.write_text(
+            "schema: dst-scenario/1\nid: x\nkind: fault\nexpect: red\n"
+            "ops: notalist\n", encoding="utf-8")
+        with pytest.raises(ScenarioError):
+            load_scenario(p)
+        p.write_text(
+            "schema: dst-scenario/1\nid: x\nkind: fault\nexpect: red\n"
+            "ops: []\n", encoding="utf-8")
+        with pytest.raises(ScenarioError, match="empty op program"):
+            load_scenario(p)
+
+    def test_scenario_missing_file_refuses(self, tmp_path) -> None:
+        with pytest.raises(ScenarioError, match="unreadable"):
+            load_scenario(tmp_path / "nope.yaml")

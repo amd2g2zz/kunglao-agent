@@ -2,8 +2,8 @@
   "schema": "mutation-baseline/1",
   "tool": "mutmut",
   "tool_version": "3.7.0",
-  "recorded_at": "2026-12-25T14:11:21Z",
-  "base_commit": "21811745a5edb90d3e9deb874426628658c96126",
+  "recorded_at": "2026-12-25T16:24:26Z",
+  "base_commit": "5acaa418536894ac8c35d9f796025bafe0db6efe",
   "scope": {
     "source_paths": [
       "scripts",
@@ -26,12 +26,13 @@
     ],
     "e2e_only": [
       "devkit/quality_gates.py",
-      "devkit/testsuites/__init__.py"
+      "devkit/testsuites/__init__.py",
+      "devkit/mutation_baseline.py"
     ]
   },
   "totals": {
     "killed": 2178,
-    "survived": 797,
+    "survived": 793,
     "timeout": 0,
     "suspicious": 0,
     "skipped": 0,
@@ -39,7 +40,7 @@
     "type_check_error": 0,
     "interrupted": 0,
     "not_checked": 0,
-    "total": 3105
+    "total": 3101
   },
-  "score": 0.7014
+  "score": 0.7024
 }
