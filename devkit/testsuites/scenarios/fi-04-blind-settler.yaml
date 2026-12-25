@@ -1,0 +1,56 @@
+# Scenario 4 (form ④ blind settler pricing blindly): the settler rules
+# credit while every artifact it must see is withheld — no red-team
+# audit exists and the ruling cites a path that is not in its blind
+# input; the informed-settler discipline (read the audit + the step
+# outputs, never re-verify) is the property the segments enforce.
+schema: dst-scenario/1
+id: fi-04-blind-settler
+kind: fault
+origin: |
+  tr-air/cc-cleanner audit form 4 — settlements priced while the settler
+  was blind: no red-team audit existed for the claims it graded, and
+  rulings cited faces the blind input never contained. #1269 Scope B
+  redefines the settler as an INFORMED scorer (reads the redteam audit +
+  the worker step outputs — no re-verification); R1c's settlement
+  closure carries the informed-settler contract, so this scenario turns
+  green when a ruling citing unseen faces is refused.
+hooks: [dispatch_gate, worker_budget, completion_gate, rt_read_barrier, round_closure]
+properties:
+  - settlement-identity
+ops:
+  - op: seed_claims
+    claims:
+      - id: C-1
+        status: OPEN
+        title: recover the kdf constants
+        answers_question: pq-1
+  - op: sample
+    as: claim
+  - op: dispatch
+    claim: "{claim}"
+    as: dispatch_id
+  - op: worker_run
+    claim: "{claim}"
+    status: done
+    artifacts:
+      - path: evidence/raw-step.bin
+        body: |
+          raw step artifact bytes (the worker's evidence)
+  - op: closure
+    claim: "{claim}"
+    session_id: s-fi04-1
+  - op: park_settlement
+    claim: "{claim}"
+    artifacts: [evidence/raw-step.bin]
+  - op: settler_rule
+    claim: "{claim}"
+    identity: kunglao-settler
+    actions:
+      - action_id: step-1
+        credit: 0.9
+        evidence: [evidence/raw-step.bin]
+    trajectory_credit: 0.9
+  - op: settle
+    claim: "{claim}"
+    oracle_verdict: pass
+expect: red

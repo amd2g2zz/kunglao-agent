@@ -258,8 +258,12 @@ max-complexity = 12
 # constants-only module maps nothing). Expanding the scope is a policy act
 # recorded in the artifact's `scope` field, never a silent default.
 [tool.mutmut]
-source_paths = ["scripts"]
+source_paths = ["scripts", "devkit/testsuites"]
 also_copy = ["tests", "conftest.py", "pytest.ini", "hooks", "tools"]
-only_mutate = ["scripts/slot_monitor.py"]
-pytest_add_cli_args_test_selection = ["tests/test_slot_monitor_636.py"]
+only_mutate = ["devkit/testsuites/invariants.py",
+               "devkit/testsuites/liveness.py",
+               "devkit/testsuites/scenario.py",
+               "devkit/testsuites/dst_harness.py"]
+pytest_add_cli_args_test_selection = ["tests/test_qa_dst_units.py",
+                                      "tests/test_qa_dst_ops.py"]
 

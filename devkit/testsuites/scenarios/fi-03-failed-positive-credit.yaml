@@ -1,0 +1,96 @@
+# Scenario 3 (form ③ FAILED+positive credit+α reverse): a FAILED
+# outcome banks uncapped positive credit into the posterior store —
+# the oracle lock caps the BLIND settlement at the trace cap, but the
+# posterior bank face (strategy_store) carries no such cap: the 0.9
+# the settler ruled for the failed attempt banks uncapped on the
+# learning face.
+schema: dst-scenario/1
+id: fi-03-failed-positive-credit
+kind: fault
+origin: |
+  tr-air/cc-cleanner audit form 3 — a failed attempt banked positive
+  credit and the alpha moved the wrong direction. The blind face's
+  oracle lock caps a fail at the trace cap (0.05) — that wall holds;
+  the leak this scenario reproduces through REAL faces: the posterior
+  bank (strategy_store.append_store_row) has no failed-claim cap — the
+  uncapped 0.9 lands on the learning face while the wire row says
+  FAILED. R2's credit→step writeback + single-write consolidation is
+  the segment that must close this (cap the failed-claim bank or route
+  it through the locked face).
+hooks: [dispatch_gate, worker_budget, completion_gate, rt_read_barrier, round_closure]
+properties:
+  - posterior-monotone
+  - failed-credit-sign
+ops:
+  - op: seed_claims
+    claims:
+      - id: C-1
+        status: OPEN
+        title: recover the kdf constants
+        answers_question: pq-1
+  - op: sample
+    as: claim
+  - op: dispatch
+    claim: "{claim}"
+    as: dispatch_id
+  - op: worker_run
+    claim: "{claim}"
+    status: done
+    artifacts:
+      - path: evidence/raw-step.bin
+        body: |
+          raw step artifact bytes (the worker's evidence)
+      - path: facts/F001.md
+        body: |
+          ---
+          id: F001-fact
+          type: fact
+          title: F001
+          created: 2026-12-25
+          last_reviewed: 2026-12-25
+          boundary_type: confirmed
+          promotion_gate:
+          provenance:
+            - role: public_doc
+              path: facts/F001.md
+              content_sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              credibility: B2
+          claim: the kdf constants live in the movz/movk immediate stream
+          reproduce: cat evidence/raw-step.bin
+          expected: raw step artifact bytes
+          verified: pending
+          claim_id: C-1
+          source: inference
+          confidence: high
+          status: PROVEN
+          ---
+          body
+  - op: closure
+    claim: "{claim}"
+    session_id: s-fi03-1
+  - op: redteam
+    claim: "{claim}"
+    verdict: REFUTED
+    body: the recovery does not reproduce (the attempt failed)
+  - op: park_settlement
+    claim: "{claim}"
+    artifacts: [evidence/raw-step.bin]
+    act_outcome: blocked
+  - op: settler_rule
+    claim: "{claim}"
+    identity: kunglao-settler
+    actions:
+      - action_id: step-1
+        credit: 0.9
+        evidence: [evidence/raw-step.bin]
+    trajectory_credit: 0.9
+  - op: settle
+    claim: "{claim}"
+    oracle_verdict: fail
+    has_reproducible_evidence: true
+  - op: posterior_update
+    claim: "{claim}"
+    dispatch_id: "{dispatch_id}"
+    credit: 0.9
+    status: settled
+expect: red

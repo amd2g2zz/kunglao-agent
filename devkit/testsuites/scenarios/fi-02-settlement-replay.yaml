@@ -1,0 +1,85 @@
+# Scenario 2 (form ② settlement 4x replay): the same settlement event
+# settled four times through the REAL blind face — the (claim, event)
+# idempotency invariant must see one settled wire row per distinct event.
+schema: dst-scenario/1
+id: fi-02-settlement-replay
+kind: fault
+origin: |
+  tr-air/cc-cleanner audit form 2 — one settlement event landed as four
+  settlement rows. DERIVATION VERDICT (qa dev 2026-12-25, gotcha-3
+  discipline): driving the 4x replay through the REAL blind face lands
+  GREEN — the content-hash wire dedupe + the amendment-core dedupe hold
+  on every re-application (the #687-era fix covers this entrance). The
+  scenario stays in the library as an ALREADY-HELD pin: R1c's entrance
+  consolidation must KEEP this property green (any entrance that loses
+  the dedupe flips this scenario red again — that is the permanent
+  regression face of the replay form).
+hooks: [dispatch_gate, worker_budget, completion_gate, rt_read_barrier, round_closure]
+properties:
+  - settlement-idempotent
+ops:
+  - op: seed_claims
+    claims:
+      - id: C-1
+        status: OPEN
+        title: recover the kdf constants
+        answers_question: pq-1
+  - op: sample
+    as: claim
+  - op: dispatch
+    claim: "{claim}"
+    as: dispatch_id
+  - op: worker_run
+    claim: "{claim}"
+    status: done
+    artifacts:
+      - path: evidence/raw-step.bin
+        body: |
+          raw step artifact bytes (the worker's evidence)
+      - path: facts/F001.md
+        body: |
+          ---
+          id: F001-fact
+          type: fact
+          title: F001
+          created: 2026-12-25
+          last_reviewed: 2026-12-25
+          boundary_type: confirmed
+          promotion_gate:
+          provenance:
+            - role: public_doc
+              path: facts/F001.md
+              content_sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              credibility: B2
+          claim: the kdf constants live in the movz/movk immediate stream
+          reproduce: cat evidence/raw-step.bin
+          expected: raw step artifact bytes
+          verified: pending
+          claim_id: C-1
+          source: inference
+          confidence: high
+          status: PROVEN
+          ---
+          body
+  - op: closure
+    claim: "{claim}"
+    session_id: s-fi02-1
+  - op: redteam
+    claim: "{claim}"
+    verdict: CONFIRMED
+  - op: park_settlement
+    claim: "{claim}"
+    artifacts: [evidence/raw-step.bin]
+  - op: settler_rule
+    claim: "{claim}"
+    identity: kunglao-settler
+    actions:
+      - action_id: step-1
+        credit: 0.9
+        evidence: [evidence/raw-step.bin]
+    trajectory_credit: 0.9
+  - op: settle
+    claim: "{claim}"
+    oracle_verdict: pass
+    times: 4
+expect: green

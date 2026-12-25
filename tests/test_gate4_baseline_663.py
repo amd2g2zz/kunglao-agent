@@ -169,7 +169,50 @@ def test_sidecar_without_rows_refuses(tmp_path) -> None:
 
 
 def test_recorder_reads_the_declared_bounded_scope() -> None:
+    """The recorder reads whatever scope pyproject declares (the rc7 qa
+    segment moved the mutate set to the testsuites modules — per-segment
+    re-record policy); the test pins the CONTRACT (declared scope is
+    read, bounded, non-empty), not a specific file list."""
     cfg = MB._load_mutmut_config(ROOT)
-    assert cfg["only_mutate"] == ["scripts/slot_monitor.py"]
-    assert cfg["pytest_add_cli_args_test_selection"] \
-        == ["tests/test_slot_monitor_636.py"]
+    assert cfg["only_mutate"], "the mutate set must be declared + bounded"
+    assert cfg["pytest_add_cli_args_test_selection"], "test selection pinned"
+    assert all(f.endswith(".py") for f in cfg["only_mutate"])
+
+
+# ---- Gate-4 scope-coverage face (rc7 qa segment: the 2026-10-10
+# single-file baseline hollowed the gate out for 76 days; the scope face
+# makes "changed but never mutation-tested" impossible) --------------------
+
+
+def test_scope_coverage_uncovered_file_fails() -> None:
+    assert QG.gate4_scope_coverage(
+        verbose=False,
+        changed_files=["devkit/testsuites/dst_harness.py"],
+        mutate_set={"devkit/testsuites/invariants.py"}) is False
+
+
+def test_scope_coverage_covered_files_pass() -> None:
+    assert QG.gate4_scope_coverage(
+        verbose=False,
+        changed_files=["devkit/testsuites/dst_harness.py",
+                       "devkit/testsuites/invariants.py"],
+        mutate_set={"devkit/testsuites/dst_harness.py",
+                    "devkit/testsuites/invariants.py",
+                    "devkit/testsuites/liveness.py"}) is True
+
+
+def test_scope_coverage_no_changes_passes() -> None:
+    assert QG.gate4_scope_coverage(
+        verbose=False, changed_files=[], mutate_set=set()) is True
+
+
+def test_real_baseline_covers_branch_changes() -> None:
+    """The REAL artifact's mutate set must cover the REAL branch diff —
+    the exact regression the 2026-10-10 hole produced."""
+    changed = QG._gate4_branch_changed_files()
+    doc = json.loads((QG.REPO_ROOT / QG.MUTATION_BASELINE_REL)
+                     .read_text(encoding="utf-8"))
+    mutate = set((doc.get("scope") or {}).get("only_mutate") or [])
+    uncovered = [f for f in changed if f not in mutate]
+    assert not uncovered, (
+        f"changed files outside the mutation scope: {uncovered}")

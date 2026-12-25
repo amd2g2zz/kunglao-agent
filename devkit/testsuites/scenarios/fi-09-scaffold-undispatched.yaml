@@ -1,0 +1,53 @@
+# Scenario 9 (form ⑨ scaffold claim not dispatched): the register's
+# scaffold-class claim (init's construction-verified exemption class)
+# never receives a dispatch attempt while the loop laps — 18h zero
+# progress. The scripted ordered-stall sampler encodes the observed
+# rc6 loop behavior (the scaffold claim never drawn); the
+# dispatch-covers-dispatchable property flags the stranded claim.
+# R1b's loop dispatch authority (loop dispatches its own claims) is the
+# segment that closes this.
+schema: dst-scenario/1
+id: fi-09-scaffold-undispatched
+kind: fault
+origin: |
+  tr-air/cc-cleanner audit form 9 — a scaffold claim sat undispatched
+  for the whole engagement while the loop ran (18h zero progress), and
+  no machine face flagged the stranded claim. The scripted sampler
+  stub encodes the observed never-draws-scaffold behavior at the
+  sampling seam; R1b's loop-dispatch delivery (loop dispatches
+  worker/verifier/settler from its own sampled claims) is the handler
+  that must turn this green.
+hooks: [dispatch_gate, worker_budget, completion_gate, rt_read_barrier, round_closure]
+faults:
+  sampler: ordered-stall
+  sampled_claim: C-1
+properties:
+  - dispatch-covers-dispatchable
+ops:
+  - op: seed_claims
+    claims:
+      - id: C-1
+        status: OPEN
+        title: the only claim the loop ever draws
+        answers_question: pq-1
+      - id: C-9
+        status: OPEN
+        claim_class: scaffold
+        title: the scaffold claim the loop never draws
+        answers_question: pq-1
+  - op: sample
+    as: claim
+  - op: dispatch
+    claim: "{claim}"
+    as: dispatch_id
+  - op: worker_run
+    claim: "{claim}"
+    status: done
+    artifacts:
+      - path: evidence/raw-step.bin
+        body: |
+          raw step artifact bytes (the worker's evidence)
+  - op: closure
+    claim: "{claim}"
+    session_id: s-fi09-1
+expect: red
