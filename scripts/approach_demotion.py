@@ -224,13 +224,3 @@ def forbidden_rounds(history: list[dict], n: int = DEFAULT_N,
     for entry in _replay(history, n, k_recurrence, clause_b).values():
         rounds.extend(r for r in entry["forbidden"] if r is not None)
     return sorted(rounds)
-
-
-def patch_forbidden(entry: dict | None, change_kind: str) -> bool:
-    """The forward-looking gate face: is a NEXT attempt with `change_kind`
-    forbidden for a family in this state? An invest is always allowed (the
-    re-arm carve-out); the demoting attempt itself was allowed (enforcement
-    starts strictly AFTER the demotion verdict)."""
-    if not isinstance(entry, dict):
-        return False
-    return entry.get("demoted_at") is not None and change_kind != "invest"

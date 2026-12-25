@@ -231,17 +231,10 @@ def plan_legacy(text: str, expected_headings: list[str]) -> MergeParts:
                       req_block=req_block)
 
 
-def scrub_stamp_lines(text: str) -> str:
-    """Drop the #536 stamp comment lines (the guarded stamp refresh owns
-    stamps); everything else byte-preserved."""
-    return "\n".join(l for l in text.splitlines()
-                     if not _STAMP_LINE_RE.match(l))
-
-
 def scrub_for_remerge(text: str) -> str:
-    """scrub_stamp_lines PLUS removal of any existing G2 marker pair lines —
-    the remerge always emits a fresh versioned pair itself, so stale marker
-    comment lines must never leak into the classified preamble."""
+    """Removal of any existing G2 marker pair lines — the remerge always
+    emits a fresh versioned pair itself, so stale marker comment lines must
+    never leak into the classified preamble."""
     out: list[str] = []
     for line in text.splitlines():
         s = line.strip()

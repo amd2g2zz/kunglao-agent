@@ -167,7 +167,7 @@ files:
   - src: scripts/action_space.py
     dest: .claude/scripts/action_space.py
     kind: scaffold
-    sha256: 6e3b336966ebb26d792cdca3e7551177eb0abeabab6c48b02582a3447914bc75
+    sha256: 9eda0c4387863bb4ae93b4bb7ff7604f28f999679e3efd17944070510c0d115a
   - src: scripts/active_intervention.py
     dest: .claude/scripts/active_intervention.py
     kind: scaffold
@@ -191,7 +191,7 @@ files:
   - src: scripts/approach_demotion.py
     dest: .claude/scripts/approach_demotion.py
     kind: scaffold
-    sha256: d7292764d3ed47cf4fd108c5116f7758bbbff8e21c5b58b9e619d5ff01afbf76
+    sha256: b7276d25ca11cb345cae8e2f2134d359bf68f45765c966f7b91324c96341f2a1
   - src: scripts/arm_oracle_cases.py
     dest: .claude/scripts/arm_oracle_cases.py
     kind: scaffold
@@ -243,7 +243,7 @@ files:
   - src: scripts/blind_gate.py
     dest: .claude/scripts/blind_gate.py
     kind: scaffold
-    sha256: 1b3c8a006a5af04f512e426a71c0c78dd1bea65e2e2b122dc051d8ca30dacce1
+    sha256: c95b77ecf187c60c037b314b214c03ff65bfb1c2aff2ef11987c831d09844d45
   - src: scripts/blocker_lint.py
     dest: .claude/scripts/blocker_lint.py
     kind: scaffold
@@ -255,7 +255,7 @@ files:
   - src: scripts/cadence_advisor.py
     dest: .claude/scripts/cadence_advisor.py
     kind: scaffold
-    sha256: c95f6841854e68cd32046c2688da8ac20933f98e95687fa53fd823e49e37936e
+    sha256: 063d6b94dccc4933e7c8b1d365a791204b1112d4dde87650ebb650493c27d3b9
   - src: scripts/calibration_face.py
     dest: .claude/scripts/calibration_face.py
     kind: scaffold
@@ -263,7 +263,7 @@ files:
   - src: scripts/calibration_gate.py
     dest: .claude/scripts/calibration_gate.py
     kind: scaffold
-    sha256: 8bf486dfb2490741226601093eab2603aef12f91c3259bdf22ce4907752039b1
+    sha256: ae550c998d6f99aee4aa99c8745b45c2c0e67517686cd4c7f057f8f21dea77b7
   - src: scripts/capability_probe.py
     dest: .claude/scripts/capability_probe.py
     kind: scaffold
@@ -307,7 +307,7 @@ files:
   - src: scripts/claudemd_frame.py
     dest: .claude/scripts/claudemd_frame.py
     kind: scaffold
-    sha256: 39ea54b2a5e6da91bd9231c5e799dabb0ee6b42fdf7edba7c0ec6ebe88b8858c
+    sha256: 544b81fbc7e2fd0794d04361364e676ad16554227ed3b79aa9cc74b964754144
   - src: scripts/comment_hygiene_lint.py
     dest: .claude/scripts/comment_hygiene_lint.py
     kind: scaffold
@@ -379,7 +379,7 @@ files:
   - src: scripts/dep_surface_gate.py
     dest: .claude/scripts/dep_surface_gate.py
     kind: scaffold
-    sha256: c3a3bed3f6074c61dcdc8181b6c52fc465f36aad370ec8769ac1e0f36264a1ab
+    sha256: 7c375db3d53be6da72fb42ea18d38c1a46f04a8ff4997dbe88e85a88c441388f
   - src: scripts/deploy_manifest.py
     dest: .claude/scripts/deploy_manifest.py
     kind: scaffold
@@ -399,7 +399,7 @@ files:
   - src: scripts/difficulty_calibration.py
     dest: .claude/scripts/difficulty_calibration.py
     kind: scaffold
-    sha256: 100f42b8638fc3d41620cd2c3a310a1266e4eb871fd0ec6cc61e5b9643c15feb
+    sha256: 8a5f07699ff22c8b3d573c73c970c62c5db5aaef0057d47b821b7cc132add9a8
   - src: scripts/difficulty_thresholds.py
     dest: .claude/scripts/difficulty_thresholds.py
     kind: scaffold
@@ -731,7 +731,7 @@ files:
   - src: scripts/kunglao-init.py
     dest: .claude/scripts/kunglao-init.py
     kind: scaffold
-    sha256: 4d504d80d8766728b8cb8a4cd70c675fa261fa669a1d60e70c40abe7cc7ec22a
+    sha256: 83a48c7e902dd6912be399ce5b9cc8eb04c16f823185769639bb2c3527217cb0
   - src: scripts/kunglao-monitor.py
     dest: .claude/scripts/kunglao-monitor.py
     kind: scaffold
@@ -1635,7 +1635,7 @@ files:
   - src: scripts/rlvr/reward_signal.py
     dest: .claude/scripts/rlvr/reward_signal.py
     kind: scaffold
-    sha256: 9e9ddb08a1001ec12dfcf2d01acb6cb9c3e7bb19afc704009b688d31dc16612a
+    sha256: 6bfa83f1d0aa6c7b99907b590c932acb8b2e9e195e75774b3565abc4251ace34
   - src: scripts/rlvr/rollout_chain.py
     dest: .claude/scripts/rlvr/rollout_chain.py
     kind: scaffold
@@ -1787,7 +1787,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: a71fdc7db2695e393067e3e1b99ce96e493dc0fad30a813bd2a9564161154173
+    sha256: 49d185904d2dd40013eb548fdc3f268349ca1cea176105b1da6f819ef1a8a150
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold

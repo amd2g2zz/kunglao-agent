@@ -440,9 +440,10 @@ def calibrate_workspace(ws: Path | str) -> dict:
 
 def _workspace_factor_set(ws: Path) -> str:
     """The lane profile's factor-set key for the workspace's declared
-    lane; undeclared keeps the malware default, unknown fails open to
-    binary (today's map) — the LOUD WARN belongs to the caller that
-    knows the intake context (init), this face stays pure-read."""
+    lane; undeclared (bare/intake workspace) degrades quietly to the
+    default set — the LOUD lane refusal belongs to the faces that own
+    the lane contract (init intake, dispatch gate); a declared-but-
+    unknown value is a contract problem and stays loud."""
     lane = None
     try:
         spec_path = Path(ws) / "task_spec.yaml"
@@ -460,12 +461,17 @@ def _workspace_factor_set(ws: Path) -> str:
         # + the lane_spec import/read faces)
         warn("workspace_factor_set", f"{type(exc).__name__}: {exc}")
         lane = None
+    if lane is None:
+        # undeclared: quiet default — no WARN (the token-zero read face;
+        # an unknown DECLARED value takes the loud path below)
+        return DEFAULT_FACTOR_SET
     try:
         import lane_profile
         return lane_profile.factor_set(lane)
     except (ImportError, KeyError, ValueError) as exc:
-        # registry unreadable OR the lane refused (rc7 s0c: an unknown/
-        # undeclared lane is a loud ValueError, never a silent binary map)
+        # registry unreadable OR the declared lane refused (rc7 s0c: an
+        # unknown DECLARED lane value is a loud ValueError, never a
+        # silent binary map)
         warn("workspace_factor_set", f"{type(exc).__name__}: {exc}")
         return DEFAULT_FACTOR_SET
 
