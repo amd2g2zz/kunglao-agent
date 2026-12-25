@@ -1,7 +1,7 @@
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **kunglao-agent** (50920 symbols, 108841 relationships, 300 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
+This project is indexed by GitNexus as **kunglao-agent** (58995 symbols, 126384 relationships, 300 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
 
 > Index stale? Run `node .gitnexus/run.cjs analyze` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? `npx gitnexus analyze` (npm 11 crash → `npm i -g gitnexus`; #1939).
 
@@ -56,6 +56,7 @@ This hand-maintained section governs when the generated GitNexus block above can
 ## GitHub Workflow
 
 - Repository: `amd2g2zz/kunglao-agent` (public, canonical). Issues and PRs are written in English only — milestones, titles, and bodies.
+- **Privacy — public surfaces are public domain.** Never write into issues/PRs/docs: target-site identity (domains, companies, business semantics), protection-vendor names or mechanism details (bot-manager products, challenge mechanics, response tokens), target-combinable details, owner/session quotes, or process narrative (timelines, spend). Real-run cases are always generalized ("the target site's commercial bot-manager", "a JS-challenge handshake"); issue bodies are pure technical description. Internal workspace codenames are fine. Grep for target-identifying terms before filing.
 - **Skip all issues and PRs not authored by our own account** (`kunglao-agent` or `amd2g2zz`). Do not triage, translate, reply to, close, or act on external contributions unless the owner explicitly asks. Community issue #52 is the reference case: acknowledged once by owner decision, then left alone.
 
 ## Python Environment Discipline (uv-only)
