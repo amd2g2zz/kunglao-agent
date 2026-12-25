@@ -583,6 +583,7 @@ class TestInitBaselines:
         seed_bins(ws)
         seed_oracle_anchors(ws)
         (ws / "task_spec.yaml").write_text(
+            "lane: malware\n"
             "goal_verbatim: legacy goal\n"
             "success_criterion: legacy criterion\n"
             "verification_method: manual\n"

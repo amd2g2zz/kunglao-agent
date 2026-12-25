@@ -132,7 +132,7 @@ class TestDispatchGateWarning:
     def test_warn_function_emits_to_stderr(self, capsys) -> None:
         from dispatch_gate import _warn_unparseable
 
-        _warn_unparseable(None, "v0/v1 both unmatched")
+        _warn_unparseable(None, "v1 envelope unmatched")
         captured = capsys.readouterr()
         assert "unrecognized dispatch protocol" in captured.err
         out = json.loads(captured.out.strip().splitlines()[0])

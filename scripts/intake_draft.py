@@ -100,12 +100,13 @@ def _classification_echo(ws: Path) -> dict:
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
     exact = True
     try:
-        prof, exact = lane_profile.profile_for(lane)
+        prof = lane_profile.profile_for(lane)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        # registry unreadable: empty echo, loudly
+        # registry unreadable or the lane refused: empty echo, loudly
         print(f"intake-draft: WARN (fail-open) lane profile probe failed "
               f"({type(exc).__name__}: {exc})", file=sys.stderr)
         prof = {}
+        exact = False
     return {
         "lane": str(lane) if lane else None,
         "project_type": str(ptype) if ptype else None,

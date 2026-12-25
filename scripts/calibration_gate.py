@@ -24,13 +24,3 @@ def check_claim(claim: dict) -> tuple[bool, str]:
     if not falsifier or not str(falsifier).strip():
         return (False, f"claim {cid} missing falsifier — cannot deliver un-falsifiable claim")
     return (True, f"claim {cid} calibrated (confidence={f})")
-
-
-def check_register(register: dict) -> tuple[bool, list[str]]:
-    problems = []
-    for c in register.get("claims") or []:
-        if (c.get("status") or "").upper() in ("PROVEN", "VERIFIED"):
-            ok, reason = check_claim(c)
-            if not ok:
-                problems.append(reason)
-    return (not problems, problems)

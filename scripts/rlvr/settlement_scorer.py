@@ -148,10 +148,11 @@ EXCLUDED_FILES = {
     "evidence/verdict.json": "the verdict conclusion",
 }
 #: the pre-consolidation learning faces — denied by BASENAME (the
-#: rt_read_barrier hook's posture): the files may still exist on disk
-#: until the retire CLI deletes them, and a citation of either path is
-#: still a learning-face leak. Basename-keyed so ANY location with the
-#: basename refuses, matching the hook's deny list exactly.
+#: rt_read_barrier hook's posture): the files may still exist on disk in
+#: old workspaces (the retire CLI is retired, rc7 s0c — an un-migrated
+#: rel is workspace data to clean by hand), and a citation of either
+#: path is still a learning-face leak. Basename-keyed so ANY location
+#: with the basename refuses, matching the hook's deny list exactly.
 EXCLUDED_LEGACY_BASES = {
     "q-cell-log.jsonl": "the q-cell learning face (arm values)",
     "method-family-log.jsonl": "the method-family learning face",

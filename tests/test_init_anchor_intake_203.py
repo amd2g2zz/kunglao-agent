@@ -36,6 +36,7 @@ SCRIPTS = ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+import lane_spec  # noqa: E402
 import oracle_anchors as oa  # noqa: E402
 import template_version  # noqa: E402
 from _factories import seed_bins  # noqa: E402
@@ -43,6 +44,7 @@ from _factories import seed_bins  # noqa: E402
 ANCHOR_IDS = ("goal_verbatim", "success_criterion", "verification_method")
 
 ANSWERS = {
+    "lane": "malware",
     "goal_verbatim": "recover the config decryption routine",
     "success_criterion": "a standalone client replays every captured "
                          "(input -> plaintext) pair byte-exact",
@@ -113,14 +115,14 @@ class TestInitStructuralAsking:
         doc = _pending_doc(r.stdout)
         assert doc["flow"] == "kunglao-init"
         ids = [d["decision_id"] for d in doc["decisions"]]
-        assert ids == list(ANCHOR_IDS)
+        # rc7 s0c: the lane ask precedes the anchor interview (the intake
+        # order is lane -> anchors; the lane pend is terminal for the run)
+        assert ids == ["lane"]
         kinds = {d["decision_id"]: d["kind"] for d in doc["decisions"]}
-        assert kinds["goal_verbatim"] == "value"
-        assert kinds["success_criterion"] == "value"
-        assert kinds["verification_method"] == "choice"
-        method = next(d for d in doc["decisions"]
-                      if d["decision_id"] == "verification_method")
-        assert tuple(method["options"]) == oa.METHOD_OPTIONS
+        assert kinds["lane"] == "choice"
+        assert tuple(next(d for d in doc["decisions"]
+                          if d["decision_id"] == "lane")["options"]) \
+            == tuple(lane_spec.LANES)
 
     def test_pending_exit_writes_zero_scaffold(self, tmp_path):
         """A pended init writes zero ANALYSIS scaffold. Owner priority
@@ -167,7 +169,8 @@ class TestInitStructuralAsking:
         ws = _fresh_ws(tmp_path)
         answers = tmp_path / "answers.json"
         answers.write_text(json.dumps(
-            {"verification_method": "static"}), encoding="utf-8")
+            {"lane": "malware", "verification_method": "static"}),
+            encoding="utf-8")
         r1 = _run_init(ws, ["--type", "windows", "--resolve", str(answers)])
         assert r1.returncode == 8, r1.stderr
         doc = _pending_doc(r1.stdout)
@@ -220,24 +223,13 @@ class TestNoSilentSuccessContract:
         """Scenario staging:
         fresh_*  — no claim register yet (first init);
         resume_* — initialized workspace re-running init;
-        legacy_* — marker present but project_type missing (pre-type
-                   workspace upgraded by the init re-run)."""
+        (the legacy_* scenarios retired with the in-place type-upgrade
+                   face — rc7 s0c)."""
         ws = _fresh_ws(tmp_path)
         if name.startswith(("resume_", "legacy_")):
             r = _run_init(ws, ["--type", "windows", "--resolve",
                                str(self._answers_file(tmp_path))])
             assert r.returncode == 0, r.stderr
-        if name.startswith("legacy_"):
-            # the dedicated state file is the PRIMARY completeness truth —
-            # remove it (the register's marker comment survives) and strip
-            # the analysis_state.txt declaration, so the re-run takes the
-            # legacy type-upgrade branch
-            (ws / ".kunglao-init.json").unlink(missing_ok=True)
-            state = ws / "analysis_state.txt"
-            lines = [ln for ln in state.read_text(encoding="utf-8")
-                     .splitlines()
-                     if not ln.startswith("project_type=")]
-            state.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return ws
 
     def _answers_file(self, tmp_path: Path) -> Path:
@@ -258,9 +250,10 @@ class TestNoSilentSuccessContract:
             ("resume_partial_partial_answers",
              _complete_spec(success_criterion="", verification_method=""),
              {"verification_method": "manual"}, 8),
-            ("legacy_blank", None, None, 8),
-            ("legacy_complete", _complete_spec(), None, 0),
         ])
+        # rc7 s0c: the legacy_* rows are gone from this matrix — the
+        # in-place type-upgrade face is retired (refusal pinned in
+        # test_init_typeaware), so only fresh/resume scenarios remain.
     def test_exit_zero_implies_complete_anchors(
             self, tmp_path, name, spec, answers, expect_rc):
         ws = self._scenario_ws(tmp_path, name)
@@ -280,8 +273,14 @@ class TestNoSilentSuccessContract:
             assert not ok, f"{name}: blank anchors must not exit 0"
             doc = _pending_doc(r.stdout)
             pend_ids = {d["decision_id"] for d in doc["decisions"]}
-            assert pend_ids == set(gaps), \
-                f"{name}: pending ids {pend_ids} != gaps {gaps}"
+            if name.startswith("fresh_"):
+                # rc7 s0c: the lane ask is terminal for a fresh run — the
+                # anchors are asked on the --resolve re-entry, not alongside
+                assert pend_ids == {"lane"}, \
+                    f"{name}: pending ids {pend_ids} != {{lane}}"
+            else:
+                assert pend_ids == set(gaps), \
+                    f"{name}: pending ids {pend_ids} != gaps {gaps}"
 
 
 # --------------------------------- upgrade: the interview fires first (RED)

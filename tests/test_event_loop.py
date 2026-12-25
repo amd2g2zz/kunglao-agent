@@ -77,7 +77,7 @@ def test_taxonomy_covers_the_loop_faces():
                  "dispatch.rejected", "worker.completed",
                  "worker.reap-window", "settle.appended", "settle.refused",
                  "settle.reconciled", "settle.amended", "credit.banked",
-                 "credit.censored", "credit.clawback", "oracle.verdict",
+                 "credit.clawback", "oracle.verdict",
                  "oracle.cadence", "mint.claim", "mint.oracle",
                  "monitor.stale", "monitor.step-failure",
                  "verdict.delivered",

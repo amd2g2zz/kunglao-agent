@@ -79,11 +79,10 @@ from retract_claim import RETRACTED, TERMINAL_WITH_RETRACTED
 # STUCK_WORKERS_PRESENT path (no parallel detector, no second scan pass).
 import worker_death as _worker_death
 from liveness_policy import DEAD_WORKER_MINUTES as _DEAD_WORKER_MINUTES
-# #342: the VERIFY_STALE threshold (single source, liveness_policy #597) +
-# the tick interval that converts wall-clock age into the tick unit.
+# #342: the VERIFY_STALE threshold (single source, liveness_policy #597),
+# wall-clock minutes — the retired tick unit re-expressed (rc7 s0c).
 from liveness_policy import (  # noqa: F401 — re-exported for the #342 face
-    TICK_INTERVAL_DEFAULT_MIN as _TICK_INTERVAL_MIN,
-    VERIFY_STALE_TICKS as _VERIFY_STALE_TICKS_DEFAULT)
+    VERIFY_STALE_MINUTES as _VERIFY_STALE_MINUTES_DEFAULT)
 # #147: the Phase-0 goal operationalization validator (#128). Its declared
 # `generalization` bit is the coverage contract the DRAIN oracle face
 # enforces — convergence requires DECLARED oracle coverage.
@@ -363,20 +362,20 @@ _FACT_FM_VERIFIED_RE = re.compile(r"^verified:\s*([^\n]+)", re.M)
 _DATE_VALUE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 
 
-def _verify_stale_ticks() -> float:
+def _verify_stale_minutes() -> float:
     """#342 threshold: the declared switch, default from liveness_policy."""
     import runtime_switches  # noqa: PLC0415 — lazy leaf import
-    return runtime_switches.get_float("KUNGLAO_VERIFY_STALE_TICKS")
+    return runtime_switches.get_float("KUNGLAO_VERIFY_STALE_MINUTES")
 
 
-def _effective_stale_ticks(workspace: Path) -> float:
+def _effective_stale_minutes(workspace: Path) -> float:
     """The policy threshold under the refutation fold's cadence
     multiplier: the leaf's rate-derived multiplier (bounded [1, MULT_MAX]
     by construction) DIVIDES the threshold, so a refutation-heavy
     signature goes stale sooner — data-driven density, never a new gate
     and never a clamp. A read outside the multiplier's producible domain
     (or any leaf failure) fails open to the exact policy threshold."""
-    base = _verify_stale_ticks()
+    base = _verify_stale_minutes()
     try:
         from rlvr import refutation_fold
         mult = float(refutation_fold.cadence_multiplier(workspace))
@@ -422,13 +421,13 @@ def _fact_file_for(workspace: Path, fact_id: str) -> Path | None:
 
 
 def partial_fact_ages(workspace: Path, partials: list | None = None,
-                      ticks: float | None = None,
+                      threshold_min: float | None = None,
                       now: datetime | None = None) -> list[dict]:
-    """#342: age (in heartbeat ticks) of every PARTIAL fact.
+    """#342: age (in wall-clock minutes) of every PARTIAL fact.
 
     THE single age reader for both #342 consumers — the VERIFY_STALE event
-    (this module) and the verify_backlog tick face
-    (scripts/verify_backlog_face.py) — so the cadence cannot drift.
+    (this module) and the verify_backlog face
+    (scripts/verify_backlog_face.py) — so the threshold cannot drift.
 
     Age field choice (the issue's "frontmatter created, or last verify
     attempt — pick the field that exists"): the anchor is
@@ -438,29 +437,29 @@ def partial_fact_ages(workspace: Path, partials: list | None = None,
     resets the staleness clock so a recently L1-verified partial is not
     re-forced through the verifier.
 
-    Fail-open: a missing/unreadable/unparseable fact yields age_ticks=None
+    Fail-open: a missing/unreadable/unparseable fact yields age_minutes=None
     and stale=False (a fact whose age cannot be read never forces
     verification); a future-dated frontmatter clamps to age 0 (clock-skew
-    tolerant). `ticks` defaults to liveness_policy.VERIFY_STALE_TICKS with
-    the KUNGLAO_VERIFY_STALE_TICKS env override; `exceeds N` is strict.
+    tolerant). `threshold_min` defaults to liveness_policy.VERIFY_STALE_
+    MINUTES with the KUNGLAO_VERIFY_STALE_MINUTES env override; `exceeds N`
+    is strict.
     """
     if partials is None:
         partials = _partial_facts(workspace)
-    # the cadence read point: an explicit ticks argument bypasses the
-    # fold entirely (the determinism wall for existing pins and callers
+    # the threshold read point: an explicit threshold_min argument bypasses
+    # the fold entirely (the determinism wall for existing pins and callers
     # that own their threshold); the default path reads the effective
     # (multiplied) threshold so every consumer shares one density.
-    threshold = ticks if ticks is not None \
-        else _effective_stale_ticks(workspace)
+    threshold = threshold_min if threshold_min is not None \
+        else _effective_stale_minutes(workspace)
     if now is None:
         now = datetime.now(timezone.utc)
     if now.tzinfo is not None:
         now = now.astimezone(timezone.utc).replace(tzinfo=None)
-    tick_seconds = _TICK_INTERVAL_MIN * 60
     rows: list[dict] = []
     for entry in partials:
         row = {"fact": entry["fact"], "status": entry["status"],
-               "age_ticks": None, "stale": False}
+               "age_minutes": None, "stale": False}
         path = _fact_file_for(workspace, str(entry["fact"]))
         head = ""
         if path is not None:
@@ -479,8 +478,8 @@ def partial_fact_ages(workspace: Path, partials: list | None = None,
                 if m is not None) if d is not None]
             if anchors:
                 age_seconds = max(0.0, (now - max(anchors)).total_seconds())
-                row["age_ticks"] = round(age_seconds / tick_seconds, 1)
-                row["stale"] = row["age_ticks"] > threshold
+                row["age_minutes"] = round(age_seconds / 60.0, 1)
+                row["stale"] = row["age_minutes"] > threshold
         rows.append(row)
     return rows
 
@@ -1127,7 +1126,7 @@ class Event(str, Enum):
     LADDER_EXHAUSTED_BLOCKER = "LADDER_EXHAUSTED_BLOCKER"  # #497 exhaustion marker
     UNEXPECTED_STATE = "UNEXPECTED_STATE"                  # SCHEDULE catch-all
     # #342: SCHEDULE, evaluated FIRST — a PARTIAL fact older than N ticks
-    # (liveness_policy.VERIFY_STALE_TICKS, default 12 ~ 1h) forces the
+    # (liveness_policy.VERIFY_STALE_MINUTES, default 60) forces the
     # verifier dispatch before any claim dispatch, so a healthy claim
     # frontier can no longer starve the verify chain. The #595 shape (an
     # event inserted before the saturation tail so one state can never be
@@ -1407,7 +1406,7 @@ class _DecideInputs:
     def stale_partials(self) -> list:
         """#342 VERIFY_STALE gate input (lazy + cached, the ladder-scan
         cost profile): per-PARTIAL age rows from partial_fact_ages — the
-        ONE age reader shared with the verify_backlog tick face.
+        ONE age reader shared with the verify_backlog face.
 
         Fail-open on layer errors only (unreadable facts face -> [] -> the
         event never fires); per-fact unreadable dates already degrade to
@@ -1593,7 +1592,7 @@ def _partials_and_free_slot(s: _DecideInputs) -> bool:
 
 def _verify_stale(s: _DecideInputs) -> bool:
     # #342: verification-slot forcing — ANY partial fact older than
-    # VERIFY_STALE_TICKS takes the free slot BEFORE claim dispatch, so a
+    # VERIFY_STALE takes the free slot BEFORE claim dispatch, so a
     # healthy claim frontier can never starve the verify chain (the
     # #595 insert-before-saturation shape). Free-slot condition mirrors
     # the sibling slot events: without a slot the machine reads SATURATED
@@ -1908,11 +1907,11 @@ def _act_verify_stale(s: _DecideInputs) -> str:
     stale = [r for r in s.stale_partials() if r.get("stale")]
     if not stale:  # unreachable via the machine; keep the verdict decided
         return _act_verify_partials(s)
-    worst = max(stale, key=lambda r: r.get("age_ticks") or 0.0)
-    age = worst.get("age_ticks")
+    worst = max(stale, key=lambda r: r.get("age_minutes") or 0.0)
+    age = worst.get("age_minutes")
     age_text = f"{age:g}" if isinstance(age, (int, float)) else "unknown"
     return (f"Verification backlog: partial fact {worst['fact']} unverified "
-            f"for {age_text} ticks (> {_effective_stale_ticks(s.workspace):g}"
+            f"for {age_text} min (> {_effective_stale_minutes(s.workspace):g}"
             f"). Dispatch a verifier for the stalest partial - do NOT "
             f"declare PROVEN without sign-off.")
 

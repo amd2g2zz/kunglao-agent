@@ -42,6 +42,7 @@ def _spec(**over) -> dict:
     """A complete three-answer task_spec (primary_questions included so the
     arming tests exercise real question ids)."""
     doc = {
+        "lane": "malware",
         "primary_questions": [
             {"id": "q1", "q": "does the sample decrypt the config?",
              "need": "yes_no_with_evidence"},

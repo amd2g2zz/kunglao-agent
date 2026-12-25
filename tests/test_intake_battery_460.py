@@ -364,6 +364,7 @@ class TestInitWiring:
         (ws / "bins").mkdir()
         (ws / "bins" / "sample.exe").write_bytes(b"MZ\x90\x00")
         (ws / "task_spec.yaml").write_text(
+            "lane: malware\n"
             "goal_verbatim: g\nsuccess_criterion: s\n"
             "verification_method: manual\n", encoding="utf-8")
         recorded: list[tuple] = []
@@ -385,6 +386,7 @@ class TestInitWiring:
         (ws / "bins").mkdir()
         (ws / "bins" / "sample.exe").write_bytes(b"MZ\x90\x00")
         (ws / "task_spec.yaml").write_text(
+            "lane: malware\n"
             "goal_verbatim: g\nsuccess_criterion: s\n"
             "verification_method: manual\n", encoding="utf-8")
 

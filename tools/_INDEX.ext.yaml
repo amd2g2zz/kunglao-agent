@@ -359,7 +359,7 @@ ext:
     consume: "invoke"
     source: "scripts/consolidate_ledgers.py"
     usage: "python scripts/consolidate_ledgers.py"
-    description: "consolidate_ledgers.py — the one-time ledger RETIRE CLI + liveness readout."
+    description: "consolidate_ledgers.py — the per-schema ledger liveness readout."
   - name: "content_hash"
     capability: "unknown"
     type: "tool"

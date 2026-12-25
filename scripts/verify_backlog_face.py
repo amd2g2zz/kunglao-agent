@@ -2,11 +2,11 @@
 # -*- coding: utf-8 -*-
 """verify_backlog_face.py — the #342 verify-backlog report face.
 
-ONE report field for the heartbeat tick report: the PARTIAL-fact backlog
-(count) and the oldest partial's age in heartbeat ticks. The timeliness
+ONE report field for the loop report: the PARTIAL-fact backlog
+(count) and the oldest partial's age in wall-clock minutes. The timeliness
 signal that makes verifier starvation VISIBLE even before the #342
-VERIFY_STALE event fires (N ticks away is information, N ticks past is a
-dispatch command).
+VERIFY_STALE event fires (N minutes away is information, N minutes past is
+a dispatch command).
 
 Same shape as the h_bits / rank faces (issue #142 family): one computation
 here, shared with any display consumer (statusline / resume read this
@@ -25,26 +25,26 @@ from pathlib import Path
 
 
 def face(ws: Path) -> dict:
-    """THE face: ``{"verify_backlog": {"count", "max_age_ticks"}}``.
+    """THE face: ``{"verify_backlog": {"count", "max_age_minutes"}}``.
 
     count         — number of PARTIAL facts in facts/_INDEX.md
-    max_age_ticks — the stalest partial's age in ticks (None when the
+    max_age_minutes — the stalest partial's age in minutes (None when the
                     backlog is empty or no partial has a readable date)
 
     Fail-open: any read/compute failure degrades to the zero face
     (count 0 / age None) — telemetry never blocks the loop it observes.
     """
-    backlog: dict = {"count": 0, "max_age_ticks": None}
+    backlog: dict = {"count": 0, "max_age_minutes": None}
     try:
         from convergence_check import partial_fact_ages  # noqa: PLC0415
         rows = partial_fact_ages(Path(ws))
     except Exception:  # noqa: BLE001 — a report face never fails the tick
         return {"verify_backlog": backlog}
     backlog["count"] = len(rows)
-    ages = [r["age_ticks"] for r in rows
-            if isinstance(r.get("age_ticks"), (int, float))]
+    ages = [r["age_minutes"] for r in rows
+            if isinstance(r.get("age_minutes"), (int, float))]
     if ages:
-        backlog["max_age_ticks"] = round(max(ages), 1)
+        backlog["max_age_minutes"] = round(max(ages), 1)
     return {"verify_backlog": backlog}
 
 

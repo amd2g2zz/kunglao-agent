@@ -169,15 +169,24 @@ def seed_bins(ws: Path, *, name: str = "sample.exe",
 
 def seed_oracle_anchors(ws: Path, *, goal: str = "legacy goal",
                         criterion: str = "legacy criterion",
-                        method: str = "manual") -> Path:
+                        method: str = "manual",
+                        lane: str | None = "malware") -> Path:
     """Write an anchor-complete task_spec.yaml (the three REQUIRED intake
-    answers). For tests that pin semantics OTHER than the anchor
-    interview: the analysis-entry and resume gates refuse a workspace
-    whose contract lacks these, so fixture workspaces that exercise the
-    loop machinery carry a completed interview."""
+    answers + the lane). For tests that pin semantics OTHER than the
+    intake interview: the analysis-entry and resume gates refuse a
+    workspace whose contract lacks these, so fixture workspaces that
+    exercise the loop machinery carry a completed interview.
+
+    The lane rides the completed-interview contract since the lane-less
+    default retired (rc7 s0c): the intake asks when nothing is declared,
+    so a fixture that means to REACH the post-intake machinery declares
+    the malware lane here (the default) or passes ``lane=None`` to pin
+    the ask itself."""
     path = ws / "task_spec.yaml"
+    lane_line = f"lane: {lane}\n" if lane else ""
     if not path.exists():
         path.write_text(
+            f"{lane_line}"
             f"goal_verbatim: {goal}\n"
             f"success_criterion: {criterion}\n"
             f"verification_method: {method}\n", encoding="utf-8")

@@ -500,8 +500,8 @@ tools:
 
   # -- android capability providers (#692 WP1; annotation block design D1) --
   # The registry IS the capability-provider matrix (design D0): multi-provider
-  # = multiple entries sharing capability tags. Entries without `provider`
-  # are legacy and carry no annotation block (opt-in, no behavior change).
+  # = multiple entries sharing capability tags. #863: every entry carries a
+  # provider block (mandatory — validate_index refuses an unannotated entry).
   - name: jadx-decompile
     category: static
     capability: android:java-source

@@ -437,19 +437,19 @@ def _partials_stub(ws: Path, fid: str) -> list:
     return [{"fact": fid, "status": "PARTIAL"}]
 
 
-def test_explicit_ticks_caller_stays_deterministic(
+def test_explicit_threshold_caller_stays_deterministic(
         tmp_path: Path, monkeypatch) -> None:
-    """The determinism wall: an explicit ticks argument bypasses the
-    fold entirely (existing pins and the tick chip keep exact values)."""
+    """The determinism wall: an explicit threshold argument bypasses the
+    fold entirely (existing pins and callers keep exact values)."""
     _sig_patch(monkeypatch, "K1")
     ws = _ws(tmp_path)
     _write_ledger(ws, [_verify_row("K1", refuted=True)] * 4)
     _partial_fact(ws, "F001", NOW - timedelta(hours=48))
     rows = cc.partial_fact_ages(ws, partials=_partials_stub(ws, "F001"),
-                                ticks=12.0, now=NOW)
+                                threshold_min=60.0, now=NOW)
     assert rows[0]["stale"] is True
     rows = cc.partial_fact_ages(ws, partials=_partials_stub(ws, "F001"),
-                                ticks=1e9, now=NOW)
+                                threshold_min=1e9, now=NOW)
     assert rows[0]["stale"] is False
 
 
@@ -457,15 +457,14 @@ def test_refutations_lower_the_effective_threshold(
         tmp_path: Path, monkeypatch) -> None:
     _sig_patch(monkeypatch, "K1")
     ws = _ws(tmp_path)
-    base = cc._verify_stale_ticks()
-    interval_hours = cc._TICK_INTERVAL_MIN / 60.0
+    base = cc._verify_stale_minutes()
     _write_ledger(ws, [_verify_row("K1", refuted=True)] * 4)
-    eff = cc._effective_stale_ticks(ws)
+    eff = cc._effective_stale_minutes(ws)
     assert base / rf.MULT_MAX <= eff < base
     # a fact older than the multiplied threshold but younger than the
     # base one goes stale (density raised, no new gate invented)
-    target_ticks = (base + base / rf.MULT_MAX) / 2.0
-    age = timedelta(hours=target_ticks * interval_hours)
+    target_minutes = (base + base / rf.MULT_MAX) / 2.0
+    age = timedelta(minutes=target_minutes)
     _partial_fact(ws, "F001", NOW - age)
     rows = cc.partial_fact_ages(ws, partials=_partials_stub(ws, "F001"),
                                 now=NOW)
@@ -478,14 +477,14 @@ def test_effective_threshold_rejects_out_of_domain_reads(
     construction) is refused at the consumer — fail-open to the exact
     policy threshold, never an unbounded density move."""
     ws = _ws(tmp_path)
-    base = cc._verify_stale_ticks()
-    assert cc._effective_stale_ticks(ws) == base  # no refutations: exact
+    base = cc._verify_stale_minutes()
+    assert cc._effective_stale_minutes(ws) == base  # no refutations: exact
     monkeypatch.setattr(rf, "cadence_multiplier",
                         lambda target: 99.0, raising=True)
-    assert cc._effective_stale_ticks(ws) == base
+    assert cc._effective_stale_minutes(ws) == base
     monkeypatch.setattr(rf, "cadence_multiplier",
                         lambda target: -1.0, raising=True)
-    assert cc._effective_stale_ticks(ws) == base
+    assert cc._effective_stale_minutes(ws) == base
 
 
 def test_multiplier_never_negative_density(tmp_path: Path,
@@ -495,7 +494,7 @@ def test_multiplier_never_negative_density(tmp_path: Path,
     _write_ledger(ws, [_verify_row("K1", refuted=True)] * 4)
     mult = rf.cadence_multiplier(ws)
     assert rf.MULT_MIN <= mult <= rf.MULT_MAX
-    base = cc._verify_stale_ticks()
+    base = cc._verify_stale_minutes()
     assert base / mult > 0.0  # density stays positive, never inverted
 
 

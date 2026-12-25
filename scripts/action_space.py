@@ -577,11 +577,3 @@ def load_action_weights(ws: Path) -> dict[str, float]:
 DEFAULT_ACTION_WEIGHTS: dict[str, float] = {name: 1.0 for name in ACTIONS}
 """Identity defaults: per-action weight 1.0 for every registered action —
 the defaults reproduce current behavior exactly (composition is v0.2)."""
-
-
-def spec_for_category(category: str) -> tuple[str, ...]:
-    """Operator actions a claim category composes (composition metadata,
-    unused in this slice). Unknown categories → the evidence_collection
-    default row."""
-    return CATEGORY_OPERATOR_ACTIONS.get(
-        category, CATEGORY_OPERATOR_ACTIONS[DEFAULT_CLAIM_ACTION])

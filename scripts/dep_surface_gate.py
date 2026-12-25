@@ -12,8 +12,7 @@ ModuleNotFoundError at runtime and fails open per tick — the 218-warn
 live incident class this gate closes.
 
 Faces:
-  hard_imports(surface_root)     unguarded third-party import surface
-  guarded_imports(surface_root)  degrade-by-design import set (exempt)
+  _scan_tree(surface_root)       (hard, guarded) import surface scan
   declared_deps(package_root)    normalized [project].dependency names
   check(surface_root, env_root)  coverage report (env defaults to the
                                  surface's own package: self-check)
@@ -154,16 +153,6 @@ def _scan_tree(surface_root: Path) -> tuple[dict[str, list[str]],
                 sink = guarded if is_guarded else hard
                 sink.setdefault(module, []).append(rel)
     return hard, guarded
-
-
-def hard_imports(surface_root: Path) -> dict[str, list[str]]:
-    hard, _guarded = _scan_tree(surface_root)
-    return hard
-
-
-def guarded_imports(surface_root: Path) -> dict[str, list[str]]:
-    _hard, guarded = _scan_tree(surface_root)
-    return guarded
 
 
 def declared_deps(package_root: Path) -> list[str]:

@@ -56,6 +56,19 @@ LEGACY_NAME_RE = re.compile(r"(?:^|_)legacy", re.IGNORECASE)
 ERA_VALUE_RE = re.compile(r"^(?:legacy|v0|x/\d+)$", re.IGNORECASE)
 #: callable names that ARE the legacy machinery (retire/migrate vocabulary)
 MACHINE_NAME_RE = re.compile(r"(?:retire|migrat)", re.IGNORECASE)
+#: the retired tick UNIT (rc7 s0c 漏报案例: the stale-verify threshold
+#: rode wall-clock multiples named *_TICKS and "N ticks" prose that no
+#: legacy/migrate word contains). Identifier face: names ENDING in the
+#: unit suffix; prose face: the threshold phrasing. The LIVE tick faces
+#: (the loop cadence, cadence_advisor.ticks_since_eval) name a COUNT of
+#: scheduling cycles, not a wall-clock multiple — they never end in
+#: bare TICKS. Precision line: the UNIT-bearing declarations are the
+#: ALL-CAPS policy constants (VERIFY_STALE_TICKS, PREMISE_EXPIRY_TICKS);
+#: camelCase/locals (max_ticks, stall_ticks, ticks_since_eval) are COUNT
+#: faces of loop cycles — live mechanics, not the retired unit.
+TICKS_NAME_RE = re.compile(r"^[A-Z_0-9]*TICKS$")
+TICKS_PROSE_RE = re.compile(
+    r"\bin ticks\b|\bper tick\b|\btick unit\b|\bticks away\b", re.IGNORECASE)
 #: prose vocabulary for comments/docstrings/strings
 PROSE_RE = re.compile(
     r"\b(?:legacy|retire[sd]?|retirement|migrat(?:e|es|ed|ion|ions)|"
@@ -258,7 +271,9 @@ class LegacyCensus:
         stream = io.BytesIO(text.encode("utf-8"))
         try:
             for tok in tokenize.tokenize(stream.readline):
-                if tok.type == tokenize.COMMENT and PROSE_RE.search(tok.string):
+                if tok.type == tokenize.COMMENT \
+                    and (PROSE_RE.search(tok.string)
+                         or TICKS_PROSE_RE.search(tok.string)):
                     out.append({
                         "path": rel, "line": tok.start[0], "symbol": "comment",
                         "tier": "vocabulary",
@@ -280,7 +295,8 @@ class LegacyCensus:
             if (body and isinstance(body[0], ast.Expr)
                     and isinstance(body[0].value, ast.Constant)
                     and isinstance(body[0].value.value, str)
-                    and PROSE_RE.search(body[0].value.value)):
+                    and (PROSE_RE.search(body[0].value.value)
+                         or TICKS_PROSE_RE.search(body[0].value.value))):
                 out.append({
                     "path": rel, "line": body[0].lineno, "symbol": "docstring",
                     "tier": "vocabulary",
@@ -299,7 +315,9 @@ class LegacyCensus:
                     "tier": "live_path",
                     "evidence": f"legacy-machinery callable: {node.name}",
                 })
-            elif isinstance(node, ast.Name) and LEGACY_NAME_RE.search(node.id):
+            elif isinstance(node, ast.Name) \
+                    and (LEGACY_NAME_RE.search(node.id)
+                         or TICKS_NAME_RE.search(node.id)):
                 out.append({
                     "path": rel, "line": node.lineno, "symbol": node.id,
                     "tier": "live_path",

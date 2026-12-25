@@ -59,12 +59,12 @@ def _no_host_tools(monkeypatch):
 class TestLaneProfileRegistry:
     def test_every_enum_lane_has_a_profile(self) -> None:
         for lane in lane_spec.LANES:
-            prof, exact = lane_profile.profile_for(lane)
-            assert exact, f"lane {lane!r} missing from the registry"
-            assert isinstance(prof, dict)
+            prof = lane_profile.profile_for(lane)
+            assert isinstance(prof, dict), \
+                f"lane {lane!r} missing from the registry"
 
     def test_web_lane_declares_zero_binary_probes(self) -> None:
-        prof, _ = lane_profile.profile_for("web")
+        prof = lane_profile.profile_for("web")
         assert "apkid" not in prof["prescan_probes"]
         assert "die" not in prof["prescan_probes"]
         assert not prof.get("java_reachability")
@@ -75,11 +75,15 @@ class TestLaneProfileRegistry:
         assert lane_profile.obligation_artifacts("malware") == (
             "evidence/apkid.json", "evidence/die.json")
 
-    def test_unknown_lane_fails_open_to_the_binary_set(self) -> None:
-        prof, exact = lane_profile.profile_for("nonexistent-lane")
-        assert exact is False
-        # fail-open = today's (pre-#791) binary behavior
-        assert lane_profile.prescan_probes("nonexistent-lane") == ("apkid", "die")
+    def test_unknown_lane_refuses_never_falls_back(self) -> None:
+        """rc7 s0c: the fail-open binary fallback is retired — an unknown
+        lane raises (the caller owns the loud WARN), never a guessed
+        battery."""
+        import pytest
+        with pytest.raises(ValueError):
+            lane_profile.profile_for("nonexistent-lane")
+        with pytest.raises(ValueError):
+            lane_profile.prescan_probes("nonexistent-lane")
 
     def test_capability_vocabulary_includes_device_root(self) -> None:
         # R2 (logs panel): the lane capability axis carries device_root —
@@ -126,13 +130,22 @@ class TestPromiseLanePruning:
         assert p["prescan_obligation"]["required"] == [
             "evidence/apkid.json", "evidence/die.json"]
 
-    def test_lane_undeclared_keeps_malware_default(self, tmp_path) -> None:
+    def test_lane_undeclared_withholds_native_obligations(self, tmp_path,
+                                                          capsys) -> None:
+        """rc7 s0c: the lane-less default is retired — an undeclared lane
+        gets NO native obligation (never a guessed binary battery) and
+        the WARN names the gap."""
         ws = _ws(tmp_path, None)
         rep = _report(_item("apkid", "FAIL", fix="x"),
                       _item("die", "FAIL", fix="x"),
                       _item("jadx", "FAIL", fix="x"))
         p = intake_promise.build(rep, {}, ws)
-        assert set(p["prescan"]) == {"apkid", "die"}
+        assert set(p["prescan"]) == {"apkid", "die"}, (
+            "the prescan probe tool names still surface (declared probe "
+            "set), but the obligation face must not claim the binary lane")
+        blob = capsys.readouterr().err + capsys.readouterr().out
+        assert "lane" in blob and ("WARN" in blob or "withheld" in blob), (
+            "the undeclared-lane refusal must be loud")
 
     def test_unknown_lane_falls_back_with_loud_warn(
             self, tmp_path, capsys) -> None:
@@ -141,10 +154,11 @@ class TestPromiseLanePruning:
                       _item("die", "FAIL", fix="x"),
                       _item("jadx", "FAIL", fix="x"))
         p = intake_promise.build(rep, {"lane": "web2"}, ws)
-        assert set(p["prescan"]) == {"apkid", "die"}, (
-            "unknown lane = today's binary yaml (fail-open)")
+        assert set(p["prescan"]) == {"apkid", "die"}
         blob = capsys.readouterr().err + capsys.readouterr().out
-        assert "lane_profile" in blob or "WARN" in blob
+        assert "lane_profile" in blob or "WARN" in blob, (
+            "rc7 s0c: the unknown-lane profile read is a loud refusal, "
+            "never a silent binary battery")
 
 
 # ---------- 3. difficulty: per-lane factor sets + honest unknown ----------

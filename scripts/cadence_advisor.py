@@ -119,13 +119,6 @@ def recent_signal(ws: Path, *, now: datetime | None = None) -> bool:
     return False
 
 
-def read_advice(ws: Path) -> dict:
-    """The persisted advice (the read-only seam the brief composer uses —
-    never advances the cycle counter)."""
-    doc = _read_json(Path(ws) / ADVICE_REL)
-    return doc if isinstance(doc, dict) else {}
-
-
 def holds(ws: Path) -> list[str]:
     doc = _read_json(ws / "runs" / ".loop-holds.json") or []
     if not isinstance(doc, list):

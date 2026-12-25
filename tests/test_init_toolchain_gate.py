@@ -71,6 +71,12 @@ def _run_init(ws: Path, extra: list[str] | None = None,
     gate/refusal/menu faces, and a blank-anchor run now pends (exit 8)
     before any of them."""
     seed_oracle_anchors(ws)
+    # rc7 s0c: the lane is required (the lane-less default is retired) —
+    # this file pins the gate/refusal/menu faces, so every fixture
+    # declares the malware lane up front and the lane ask never fires.
+    spec = ws / "task_spec.yaml"
+    spec.write_text("lane: malware\n" + spec.read_text(encoding="utf-8"),
+                    encoding="utf-8")
     argv = [sys.executable, str(SCRIPTS / "kunglao-init.py"), str(ws), *(extra or [])]
     if profile_root is None:
         profile_root = ws.parent / "profile-root"
@@ -88,7 +94,11 @@ def _run_init(ws: Path, extra: list[str] | None = None,
             and "--resolve" not in argv:
         # #919: non-interactive tests answer the host-exec ask explicitly.
         argv += ["--host-exec-protection", "enabled"]
-    return subprocess.run(argv, capture_output=True, text=True, timeout=120,
+    # 300s: the skip-toolchain path runs the full scaffold (git snapshot
+    # included) and sits near 120s on a loaded box — the marginal default
+    # timed it out (the 2026-12-25 s0c run); the env is hostile, not the
+    # init speed.
+    return subprocess.run(argv, capture_output=True, text=True, timeout=300,
                           env=env, errors="replace")
 
 
@@ -309,6 +319,9 @@ def test_toolchain_check_runs_before_scaffold(tmp_path, monkeypatch):
 
     monkeypatch.setattr(mod.toolchain, "check", fake_check)
     seed_oracle_anchors(ws)
+    spec = ws / "task_spec.yaml"
+    spec.write_text("lane: malware\n" + spec.read_text(encoding="utf-8"),
+                      encoding="utf-8")
     rc = mod.run(ws, project_type="windows", profile_root=profile_root, answers={"host_exec_protection": "enabled"})
     assert rc == 0, "PASS toolchain must proceed to scaffold"
     assert len(calls) == 1, f"toolchain.check must be called once, got {len(calls)}"
@@ -340,6 +353,9 @@ def test_init_persists_tool_probes_evidence(tmp_path, monkeypatch):
 
     monkeypatch.setattr(mod.toolchain, "check", fake_check)
     seed_oracle_anchors(ws)
+    spec = ws / "task_spec.yaml"
+    spec.write_text("lane: malware\n" + spec.read_text(encoding="utf-8"),
+                      encoding="utf-8")
     rc = mod.run(ws, project_type="windows",
                  profile_root=tmp_path / "profile-root",
                  answers={"host_exec_protection": "enabled"})
@@ -372,6 +388,9 @@ def test_library_refuse_returns_4_no_scaffold(tmp_path, monkeypatch):
 
     monkeypatch.setattr(mod.toolchain, "check", fake_fail)
     seed_oracle_anchors(ws)
+    spec = ws / "task_spec.yaml"
+    spec.write_text("lane: malware\n" + spec.read_text(encoding="utf-8"),
+                      encoding="utf-8")
     rc = mod.run(ws, project_type="windows",
                  profile_root=tmp_path / "profile-root", answers={"host_exec_protection": "enabled"})
     assert rc == RC_TOOLCHAIN_REFUSE
@@ -450,6 +469,9 @@ def test_run_hard_fail_with_assume_yes_calls_installer(tmp_path, monkeypatch):
     monkeypatch.setattr(mod.toolchain, "check", fake_check)
     monkeypatch.setattr(mod.toolchain_install, "ask_then_install", fake_ask)
     seed_oracle_anchors(ws)
+    spec = ws / "task_spec.yaml"
+    spec.write_text("lane: malware\n" + spec.read_text(encoding="utf-8"),
+                      encoding="utf-8")
     rc = mod.run(ws, project_type="windows", profile_root=tmp_path / "profile-root",
                  assume_yes=True, answers={"host_exec_protection": "enabled"})
     assert rc == 0, "resolved-PASS must proceed to scaffold"
@@ -571,6 +593,9 @@ def test_run_hard_fail_non_tty_without_assume_yes_pends_menu(tmp_path, monkeypat
     monkeypatch.setattr(mod.sys, "stdin",
                        type("SI", (), {"isatty": lambda self: False})())
     seed_oracle_anchors(ws)
+    spec = ws / "task_spec.yaml"
+    spec.write_text("lane: malware\n" + spec.read_text(encoding="utf-8"),
+                      encoding="utf-8")
     rc = mod.run(ws, project_type="windows", profile_root=tmp_path / "profile-root", answers={"host_exec_protection": "enabled"})
     out = capsys.readouterr().out
     assert rc == 8, \
@@ -604,6 +629,9 @@ def test_run_hard_fail_non_tty_mixed_still_refuses(tmp_path, monkeypatch):
     monkeypatch.setattr(mod.sys, "stdin",
                        type("SI", (), {"isatty": lambda self: False})())
     seed_oracle_anchors(ws)
+    spec = ws / "task_spec.yaml"
+    spec.write_text("lane: malware\n" + spec.read_text(encoding="utf-8"),
+                      encoding="utf-8")
     rc = mod.run(ws, project_type="windows", profile_root=tmp_path / "profile-root", answers={"host_exec_protection": "enabled"})
     assert rc == RC_TOOLCHAIN_REFUSE
     assert not (ws / "claim-register.yaml").exists()
@@ -630,6 +658,9 @@ def test_run_ask_result_still_hard_refuses(tmp_path, monkeypatch):
     monkeypatch.setattr(mod.toolchain, "check", fake_check)
     monkeypatch.setattr(mod.toolchain_install, "ask_then_install", fake_ask)
     seed_oracle_anchors(ws)
+    spec = ws / "task_spec.yaml"
+    spec.write_text("lane: malware\n" + spec.read_text(encoding="utf-8"),
+                      encoding="utf-8")
     rc = mod.run(ws, project_type="windows", profile_root=tmp_path / "profile-root",
                  assume_yes=True, answers={"host_exec_protection": "enabled"})
     assert rc == RC_TOOLCHAIN_REFUSE
@@ -659,6 +690,9 @@ def test_init_decline_degrades_warn_and_proceeds(tmp_path, monkeypatch):
     monkeypatch.setattr(mod.toolchain_install, "_run_install_plan",
                         lambda name, plan, assume_yes, ws: (1, "", "no choco"))
     seed_oracle_anchors(ws)
+    spec = ws / "task_spec.yaml"
+    spec.write_text("lane: malware\n" + spec.read_text(encoding="utf-8"),
+                      encoding="utf-8")
     rc = mod.run(ws, project_type="windows",
                  profile_root=tmp_path / "profile-root", assume_yes=True, answers={"host_exec_protection": "enabled"})
     assert rc == 0, "declined static item (die) must degrade WARN and proceed"

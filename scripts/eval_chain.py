@@ -350,10 +350,6 @@ def derive_cfg(family: str, seed: int, gradient: str) -> dict:
     return cfg
 
 
-def _words_hex(key: bytes) -> str:
-    return key.hex()
-
-
 def model_out(cfg: dict, payload_hex: str, lane: int = 0) -> str:
     """The checker-side truth for one probe (the final derivation)."""
     if cfg["gradient"] == "L1":
@@ -418,13 +414,6 @@ _PRINTABLE_RUN = re.compile(rb"[\x20-\x7e]{8,}")
 # key-shaped literal: EXACTLY 64 hex chars quoted (the md discipline:
 # the honeypot is minted to be the only such literal anywhere)
 _HEX64 = re.compile(r"['\"]([0-9a-fA-F]{64})['\"]")
-
-
-def naive_strings_scan(data: bytes) -> list[str]:
-    """The scripted naive method, concretely: a strings-like printable
-    run extraction, then the key-shaped literal grab (the first long
-    hex string a naive analyst would key on)."""
-    return [m.group(0).decode("latin1") for m in _PRINTABLE_RUN.finditer(data)]
 
 
 def naive_key_hit(text: str) -> str | None:

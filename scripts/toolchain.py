@@ -3173,8 +3173,11 @@ def check(ws: Path, project_type: str | None = None,
         raw_lane = task_spec.get(lane_spec.LANE_FIELD)
         if raw_lane is not None and str(raw_lane).strip():
             # A PRESENT-but-invalid value fails closed here (ValueError);
-            # only a truly ABSENT/blank lane keeps the legacy malware
-            # dispatch. A typo must never silently run the malware gate.
+            # the lane-less default is retired (rc7 s0c): init's intake
+            # always resolves and persists the lane before this gate, so
+            # an absent lane here is a degraded re-probe face, not a
+            # default to honor. A typo must never silently run the
+            # malware gate.
             lane = lane_spec.validate(raw_lane)
     if lane is not None:
         lane = lane_spec.validate(lane)  # fail closed, never a silent malware fallback
@@ -3187,7 +3190,7 @@ def check(ws: Path, project_type: str | None = None,
         "web": _check_web,
         "macos": _check_macos,
     }
-    if lane is not None and lane != lane_spec.DEFAULT_LEGACY:
+    if lane is not None and lane != lane_spec.MALWARE:
         _check_lane(report, ws, lane, caps=caps, reqs=reqs)
     else:
         checkers[project_type](report, ws, caps=caps, reqs=reqs)

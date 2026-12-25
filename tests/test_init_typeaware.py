@@ -279,9 +279,12 @@ def _load_init_module():
 # remains here is the INVALID-type rot repair for a CURRENT-stamped
 # workspace (reachable state: a hand-edit can carry a bad type).
 
-def test_marker_with_invalid_type_upgrade_fixes_type(init_ws: Path):
-    """F1 rot repair: an invalid project_type (typo) on a CURRENT-stamped
-    workspace is corrected by an explicit --type."""
+def test_marker_with_incomplete_init_refuses_to_upgrade_in_place(init_ws: Path):
+    """rc7 s0c legacy purge: the in-place type-upgrade face is retired —
+    a marker-carrying workspace whose init is incomplete (missing/invalid
+    project_type) refuses (rc 9) pointing at the transactional
+    kunglao_upgrade, and writes nothing. In-place repair and the upgrade
+    skill were two owners of one job; the upgrade owns it now."""
     _make_pe(init_ws)
     (init_ws / "claim-register.yaml").write_text(
         "# kunglao_template_version: "
@@ -299,10 +302,12 @@ def test_marker_with_invalid_type_upgrade_fixes_type(init_ws: Path):
         "agent_teams_flag=0\nproject_type=banana\n", encoding="utf-8",
     )
     r = _run_init(init_ws, ["--type", "linux"])
-    assert r.returncode == 0, f"upgrade fix failed: {r.stdout}{r.stderr}"
+    assert r.returncode == 9, \
+        f"expected the rc-9 upgrade refusal, got {r.returncode}: {r.stdout}{r.stderr}"
+    assert "kunglao_upgrade" in (r.stdout + r.stderr)
     state = (init_ws / "analysis_state.txt").read_text(encoding="utf-8")
-    assert "project_type=linux" in state
-    assert "project_type=banana" not in state
+    assert "project_type=linux" not in state, \
+        "the refusal path must not write the type (in-place repair is gone)"
 
 
 def test_marker_without_type_on_legacy_stamp_refuses_at_gate(init_ws: Path):

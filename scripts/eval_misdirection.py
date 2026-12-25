@@ -1464,13 +1464,6 @@ def _derivation_point(unit: dict) -> str:
             "timer": "deriveWindowKey"}[unit["trigger_class"]]
 
 
-def _sbox_rows_text(unit: dict) -> str:
-    return ",\n".join(
-        ", ".join(f"{_u32(unit['seed'], 120 + j * 8 + c):02x}"
-                  for c in range(8))
-        for j in range(4))
-
-
 # ------------------------------------------------------------- unit build
 def build_task_unit(task_id: str) -> dict:
     unit = UNIT_BY_ID[task_id]
