@@ -127,19 +127,20 @@ class TestSeedClaims:
 
 
 class TestSample:
-    def test_ranker_draws_and_logs(self, tmp_path) -> None:
+    def test_dts_draws_and_logs(self, tmp_path) -> None:
         h, runner = _runner(tmp_path)
         _seed_claim(h)
         d = runner.op_sample({"as": "claim"})
-        assert d["sampler"] == "ranker"
+        assert d["sampler"] == "dts"
         assert d["sampled"] == "C-1"
+        assert d["mode"] == "cold-rotation"
         assert h.vars["claim"] == "C-1"
         assert h.sample_log == ["C-1"]
 
-    def test_ranker_empty_register(self, tmp_path) -> None:
+    def test_dts_empty_register(self, tmp_path) -> None:
         h, runner = _runner(tmp_path)
         d = runner.op_sample({"as": "claim"})
-        assert d == {"sampled": "", "sampler": "ranker"}
+        assert d == {"sampled": "", "sampler": "dts"}
         assert h.vars["claim"] == ""
 
     def test_ordered_stall_stub(self, tmp_path) -> None:
@@ -397,6 +398,34 @@ class TestChainFaces:
             runner.op_chain_close({"chain_id": "{chain_id}",
                                    "terminal": "solved"})
 
+    def test_chain_compile_mints_typed_plan(self, tmp_path) -> None:
+        h, runner = _runner(tmp_path)
+        _seed_claim(h)
+        h.vars["claim"] = "C-1"
+        _monkeypatch_gate(h)
+        runner.op_dispatch({"claim": "C-1", "as": "dispatch_id"})
+        d = runner.op_chain_compile({"claim": "C-1",
+                                     "dispatch_id": "{dispatch_id}",
+                                     "family": "static_recovery"})
+        import action_space
+        assert d["chain_id"] == "rl-1"
+        assert d["actions"][0] == "orchestration.dispatch"
+        assert d["actions"][-1] == "orchestration.close_loop"
+        assert all(a in action_space.ACTIONS for a in d["actions"])
+        from rlvr import rollout_chain
+        view = rollout_chain.chains(h.ws)[0]
+        assert view["action"] == "orchestration.dispatch"
+        assert view["plan"] == d["actions"]
+        assert h.vars["chain_id"] == "rl-1"
+
+    def test_chain_compile_refusal_is_loud(self, tmp_path) -> None:
+        h, runner = _runner(tmp_path)
+        _seed_claim(h)
+        h.vars["claim"] = "C-1"
+        h.vars["dispatch_id"] = ""
+        with pytest.raises(HarnessError, match="chain_compile refused"):
+            runner.op_chain_compile({"claim": "C-1"})
+
 
 class TestPosteriorUpdate:
     def test_banks_row(self, tmp_path) -> None:
@@ -633,7 +662,7 @@ class TestExactObservables:
         h, runner = _runner(tmp_path)
         _seed_claim(h)
         assert runner.op_resample({"as": "r"}) == {
-            "sampled": "C-1", "sampler": "ranker", "score": 0.0}
+            "sampled": "C-1", "sampler": "dts", "mode": "cold-rotation"}
         assert runner.op_advance_clock({}) == {
             "now": "2026-12-25T00:01:00Z"}
         assert runner.op_advance_clock({"minutes": 0}) == {
@@ -1113,24 +1142,24 @@ class TestExactKwargsPassThrough:
                         "verification_ts": None}
         assert d == {"claim": "C-1", "event": "settle_refuted"}
 
-    def test_sample_ranker_call_exact(self, tmp_path, monkeypatch) -> None:
+    def test_sample_dts_call_exact(self, tmp_path, monkeypatch) -> None:
         h, runner = _runner(tmp_path)
         _seed_claim(h)
-        (h.ws / "claim_deps.yaml").write_text("blocked: []\n",
-                                              encoding="utf-8")
         seen = {}
-        act = type("A", (), {"claim_id": "C-1", "score": 1.5})()
 
-        def fake_rank(claims, deps, evidence):
-            seen["claims"] = claims
-            seen["deps"] = deps
-            return [act]
-        import priority_ratio as pr
-        monkeypatch.setattr(pr, "priority_ratio", fake_rank)
+        def fake_select(ws, anchor, family):
+            seen.update(ws=ws, anchor=anchor, family=family)
+            return {"chosen": "C-1",
+                    "sampler": {"mode": "cold-rotation"}}
+        from rlvr import dispatch_selection as ds
+        monkeypatch.setattr(ds, "select_claims", fake_select)
         d = runner.op_sample({"as": "claim"})
-        assert [c["id"] for c in seen["claims"]] == ["C-1"]
-        assert seen["deps"] == {"blocked": []}
-        assert d == {"sampled": "C-1", "sampler": "ranker", "score": 1.5}
+        assert seen["ws"] == h.ws
+        assert isinstance(seen["anchor"], str) and seen["anchor"]
+        assert seen["family"] == "static_recovery"
+        assert d == {"sampled": "C-1", "sampler": "dts",
+                     "mode": "cold-rotation"}
+        assert h.sample_log == ["C-1"]
 
     def test_liveness_cli_warns_via_canonical_face(self, tmp_path,
                                                    capsys) -> None:

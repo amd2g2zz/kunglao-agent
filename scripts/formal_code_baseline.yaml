@@ -237,7 +237,6 @@ files:
   scripts/rlvr/compose.py: 16
   scripts/rlvr/consolidated_ledger.py: 1
   scripts/rlvr/crystallize.py: 1
-  scripts/rlvr/dispatch_selection.py: 3
   scripts/rlvr/episode_pool.py: 5
   scripts/rlvr/episode_schema.py: 5
   scripts/rlvr/expansion.py: 4

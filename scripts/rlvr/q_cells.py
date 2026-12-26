@@ -946,8 +946,9 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
     pools = _feature_pools(features, feature_table, prior)
     if rng is None:
         rng = random.Random(0)  # anchor-deterministic default
-    base = rng.getrandbits(64)
-    # deterministic fork order: a candidate reorder never reshuffles
+    # deterministic fork order: a candidate reorder never reshuffles;
+    # the draws advance one continuous stream in that order (never a
+    # per-name child seed)
     order = sorted(prior)
     cand_doc: dict[str, dict] = {}
     weights: dict[str, float] = {}
@@ -968,8 +969,7 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
             feature_pool=pools.get(family) if pools else None,
             warm_pool=warm, arm_key=ak, negative_pool=neg,
             macro_mean=macro)
-        child = random.Random(f"qcell/{base}/{family}")
-        theta = child.betavariate(alpha, beta)
+        theta = rng.betavariate(alpha, beta)
         multiplier, death_doc = _death_multiplier(death, family)
         authority = _credit_authority(store, family)
         # the prior fades out with authority; theta always carries weight
@@ -1019,7 +1019,7 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
     total = _seq_sum(list(weights.values()))
     if total <= 0.0:  # pragma: no cover — theta > 0 a.s.
         raise ValueError("degenerate sampling weights (all zero)")
-    u = random.Random(f"qcell-select/{base}").random() * total
+    u = rng.random() * total
     chosen = order[-1]
     cumulative = 0.0
     for family in order:

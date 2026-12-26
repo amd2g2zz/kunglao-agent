@@ -422,12 +422,12 @@ def plan(ws, candidates, *, store=None, rng: random.Random | None = None,
             gamma=gamma)
     sig = state_signature or lv.state_signature_of(ws)
     rng = rng if rng is not None else random.Random(0)
-    base = rng.getrandbits(64)
     doc: dict[str, dict] = {}
     for c in sorted(cands, key=lambda c: c.key):
-        child = random.Random(f"l1plan/{base}/{c.key}")
         alpha, beta = lv.cell_posterior(fold_view, sig, c.action_kind)
-        theta = lv.sample_value(fold_view, sig, c.action_kind, child)
+        # one continuous stream in sorted-candidate order (never a
+        # per-candidate deterministic child seed)
+        theta = lv.sample_value(fold_view, sig, c.action_kind, rng)
         if c.action_kind == "park":
             value = 0.0            # the do-nothing baseline, by ruling
         elif c.value_hint is not None:
@@ -517,7 +517,6 @@ def advisory_factors(ws, claim_costs, *, store=None,
         return {}
     if rng is None:
         rng = lv.seed_state(ws)[0]
-    base = rng.getrandbits(64)
     sig = lv.state_signature_of(ws)
     fold_view = lv.fold(l1_store)      # ONE fold for the whole claim loop
     out: dict[str, float] = {}
@@ -531,8 +530,8 @@ def advisory_factors(ws, claim_costs, *, store=None,
                           strength=kc["answer_strength"])
             receipt = plan_for_claim(
                 ws, claim, dispatch_cost=cost, store=l1_store,
-                rng=random.Random(f"l1adv/{base}/{claim}"),
-                knowledge=kc, state_signature=sig, fold_view=fold_view)
+                rng=rng, knowledge=kc, state_signature=sig,
+                fold_view=fold_view)
             ratios = [c.get("ratio") or 0.0
                       for c in receipt["candidates"].values()]
             total = sum(r for r in ratios if r > 0.0)

@@ -363,8 +363,9 @@ def test_o1_envelope_and_worker_brief_carry_the_sampled_route(tmp_path):
     assert env["verification_propensity"] == \
         route["verification_propensity"]
     assert env["recipe_propensity"] == route["recipe_propensity"]
-    assert route["context_recipe"] in dispatch_action["description"]
-    assert route["verification_mode"] in dispatch_action["description"]
+    assert dispatch_action["action"] == "orchestration.dispatch"
+    assert dispatch_action["param_class"] == route["context_recipe"]
+    assert dispatch_action["action_level"] == "orchestration"
 
     # the pending record's signal binding carries the route into the
     # worker brief (F3b K11 dispatch_context path)
@@ -687,7 +688,8 @@ def test_o2_decision_samples_and_records_skill_arm_into_plan_and_brief(
         (ws / pending["chain_plan_file"]).read_text(encoding="utf-8"))
     assert plan["skill_arm"]["arm"] == use_arm
     assert plan["actions"][0]["envelope"]["skill_arm"] == use_arm
-    assert use_arm in plan["actions"][0]["description"]
+    assert plan["actions"][0]["action"] == "orchestration.dispatch"
+    assert plan["actions"][0]["method_combo"] == [plan["family"]]
     fields = pending["prompt_binding"]["prompt_fields"]
     assert fields["skill_arm"] == use_arm
     assert fields["skill_arm_propensity"] == arm["propensity"]

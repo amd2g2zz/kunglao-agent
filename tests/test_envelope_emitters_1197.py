@@ -44,7 +44,7 @@ def _assert_v2(envelope: dict, path: str) -> None:
 
 
 # ------------------------------------------------------------ decide face
-def test_decide_face_chain_plan_dispatch_action_carries_the_v2_tuple():
+def test_decide_face_chain_plan_dispatch_action_carries_the_v2_tuple(tmp_path):
     plan = {"decision_id": "dec-1", "claim": "C-001",
             "family": "static-decompile", "signature": "sig",
             "decision_context": {"schema": "decision-context/1",
@@ -56,10 +56,12 @@ def test_decide_face_chain_plan_dispatch_action_carries_the_v2_tuple():
     values = {"chain_probability": 0.5, "evidence_factor": 0.5,
               "budget_factor": 0.5, "posterior_mean": 0.5,
               "deps_factor": 1.0}
-    doc = decide_face.chain_plan_doc(plan, "pending.json", values)
-    dispatch = [a for a in doc["actions"] if a["action"] == "dispatch"][0]
+    doc = decide_face.chain_plan_doc(tmp_path, plan, "pending.json",
+                                     values)
+    dispatch = [a for a in doc["actions"]
+                if a["action"] == "orchestration.dispatch"][0]
     _assert_v2(dispatch["envelope"], "decide_face.chain_plan_doc")
-    assert "v2 action-tuple" in dispatch["description"]
+    assert dispatch["envelope"]["fact_digest"] == {"count": 0, "digest": []}
 
 
 # -------------------------------------------------------------- e2e paths
@@ -119,7 +121,8 @@ def test_decide_dispatch_worker_start_passes_the_battery(tmp_path, capsys):
     plans = sorted((ws / "runs" / "chain-plan").glob("*.yaml"))
     assert plans, "decide produced no chain plan"
     plan = yaml.safe_load(plans[-1].read_text(encoding="utf-8"))
-    dispatch = [a for a in plan["actions"] if a["action"] == "dispatch"][0]
+    dispatch = [a for a in plan["actions"]
+                if a["action"] == "orchestration.dispatch"][0]
     env = dict(dispatch["envelope"])
     env.update({
         "claim": plan["claim"], "tier": 1,

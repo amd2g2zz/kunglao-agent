@@ -127,23 +127,34 @@ def test_flat_tie_explores_the_candidate_set(tmp_path):
 
 
 def test_failure_mass_is_drawn_below_an_untried_claim(tmp_path):
-    ws = _ws(tmp_path, claims=("C-002", "C-003"))
+    """A claim whose cell holds settled failure mass draws below an
+    untried claim: the macro context carries one success (raising the
+    context mean the failure posterior is shrunk toward), the failed
+    claim banks the negative reward, the untried claim stays Beta(1,1).
+    The pin compares the belief-mean reference ratio and the drawn theta
+    mean over the seed grid (the sampled draw is independent per
+    candidate, so a small seed sample's count split is noise)."""
+    ws = _ws(tmp_path, claims=("C-001", "C-002", "C-003"))
     anchor = _anchor(ws)
+    _settle(ws, "C-001", 1.0)
     _settle(ws, "C-002", -1.0)
     rec = ds.select_claims(ws, anchor, FAM, seed=1)
     failed = rec["candidates"]["C-002"]["cell"]
     untried = rec["candidates"]["C-003"]["cell"]
     assert failed["failure"] > 0.0 and failed["beta"] > 1.0
     assert untried["failure"] == 0.0 and untried["beta"] == 1.0
-    assert rec["candidates"]["C-003"]["theta"] > \
-        rec["candidates"]["C-002"]["theta"]
-    assert rec["chosen"] == "C-003"
-    wins = sum(
-        1 for seed in range(64)
-        if ds.select_claims(ws, anchor, FAM, seed=seed)["chosen"] == "C-003")
-    assert wins > 32, (
-        f"the untried claim must be drawn higher most of the time, "
-        f"got {wins}/64")
+    assert rec["candidates"]["C-003"]["reference_ratio"] > \
+        rec["candidates"]["C-002"]["reference_ratio"]
+    means = {}
+    for claim in ("C-002", "C-003"):
+        means[claim] = sum(
+            ds.select_claims(ws, anchor, FAM, seed=seed)
+            ["candidates"][claim]["theta"] for seed in range(256)) / 256
+    assert means["C-003"] > means["C-002"], (
+        f"the untried claim must be drawn higher on average: {means}")
+    chosen = [ds.select_claims(ws, anchor, FAM, seed=seed)["chosen"]
+              for seed in range(64)]
+    assert chosen.count("C-003") > chosen.count("C-002"), chosen
 
 
 def test_same_seed_and_state_replay_the_same_selection(tmp_path):
