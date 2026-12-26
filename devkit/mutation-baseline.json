@@ -2,8 +2,8 @@
   "schema": "mutation-baseline/1",
   "tool": "mutmut",
   "tool_version": "3.7.0",
-  "recorded_at": "2026-12-26T07:11:19Z",
-  "base_commit": "189d20129e7041a0d01106dcb17ad684107a7bb2",
+  "recorded_at": "2026-12-26T19:13:13Z",
+  "base_commit": "92d2eb28d2d66a6a4b6ebb0344fec606983b27d3",
   "scope": {
     "source_paths": [
       "scripts",
@@ -27,7 +27,9 @@
       "scripts/rlvr/terminal_delivery.py",
       "scripts/kunglao_resume.py",
       "hooks/session_start.py",
-      "devkit/testsuites/source_probes.py"
+      "devkit/testsuites/source_probes.py",
+      "scripts/rlvr/chain_compiler.py",
+      "scripts/rlvr/dts_stream.py"
     ],
     "test_selection": [
       "tests/test_env_governance_1274.py",
@@ -44,7 +46,12 @@
       "tests/test_event_source_probes_r1a2.py",
       "tests/test_terminal_delivery_1199.py",
       "tests/test_kunglao_resume.py",
-      "tests/test_session_start_auto_arm_1165.py"
+      "tests/test_session_start_auto_arm_1165.py",
+      "tests/test_dts_sampling_r1b.py",
+      "tests/test_typed_chain_r1b.py",
+      "tests/test_dts_dispatch_selection_1168.py",
+      "tests/test_learning_liveness_1241.py",
+      "tests/test_candidate_support_1033.py"
     ],
     "e2e_only": [
       "devkit/quality_gates.py",
@@ -55,12 +62,24 @@
       "scripts/wire_up_settings.py",
       "scripts/decide_face.py",
       "scripts/e2e/checkpoints.py",
-      "scripts/rlvr/__init__.py"
+      "scripts/rlvr/__init__.py",
+      "scripts/rlvr/q_cells.py",
+      "scripts/rlvr/l1_planner.py",
+      "scripts/rlvr/strategy_store.py",
+      "scripts/rlvr/dispatch_selection.py",
+      "devkit/testsuites/chain_ops.py",
+      "scripts/priority_ratio.py",
+      "scripts/rlvr/credit_keys.py",
+      "scripts/rlvr/recipe_arms.py",
+      "scripts/rlvr/route_arms.py",
+      "scripts/rlvr/skill_arms.py",
+      "scripts/rlvr/source_reliability.py",
+      "scripts/rlvr/step_credit.py"
     ]
   },
   "totals": {
-    "killed": 6684,
-    "survived": 1931,
+    "killed": 7457,
+    "survived": 2185,
     "timeout": 0,
     "suspicious": 0,
     "skipped": 0,
@@ -68,7 +87,7 @@
     "type_check_error": 0,
     "interrupted": 0,
     "not_checked": 0,
-    "total": 9262
+    "total": 10289
   },
-  "score": 0.7217
+  "score": 0.7248
 }

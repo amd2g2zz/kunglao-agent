@@ -41,6 +41,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import action_space  # noqa: E402
 import event_loop  # noqa: E402
 
 
@@ -586,7 +587,7 @@ def test_chain_decision_draws_at_the_task_open_signature(tmp_path, monkeypatch):
     seen: dict = {}
     from rlvr.strategy_store import PosteriorStrategyStore
 
-    def fake_sample(self, fingerprint, arm_context=None):
+    def fake_sample(self, fingerprint, arm_context=None, **_kw):
         seen["fp"] = fingerprint
         return {"family": "static-decompile", "prior_source": "store"}
 
@@ -855,17 +856,20 @@ def test_decide_authors_the_chain_plan_file_the_decision_row_references(
     assert plan["anchor"] == pending["signature"]
     assert plan["pending_record"] == \
         "runs/.chain-decisions/pending-C-002.json"
-    assert [a["action"] for a in plan["actions"]] == \
-        ["dispatch", "continue", "verify", "settle"]
-    assert [a["seq"] for a in plan["actions"]] == [1, 2, 3, 4]
-    assert [a["depends_on"] for a in plan["actions"]] == \
-        [[], [1], [2], [3]]
-    for action in plan["actions"]:
-        assert action["description"]
-        assert 0.0 <= float(action["expected_value"]) <= 1.0
-    assert 0.0 <= float(plan["total_expected_value"]) <= 1.0
-    assert plan["value_model"]["sources"]
+    actions = plan["actions"]
+    assert actions[0]["action"] == "orchestration.dispatch"
+    assert actions[-1]["action"] == "orchestration.close_loop"
+    assert [a["seq"] for a in actions] == list(range(1, len(actions) + 1))
+    assert [a["depends_on"] for a in actions] == \
+        [[]] + [[i] for i in range(1, len(actions))]
+    for action in actions:
+        assert action["action"] in action_space.ACTIONS
+        assert "description" not in action
+        assert "expected_value" not in action
+    assert plan["method_binding"] == "per-step"
+    assert "total_expected_value" not in plan
     assert plan["value_model"]["provenance"]
+    assert isinstance(plan["value_model"]["reference_ranking"], list)
     assert f"runs/chain-plan/{dec}.yaml" in r.stdout
 
 

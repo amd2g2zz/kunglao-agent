@@ -22,18 +22,18 @@ Order (the loop body's own ``_decision_step``, one step):
      state = the same action line).
 
 THE CHAIN PLAN (plan first, then the instruction): a new chain decision's
-complete action sequence is authored BEFORE the run_chain line prints —
-``runs/chain-plan/<decision-id>.yaml`` (schema ``chain-plan/1``):
-``actions[]`` ({seq, action, description, expected_value, depends_on} —
-dispatch, the chain's internal first step, then the relay's continue /
-verify / settle steps), ``total_expected_value``, the anchor and the
-pending-record (slice) references, and the ``value_model`` provenance
-block (prior estimates from the anchor posterior, negative knowledge,
-dependency readiness, evidence strength and budget headroom — refined at
-execution, never treated as measured). The pending decision record gains
-the additive ``chain_plan_file`` reference; the printed line names the
-file; a relay step attaches its chain's existing plan file. The execution
-face reads that file for plan-to-execute.
+complete typed action sequence is authored BEFORE the run_chain line
+prints — ``runs/chain-plan/<decision-id>.yaml`` (schema
+``chain-plan/1``): ``actions[]`` ({seq, action, action_level, cost,
+depends_on, method_combo, param_class}; the dispatch step carries the
+single-track envelope), the anchor and pending-record (slice)
+references, and a ``value_model`` provenance block carrying the
+reference-ranking ORDER only (candidate ids, never numeric posterior /
+expected values — the agent-facing plan states facts, not internal
+quantities). The pending decision record gains the additive
+``chain_plan_file`` reference; the printed line names the file; a relay
+step attaches its chain's existing plan file. The execution face reads
+that file for plan-to-execute.
 
 Exit codes (also on ``decide --help``):
 
@@ -84,50 +84,20 @@ DECIDE_RC_TERMINAL = 20
 DECIDE_RC_REFUSED = 2
 
 #: The chain-plan/1 doc — the complete chain, planned before execution:
-#: ``runs/chain-plan/<decision-id>.yaml`` with the full action sequence
-#: (per-action description + expected value + depends_on), the chain
-#: total, and the anchor/slice references. The pending decision record
-#: references the file; the execution face (run_chain / the orchestrator
-#: session) executes it in order and records deviations against it.
+#: ``runs/chain-plan/<decision-id>.yaml`` with the typed actionType step
+#: sequence (per-step method combo + expected value + depends_on; the
+#: dispatch step carries the single-track envelope), the chain total and
+#: the anchor/slice references. The pending decision record references
+#: the file; the execution face (run_chain / the orchestrator session)
+#: executes it in order and records deviations against it.
 CHAIN_PLAN_SCHEMA = "chain-plan/1"
 CHAIN_PLAN_DIR_REL = Path("runs") / "chain-plan"
-
-#: The complete chain's action sequence: dispatch is the chain's
-#: internal first step; continue / verify / settle are the relay's
-#: continuation steps (one chain = one rollout: segment work resumes
-#: from the relay handoff, an independent verification pass, then the
-#: settlement/closure pass).
-CHAIN_PLAN_STEPS = ("dispatch", "continue", "verify", "settle")
 
 #: the persisted step-action policy posterior (the decide face is a
 #: one-shot CLI process; without the state file every turn rebuilt
 #: Beta(1,1) and discarded the learned posterior).
 POLICY_STATE_SCHEMA = "thompson-policy/1"
 POLICY_STATE_REL = Path("runs") / "thompson-policy.json"
-
-#: The decide face's dispatch step carries the v2 action tuple.
-#: The emitter-side lockout: every lawful emitter declares all four
-#: fields; the reader keeps v1 parseable for historical replay.
-DISPATCH_ACTION_ENVELOPE = {
-    "version": 2,
-    "action_type": "dispatch",
-    "context_recipe": "facts_snapshot",
-    "verification_mode": "none",
-    "control": "continue",
-}
-_STEP_DESCRIPTIONS = {
-    "dispatch": "launch the kunglao-worker on claim {claim} with family "
-                "{family} per the v2 action-tuple dispatch envelope "
-                "(action_type=dispatch, context_recipe={context_recipe}, "
-                "verification_mode={verification_mode}, control=continue — "
-                "the chain's first step{skill_arm})",
-    "continue": "resume worker segments from the relay handoff for claim "
-                "{claim} until its work is complete",
-    "verify": "independent verification of the facts claim {claim} "
-              "produces (blind re-derivation / sign-off)",
-    "settle": "the settlement pass books the round credit for claim "
-              "{claim} and closes the chain",
-}
 
 _DECIDE_DESCRIPTION = (
     "ONE MDP step: the relay first (an open chain yields its continuation "
@@ -155,8 +125,8 @@ class DecisionAdvisory:
     every candidate's priority-ratio (reference only — a higher ratio
     never forces selection), the sampler-selected claim id (the single
     authority: execute that id, never re-pick) and the sampler's own
-    reasoning. Until the learned sampler draw lands the reasoning is the
-    mechanical placeholder."""
+    reasoning (the sampler explains the draw: the sampled id is the
+    authority and the candidate ratios are reference only)."""
 
     PLACEHOLDER_REASONING = (
         "sampler placeholder: the selected claim is the sampled draw; "
@@ -165,28 +135,41 @@ class DecisionAdvisory:
     def __init__(self, plan: dict):
         self.plan = plan if isinstance(plan, dict) else {}
 
-    def candidates(self) -> list[dict]:
-        """Every candidate's drawn ratio, sorted by claim id (reference
-        only: the selected claim is the authority, never this list)."""
-        selected = str(self.plan.get("claim") or "")
+    def _selection(self) -> dict:
         selection = self.plan.get("selection")
         if not isinstance(selection, dict):
             selection = ((self.plan.get("decision_context") or {})
                          .get("selection") or {})
-        raw = selection.get("candidates") if isinstance(selection, dict) \
-            else None
+        return selection if isinstance(selection, dict) else {}
+
+    def candidates(self) -> list[dict]:
+        """Every candidate's drawn ratio + the deterministic reference
+        ratio, sorted by claim id (reference only: the selected claim is
+        the authority, never this list)."""
+        selected = str(self.plan.get("claim") or "")
+        raw = self._selection().get("candidates")
         if not isinstance(raw, dict):
             return []
         out: list[dict] = []
         for claim in sorted(str(c) for c in raw):
             item = raw.get(claim)
             item = item if isinstance(item, dict) else {}
-            out.append({"claim": claim,
-                        "ratio": round(float(item.get("ratio") or 0.0), 6),
-                        "value": round(float(item.get("value") or 0.0), 6),
-                        "cost": round(float(item.get("cost") or 0.0), 6),
-                        "selected": claim == selected})
+            row = {"claim": claim,
+                   "ratio": round(float(item.get("ratio") or 0.0), 6),
+                   "value": round(float(item.get("value") or 0.0), 6),
+                   "cost": round(float(item.get("cost") or 0.0), 6),
+                   "selected": claim == selected}
+            if item.get("reference_ratio") is not None:
+                row["reference_ratio"] = round(
+                    float(item["reference_ratio"]), 6)
+            if item.get("sampled") is not None:
+                row["sampled"] = bool(item["sampled"])
+            out.append(row)
         return out
+
+    def reasoning(self) -> str:
+        text = self._selection().get("reasoning")
+        return str(text) if text else self.PLACEHOLDER_REASONING
 
     def to_dict(self) -> dict:
         claim = str(self.plan.get("claim") or "")
@@ -196,7 +179,7 @@ class DecisionAdvisory:
                 "candidates": self.candidates(),
                 "selected": {"claim": claim, "decision_id": decision_id,
                              "step": step},
-                "reasoning": self.PLACEHOLDER_REASONING,
+                "reasoning": self.reasoning(),
                 "authority": DECIDE_ADVISORY_AUTHORITY}
 
     def line(self) -> str:
@@ -205,143 +188,14 @@ class DecisionAdvisory:
             self.to_dict(), ensure_ascii=False, sort_keys=True)
 
 
-def _chain_plan_values(slice_doc: dict, family: str) -> dict:
-    """The plan's mechanical value estimates — a transparent prior, never
-    a fitted score. Sources: the decision-context slice's anchor
-    posterior cell (Beta mean under the Beta(1,1) cold prior),
-    negative knowledge (settled attempts + refusals), dependency
-    readiness, verified evidence strength and budget headroom. The
-    execution face refines; the plan never claims a precision it does
-    not have (every number names its source face)."""
-    cell = (((slice_doc.get("posterior") or {}).get("anchor_cell")
-             or {}).get(family) or {})
-    success = float(cell.get("success") or 0.0)
-    failure = float(cell.get("failure") or 0.0)
-    posterior_mean = (success + 1.0) / (success + failure + 2.0)
-    neg = slice_doc.get("negative_knowledge") or {}
-    attempts = int((((neg.get("attempts") or {}).get(family) or {})
-                    .get("count")) or 0)
-    rejects = int(((neg.get("rejects") or {})).get("count") or 0)
-    negative_factor = 1.0 / (1.0 + attempts + rejects)
-    deps = slice_doc.get("dependencies") or {}
-    deps_factor = 1.0 if deps.get("ready") else 0.25
-    ev = slice_doc.get("evidence") or {}
-    evidence_factor = min(
-        1.0 + 0.1 * int(ev.get("verified_count") or 0), 1.5)
-    budget = slice_doc.get("budget") or {}
-    budget_factor = max(0.05, 1.0 - float(budget.get("fraction") or 0.0))
-    return {
-        "posterior_mean": round(posterior_mean, 4),
-        "negative_factor": round(negative_factor, 4),
-        "deps_factor": round(deps_factor, 4),
-        "evidence_factor": round(evidence_factor, 4),
-        "budget_factor": round(budget_factor, 4),
-        "chain_probability":
-            round(posterior_mean * negative_factor * deps_factor, 4),
-    }
-
-
-def _route_envelope(claim: str, route=None, skill_arm=None) -> dict:
-    """The dispatch step's v2 envelope: the schema defaults overlaid
-    with the sampled route tuple (K20) + its propensities and the
-    planned skill arm (K21). ``DISPATCH_ACTION_ENVELOPE`` stays the
-    cold-start default when no route was sampled."""
-    route = route if isinstance(route, dict) else {}
-    env = dict(DISPATCH_ACTION_ENVELOPE, claim=claim, tier=1)
-    if route.get("context_recipe"):
-        env["context_recipe"] = str(route["context_recipe"])
-    if route.get("verification_mode"):
-        env["verification_mode"] = str(route["verification_mode"])
-    if route.get("agent"):
-        env["agent"] = str(route["agent"])
-    for key in ("context_recipe_propensity", "verification_propensity",
-                "recipe_id", "recipe_propensity"):
-        if route.get(key) is not None:
-            env[key] = route[key]
-    if isinstance(skill_arm, dict):
-        arm = str(skill_arm.get("arm") or "")
-        if arm and arm != "none":
-            env["skill_arm"] = arm
-    return env
-
-
-def _plan_actions(claim: str, family: str, values: dict, *,
-                  route=None, skill_arm=None) -> list[dict]:
-    """The chain's complete action rows (seq / action / description /
-    expected_value / depends_on — one linear dependency edge)."""
-    p_chain = float(values["chain_probability"])
-    step_values = {
-        "dispatch": min(1.0, p_chain * values["evidence_factor"]),
-        "continue": p_chain,
-        "verify": min(1.0, values["posterior_mean"]
-                      * values["deps_factor"]),
-        "settle": p_chain,
-    }
-    env = _route_envelope(claim, route, skill_arm)
-    arm = str((skill_arm or {}).get("arm") or "") \
-        if isinstance(skill_arm, dict) else ""
-    skill_note = f", skill_arm={arm}" if arm and arm != "none" else ""
-    actions = []
-    for seq, action in enumerate(CHAIN_PLAN_STEPS, start=1):
-        row = {
-            "seq": seq,
-            "action": action,
-            "description": _STEP_DESCRIPTIONS[action].format(
-                claim=claim, family=family,
-                context_recipe=env["context_recipe"],
-                verification_mode=env["verification_mode"],
-                skill_arm=skill_note),
-            "expected_value": round(float(step_values[action]), 4),
-            "depends_on": [] if seq == 1 else [seq - 1],
-        }
-        if action == "dispatch":
-            # The machine-readable emitter face — the execution face
-            # copies this tuple into the dispatch prompt; all four v2
-            # action fields are declared here, never defaulted later.
-            row["envelope"] = dict(env)
-        actions.append(row)
-    return actions
-
-
-def chain_plan_doc(plan: dict, pending_rel: str, values: dict) -> dict:
-    """The chain-plan/1 doc for one new-chain decision: the complete
-    action sequence (seq / action / description / expected_value /
-    depends_on), the chain total, and the anchor + slice references."""
-    claim = str(plan.get("claim") or "")
-    family = str(plan.get("family") or "")
-    route = plan.get("route_arms")
-    skill_arm = plan.get("skill_arm")
-    doc = {
-        "schema": CHAIN_PLAN_SCHEMA,
-        "decision_id": str(plan.get("decision_id") or ""),
-        "claim": claim,
-        "family": family,
-        "created_ts": event_loop._now(),
-        "anchor": str(plan.get("signature") or ""),
-        "pending_record": pending_rel,
-        "decision_context_schema":
-            (plan.get("decision_context") or {}).get("schema"),
-        "actions": _plan_actions(claim, family, values, route=route,
-                                 skill_arm=skill_arm),
-        "total_expected_value": round(
-            float(values["chain_probability"])
-            * values["evidence_factor"] * values["budget_factor"], 4),
-        "value_model": {
-            "provenance": "prior estimate — anchor posterior x negative "
-                          "knowledge x dependency readiness x evidence "
-                          "strength x budget headroom; refine at execution, "
-                          "never treat as measured",
-            "sources": ["posterior.anchor_cell", "negative_knowledge",
-                        "dependencies.ready", "evidence.verified_count",
-                        "budget.fraction"],
-            **values,
-        },
-    }
-    if isinstance(route, dict) and route:
-        doc["route_arms"] = route
-    if isinstance(skill_arm, dict) and skill_arm:
-        doc["skill_arm"] = skill_arm
-    return doc
+def chain_plan_doc(ws, plan: dict, pending_rel: str) -> dict:
+    """The chain-plan/1 doc for one new-chain decision: typed actionType
+    steps from the action_space vocabulary (per-step method combos, the
+    single-track dispatch envelope embedding the dispatch context), the
+    anchor + slice references and the reference-ranking ORDER only (no
+    numeric posterior/expected values enter the public plan)."""
+    from rlvr import chain_compiler
+    return chain_compiler.ChainCompiler(ws).compile(plan, pending_rel)
 
 
 def _pending_record_path(ws, decision_id: str) -> Path | None:
@@ -387,8 +241,8 @@ def author_chain_plan(ws, plan: dict) -> Path | None:
             "event_loop.chain_plan",
             f"{dec}: refused — no pending decision record on disk")
         return None
-    doc = chain_plan_doc(plan, pending_path.relative_to(ws).as_posix(),
-                         _chain_plan_values(context, family))
+    doc = chain_plan_doc(ws, plan,
+                         pending_path.relative_to(ws).as_posix())
     path = ws / CHAIN_PLAN_DIR_REL / f"{dec}.yaml"
     try:
         from _common import atomic_write_text

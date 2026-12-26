@@ -623,12 +623,15 @@ def _stamp_ope_propensity(ctx: RunContext, receipt: dict | None,
         receipt["fingerprint"] = fingerprint
 
 
-def _sample_envelope_family(ws, require_family: str | None = None
+def _sample_envelope_family(ws, require_family: str | None = None,
+                            *, seed: int | None = None
                             ) -> tuple[str, dict | None]:
     """Draw from the same current support used by dispatch reconciliation.
 
     A declaration does not grant itself support. The uniform evaluation
     arm changes weights, not the currently authorized candidate set.
+    ``seed`` pins the draw explicitly (same seed + same state = the same
+    receipt); without it the continuous decision stream advances.
     """
     del require_family
     try:
@@ -640,7 +643,8 @@ def _sample_envelope_family(ws, require_family: str | None = None
             prior, source, sources = strategy_store._current_candidate_support(store)
             if not prior:
                 return "", None
-            rng, _round = q_cells.q_cells_seed_state(ws)
+            from rlvr import dts_stream  # noqa: PLC0415 — lazy leaf
+            rng = dts_stream.decision_draw(ws, seed=seed).rng
             receipt = q_cells.sample_method_family(
                 fingerprint, {family: 1.0 for family in prior},
                 q_cells.InMemoryStore(()), rng=rng)
@@ -650,7 +654,10 @@ def _sample_envelope_family(ws, require_family: str | None = None
                 family: [tag for tag in tags if not tag.endswith("_weight")]
                 for family, tags in sources.items()}
         else:
-            receipt = store.method_sample(fingerprint, arm_context=_DISPATCH_ARM_CONTEXT)
+            kwargs = {"arm_context": _DISPATCH_ARM_CONTEXT}
+            if seed is not None:
+                kwargs["seed"] = seed
+            receipt = store.method_sample(fingerprint, **kwargs)
         if receipt is None:
             return "", None
         return str(receipt["family"]), receipt

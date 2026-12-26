@@ -262,12 +262,14 @@ def sample_route(ws, family: str, *, claim: str | None = None,
     Returns the flat route-arms/1 record (the envelope's v2 fields +
     their propensities): ``context_recipe``, ``verification_mode``,
     ``recipe_id``, ``agent``, the three propensities and the
-    sampling-weight blocks. Deterministic for (seed, family, posteriors)
-    — no wall clock. The tool-chain recipe uses recipe_arms' own
-    deterministic, AGENT-AWARE sampler with the SAME agent identity the
-    ALLOW-tail reconciler resolves (default ``WORKER_AGENT``; the
-    identity rides the record/envelope), so the receipt's propensity
-    matches and no spurious deviation is recorded."""
+    sampling-weight blocks. Deterministic for explicit (seed, family,
+    posteriors); ``seed=None`` advances the continuous decision stream
+    (successive same-round decisions never replay) — no wall clock. The
+    tool-chain recipe uses recipe_arms' own deterministic, AGENT-AWARE
+    sampler with the SAME agent identity the ALLOW-tail reconciler
+    resolves (default ``WORKER_AGENT``; the identity rides the
+    record/envelope), so the receipt's propensity matches and no
+    spurious deviation is recorded."""
     family = str(family or "")
     agent = str(agent or WORKER_AGENT)
     fold = fold if fold is not None else route_fold(ws)
@@ -276,10 +278,18 @@ def sample_route(ws, family: str, *, claim: str | None = None,
                              macro_reward=macro, fold=fold)
     vm_weights = arm_weights(ws, family, "verification_mode",
                              macro_reward=macro, fold=fold)
+    if seed is None:
+        from rlvr import dts_stream  # noqa: PLC0415 — lazy leaf
+        draw_rng = dts_stream.decision_draw(ws).rng
+    else:
+        draw_rng = None
     cr_arm, cr_prop = _draw(
-        cr_weights, _rng_for(family, "context_recipe", cr_weights, seed))
+        cr_weights,
+        draw_rng if draw_rng is not None else
+        _rng_for(family, "context_recipe", cr_weights, seed))
     vm_arm, vm_prop = _draw(
         vm_weights,
+        draw_rng if draw_rng is not None else
         _rng_for(family, "verification_mode", vm_weights, seed))
     recipe = None
     try:

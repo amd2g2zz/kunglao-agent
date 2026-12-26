@@ -57,6 +57,7 @@ OP_NAMES = (
     "settle",             # real settle_parked blind face
     "settle_round",       # real round-credit settlement entrance
     "chain_open",         # real rollout_chain.open
+    "chain_compile",      # real typed chain compiler + typed chain open
     "chain_close",        # real rollout_chain.close
     "posterior_update",   # real posterior-store bank face
     "transition",         # real claims_store terminal transition

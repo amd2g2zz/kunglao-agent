@@ -34,12 +34,11 @@ from rlvr import priors, q_cells, strategy_store
 #: m = 0.4*0.642857 + 0.6*0.5 = 0.557143; alpha = 1 + 0.8*m =
 #: 1.4457142857142857, beta = 1 + 0.8*(1-m) = 1.3542857142857143. The
 #: schedule observed the 0.8 credit, so the post-replay gamma is 0.906.
-#: rc6 K15: the signed_step row is audit-only on the selection fold, so
-#: the decision seed hashes an EMPTY selection fold (old legacy-fold seed
-#: 83d35d6150d084ee vs new selection seed b04461d40bdc42bc); the cell
-#: means and gamma are unchanged, only the RNG stream (theta / family /
-#: weights) moves deterministically. The switch-invariance pins below
-#: compare every path against THIS same golden.
+#: rc7 R1b1: the draw law is one continuous stream (no per-family
+#: child seeds); the theta values and the sampled family were
+#: re-captured under that law — the belief parameters (alpha / beta /
+#: gamma) are unchanged. The switch-invariance pins below compare every
+#: path against THIS same golden.
 METHOD_SAMPLE_GOLDEN = json.loads('''
 {
   "candidate_sources": {
@@ -57,21 +56,21 @@ METHOD_SAMPLE_GOLDEN = json.loads('''
     "dynamic-trace": {
       "alpha": 1.0,
       "beta": 1.0,
+      "credit_authority": 0.0,
       "p_llm": 0.3333333333333333,
-      "theta": 0.919488,
-      "weight": 0.3064960204937628,
-      "credit_authority": 0.0
+      "theta": 0.128976,
+      "weight": 0.04299209944873958
     },
     "static-decompile": {
       "alpha": 1.4457142857142857,
       "beta": 1.3542857142857143,
+      "credit_authority": 0.0,
       "p_llm": 0.6666666666666666,
-      "theta": 0.839981,
-      "weight": 0.559987556918953,
-      "credit_authority": 0.0
+      "theta": 0.446473,
+      "weight": 0.29764867056745153
     }
   },
-  "family": "dynamic-trace",
+  "family": "static-decompile",
   "gamma": 0.906,
   "prior_source": "llm_prior",
   "probability_source": "unknown",
@@ -82,7 +81,7 @@ METHOD_SAMPLE_GOLDEN = json.loads('''
 
 RECONCILE_GOLDEN = json.loads('''
 {
-  "actual_method_family": "dynamic-trace",
+  "actual_method_family": "static-decompile",
   "candidate_sources": {
     "dynamic-trace": [
       "llm_prior",
@@ -98,29 +97,29 @@ RECONCILE_GOLDEN = json.loads('''
     "dynamic-trace": {
       "alpha": 1.0,
       "beta": 1.0,
+      "credit_authority": 0.0,
       "p_llm": 0.3333333333333333,
-      "theta": 0.919488,
-      "weight": 0.3064960204937628,
-      "credit_authority": 0.0
+      "theta": 0.128976,
+      "weight": 0.04299209944873958
     },
     "static-decompile": {
       "alpha": 1.4457142857142857,
       "beta": 1.3542857142857143,
+      "credit_authority": 0.0,
       "p_llm": 0.6666666666666666,
-      "theta": 0.839981,
-      "weight": 0.559987556918953,
-      "credit_authority": 0.0
+      "theta": 0.446473,
+      "weight": 0.29764867056745153
     }
   },
-  "conditional_sampler_weight": 0.35372398102333025,
+  "conditional_sampler_weight": 0.8737905053270749,
   "deviates": false,
   "method_source": "sampled-adoption",
   "prior_source": "llm_prior",
   "probability_source": "selection_law_exact",
-  "propensity": 0.35372398102333025,
+  "propensity": 0.8737905053270749,
   "round_lead": null,
-  "sampled_conditional_weight": 0.35372398102333025,
-  "sampled_family": "dynamic-trace",
+  "sampled_conditional_weight": 0.8737905053270749,
+  "sampled_family": "static-decompile",
   "sampled_propensity": null,
   "supported": true
 }

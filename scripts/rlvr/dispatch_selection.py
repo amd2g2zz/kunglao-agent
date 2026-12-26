@@ -8,10 +8,17 @@ anchor (``PosteriorStrategyStore.method_sample``). This module is the
 WHAT axis, and it obeys the same law the L1 planner states:
 
     for every dispatchable claim:
-        theta  ~ Beta(cell posterior at (task-open anchor, family))
-        value  = theta * the decision slice's valuation factors
+        belief = the claim's cell at (task-open anchor, family) under
+                 the ECPO calibration, times the decision slice's
+                 valuation factors
+        theta  = ONE independent belief draw from the continuous
+                 decision stream (never a deterministic per-name seed)
+        value  = theta * factors
         ratio  = value / cost
-    chosen = argmax ratio        (ties: claim id ascending)
+    chosen = the drawn argmax of value/cost   (ties: claim id ascending)
+    cold start (no evidence at the anchor) = a persisted shuffle-dedup
+        rotation (consume without replacement; never a fixed order and
+        never an independent redraw)
 
 The cell is the CLAIM's own cell: the γ-discounted masses the A1
 selection fold (``q_cells.selection_fold``) banks for this claim's
@@ -19,10 +26,23 @@ settled reward rows at the (task-open anchor, family) address. The feed
 is the macro reward (completion + verified milestones - cost) only —
 scalar ladder and judge rows are audit-only here. A claim with no rows
 there reads the wide Beta(1,1) — optimism under uncertainty, which is
-exactly the exploration the flat register-order pick destroyed. Because
-the address is the claim's own, a claim carrying settled failure mass at
-the anchor is drawn below an untried claim in the SAME decision; a
-family-grain read cannot express that distinction.
+exactly the exploration the flat register-order pick destroyed.
+
+Every candidate is printed in the receipt with its drawn theta/value/
+cost/ratio AND the deterministic reference ratio (the calibrated belief
+mean over cost). The reference ratio is the printed reference column —
+it never forces the selection: the sampled draw is the sole authority
+and a belief-wide lower-ratio arm keeps real probability.
+
+Continuity: the draws ride ``rlvr.dts_stream.DecisionStream`` — a
+persisted decision counter (plus the frozen-detector reseed epoch)
+mixed into the per-round seed, so two decisions inside one round never
+replay the same draw. An explicit ``seed`` bypasses the counter (the
+reproducibility pin: same seed + same state = the same selection).
+
+The last five chains' credit allocation rides the receipt as a
+reference-only block (bounded, newest first, non-stationary — never
+consumed as belief mass).
 
 The valuation factors come from the decision-context slice (the
 pricing-face inputs the decision already carries): verified evidence,
@@ -36,19 +56,13 @@ at the anchor (the ``cost_t`` / ``cost`` columns the ledger face already
 recognizes), else the cold family cost table below. The flat 1.0 is
 replaced by a real cost class; unknown tokens keep the neutral 1.0.
 
-Determinism: one base word from the caller's seed (or the shipped
-q_cells seed source f(fold, round) when no seed is supplied), one child
-rng per claim keyed ``dispatch-select/<base>/<claim>`` — the draws are
-independent of candidate ordering and replay exactly for the same seed
-and state.
-
 Within-task scope: every read is filtered to this workspace's own
 observation rows at the frozen task-open anchor, so earlier tasks in the
 same workspace are out by construction and the cross-task warm pool is
 never consulted here.
 
 Pure read: nothing in this module writes a store, emits an event, or
-gates a dispatch.
+gates a dispatch (the stream state file is the one draw-state write).
 """
 from __future__ import annotations
 
@@ -65,8 +79,12 @@ from kunglao_log import warn
 
 from rlvr import q_cells
 from rlvr import learning_seal as _seal
+from rlvr import dts_stream
 
 SELECTION_SCHEMA = "dispatch-selection/1"
+
+#: the receipt's last-N-chains credit reference window (reference only)
+RECENT_CHAINS_WINDOW = 5
 
 #: the loop's dispatchable status set (the same set the decision binds).
 _OPEN_STATUSES = frozenset({"OPEN", "IN_PROGRESS"})
@@ -174,16 +192,15 @@ def claim_cell_mass(rows, anchor, family) -> dict:
     signed reward banks as positive/negative mass (a zero reward banks
     nothing). Untried -> all zero (the wide Beta(1,1))."""
     fam = _family_token(family)
-    # the #1241 consumption-face advantage: the claim's rows price as
+    # the relative-advantage consumption face: the claim's rows price as
     # DEVIATIONS from the claim's own mean (>= 3 a1 rows) — the
     # selection question is above/below its own baseline. The row-level
     # fold variant (selection_fold_rows) returns per-row (credit,
     # γ-weight) pairs; the advantage masses are computed ARITHMETICALLY
-    # from those pairs — the sealed rows are never altered (the #799
-    # tamper-evident seal rejects altered copies), the fold itself stays
-    # ABSOLUTE (the revival/death pricing reads it), and the advantage
-    # lives only in this derivation (one store, per-consumer
-    # derivations — the shared-memory degradation pattern).
+    # from those pairs — the sealed rows are never altered (tamper-evident
+    # seal rejects altered copies), the fold itself stays ABSOLUTE (the
+    # revival/death pricing reads it), and the advantage lives only in
+    # this derivation (one store, per-consumer derivations).
     import runtime_switches  # noqa: PLC0415 — the switch leaf
     relative = runtime_switches.get_bool("KUNGLAO_RELATIVE_ADVANTAGE")
     feed_rows = list(rows or ())
@@ -309,11 +326,11 @@ def _slice_factors(ws, claim, family) -> dict:
 
 
 def _dag_factor(ws, claim: str) -> float:
-    """The evidence-DAG factor (#1236 E): the share of the claim's
-    linked facts whose artifact chain resolves in full (the DAG view's
-    own invariant), nudged into [1.0, 1.25] — a scheduling preference
-    for provenance-verified chains, never a suppression (floors belong
-    to the negative/death faces). Neutral 1.0 on the honest cold start
+    """The evidence-DAG factor: the share of the claim's linked facts
+    whose artifact chain resolves in full (the DAG view's own
+    invariant), nudged into [1.0, 1.25] — a scheduling preference for
+    provenance-verified chains, never a suppression (floors belong to
+    the negative/death faces). Neutral 1.0 on the honest cold start
     (no linked facts)."""
     try:
         from evidence_dag import claim_evidence_ratio  # noqa: PLC0415
@@ -355,95 +372,207 @@ def _latest_reward(rows, claim: str):
     return value
 
 
-def _candidate(ws, claim, anchor, family, base, cost_doc, rows,
-               context_mean) -> dict:
-    """One candidate's draw and receipt block.
+def recent_chains_reference(ws, limit: int = RECENT_CHAINS_WINDOW) -> dict:
+    """The last-N-chains credit reference block (reference only).
 
-    The draw runs under the ECPO calibration: the raw claim-cell Beta is
-    shrunk toward the macro context mean (at most
-    ``ecpo.CONTEXT_SHRINK_CAP`` pseudo-observations), so one lucky A1
-    observation cannot dominate the selection. ``cell`` reports the RAW
-    banked masses; ``calibration`` reports the parameters actually
-    drawn."""
-    from rlvr import ecpo  # noqa: PLC0415 — the calibration leaf
-    claim_rows = [r for r in rows
-                  if isinstance(r, dict)
-                  and str(r.get("claim") or "") == claim]
-    mass = claim_cell_mass(claim_rows, anchor, family)
-    alpha = q_cells.BASE_ALPHA + mass["success"]
-    beta = q_cells.BASE_BETA + mass["failure"]
-    cal_alpha, cal_beta = ecpo.shrink_beta(alpha, beta, context_mean)
-    theta = random.Random(
-        f"dispatch-select/{base}/{claim}").betavariate(cal_alpha, cal_beta)
-    factors = _slice_factors(ws, claim, family)
-    factors["dag_factor"] = _dag_factor(ws, claim)
-    latest = _latest_reward(rows, claim)
-    if latest is not None and latest <= 0.0:
-        # THE anti-farming gate: fact mass cannot raise the selection
-        # face when the claim's macro reward is non-positive — the
-        # evidence bonus (slice + DAG alike) is neutralized, never a
-        # farming channel.
-        factors["evidence_factor"] = 1.0
-        factors["dag_factor"] = 1.0
-        factors["macro_gate"] = "reward_non_positive"
-    value = theta * _factor_product(factors)
-    cost = float(cost_doc["cost"])
-    ratio = value / cost if cost > 0.0 else value
-    return {
-        "theta": round(theta, 6),
-        "value": round(value, 6),
-        "cost": round(cost, 6),
-        "ratio": round(ratio, 9),
-        "cell": {"success": round(mass["success"], 6),
-                 "failure": round(mass["failure"], 6),
-                 "alpha": round(alpha, 6),
-                 "beta": round(beta, 6),
-                 "n_pending": int(mass["n_pending"])},
-        "calibration": {"context_mean": round(float(context_mean), 6),
-                        "alpha": round(cal_alpha, 6),
-                        "beta": round(cal_beta, 6)},
-        "prior": factors,
-        "cost_source": str(cost_doc["source"]),
-    }, ratio
+    Each row names one chain's credit allocation face (chain id, claim,
+    family, status, the settlement credit units/band) — newest first,
+    bounded at ``limit``. The block is NON-STATIONARY reference material:
+    it is never copied into the draw and never ranks a candidate."""
+    window = max(0, int(limit))
+    rows: list[dict] = []
+    try:
+        from rlvr import rollout_chain  # noqa: PLC0415 — lazy sibling
+        chains = rollout_chain.chains(ws)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("rlvr.dispatch_selection.chains",
+             f"{type(exc).__name__}: {exc}")
+        chains = []
+    for view in reversed(chains[-window:] if window else []):
+        if not isinstance(view, dict):
+            continue
+        terminal = view.get("terminal")
+        terminal = terminal if isinstance(terminal, dict) else {}
+        rows.append({
+            "chain_id": str(view.get("chain_id") or ""),
+            "claim": str(view.get("claim") or ""),
+            "family": str(view.get("family") or ""),
+            "status": str(view.get("status") or ""),
+            "credit_units": terminal.get("credit_units"),
+            "credit_band": terminal.get("credit_band"),
+        })
+    return {"window": window, "reference_only": True,
+            "note": "last 5 chains' credit allocation — reference only "
+                    "(non-stationary), never copied into the draw",
+            "rows": rows}
+
+
+class DtsSampler:
+    """The belief-draw sampler for the WHAT axis (the claim choice).
+
+    One decision = one ``DecisionStream`` draw context: every candidate
+    draws ONE independent theta from its own belief (ECPO-calibrated
+    Beta posterior) in sorted claim order; the drawn argmax of
+    value/cost is the selection. With no evidence at the anchor the
+    cold-start shuffle-dedup rotation picks (persisted bag). Every
+    candidate's ratio is printed as reference only; the sampled id is
+    the sole authority; the reasoning is the sampler's self-explanation."""
+
+    def __init__(self, ws, *, stream: dts_stream.DecisionStream | None = None):
+        self.ws = Path(ws)
+        self.stream = stream or dts_stream.DecisionStream(self.ws)
+
+    def _belief(self, claim: str, anchor, family: str, cost_doc: dict,
+                rows, context_mean: float) -> dict:
+        """One candidate's belief block (mass, raw + calibrated
+        parameters, valuation factors)."""
+        from rlvr import ecpo  # noqa: PLC0415 — the calibration leaf
+        claim_rows = [r for r in rows
+                      if isinstance(r, dict)
+                      and str(r.get("claim") or "") == claim]
+        mass = claim_cell_mass(claim_rows, anchor, family)
+        alpha = q_cells.BASE_ALPHA + mass["success"]
+        beta = q_cells.BASE_BETA + mass["failure"]
+        cal_alpha, cal_beta = ecpo.shrink_beta(alpha, beta, context_mean)
+        factors = _slice_factors(self.ws, claim, family)
+        factors["dag_factor"] = _dag_factor(self.ws, claim)
+        latest = _latest_reward(rows, claim)
+        if latest is not None and latest <= 0.0:
+            # THE anti-farming gate: fact mass cannot raise the selection
+            # face when the claim's macro reward is non-positive — the
+            # evidence bonus (slice + DAG alike) is neutralized, never a
+            # farming channel.
+            factors["evidence_factor"] = 1.0
+            factors["dag_factor"] = 1.0
+            factors["macro_gate"] = "reward_non_positive"
+        return {"mass": mass, "alpha": alpha, "beta": beta,
+                "cal_alpha": float(cal_alpha),
+                "cal_beta": float(cal_beta), "factors": factors,
+                "cost_source": str(cost_doc["source"])}
+
+    def _draw_candidates(self, order, beliefs, ctx, cost,
+                         context_mean) -> tuple[dict[str, dict],
+                                                dict[str, float]]:
+        """The per-candidate independent belief draws + receipt rows
+        (drawn theta/value/cost/ratio + deterministic reference_ratio)."""
+        candidates: dict[str, dict] = {}
+        ratios: dict[str, float] = {}
+        for claim in order:
+            b = beliefs[claim]
+            theta = ctx.rng.betavariate(b["cal_alpha"], b["cal_beta"])
+            factor = _factor_product(b["factors"])
+            value = theta * factor
+            ratio = value / cost if cost > 0.0 else value
+            ref_theta = b["cal_alpha"] / (b["cal_alpha"] + b["cal_beta"])
+            ref_value = ref_theta * factor
+            ref_ratio = ref_value / cost if cost > 0.0 else ref_value
+            ratios[claim] = ratio
+            candidates[claim] = {
+                "theta": round(theta, 6),
+                "value": round(value, 6),
+                "cost": round(cost, 6),
+                "ratio": round(ratio, 9),
+                "reference_ratio": round(ref_ratio, 9),
+                "cell": {"success": round(b["mass"]["success"], 6),
+                         "failure": round(b["mass"]["failure"], 6),
+                         "alpha": round(b["alpha"], 6),
+                         "beta": round(b["beta"], 6),
+                         "n_pending": int(b["mass"]["n_pending"])},
+                "calibration": {"context_mean": round(float(context_mean), 6),
+                                "alpha": round(b["cal_alpha"], 6),
+                                "beta": round(b["cal_beta"], 6)},
+                "prior": b["factors"],
+                "cost_source": b["cost_source"],
+            }
+        return candidates, ratios
+
+    def _choose(self, order, beliefs, ratios,
+                ctx) -> tuple[str, str]:
+        """The selection: cold start -> the persisted shuffle-dedup
+        rotation; warm -> the drawn argmax of value/cost."""
+        cold = all(
+            b["mass"]["success"] == 0.0 and b["mass"]["failure"] == 0.0
+            and int(b["mass"]["n_pending"]) == 0
+            for b in beliefs.values())
+        if cold:
+            return self.stream.rotation_pick(order, ctx), "cold-rotation"
+        return min(order, key=lambda c: (-ratios[c], c)), "belief-draw"
+
+    def select(self, anchor, family, *, seed: int | None = None,
+               rng: random.Random | None = None,
+               rows: list[dict] | None = None) -> dict:
+        """One DTS selection over the dispatchable claims (the
+        ``dispatch-selection/1`` receipt). ``seed`` pins the draw
+        sequence (explicit-seed replay, counter untouched); ``rng`` is
+        the composition seam; absent both, the continuous stream
+        advances."""
+        fam = _family_token(family)
+        claims = dispatchable_claims(self.ws)
+        receipt = {"schema": SELECTION_SCHEMA, "anchor": str(anchor),
+                   "family": fam, "seed": seed}
+        if not claims:
+            return {**receipt, "chosen": None, "candidates": {},
+                    "cost": None}
+        ctx = self.stream.next_draw(seed=seed, rng=rng)
+        source_rows = _trusted_rows(self.ws) if rows is None else rows
+        cost_doc = family_cost_prior(self.ws, anchor, fam, rows=source_rows)
+        from rlvr import ecpo  # noqa: PLC0415 — the calibration leaf
+        context_mean = ecpo.macro_mean(source_rows)
+        order = sorted(claims)
+        beliefs = {claim: self._belief(claim, anchor, fam, cost_doc,
+                                       source_rows, context_mean)
+                   for claim in order}
+        candidates, ratios = self._draw_candidates(
+            order, beliefs, ctx, float(cost_doc["cost"]), context_mean)
+        chosen, mode = self._choose(order, beliefs, ratios, ctx)
+        for claim in order:
+            candidates[claim]["sampled"] = claim == chosen
+        ranking = sorted(order, key=lambda c: (
+            -candidates[c]["reference_ratio"], c))
+        sampler_block = {**ctx.sampler_block, "mode": mode,
+                         "authority": "sampled-draw"}
+        return {**receipt, "chosen": chosen, "candidates": candidates,
+                "cost": cost_doc, "context_mean": round(context_mean, 6),
+                "sampler": sampler_block,
+                "reasoning": self._reasoning(mode, chosen, ctx, seed),
+                "reference_ranking": ranking,
+                "recent_chains_reference": recent_chains_reference(
+                    self.ws)}
+
+    @staticmethod
+    def _reasoning(mode: str, chosen: str, ctx: dts_stream.DrawContext,
+                   seed: int | None) -> str:
+        """The sampler's own explanation of the draw (mechanical, no
+        posterior parameters — the prompt-grounding axiom)."""
+        if seed is not None:
+            pin = f"explicit seed {int(seed)} pins the draw; "
+        else:
+            pin = (f"continuous stream decision {ctx.decision} "
+                   f"(reseed epoch {ctx.epoch}); ")
+        if mode == "cold-rotation":
+            return (pin + f"cold start (no settled evidence at the anchor): "
+                    f"shuffle-dedup rotation picked {chosen}; candidate "
+                    "ratios are printed reference only")
+        return (pin + f"sampled one independent belief draw per candidate "
+                f"and selected {chosen} by the drawn value/cost; printed "
+                "candidate ratios are reference only — a lower-ratio arm "
+                "can win through belief width")
 
 
 def select_claims(ws, anchor, family, *, seed=None, rng=None,
                   rows=None) -> dict:
-    """One DTS selection over the dispatchable claims.
-
-    ``anchor`` is the task-open frozen signature (the cell address every
-    learning face shares) and ``family`` the decision's drawn method
-    family (the executed arm). ``seed`` pins the draw sequence; when
-    absent the shipped q_cells seed source f(fold, round) supplies it.
-    ``rng`` (a ``random.Random``) is the composition seam. ``rows`` lets
-    a caller reuse one trusted-rows read.
+    """One DTS selection over the dispatchable claims (module facade over
+    ``DtsSampler``). ``seed`` pins the draw sequence; ``rng`` is the
+    composition seam; absent both, the continuous stream advances.
+    ``rows`` lets a caller reuse one trusted-rows read.
 
     Returns the ``dispatch-selection/1`` receipt: the chosen claim, the
-    per-candidate drawn theta/value/cost/ratio (with the cell masses and
-    valuation factors that produced them) and the family cost prior's
-    provenance. A workspace with no dispatchable claim returns
-    ``chosen: None``.
+    per-candidate drawn theta/value/cost/ratio (plus the reference-only
+    reference_ratio, cell masses and valuation factors), the sampler
+    provenance block, the reasoning, the reference ranking and the last-5
+    chains credit reference. A workspace with no dispatchable claim
+    returns ``chosen: None``.
     """
-    fam = _family_token(family)
-    claims = dispatchable_claims(ws)
-    receipt = {"schema": SELECTION_SCHEMA, "anchor": str(anchor),
-               "family": fam, "seed": seed}
-    if not claims:
-        return {**receipt, "chosen": None, "candidates": {}, "cost": None}
-    if rng is None:
-        rng = (random.Random(seed) if seed is not None
-               else q_cells.q_cells_seed_state(ws)[0])
-    base = rng.getrandbits(64)
-    source_rows = _trusted_rows(ws) if rows is None else rows
-    cost_doc = family_cost_prior(ws, anchor, fam, rows=source_rows)
-    from rlvr import ecpo  # noqa: PLC0415 — the calibration leaf
-    context_mean = ecpo.macro_mean(source_rows)
-    candidates: dict[str, dict] = {}
-    ratios: dict[str, float] = {}
-    for claim in claims:
-        candidates[claim], ratios[claim] = _candidate(
-            ws, claim, anchor, fam, base, cost_doc, source_rows,
-            context_mean)
-    chosen = min(candidates, key=lambda c: (-ratios[c], c))
-    return {**receipt, "chosen": chosen, "candidates": candidates,
-            "cost": cost_doc, "context_mean": round(context_mean, 6)}
+    return DtsSampler(ws).select(anchor, family, seed=seed, rng=rng,
+                                 rows=rows)

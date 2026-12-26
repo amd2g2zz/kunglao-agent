@@ -489,7 +489,7 @@ class TestHostWiring:
         monkeypatch.setattr(feature_prior, "features_from_workspace", lambda _ws: features)
         monkeypatch.setattr(feature_prior, "family_table_rows", lambda _ws: table)
 
-        _, receipt = checkpoints._sample_envelope_family(tmp_path)
+        _, receipt = checkpoints._sample_envelope_family(tmp_path, seed=7)
         assert receipt is not None
         dead = receipt["candidates"][FAM]
         learned = receipt["candidates"][FAM2]
@@ -502,12 +502,14 @@ class TestHostWiring:
         assert learned["arm_key"].startswith(FAM2 + "|facts_snapshot|none|1")
 
         monkeypatch.setattr(term, "verdicts", lambda *_args, **_kwargs: {})
-        _, without_death = checkpoints._sample_envelope_family(tmp_path)
+        _, without_death = checkpoints._sample_envelope_family(
+            tmp_path, seed=7)
         no_death = without_death["candidates"][FAM]
         assert "death" not in no_death
         assert abs(dead["weight"] / no_death["weight"] - term.ARM_FLOOR) < 1e-12
         monkeypatch.setenv(feature_prior.FLAG_ENV, "0")
-        _, without_features = checkpoints._sample_envelope_family(tmp_path)
+        _, without_features = checkpoints._sample_envelope_family(
+            tmp_path, seed=7)
         assert "feature_prior" not in without_features["candidates"][FAM2]
 
 
