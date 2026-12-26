@@ -150,10 +150,10 @@ REARM_ADVICE = (
     "re-arm before continuing (the event-loop wake face — this CLI "
     "writes nothing):\n"
     "  uv run --project <skill> <skill>/scripts/hook_activation.py <ws> --wire-up\n"
-    "  register a LIVE listener: uv run --project <skill> "
-    "<skill>/scripts/event_loop.py <ws> register --session <id>\n"
-    "  (liveness = process liveness — the loop dies with its process; "
-    "no cron, no timers)"
+    "  mount the resident loop on the shell background: uv run --project "
+    "<skill> <skill>/scripts/event_loop.py <ws> listen --session <id>\n"
+    "  (one resident loop process — its listener is internal; no cron, "
+    "no timers)"
 )
 
 # SEAM (issue #370 family): decide is injected under a private name so
@@ -736,12 +736,12 @@ def render_text(brief: dict) -> str:
              f"({', '.join(b['health']['blockers']) or 'none'})")
 
     L.append("")
-    L.append("## state summary (decision from convergence_check.decide — not recomputed)")
+    L.append("## state summary (advisory from convergence_check.decide — not recomputed)")
     d = b["summary"]["decision"]
     if d is None:
-        L.append("decision: WITHHELD (claim-register missing — never approximated)")
+        L.append("advisory next-step: WITHHELD (claim-register missing — never approximated)")
     else:
-        L.append(f"decision: {d['decision']} (exit {d['exit_code']})")
+        L.append(f"advisory next-step: {d['decision']} (exit {d['exit_code']})")
         L.append(f"action: {d['action']}")
     L.append(f"open claims: {_fmt_count(b['summary']['open_count'])} | partial "
              f"facts: {_fmt_count(b['summary']['partial_count'])} | workers: "

@@ -277,7 +277,7 @@ def _run_shim(shim, payload: dict) -> tuple[int, str]:
     return code, out.getvalue()
 
 
-def test_undelivered_reason_names_the_settler_drain_when_parked(
+def test_undelivered_reason_names_the_parked_settlement_count(
         tmp_path) -> None:
     shim = _load_completion_gate()
     ws = _stalled(tmp_path / "ws")
@@ -286,11 +286,14 @@ def test_undelivered_reason_names_the_settler_drain_when_parked(
     code, out = _run_shim(shim, {"cwd": str(ws)})
     assert code == shim.EXIT_UNDELIVERED
     reason = json.loads(out)["reason"]
-    assert "kunglao-settler" in reason and "C-004" in reason
-    assert "kunglao-redteam" in reason
+    assert "C-004" in reason
+    assert "1 parked settlement(s) awaiting the settler" in reason
+    assert "event_loop.py" in reason and "decide" in reason
+    assert "sole authority" in reason
+    assert "dispatch " not in reason.lower()
 
 
-def test_undelivered_reason_names_the_redteam_dispatch_otherwise(
+def test_undelivered_reason_is_an_advisory_coordinate_otherwise(
         tmp_path) -> None:
     shim = _load_completion_gate()
     ws = _stalled(tmp_path / "ws")
@@ -298,5 +301,8 @@ def test_undelivered_reason_names_the_redteam_dispatch_otherwise(
     code, out = _run_shim(shim, {"cwd": str(ws)})
     assert code == shim.EXIT_UNDELIVERED
     reason = json.loads(out)["reason"]
-    assert "kunglao-redteam" in reason
-    assert "kunglao-settler" not in reason
+    assert "0 parked settlement(s) awaiting the settler" in reason
+    assert "coordinate only" in reason
+    assert "decide" in reason
+    assert "kunglao-redteam" not in reason
+    assert "dispatch " not in reason.lower()

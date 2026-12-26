@@ -38,6 +38,8 @@ from . import distill_score
 from . import ecpo
 from . import episode_pool
 from . import episode_schema
+from . import event_harness
+from . import event_looper
 from . import production_terminal
 from . import expansion
 from . import face_spans
@@ -139,6 +141,8 @@ __all__ = [
     "distill_rollout",
     "distill_score",
     "episode_pool",
+    "event_harness",
+    "event_looper",
     "production_terminal", "disposition_producer",
     # pool_indexer lives OUT of __all__ by the facade external-consumer scan:
     # its consumers are the submodule-path import

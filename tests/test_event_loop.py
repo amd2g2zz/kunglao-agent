@@ -1075,10 +1075,10 @@ def test_decide_relay_step_names_the_chains_plan_file(tmp_path):
     assert f"chain plan runs/chain-plan/{dec}.yaml" in r2.stdout
 
 
-def test_decide_with_a_session_binds_and_releases_the_registry_row(tmp_path):
-    """--session is the registry binding: the step registers the
-    session's listener for its duration and releases it on exit (the
-    registry stream records both edges)."""
+def test_decide_session_is_a_label_without_listener_lifecycle(tmp_path):
+    """--session is a label only: no subcommand carries lifecycle
+    semantics — the decide turn never registers or releases a listener
+    row (the listener is an internal component of the resident loop)."""
     # Arrange
     ws = _decision_ws(tmp_path)
 
@@ -1087,12 +1087,43 @@ def test_decide_with_a_session_binds_and_releases_the_registry_row(tmp_path):
 
     # Assert
     assert r.returncode == 0, (r.stdout, r.stderr)
-    doc = json.loads((ws / "runs" / ".event-loop.json").read_text(
-        encoding="utf-8"))
+    registry = ws / "runs" / ".event-loop.json"
+    doc = (json.loads(registry.read_text(encoding="utf-8"))
+           if registry.is_file() else {"listeners": [], "events": []})
     assert doc["listeners"] == []
-    kinds = [e["kind"] for e in doc["events"]]
-    assert "loop.listener-registered" in kinds
-    assert "loop.listener-gone" in kinds
+    kinds = {e["kind"] for e in doc.get("events", [])}
+    assert "loop.listener-registered" not in kinds
+    assert "loop.listener-gone" not in kinds
+
+
+def test_decide_prints_the_decision_advisory_schema(tmp_path):
+    """A chain plan prints one decision-advisory line (schema
+    decide-advisory/1): every candidate's ratio (reference only), the
+    sampler-selected claim id (sole authority) and the reasoning."""
+    # Arrange
+    ws = _decision_ws(tmp_path)
+
+    # Act
+    r = _run_decide(ws, "--seed", "1")
+
+    # Assert
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    line = next(ln for ln in r.stdout.splitlines()
+                if ln.startswith("decision-advisory: "))
+    doc = json.loads(line.split(": ", 1)[1])
+    assert doc["schema"] == "decide-advisory/1"
+    chosen = next(c for c in doc["candidates"] if c.get("selected"))
+    assert {c["claim"] for c in doc["candidates"]} == {"C-002"}
+    assert chosen["claim"] == doc["selected"]["claim"] == "C-002"
+    assert "sole authority" in doc["authority"]
+    assert "reference only" in doc["authority"]
+    assert doc["reasoning"]
+    assert doc["selected"]["decision_id"].startswith("cd-")
+    # deterministic: same seed + state prints the same advisory bytes
+    r2 = _run_decide(ws, "--seed", "1")
+    line2 = next(ln for ln in r2.stdout.splitlines()
+                 if ln.startswith("decision-advisory: "))
+    assert line2 == line
 
 
 def test_decide_claim_row_without_an_id_samples_the_policy_arm(tmp_path):

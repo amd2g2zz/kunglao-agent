@@ -165,7 +165,7 @@ def _script_common(runner: ScriptedRunner, stub_repo: Path,
     runner.on("lib_kunglao.py", rc=0)
     runner.on("hook_activation.py", "--wire-up", rc=0,
               stdout="selfcheck write_guard PASS\nselfcheck yaml PASS\n")
-    runner.on("event_loop.py", "register", rc=0)
+    runner.on("event_loop.py", "status", rc=0)
     runner.on("event_loop.py", "armed", rc=1,
               stdout="event_loop: UNARMED (no live listener)")
     runner.on("kunglao", "check-stale", rc=0,

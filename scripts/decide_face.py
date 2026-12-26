@@ -43,9 +43,14 @@ Exit codes (also on ``decide --help``):
     20  the loop is terminal (stop)
     2   refusal (not an initialized workspace)
 
-``--session`` binds the step to the orchestrator session: the registry
-listener row is held for the step's duration and released on exit (a
-session held by another live process runs unregistered, loudly).
+``--session`` is a label only: no subcommand carries lifecycle semantics
+(the listener row belongs to the ONE resident loop process, never to a
+decide turn).
+
+The DECISION ADVISORY: a chain plan also prints one ``decision-advisory:``
+line (schema ``decide-advisory/1``) naming every candidate's
+priority-ratio (reference only), the sampler-selected claim id (the sole
+authority: execute that id, never re-pick) and the sampler's reasoning.
 
 CLI (invoked through event_loop.py — the argparse wiring lives here):
 
@@ -130,9 +135,74 @@ _DECIDE_DESCRIPTION = (
     "faces — the chain-decision row, the pending decision record and its "
     "complete chain-plan/1 file), else the step-action policy. The printed "
     "action line is the instruction the session executes; the loop never "
-    "dispatches. rc: 0 = chain plan, 10-13 = the sampled policy arm "
+    "dispatches. A plan also prints one decision-advisory line (schema "
+    "decide-advisory/1: all candidate priority-ratios as reference only, "
+    "the sampler-selected id as the sole authority, the sampler reasoning). "
+    "rc: 0 = chain plan, 10-13 = the sampled policy arm "
     "(probe/reanchor/env_repair/wait), 14 = a bare run_chain sample with "
     "no plan, 20 = terminal, 2 = refusal.")
+
+
+#: the decision-advisory schema the decide face prints on a chain plan
+DECIDE_ADVISORY_SCHEMA = "decide-advisory/1"
+DECIDE_ADVISORY_AUTHORITY = (
+    "sampler-selected id is the sole authority; candidate ratios are "
+    "reference only — execute the selected id, never re-pick")
+
+
+class DecisionAdvisory:
+    """The decide face's advisory output shape (schema decide-advisory/1):
+    every candidate's priority-ratio (reference only — a higher ratio
+    never forces selection), the sampler-selected claim id (the single
+    authority: execute that id, never re-pick) and the sampler's own
+    reasoning. Until the learned sampler draw lands the reasoning is the
+    mechanical placeholder."""
+
+    PLACEHOLDER_REASONING = (
+        "sampler placeholder: the selected claim is the sampled draw; "
+        "candidate ratios are reference only and never override it")
+
+    def __init__(self, plan: dict):
+        self.plan = plan if isinstance(plan, dict) else {}
+
+    def candidates(self) -> list[dict]:
+        """Every candidate's drawn ratio, sorted by claim id (reference
+        only: the selected claim is the authority, never this list)."""
+        selected = str(self.plan.get("claim") or "")
+        selection = self.plan.get("selection")
+        if not isinstance(selection, dict):
+            selection = ((self.plan.get("decision_context") or {})
+                         .get("selection") or {})
+        raw = selection.get("candidates") if isinstance(selection, dict) \
+            else None
+        if not isinstance(raw, dict):
+            return []
+        out: list[dict] = []
+        for claim in sorted(str(c) for c in raw):
+            item = raw.get(claim)
+            item = item if isinstance(item, dict) else {}
+            out.append({"claim": claim,
+                        "ratio": round(float(item.get("ratio") or 0.0), 6),
+                        "value": round(float(item.get("value") or 0.0), 6),
+                        "cost": round(float(item.get("cost") or 0.0), 6),
+                        "selected": claim == selected})
+        return out
+
+    def to_dict(self) -> dict:
+        claim = str(self.plan.get("claim") or "")
+        decision_id = str(self.plan.get("decision_id") or "")
+        step = str(self.plan.get("step") or "dispatch")
+        return {"schema": DECIDE_ADVISORY_SCHEMA,
+                "candidates": self.candidates(),
+                "selected": {"claim": claim, "decision_id": decision_id,
+                             "step": step},
+                "reasoning": self.PLACEHOLDER_REASONING,
+                "authority": DECIDE_ADVISORY_AUTHORITY}
+
+    def line(self) -> str:
+        """The deterministic one-line advisory (same plan -> same bytes)."""
+        return "decision-advisory: " + json.dumps(
+            self.to_dict(), ensure_ascii=False, sort_keys=True)
 
 
 def _chain_plan_values(slice_doc: dict, family: str) -> dict:
@@ -572,27 +642,15 @@ def decide_once(ws: Path | str, *, seed: int | None = None,
 
 def run_cli(ws: Path, session: str | None, seed: int | None) -> int:
     """The decide turn's CLI body: the workspace refusal (a missing/
-    uninitialized workspace is loud, never a terminal loop), the
-    --session registry binding for the step's duration, then the
-    one-step decision."""
+    uninitialized workspace is loud, never a terminal loop), then the
+    one-step decision. ``session`` is a label only — no subcommand
+    carries lifecycle semantics: the listener row belongs to the ONE
+    resident loop process, never to a decide turn."""
     if not ws.is_dir() or not (ws / "claim-register.yaml").is_file():
         print(f"event_loop: decide REFUSED — {ws} is not an initialized "
               "workspace (no claim-register.yaml)", file=sys.stderr)
         return DECIDE_RC_REFUSED
-    registered = False
-    if session:
-        try:
-            event_loop.register_listener(ws, session=session)
-            registered = True
-        except ValueError as exc:
-            print(f"[event_loop] decide: session {session!r} is held by "
-                  f"another live process — the step runs unregistered "
-                  f"({exc})", file=sys.stderr)
-    try:
-        return decide_once(ws, seed=seed)
-    finally:
-        if registered:
-            event_loop.unregister_listener(ws, session=session)
+    return decide_once(ws, seed=seed)
 
 
 def cli(workspace: str, argv: list[str]) -> int:
@@ -602,8 +660,8 @@ def cli(workspace: str, argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="event_loop.py workspace decide",
                                  description=_DECIDE_DESCRIPTION)
     ap.add_argument("--session", default=None,
-                    help="bind the step to this orchestrator session (the "
-                         "registry listener row for the step's duration)")
+                    help="a label for this turn only — no listener row "
+                         "lifecycle (the resident loop owns the listener)")
     ap.add_argument("--seed", type=int, default=None,
                     help="pin the policy draw — same seed + same state = "
                          "the same action line")

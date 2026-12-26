@@ -270,7 +270,7 @@ runs/                 # session audit trail
 `record`, `health`, `resume`, `check-stale`, `upgrade`, `analysis`,
 `seal`). Dedicated entries: `kunglao-init`, `kunglao-verify`, `kunglao-upgrade`,
 `convergence-check`. The event-loop face is a uv-run module:
-`uv run python scripts/event_loop.py <workspace> register|emit|armed|listen`.
+`uv run python scripts/event_loop.py <workspace> listen|emit|armed|status|decide` (one resident loop process on the shell background; the CLI face is query/inject entries only).
 
 ---
 

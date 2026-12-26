@@ -1,27 +1,19 @@
 # -*- coding: utf-8 -*-
-"""tests/test_session_start_auto_arm_1165.py — SessionStart auto-arms the
-event-loop listener.
+"""tests/test_session_start_auto_arm_1165.py — SessionStart resident-loop
+advisory (no detached spawn).
 
-Live starvation: claims exist and convergence has work, yet a fresh
-session starts with no live listener, so dispatch REJECTs until a human
-hand-runs a resident `listen`. The SessionStart hook now spawns a
-detached `event_loop.py <ws> listen --session <claude-session-id>` when
-the resolved workspace is an analysis workspace (claim register present)
-and no live listener is registered; the spawned process self-registers
-its pid — process liveness is the credential, no cron.
-
-The matrix tests monkeypatch the spawn seam (no real process). The
-real-spawn smoke is opt-in via KUNGLAO_REAL_SPAWN_SMOKE=1.
+The resident event loop is ONE process mounted on the Claude Code shell
+background (run_in_background); the listener row is an internal component
+of that loop. A SessionStart hook cannot host the loop, and a detached
+setsid listener is not a supported form — so the hook now prints the
+coordinate only when an analysis workspace carries no live listener and
+never spawns a process of its own (fail-open: the advisory never breaks
+SessionStart).
 """
 from __future__ import annotations
 
 import json
-import os
-import signal
-import sys
-import time
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -29,7 +21,7 @@ import event_loop
 import session_start as ss
 from _factories import write_claims_register, write_hook_state
 
-SESSION = "sess-1165"
+SESSION = "sess-resident"
 
 
 def _ws(tmp_path: Path, *, claims: bool = True) -> Path:
@@ -46,46 +38,41 @@ def _payload(ws: Path, *, source: str = "startup",
             "hook_event_name": "SessionStart", "source": source}
 
 
-def _self_register(ws: Path, session: str) -> None:
-    """The real child's first act: register its own (live) pid."""
-    event_loop.register_listener(ws, session=session)
-
-
-@pytest.fixture
-def spawn(monkeypatch):
-    """The spawn seam recorder; state['effect'] simulates the child."""
-    calls: list[dict] = []
-    state: dict = {"effect": None}
-
-    def fake_spawn(ws: Path, session: str):
-        calls.append({"ws": ws, "session": session})
-        if state["effect"] is not None:
-            state["effect"](ws, session)
-        return SimpleNamespace(pid=4242)
-
-    monkeypatch.setattr(ss, "_spawn_listener", fake_spawn)
-    monkeypatch.setattr(ss, "LISTENER_ARM_WAIT_S", 0.0)
-    return calls, state
-
-
 @pytest.mark.parametrize("source", ["startup", "resume", "clear", "compact"])
-def test_analysis_session_spawns_one_listener(spawn, tmp_path, capsys, source):
-    spawn_calls, state = spawn
-    state["effect"] = _self_register
+def test_analysis_session_prints_the_resident_loop_coordinate(
+        tmp_path, capsys, source):
     ws = _ws(tmp_path)
 
     rc = ss.main_with_payload(_payload(ws, source=source))
 
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "event loop not listening" in out
+    assert "listen" in out and "run_in_background" in out
+    assert SESSION in out
+    assert event_loop.listening(ws) is False
+    assert not (ws / "runs" / ".event-loop.json").exists()
+
+
+def test_hook_never_spawns_a_detached_listener(tmp_path, capsys):
+    """No subprocess, no listener log, no registry row: the hook has no
+    mount in the resident loop's lifecycle."""
+    ws = _ws(tmp_path)
+    assert not hasattr(ss, "_spawn_listener")
+    assert not hasattr(ss, "_auto_arm_listener")
+
+    rc = ss.main_with_payload(_payload(ws))
+
     capsys.readouterr()
     assert rc == 0
-    assert len(spawn_calls) == 1, spawn_calls
-    assert spawn_calls[0]["ws"] == ws
-    assert spawn_calls[0]["session"] == SESSION
-    assert event_loop.listening(ws) is True
+    assert not (ws / "runs" / "event-loop-listener.log").exists()
+    registry = ws / "runs" / ".event-loop.json"
+    doc = (json.loads(registry.read_text(encoding="utf-8"))
+           if registry.is_file() else {"listeners": []})
+    assert doc["listeners"] == []
 
 
-def test_non_analysis_workspace_never_spawns(spawn, tmp_path, capsys):
-    spawn_calls, _state = spawn
+def test_non_analysis_workspace_prints_no_advisory(tmp_path, capsys):
     ws = tmp_path / "ws"
     ws.mkdir()
     # resolves as a kunglao workspace via .hook_state.json, but there is
@@ -94,77 +81,36 @@ def test_non_analysis_workspace_never_spawns(spawn, tmp_path, capsys):
 
     rc = ss.main_with_payload(_payload(ws))
 
-    capsys.readouterr()
+    out = capsys.readouterr().out
     assert rc == 0
-    assert spawn_calls == []
+    assert "event loop not listening" not in out
 
 
-def test_unresolved_payload_never_spawns(spawn, tmp_path, capsys):
-    spawn_calls, _state = spawn
-
+def test_unresolved_payload_prints_no_advisory(tmp_path, capsys):
     rc = ss.main_with_payload({"cwd": str(tmp_path), "session_id": SESSION})
 
-    capsys.readouterr()
+    out = capsys.readouterr().out
     assert rc == 0
-    assert spawn_calls == []
+    assert "event loop not listening" not in out
 
 
-def test_live_listener_is_never_duplicated(spawn, tmp_path, capsys):
-    spawn_calls, _state = spawn
+def test_live_listener_needs_no_advisory(tmp_path, capsys):
     ws = _ws(tmp_path)
     event_loop.register_listener(ws, session="existing")
     assert event_loop.armed(ws) is True
 
     rc = ss.main_with_payload(_payload(ws))
-    rc_again = ss.main_with_payload(_payload(ws))
 
-    capsys.readouterr()
-    assert rc == 0 and rc_again == 0
-    assert spawn_calls == [], "a live listener is the skip condition"
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "event loop not listening" not in out
     rows = json.loads(
         (ws / "runs" / ".event-loop.json").read_text(encoding="utf-8")
     )["listeners"]
     assert [r["session"] for r in rows] == ["existing"]
 
 
-def test_spawn_is_detached_and_logged(monkeypatch, tmp_path, capsys):
-    ws = _ws(tmp_path)
-    seen: dict = {}
-
-    class FakePopen:
-        def __init__(self, argv, **kwargs):
-            seen["argv"] = argv
-            seen["kwargs"] = kwargs
-            self.pid = 4242
-
-    monkeypatch.setattr(ss.subprocess, "Popen", FakePopen)
-    monkeypatch.setattr(ss, "_await_listener",
-                        lambda ws, timeout_s=None: True)
-
-    rc = ss.main_with_payload(_payload(ws))
-
-    capsys.readouterr()
-    assert rc == 0
-    argv = seen["argv"]
-    assert argv[0] == sys.executable
-    assert argv[1] == str(ss._SKILL_ROOT / "scripts" / "event_loop.py")
-    assert argv[2] == str(ws)
-    assert argv[3:5] == ["listen", "--session"]
-    assert argv[5] == SESSION
-    kwargs = seen["kwargs"]
-    assert kwargs["stdin"] == ss.subprocess.DEVNULL
-    assert kwargs["stderr"] == ss.subprocess.STDOUT
-    assert kwargs["cwd"] == str(ws)
-    assert kwargs["close_fds"] is True
-    if os.name == "nt":
-        assert kwargs["creationflags"] == \
-            ss.subprocess.CREATE_NEW_PROCESS_GROUP
-    else:
-        assert kwargs["start_new_session"] is True
-    assert (ws / "runs" / "event-loop-listener.log").is_file()
-
-
-def test_spawn_failure_is_fail_open(monkeypatch, tmp_path, capsys):
+def test_advisory_probe_failure_is_fail_open(tmp_path, monkeypatch, capsys):
     import kunglao_log
 
     ws = _ws(tmp_path)
@@ -172,119 +118,148 @@ def test_spawn_failure_is_fail_open(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(
         kunglao_log, "warn",
         lambda op, reason="", **_kw: warned.append((op, reason)))
-
-    def boom(_ws: Path, _session: str):
-        raise OSError("spawn denied")
-
-    monkeypatch.setattr(ss, "_spawn_listener", boom)
-    monkeypatch.setattr(ss, "LISTENER_ARM_WAIT_S", 0.0)
-
-    rc = ss.main_with_payload(_payload(ws))
-
-    capsys.readouterr()
-    assert rc == 0, "SessionStart must never break on a spawn failure"
-    assert [op for op, _ in warned] == ["session_start_listener_spawn"]
-    assert "spawn denied" in warned[0][1]
-    assert event_loop.listening(ws) is False
-    assert (ws / ".hook_state.json").is_file(), \
-        "the rest of the hook still ran after the spawn failure"
-
-
-def test_spawn_turns_the_starvation_state_into_an_admitting_gate(
-        spawn, tmp_path, capsys):
-    """The starvation acceptance: before the hook the workspace is UNARMED
-    and the dispatch gate's heartbeat leg REJECTs; after the spawn's
-    self-registration both admit."""
-    spawn_calls, state = spawn
-    state["effect"] = _self_register
-    ws = _ws(tmp_path)
-    import worker_budget_sinks
-
-    gate = ws / "analysis_state.txt"
-    ok_before, _why = worker_budget_sinks.check_heartbeat_alive(gate)
-    assert ok_before is False and event_loop.listening(ws) is False
-
-    rc = ss.main_with_payload(_payload(ws))
-
-    capsys.readouterr()
-    assert rc == 0
-    ok_after, why = worker_budget_sinks.check_heartbeat_alive(gate)
-    assert ok_after is True, why
-    assert event_loop.armed(ws) is True
-    assert len(spawn_calls) == 1
-
-
-def test_clean_refs_empty_exit_is_not_a_warning(monkeypatch, tmp_path, capsys):
-    """A runner that settles cleanly without registering means there was
-    nothing to arm (refs-empty) — not a degrade."""
-    import kunglao_log
-
-    ws = _ws(tmp_path)
-    warned: list[tuple[str, str]] = []
     monkeypatch.setattr(
-        kunglao_log, "warn",
-        lambda op, reason="", **_kw: warned.append((op, reason)))
-
-    def settled(_ws: Path, _session: str):
-        return SimpleNamespace(pid=4242, poll=lambda: 0)
-
-    monkeypatch.setattr(ss, "_spawn_listener", settled)
-    monkeypatch.setattr(ss, "_await_listener",
-                        lambda ws, timeout_s=None: False)
+        event_loop, "listening",
+        lambda _ws: (_ for _ in ()).throw(RuntimeError("probe broke")))
 
     rc = ss.main_with_payload(_payload(ws))
 
     capsys.readouterr()
-    assert rc == 0
-    assert warned == []
+    assert rc == 0, "SessionStart must never break on an advisory failure"
+    assert [op for op, _ in warned] == ["session_start_listener_advisory"]
+    assert "probe broke" in warned[0][1]
 
 
-def test_listener_absent_at_deadline_warns(monkeypatch, tmp_path, capsys):
+# ------------------------------------------------- fine-grained contract pins
+
+def test_session_start_direct_notice_without_workspace(tmp_path, capsys):
+    ws = tmp_path / "nows"
+    ws.mkdir()
+    assert ss.session_start(ws) == 0
+    out = capsys.readouterr().out
+    assert "kunglao hooks are NOT active in this session" in out
+    assert str(ws) in out
+    assert "/kunglao-agent:init" in out
+
+
+def test_session_start_direct_arms_and_renews(tmp_path, capsys,
+                                             monkeypatch):
+    ws = tmp_path / "ws"
+    (ws / ".kunglao").mkdir(parents=True)
+    monkeypatch.setattr(ss, "always_arm",
+                        lambda _p: {"active_hooks": ["completion_gate"]})
+    calls = []
+    monkeypatch.setattr(ss, "renew", lambda p: calls.append(p))
+    assert ss.session_start(ws) == 0
+    out = capsys.readouterr().out
+    assert "[session_start] always_arm: active=['completion_gate']" in out
+    assert "[session_start] renewed TTL" in out
+    assert calls == [ws / ".kunglao"]
+
+
+def test_session_start_direct_error_is_fail_open(tmp_path, monkeypatch,
+                                                capsys):
     import kunglao_log
+    ws = tmp_path / "ws"
+    (ws / ".kunglao").mkdir(parents=True)
+    warned = []
+    monkeypatch.setattr(kunglao_log, "warn",
+                        lambda op, reason="", **_k: warned.append((op, reason)))
+    monkeypatch.setattr(ss, "always_arm",
+                        lambda _p: (_ for _ in ()).throw(OSError("arm broke")))
+    assert ss.session_start(ws) == 0
+    assert warned == [("session_start_error", "OSError: arm broke")]
 
+
+def test_resolve_and_analysis_workspace_predicates(tmp_path):
     ws = _ws(tmp_path)
-    warned: list[tuple[str, str]] = []
-    monkeypatch.setattr(
-        kunglao_log, "warn",
-        lambda op, reason="", **_kw: warned.append((op, reason)))
+    assert ss._resolve_ws({"cwd": str(ws)}) == ws.resolve()
+    assert ss._resolve_ws({"cwd": str(tmp_path / "nowhere")}) is None
+    assert ss._is_analysis_workspace(ws) is True
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert ss._is_analysis_workspace(empty) is False
 
-    def stuck(_ws: Path, _session: str):
-        return SimpleNamespace(pid=4242, poll=lambda: 17)
 
-    monkeypatch.setattr(ss, "_spawn_listener", stuck)
-    monkeypatch.setattr(ss, "_await_listener",
-                        lambda ws, timeout_s=None: False)
+def test_listener_session_labels():
+    assert ss._listener_session({"session_id": "sid-1"}) == "sid-1"
+    assert ss._listener_session({"session_id": "   "}) == "default"
+    assert ss._listener_session({}) == "default"
 
-    rc = ss.main_with_payload(_payload(ws))
 
+def test_resident_loop_advisory_edges(tmp_path, capsys):
+    ws = _ws(tmp_path)
+    ss._resident_loop_advisory(ws, {"session_id": "ss-9"})
+    out = capsys.readouterr().out
+    assert out == (
+        "[session_start] event loop not listening — mount the ONE "
+        "resident loop on the Claude Code shell background "
+        f"(run_in_background): event_loop.py {ws} listen --session "
+        "ss-9\n")
+    event_loop.register_listener(ws, session="live-9")
+    ss._resident_loop_advisory(ws, {"session_id": "ss-9"})
+    assert capsys.readouterr().out == ""
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    ss._resident_loop_advisory(empty, {"session_id": "x"})
+    assert capsys.readouterr().out == ""
+
+
+def test_main_stdin_shape_dispatch(monkeypatch):
+    import io
+    assert ss.main(io.StringIO("")) == 0
+    assert ss.main(io.StringIO("{not json")) == 0
+    assert ss.main(io.StringIO("[]")) == 0
+    calls = []
+    monkeypatch.setattr(ss, "main_with_payload",
+                        lambda payload: calls.append(payload) or 7)
+    assert ss.main(io.StringIO('{"cwd": "/tmp/x"}')) == 7
+    assert calls == [{"cwd": "/tmp/x"}]
+
+    class _Broken:
+        def read(self):
+            raise OSError("stdin broke")
+    assert ss.main(_Broken()) == 0
+
+
+def test_main_with_payload_body_error_is_loud(tmp_path, monkeypatch,
+                                              capsys):
+    monkeypatch.setattr(ss, "_resolve_ws",
+                        lambda _p: (_ for _ in ()).throw(
+                            RuntimeError("boom")))
+    assert ss.main_with_payload({"cwd": str(tmp_path)}) == 0
+    assert "[session_start] ERROR: boom" in capsys.readouterr().err
+
+
+def test_main_with_payload_compact_note_strategy_and_record_failures(
+        tmp_path, monkeypatch, capsys):
+    import compact_continuity
+    import kunglao_log
+    import strategy_sections
+    ws = _ws(tmp_path)
+    warned = []
+    monkeypatch.setattr(kunglao_log, "warn",
+                        lambda op, reason="", **_k: warned.append((op, reason)))
+    monkeypatch.setattr(ss, "always_arm", lambda _p: {"active_hooks": []})
+    monkeypatch.setattr(ss, "renew", lambda _p: None)
+    monkeypatch.setattr(strategy_sections, "render",
+                        lambda _ws: "STRATEGY TEXT")
+    monkeypatch.setattr(compact_continuity, "consume_stashed_note",
+                        lambda _ws: "COMPACT NOTE")
+    assert ss.main_with_payload(_payload(ws, source="compact")) == 0
+    out = capsys.readouterr().out
+    assert "[session_start] always_arm: active=[]" in out
+    assert "last round strategy" in out and "STRATEGY TEXT" in out
+    assert "COMPACT NOTE" in out
+
+    def bad(*_a, **_k):
+        raise ValueError("face broke")
+    monkeypatch.setattr(strategy_sections, "render", bad)
+    monkeypatch.setattr(compact_continuity, "consume_stashed_note", bad)
+    monkeypatch.setattr(kunglao_log, "emit", bad)
+    assert ss.main_with_payload(_payload(ws, source="compact")) == 0
     capsys.readouterr()
-    assert rc == 0
-    assert [op for op, _ in warned] == ["session_start_listener_unregistered"]
-    assert "exit=17" in warned[0][1]
-
-
-@pytest.mark.skipif(
-    os.environ.get("KUNGLAO_REAL_SPAWN_SMOKE") != "1",
-    reason="guarded real-spawn smoke (opt-in: KUNGLAO_REAL_SPAWN_SMOKE=1)")
-def test_real_spawn_self_registers(tmp_path, capsys):
-    ws = _ws(tmp_path)
-    proc = ss._spawn_listener(ws, "real-spawn-smoke")
-    try:
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline and not event_loop.listening(ws):
-            time.sleep(0.1)
-        capsys.readouterr()
-        assert event_loop.listening(ws), "the spawned listener self-registers"
-        assert event_loop.armed(ws) is True
-    finally:
-        if os.name == "nt":
-            proc.terminate()
-        else:
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-        try:
-            proc.wait(timeout=10)
-        except Exception:  # noqa: BLE001 — cleanup-only
-            proc.kill()
+    ops = [op for op, _ in warned]
+    assert "session_start_strategy_seam" in ops
+    assert "session_start_compact_note" in ops
+    assert "session_start_record" in ops

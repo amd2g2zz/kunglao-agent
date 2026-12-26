@@ -54,13 +54,20 @@ are marked ``consumed_by``. Registration/unregistration emit their own
 events, so the registration itself is visible in the event stream.
 
 Usage (CLI):
-    python scripts/event_loop.py <ws> register [--session S]
-    python scripts/event_loop.py <ws> unregister [--session S]
+    python scripts/event_loop.py <ws> listen    # the ONE resident loop
     python scripts/event_loop.py <ws> emit --kind K --detail '{"k":"v"}'
     python scripts/event_loop.py <ws> armed     # rc 0 armed / rc 1 unarmed
-    python scripts/event_loop.py <ws> status
-    python scripts/event_loop.py <ws> listen    # runs the loop (blocking)
+    python scripts/event_loop.py <ws> status    # the registry read face
+    python scripts/event_loop.py <ws> decide    # one MDP step (decide_face)
 Exit 0.
+
+The resident loop is ONE process mounted on the Claude Code shell
+background (run_in_background) — not a setsid daemon, not a port
+listener; the listener row is an internal component of that loop (never
+a separate one-shot process). The CLI surface is query/inject entries
+only (status / emit / decide / armed, through the runs/ registry) — the
+removed register / unregister subcommands refuse loudly and point at the
+resident `listen` form (no subcommand carries lifecycle semantics).
 """
 from __future__ import annotations
 
@@ -312,6 +319,48 @@ EVENTS: dict[str, dict] = {
         "producer": "scripts/event_loop.py",
         "description": "a listener process died or unregistered (the loop dies with its process)",
     },
+    # -- the pure event-driven harness (handler state machines / ReAct) -----
+    "handler.state-changed": {
+        "severity": "info", "payload_schema": ["handler", "from", "to"],
+        "producer": "scripts/rlvr/event_harness.py",
+        "description": "a handler state machine transitioned (a loop-driven "
+                       "state change is observable)",
+    },
+    "handler.failed": {
+        "severity": "warn", "payload_schema": ["handler", "reason"],
+        "producer": "scripts/rlvr/event_harness.py",
+        "description": "a handler failed (an unhandled failure escalates "
+                       "to the ReAct takeover)",
+    },
+    "handler.stalled": {
+        "severity": "warn", "payload_schema": ["handler", "running_s"],
+        "producer": "scripts/rlvr/event_harness.py",
+        "description": "a running handler exceeded its stall timeout "
+                       "(the ReAct takeover begins)",
+    },
+    "handler.react": {
+        "severity": "info", "payload_schema": ["handler", "phase", "action"],
+        "producer": "scripts/rlvr/event_harness.py",
+        "description": "one ReAct cycle phase (reason / act / observe) for "
+                       "a failed handler",
+    },
+    "handler.escalated": {
+        "severity": "critical", "payload_schema": ["handler", "reason"],
+        "producer": "scripts/rlvr/event_harness.py",
+        "description": "the ReAct takeover exhausted its actions and "
+                       "escalated the failure (human attention required)",
+    },
+    "invariant.violated": {
+        "severity": "critical", "payload_schema": ["invariant", "reason"],
+        "producer": "scripts/rlvr/event_harness.py",
+        "description": "a subscription causal precondition was violated "
+                       "(the route refused loudly)",
+    },
+    "unexpected.state": {
+        "severity": "warn", "payload_schema": ["reason"],
+        "producer": "scripts/rlvr/event_harness.py",
+        "description": "the loop observed an unexpected handler state",
+    },
 }
 
 #: kinds registered by register_extension (stage-2 escape) beyond EVENTS.
@@ -380,6 +429,23 @@ HANDLERS[LISTENER_GONE_KIND] = {
     "policy": UNHANDLED, "severity_policy": "info",
     "note": "consumption marks consumed_by inline; no external handler",
 }
+
+#: the harness-owned observability/exception kinds are routed by the
+#: subscription table (ReAct takeover); the stage-1 manifest keeps an
+#: explicit unhandled info row per kind so the stage-1 emitter stays
+#: silent (a declared log-and-drop, never a double-handled event)
+_HARNESS_OWNED_KINDS = (
+    "handler.state-changed", "handler.failed", "handler.stalled",
+    "handler.react", "handler.escalated", "invariant.violated",
+    "unexpected.state",
+)
+for _harness_kind in _HARNESS_OWNED_KINDS:
+    HANDLERS[_harness_kind] = {
+        "handler_fn": None, "module": "scripts/event_loop.py",
+        "policy": UNHANDLED, "severity_policy": "info",
+        "note": "routed by the subscription table (rlvr.event_harness); "
+                "the stage-1 manifest row is a declared log-and-drop",
+    }
 
 
 def declare_handler(kind: str, handler_fn: str, module: str,
@@ -1755,6 +1821,23 @@ def _emit_decision_rows(ws, plan: dict) -> None:
                              ensure_ascii=False, default=str)[:2400])
 
 
+def _run_chain_plan(ws: Path | str, state: LoopState, plan: dict,
+                    executors: dict) -> bool:
+    """Print the decision advisory coordinate (schema decide-advisory/1:
+    every candidate's priority-ratio as reference only, the sampler's
+    selected id as the sole authority, the sampler's reasoning) and run
+    the plan through the run_chain step — dispatch is the chain's
+    internal first step."""
+    from decide_face import DecisionAdvisory  # noqa: PLC0415 — lazy (cycle)
+    print(DecisionAdvisory(plan).line())
+    state.chain_plan = plan
+    try:
+        execute(ws, "run_chain", state, executors)
+    finally:
+        state.chain_plan = None
+    return True
+
+
 def decide_chain(ws: Path | str, state: LoopState,
                  executors: dict, seed: int | None = None,
                  agent: str | None = None) -> bool:
@@ -1770,12 +1853,7 @@ def decide_chain(ws: Path | str, state: LoopState,
     if relay is not None:
         # an open chain: the relay step replaces a second decision —
         # the plan rides the loop state into one run_chain call (D7)
-        state.chain_plan = relay
-        try:
-            execute(ws, "run_chain", state, executors)
-        finally:
-            state.chain_plan = None
-        return True
+        return _run_chain_plan(ws, state, relay, executors)
     if _has_open_chain(ws):
         # no relay step (the settled/legacy edge): the open chain still
         # blocks a second decision — settle or close it first
@@ -1790,12 +1868,7 @@ def decide_chain(ws: Path | str, state: LoopState,
         _persist_chain_decision(ws, plan)
     # a new chain decision: the plan rides the loop state into the
     # run_chain executor — dispatch is the chain's internal first step
-    state.chain_plan = plan
-    try:
-        execute(ws, "run_chain", state, executors)
-    finally:
-        state.chain_plan = None
-    return True
+    return _run_chain_plan(ws, state, plan, executors)
 
 
 def _decision_step(ws: Path | str, state: LoopState, policy: ThompsonPolicy,
@@ -2103,12 +2176,11 @@ def _settle_beat_faces(ws: Path | str, state) -> None:
 
 
 async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
-                    executors) -> str | None:
+                    executors, *, harness=None) -> str | None:
     """One MDP transition for a consumed event: state update -> learning
     observe (A15: via to_thread, sync-only entry) -> handler dispatch ->
-    beat faces (revival self-check + A14 reap probe) -> policy step.
-    Returns the exit reason when the loop must stop ("terminal" /
-    "refs-empty"), else None to continue."""
+    harness routing -> beat faces -> policy step. Returns the exit reason
+    when the loop must stop ("terminal" / "refs-empty"), else None."""
     import kunglao_log
 
     _mark_consumed(ws, event)
@@ -2128,6 +2200,7 @@ async def _mdp_step(ws: Path | str, event: dict, state, policy, emitter,
         from decide_face import observe_and_persist
         await asyncio.to_thread(observe_and_persist, ws, policy, obs)
     await emitter.dispatch(event)
+    if harness is not None: await harness.handle(event)  # noqa: E701
     if event.get("kind") == "dispatch.launched":
         # A12: the loop-side arming face — bounded stop on disk
         task_id = str((event.get("detail") or {}).get("task") or "dispatch")
@@ -2215,19 +2288,35 @@ def _print_startup_overrides(ws: Path) -> Path:
     return ws
 
 
+def _build_harness(ws: Path | str):
+    """Assemble the pure event-driven harness for one loop run: the
+    declarative subscription table (the ReAct takeover is itself a
+    declared subscription), the Router, the handler state store and the
+    EventLooper (event routing, state-machine progression, observability)."""
+    from rlvr import event_harness
+    from rlvr import event_looper
+    table = event_harness.SubscriptionTable(known_kinds=tuple(EVENTS))
+    emit_fn = lambda kind, detail: emit(ws, kind, detail)  # noqa: E731
+    react = event_harness.ReActHandler(emit=emit_fn)
+    table.declare(event_harness.REACT_HANDLER_ID,
+                  event_harness.EXCEPTION_EVENT_KINDS, react.handle,
+                  state_machine=event_harness.StateMachineSpec())
+    router = event_harness.Router(table)
+    store = event_harness._HandlerStateStore(ws)
+    return event_looper.EventLooper(
+        ws, table=table, react=react, router=router, store=store,
+        emit=emit_fn, context_factory=HandlerContext, clock=time.monotonic)
+
+
 async def run_loop(ws: Path | str, handlers: dict | None = None,
                    actions: dict | None = None, *,
                    session: str | None = None,
                    seed: int | None = None) -> str:
-    """The loop runner (asyncio-native; libuv/timers equivalence — this is
-    the loop's OWN scheduling granularity, not an external-session cron):
-    a feeder task carries cross-process rows from the registry file into
-    an asyncio.Queue (idle backoff 0.05s -> 1s cap); the main task does a
-    bare ``await queue.get()``; deadlines ride ``loop.call_later`` (the
-    .fired rename keeps the triggered fact on disk for restart-rearm);
-    the refs-empty exit rides an idle-backoff bottom (a delivered event
-    cancels it). Learning updates stay synchronous-only via
-    ``asyncio.to_thread`` (A15)."""
+    """The loop runner (asyncio-native): a feeder task carries rows from
+    the registry into an asyncio.Queue (0.05s -> 1s backoff); deadlines
+    ride loop.call_later (.fired keeps restart-rearm); learning updates
+    stay sync-only via to_thread (A15). ``listen`` is the ONE resident
+    loop process; its listener row is internal to this loop."""
     errors = validate_manifest(handlers, actions)
     if errors:
         raise ValueError("manifest invalid at loop start:\n  "
@@ -2243,6 +2332,8 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
     queue: asyncio.Queue = asyncio.Queue()
     global _LOOP_QUEUE
     _LOOP_QUEUE = queue  # same-process emits take the fast path (#1236 D)
+    harness = _build_harness(ws)
+    harness.bootstrap()
     stop = asyncio.Event()
 
     _arm_timer_from_file(ws)
@@ -2263,12 +2354,13 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
                 # the 1s wait expiry IS the poll beat (libuv timers
                 # equivalence): service the faces, then re-check the exit
                 _poll_faces(ws)
+                harness.check_stalls()
                 if state.refs_empty() and not _pending_sources(ws):
                     reason = _refs_empty_exit(ws, "refs-empty")
                     break
                 continue
             step = await _mdp_step(ws, event, state, policy, emitter,
-                                   executors)
+                                   executors, harness=harness)
             if step:
                 reason = step
                 break
@@ -2290,18 +2382,52 @@ def _status_cli(ws: Path) -> int:
     return 0
 
 
+_REMOVED_SUBCOMMANDS = ("register", "unregister")
+_REMOVED_NOTICE = (
+    "event_loop: the {name!r} subcommand was removed — a listener is an "
+    "internal component of the resident loop (no subcommand carries "
+    "lifecycle semantics). Mount the ONE resident loop on the Claude Code "
+    "shell background: python scripts/event_loop.py <ws> listen --session "
+    "<id> (query/inject entries: status / emit / decide / armed).")
+
+
+def _removed_subcommand(raw: list[str]) -> int | None:
+    if len(raw) >= 2 and raw[1] in _REMOVED_SUBCOMMANDS:
+        print(_REMOVED_NOTICE.format(name=raw[1]), file=sys.stderr)
+        return 2
+    return None
+
+
+def _emit_cli(ap, ws: Path, args) -> int:
+    detail = json.loads(args.detail)
+    if not isinstance(detail, dict):
+        ap.error("--detail must be a JSON object")
+    print(f"event_loop: emitted {args.kind} "
+          f"({emit(ws, args.kind, detail)} events stored)")
+    return 0
+
+
+def _armed_cli(ws: Path) -> int:
+    is_armed = armed(ws)
+    print(f"event_loop: {'ARMED' if is_armed else 'UNARMED'} ({ws})")
+    return 0 if is_armed else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
     # argv[0]=workspace, argv[1]=subcommand; decide wiring lives in decide_face
     if len(raw) >= 2 and raw[1] == "decide":
         import decide_face  # noqa: PLC0415 — lazy: only a decide turn loads it
         return decide_face.cli(raw[0], raw[2:])
-    ap = argparse.ArgumentParser(prog="event_loop.py", description="the Node-style event-loop "
-                                 "face (register / emit / armed / status / decide / listen)")
+    removed = _removed_subcommand(raw)
+    if removed is not None:
+        return removed
+    ap = argparse.ArgumentParser(
+        prog="event_loop.py",
+        description="the event-loop face (listen / emit / armed / status / "
+                    "decide): ONE resident loop process + query/inject entries")
     ap.add_argument("workspace")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("register", "unregister"):
-        sub.add_parser(name).add_argument("--session", default=None)
     p = sub.add_parser("emit")
     p.add_argument("--kind", required=True)
     p.add_argument("--detail", default="{}", help="JSON object payload")
@@ -2311,29 +2437,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--session", default=None)
     args = ap.parse_args(argv)
     ws = Path(args.workspace).resolve()
-    if args.cmd == "register":
-        row = register_listener(ws, session=args.session)
-        print(f"event_loop: listener {row['id']} registered (pid "
-              f"{row['pid']}, session {row['session']}) — armed={armed(ws)}")
-        return 0
-    if args.cmd == "unregister":
-        removed = unregister_listener(ws, session=args.session)
-        state = "removed" if removed else "no row for this process/session"
-        print(f"event_loop: {state}; armed={armed(ws)}")
-        return 0
     if args.cmd == "emit":
-        detail = json.loads(args.detail)
-        if not isinstance(detail, dict):
-            ap.error("--detail must be a JSON object")
-        print(f"event_loop: emitted {args.kind} ({emit(ws, args.kind, detail)} events stored)")
-        return 0
+        return _emit_cli(ap, ws, args)
     if args.cmd == "armed":
-        is_armed = armed(ws)
-        print(f"event_loop: {'ARMED' if is_armed else 'UNARMED'} ({ws})")
-        return 0 if is_armed else 1
+        return _armed_cli(ws)
     if args.cmd == "status":
         return _status_cli(ws)
-    # listen — the blocking runner (the loop dies with this process)
+    # listen — the ONE resident loop runner (mounted on the shell background)
     ws = _print_startup_overrides(ws)
     reason = asyncio.run(run_loop(ws, session=args.session))
     print(f"event_loop: loop exited ({reason})")

@@ -526,7 +526,7 @@ class TestBudgetEnforcement:
         runner.on("kunglao-init.py", "--resolve", rc=0)
         runner.on("kunglao-init.py", "--lane", rc=8, stdout=pending_doc)
         runner.on("hook_activation.py", "--wire-up", rc=0, stdout="PASS\n")
-        runner.on("event_loop.py", "register", rc=0)
+        runner.on("event_loop.py", "status", rc=0)
         runner.on("event_loop.py", "armed", rc=1,
                   stdout="event_loop: UNARMED")
         runner.on("kunglao", "check-stale", rc=0,
@@ -877,7 +877,7 @@ def _script_pipeline(runner: ScriptedRunner, stub_repo: Path,
     runner.on("lib_kunglao.py", rc=0)
     runner.on("hook_activation.py", "--wire-up", rc=0,
               stdout="selfcheck write_guard PASS\nselfcheck yaml PASS\n")
-    runner.on("event_loop.py", "register", rc=0)
+    runner.on("event_loop.py", "status", rc=0)
     runner.on("event_loop.py", "armed", rc=1,
               stdout="event_loop: UNARMED")
     runner.on("kunglao", "check-stale", rc=0,
