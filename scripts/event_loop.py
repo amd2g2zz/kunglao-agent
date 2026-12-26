@@ -361,6 +361,113 @@ EVENTS: dict[str, dict] = {
         "producer": "scripts/rlvr/event_harness.py",
         "description": "the loop observed an unexpected handler state",
     },
+    # -- event-source watchers (file diff / subagent lifecycle / msg) ------
+    "fact.appended": {
+        "severity": "info", "payload_schema": ["path"],
+        "producer": "scripts/rlvr/event_sources.py",
+        "description": "a fact file landed or changed under facts/ "
+                       "(FileDiffWatcher)",
+    },
+    "claim.mutated": {
+        "severity": "info", "payload_schema": ["path"],
+        "producer": "scripts/rlvr/event_sources.py",
+        "description": "the claim register changed (FileDiffWatcher)",
+    },
+    "note.appended": {
+        "severity": "info", "payload_schema": ["path"],
+        "producer": "scripts/rlvr/event_sources.py",
+        "description": "a note file landed or changed under notes/ "
+                       "(FileDiffWatcher)",
+    },
+    "worker.reported": {
+        "severity": "info", "payload_schema": ["worker"],
+        "producer": "scripts/rlvr/event_sources.py",
+        "description": "a worker message arrived: a worker-status new line "
+                       "(WorkerMsgWatcher) or a runs/ artifact diff "
+                       "(FileDiffWatcher)",
+    },
+    "agent.spawned": {
+        "severity": "info", "payload_schema": ["agent"],
+        "producer": "scripts/rlvr/event_sources.py",
+        "description": "a subagent lifecycle began (SubagentWatcher: a "
+                       "worker-status file appeared)",
+    },
+    "agent.completed": {
+        "severity": "info", "payload_schema": ["agent"],
+        "producer": "scripts/rlvr/event_sources.py",
+        "description": "a subagent reached a completed state "
+                       "(SubagentWatcher)",
+    },
+    "agent.failed": {
+        "severity": "warn", "payload_schema": ["agent", "reason"],
+        "producer": "scripts/rlvr/event_sources.py",
+        "description": "a subagent reached a failed state (SubagentWatcher)",
+    },
+    "agent.stalled": {
+        "severity": "warn", "payload_schema": ["agent"],
+        "producer": "scripts/rlvr/event_sources.py",
+        "description": "a running subagent went silent past the stall "
+                       "threshold (SubagentWatcher)",
+    },
+    # -- the seven-step lifecycle cascade (R1a2 declaration skeleton) ------
+    "claims.changed": {
+        "severity": "info", "payload_schema": ["claims"],
+        "producer": "scripts/rlvr/seven_step.py",
+        "description": "the claim set changed (state_transition output; "
+                       "restarts the seven-step cycle)",
+    },
+    "claim.selected": {
+        "severity": "info", "payload_schema": ["claim"],
+        "producer": "scripts/rlvr/seven_step.py",
+        "description": "dts_sample selected a claim (the sole "
+                       "authoritative draw)",
+    },
+    "subtask.resolved": {
+        "severity": "info", "payload_schema": ["claim", "subtask"],
+        "producer": "scripts/rlvr/seven_step.py",
+        "description": "subtask_resolve resolved the selected subtask",
+    },
+    "chain.compiled": {
+        "severity": "info", "payload_schema": ["claim", "chain"],
+        "producer": "scripts/rlvr/seven_step.py",
+        "description": "chain_compile produced the chain plan",
+    },
+    "chain.delivered": {
+        "severity": "info", "payload_schema": ["claim", "chain"],
+        "producer": "scripts/rlvr/seven_step.py",
+        "description": "the compiled chain was delivered to its first "
+                       "step",
+    },
+    "step.completed": {
+        "severity": "info", "payload_schema": ["claim", "step"],
+        "producer": "scripts/rlvr/seven_step.py",
+        "description": "one chain step completed (step_handoff input)",
+    },
+    "step.started": {
+        "severity": "info", "payload_schema": ["claim", "step"],
+        "producer": "scripts/rlvr/seven_step.py",
+        "description": "step_handoff started the next chain step",
+    },
+    "verify.verified": {
+        "severity": "info", "payload_schema": ["claim"],
+        "producer": "scripts/rlvr/seven_step.py",
+        "description": "verify_dispatch produced the red-team verdict",
+    },
+    "settle.settled": {
+        "severity": "info", "payload_schema": ["claim"],
+        "producer": "scripts/rlvr/seven_step.py",
+        "description": "settle_gate produced the settlement ruling",
+    },
+    "env.updated": {
+        "severity": "info", "payload_schema": ["claim"],
+        "producer": "scripts/rlvr/seven_step.py",
+        "description": "env_update applied the learning update",
+    },
+    "loop.exit": {
+        "severity": "info", "payload_schema": ["reason"],
+        "producer": "scripts/rlvr/seven_step.py",
+        "description": "state_transition judged the loop exit",
+    },
 }
 
 #: kinds registered by register_extension (stage-2 escape) beyond EVENTS.
@@ -443,6 +550,27 @@ for _harness_kind in _HARNESS_OWNED_KINDS:
     HANDLERS[_harness_kind] = {
         "handler_fn": None, "module": "scripts/event_loop.py",
         "policy": UNHANDLED, "severity_policy": "info",
+        "note": "routed by the subscription table (rlvr.event_harness); "
+                "the stage-1 manifest row is a declared log-and-drop",
+    }
+
+#: the watcher-produced and seven-step cascade kinds are consumed by the
+#: subscription table (seven-step handlers in later segments; watcher kinds
+#: are declared log-and-drop until their handlers land). Their severity
+#: policy keeps the taxonomy severity.
+_SUBSCRIPTION_ROUTED_KINDS = (
+    "fact.appended", "claim.mutated", "note.appended", "worker.reported",
+    "agent.spawned", "agent.completed", "agent.failed", "agent.stalled",
+    "claims.changed", "claim.selected", "subtask.resolved",
+    "chain.compiled", "chain.delivered", "step.completed", "step.started",
+    "verify.verified", "settle.settled", "env.updated",
+    "loop.exit",
+)
+for _routed_kind in _SUBSCRIPTION_ROUTED_KINDS:
+    HANDLERS[_routed_kind] = {
+        "handler_fn": None, "module": "scripts/event_loop.py",
+        "policy": UNHANDLED,
+        "severity_policy": taxonomy(_routed_kind)["severity"],
         "note": "routed by the subscription table (rlvr.event_harness); "
                 "the stage-1 manifest row is a declared log-and-drop",
     }
@@ -2059,19 +2187,12 @@ class EventEmitter:
 def _fire_due_timer(ws: Path | str) -> None:
     """A13: the due rollout deadline -> the host's settle face (fire/
     cancel/learn, the timeout excluded from strategic learning), then
-    the reap-window event + the .fired rename (restart-rearm)."""
-    p_wake = Path(ws) / TIMER_WAKE_REL
-    if not p_wake.is_file():
-        return
-    try:
-        wake = json.loads(p_wake.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return
-    from rlvr.rollout_timer_host import deadline_fire_face
-    deadline_fire_face(ws, str(wake.get("rollout_id") or ""))
-    emit(ws, REAP_WINDOW_KIND,
-         {"window": f"rollout:{wake.get('rollout_id')} deadline reached"})
-    os.replace(p_wake, p_wake.with_name(p_wake.name + ".fired"))
+    the reap-window event + the .fired rename (restart-rearm). The
+    DeadlineWatcher owns the single-consume semantics and the event."""
+    from rlvr.event_sources import DeadlineWatcher  # noqa: PLC0415 — lazy
+    detail = DeadlineWatcher(ws).fire_once()
+    if detail is not None:
+        emit(ws, REAP_WINDOW_KIND, detail)
 
 
 def _mark_consumed(ws: Path | str, row: dict) -> None:
@@ -2105,14 +2226,6 @@ def _mark_consumed(ws: Path | str, row: dict) -> None:
             _write(ws, doc)
 
 
-def _feed_pending(ws: Path | str, queue: asyncio.Queue) -> int:
-    n = 0
-    for row in iter_pending(ws):
-        queue.put_nowait(dict(row))
-        n += 1
-    return n
-
-
 def _pending_sources(ws: Path | str) -> bool:
     """Anything that can still wake the loop: unconsumed rows, an
     in-flight queue item, or a due rollout wake on disk."""
@@ -2136,20 +2249,16 @@ def _arm_timer_from_file(ws: Path | str) -> None:
     asyncio.get_running_loop().call_later(delay, _fire_due_timer, ws)
 
 
-async def _feeder(ws: Path | str, queue: asyncio.Queue,
-                  stop: asyncio.Event) -> None:
-    backoff = 0.05
+async def _watcher_beat(harness, stop: asyncio.Event) -> None:
+    """The Reactor poll beat: drives the attached watchers on their
+    backoff skeleton; a watcher emits raw events into the loop queue
+    only (single-thread ordered queue — no watcher threads)."""
     while not stop.is_set():
-        n = _feed_pending(ws, queue)
-        if n:
-            backoff = 0.05
-            # yield even on delivery: the consumer drains the queue,
-            # and refetching without a yield busy-spins the loop
-            # (task_step at 100% — rows stay unconsumed until get()).
-            await asyncio.sleep(0)
-            continue
-        await asyncio.sleep(backoff)
-        backoff = min(1.0, backoff * 2)
+        produced = harness.poll_watchers()
+        delay = harness.next_watcher_delay()
+        # yield even after delivery: the consumer drains the queue, and
+        # refetching without a yield busy-spins the loop
+        await asyncio.sleep(0 if produced else delay)
 
 
 def _settle_beat_faces(ws: Path | str, state) -> None:
@@ -2248,10 +2357,9 @@ def _poll_faces(ws: Path | str) -> None:
     """The P1 poll phase (runs when the 1s queue wait expires): due timer
     -> cadence probe -> self_check, in order. Event-driven callers (the
     A12 arming / worker-settle beats) run the same faces inline."""
-    wake = timer_wake_due(ws)
-    if wake is not None:
-        emit(ws, REAP_WINDOW_KIND,
-             {"window": f"rollout:{wake.get('rollout_id')} deadline reached"})
+    if timer_wake_due(ws) is not None:
+        # the DeadlineWatcher single-consume face (fire + .fired rename)
+        _fire_due_timer(ws)
     for silent in worker_reap_scan(ws):
         emit(ws, REAP_WINDOW_KIND,
              {"window": f"{silent['worker']}:"
@@ -2288,35 +2396,48 @@ def _print_startup_overrides(ws: Path) -> Path:
     return ws
 
 
-def _build_harness(ws: Path | str):
+def _build_harness(ws: Path | str, *,
+                   queue_sink=None):
     """Assemble the pure event-driven harness for one loop run: the
-    declarative subscription table (the ReAct takeover is itself a
-    declared subscription), the Router, the handler state store and the
-    EventLooper (event routing, state-machine progression, observability)."""
+    declarative subscription table (the ReAct takeover plus the eight
+    seven-step declaration skeletons), the Router with the seven-step
+    completeness requirement, the handler state store, the EventLooper
+    (event routing, state-machine progression, observability) and the
+    five Reactor watchers attached declaratively."""
     from rlvr import event_harness
     from rlvr import event_looper
+    from rlvr import event_sources
+    from rlvr import seven_step
     table = event_harness.SubscriptionTable(known_kinds=tuple(EVENTS))
     emit_fn = lambda kind, detail: emit(ws, kind, detail)  # noqa: E731
     react = event_harness.ReActHandler(emit=emit_fn)
     table.declare(event_harness.REACT_HANDLER_ID,
                   event_harness.EXCEPTION_EVENT_KINDS, react.handle,
                   state_machine=event_harness.StateMachineSpec())
-    router = event_harness.Router(table)
+    seven_step.SevenStepDeclarations().declare_into(table)
+    router = event_harness.Router(
+        table,
+        required_handlers=seven_step.SevenStepDeclarations.REQUIRED_HANDLERS)
     store = event_harness._HandlerStateStore(ws)
-    return event_looper.EventLooper(
+    looper = event_looper.EventLooper(
         ws, table=table, react=react, router=router, store=store,
-        emit=emit_fn, context_factory=HandlerContext, clock=time.monotonic)
+        emit=emit_fn, context_factory=HandlerContext, clock=time.monotonic,
+        queue_sink=queue_sink)
+    for watcher in event_sources.default_watchers(ws):
+        looper.attach(watcher)
+    return looper
 
 
 async def run_loop(ws: Path | str, handlers: dict | None = None,
                    actions: dict | None = None, *,
                    session: str | None = None,
                    seed: int | None = None) -> str:
-    """The loop runner (asyncio-native): a feeder task carries rows from
-    the registry into an asyncio.Queue (0.05s -> 1s backoff); deadlines
-    ride loop.call_later (.fired keeps restart-rearm); learning updates
-    stay sync-only via to_thread (A15). ``listen`` is the ONE resident
-    loop process; its listener row is internal to this loop."""
+    """The loop runner (asyncio-native): the Reactor watcher beat drives
+    the five attached watchers (registry feed + file diff + subagent +
+    worker-msg + deadline, 0.05s -> 1s backoff) into an asyncio.Queue;
+    deadlines ride loop.call_later (.fired keeps restart-rearm); learning
+    updates stay sync-only via to_thread (A15). ``listen`` is the ONE
+    resident loop process; its listener row is internal to this loop."""
     errors = validate_manifest(handlers, actions)
     if errors:
         raise ValueError("manifest invalid at loop start:\n  "
@@ -2332,13 +2453,12 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
     queue: asyncio.Queue = asyncio.Queue()
     global _LOOP_QUEUE
     _LOOP_QUEUE = queue  # same-process emits take the fast path (#1236 D)
-    harness = _build_harness(ws)
+    harness = _build_harness(ws, queue_sink=queue.put_nowait)
     harness.bootstrap()
     stop = asyncio.Event()
 
     _arm_timer_from_file(ws)
-    _feed_pending(ws, queue)
-    feeder_task = asyncio.create_task(_feeder(ws, queue, stop))
+    watcher_task = asyncio.create_task(_watcher_beat(harness, stop))
 
     reason = "refs-empty"
     try:
@@ -2366,7 +2486,7 @@ async def run_loop(ws: Path | str, handlers: dict | None = None,
                 break
     finally:
         stop.set()
-        feeder_task.cancel()
+        watcher_task.cancel()
         unregister_listener(ws, session=session)
         _LOOP_QUEUE = None  # the fast path dies with the loop (#1236 D)
     return reason

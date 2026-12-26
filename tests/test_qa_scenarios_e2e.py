@@ -121,5 +121,5 @@ def test_seed_replay_reproduces_verdict(results) -> None:
 def test_cli_list_prints_the_library(capsys) -> None:
     assert _cli_list() == 0
     out = capsys.readouterr().out
-    assert "scenarios: 11" in out
+    assert "scenarios: 13" in out
     assert "green-baseline-seven-steps" in out

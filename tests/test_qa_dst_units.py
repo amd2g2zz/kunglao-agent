@@ -85,31 +85,40 @@ class TestVarResolution:
 class TestScenarioModel:
     def test_library_loads_and_is_sorted(self) -> None:
         docs = list_scenarios()
-        assert len(docs) == 11
+        assert len(docs) == 13
         ids = [d.scenario_id for d in docs]
         assert ids == sorted(ids)
 
     def test_library_profile(self) -> None:
         """8 fault scenarios expect red (the tr-air derived forms) +
         fi-02 (the already-held replay pin) + the green baseline + the
-        rc7 s0d env-overrides observability pin (a non-hook face)."""
+        rc7 s0d env-overrides observability pin (a non-hook face) + the
+        rc7 r1a2 watcher-fault and declaration-completeness pins."""
         docs = {d.scenario_id: d for d in list_scenarios()}
-        assert len(docs) == 11
+        assert len(docs) == 13
         reds = [d for d in docs.values() if d.expect == "red"]
         greens = [d for d in docs.values() if d.expect == "green"]
         assert len(reds) == 8
-        assert len(greens) == 3
+        assert len(greens) == 5
         assert "green-baseline-seven-steps" in docs
         assert docs["green-baseline-seven-steps"].kind == "green"
         assert docs["env-overrides-nonempty"].kind == "green"
+        assert docs["watcher-fault-react"].kind == "green"
+        assert docs["seven-step-declaration-missing"].kind == "green"
 
     def test_every_scenario_declares_real_hooks(self) -> None:
         """Every hook-chain scenario deploys the real chain; the s0d
-        observability pin is the sanctioned non-hook exception (its face
-        is the registry overrides observer, not the enforcement chain)."""
+        observability pin and the r1a2 harness-face pins are the
+        sanctioned non-hook exceptions (their faces are the overrides
+        observer / the harness subscription + watcher surfaces, not the
+        enforcement chain)."""
+        non_hook = {
+            "env-overrides-nonempty",
+            "watcher-fault-react",
+            "seven-step-declaration-missing",
+        }
         for doc in list_scenarios():
-            assert doc.hooks or \
-                doc.scenario_id == "env-overrides-nonempty"
+            assert doc.hooks or doc.scenario_id in non_hook
 
     def test_bad_schema_refuses(self, tmp_path: Path) -> None:
         p = tmp_path / "s.yaml"

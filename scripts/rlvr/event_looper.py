@@ -84,14 +84,18 @@ class EventLooper:
                  clock: Callable[[], float] | None = None,
                  router: Router | None = None,
                  store: _HandlerStateStore | None = None,
-                 causal: CausalContext | None = None):
+                 causal: CausalContext | None = None,
+                 queue_sink: Callable[[dict], Any] | None = None,
+                 required_handlers: Iterable[str] | None = None):
         self.ws = Path(ws)
         self.table = table
-        self.router = router or Router(table)
+        self.router = router or Router(
+            table, required_handlers=required_handlers)
         self.react = react
         if react is not None:
             react.attach(self)
         self._emit_fn = emit
+        self._queue_sink = queue_sink
         self._events_reader = events_reader or self._read_registry
         self._context_factory = context_factory or _default_context
         self._clock = clock or time.monotonic
@@ -102,6 +106,7 @@ class EventLooper:
             sub.handler_id: HandlerStateMachine(sub.handler_id,
                                                 sub.state_machine)
             for sub in table}
+        self.watchers: dict[str, Any] = {}
         self._depth: dict[str, int] = {}
         self._producer: dict[str, str] = {}
         self._processed: dict[str, int] = {}
@@ -135,17 +140,78 @@ class EventLooper:
             return []
         return [dict(e) for e in events if isinstance(e, dict)]
 
+    # -- the watcher rack (Reactor sources; loop-attached components) ------
+
+    def attach(self, watcher: Any) -> Any:
+        """Attach one Reactor watcher declaratively (held inside the
+        loop; emits raw events into the loop queue only). Duplicate
+        names and non-watcher objects refuse loudly."""
+        name = str(getattr(watcher, "name", "") or "").strip()
+        required = ("tick", "bind", "poll", "delay", "fault")
+        if not name or not all(callable(getattr(watcher, attr, None))
+                               for attr in required):
+            raise TypeError(
+                "watcher must carry name and callable tick/bind/poll/"
+                "delay/fault (a rlvr.event_sources.Watcher)")
+        if name in self.watchers:
+            raise ValueError(
+                f"watcher {name!r} is already attached — every source has "
+                "exactly one watcher")
+        watcher.bind(emit=self.emit_event, enqueue=self._queue_sink)
+        self.watchers[name] = watcher
+        return watcher
+
+    def poll_watchers(self, now: float | None = None) -> int:
+        """Drive every due watcher once; a raising watcher is isolated as
+        a handler.failed event (the ReAct takeover observes it) and its
+        backoff advances."""
+        moment = float(self._clock() if now is None else now)
+        total = 0
+        for watcher in list(self.watchers.values()):
+            try:
+                total += int(watcher.tick(moment))
+            except (KeyboardInterrupt, SystemExit, GeneratorExit,
+                    asyncio.CancelledError):
+                raise
+            except BaseException as exc:  # noqa: BLE001 — watcher isolation
+                self._watcher_fault(watcher, exc, moment)
+        return total
+
+    def next_watcher_delay(self, now: float | None = None) -> float:
+        """Seconds until the earliest attached watcher is due (1.0 when
+        no watcher is attached)."""
+        if not self.watchers:
+            return 1.0
+        moment = float(self._clock() if now is None else now)
+        return max(0.0, min(float(w.delay(moment))
+                            for w in self.watchers.values()))
+
+    def _watcher_fault(self, watcher: Any, exc: BaseException,
+                       now: float) -> None:
+        name = str(getattr(watcher, "name", "") or
+                   type(watcher).__name__)
+        watcher.fault(now)
+        self.emit_event(HANDLER_FAILED_KIND, {
+            "handler": f"watcher:{name}",
+            "reason": f"{type(exc).__name__}: {exc}",
+            "phase": "watcher-poll",
+            "source": type(watcher).__name__,
+        })
+
     def _event_ids(self) -> set[str]:
         return {str(e.get("eid") or "") for e in self._events_reader()
                 if e.get("eid")}
 
     def bootstrap(self) -> None:
-        """Loop start: validate the subscription table, restore persisted
-        handler states (restart-rearm), and re-enter the ReAct takeover
-        for handlers interrupted mid-run."""
+        """Loop start: validate the subscription table (including the
+        router's required-handler completeness), restore persisted
+        handler states (restart-rearm), re-enter the ReAct takeover for
+        handlers interrupted mid-run, and prime the attached watchers
+        (baseline snapshots + pending registry rows)."""
         if self._started:
             return
-        errors = self.table.validate()
+        errors = list(self.table.validate())
+        errors.extend(self.router.validate_completeness())
         if errors:
             raise ValueError("subscription table invalid at loop start:\n  "
                              + "\n  ".join(errors))
@@ -166,6 +232,7 @@ class EventLooper:
         for hid, sm in self.states.items():
             self._resume_persisted(hid, sm)
         self._persist()
+        self.poll_watchers()
 
     def _resume_persisted(self, hid: str, sm: HandlerStateMachine) -> None:
         if hid == REACT_HANDLER_ID:
@@ -553,7 +620,9 @@ class HarnessRuntime:
                  context_factory: Callable[[dict], Any] | None = None,
                  clock: Callable[[], float] | None = None,
                  react: ReActHandler | None = None,
-                 store: _HandlerStateStore | None = None) -> None:
+                 store: _HandlerStateStore | None = None,
+                 queue_sink: Callable[[dict], Any] | None = None,
+                 required_handlers: Iterable[str] | None = None) -> None:
         self.ws = Path(ws)
         self.table = SubscriptionTable(known_kinds=known_kinds)
         self.react = react if react is not None else ReActHandler(emit=emit)
@@ -565,7 +634,8 @@ class HarnessRuntime:
         self.looper = EventLooper(
             self.ws, table=self.table, react=self.react, emit=emit,
             events_reader=events_reader, context_factory=context_factory,
-            clock=clock, store=store)
+            clock=clock, store=store, queue_sink=queue_sink,
+            required_handlers=required_handlers)
 
     def bootstrap(self) -> None:
         self.looper.bootstrap()

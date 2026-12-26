@@ -51,6 +51,16 @@
       "symbol": "scripts/rlvr/event_looper.py::HarnessRuntime",
       "rationale": "the assembled-runtime convenience face for embedders and tests; production wiring composes the same SubscriptionTable / Router / ReActHandler / EventLooper parts directly in event_loop._build_harness (the entrypoint)",
       "issue": "#1267"
+    },
+    {
+      "symbol": "scripts/rlvr/event_sources.py::Watcher",
+      "rationale": "the abstract watcher base class: the concrete subclasses are instantiated by default_watchers inside event_loop._build_harness (a production entrypoint chain); the base class itself is never instantiated directly, so the static name graph registers no standalone caller",
+      "issue": "#1268"
+    },
+    {
+      "symbol": "scripts/rlvr/seven_step.py::StepSpec",
+      "rationale": "the declaration-builder record is instantiated only inside the module-level STEP_SPECS literal and consumed by SevenStepDeclarations.declarations (whose chain reaches event_loop._build_harness); the static name graph does not treat module-literal construction as a caller",
+      "issue": "#1267"
     }
   ]
 }
