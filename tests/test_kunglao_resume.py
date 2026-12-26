@@ -212,7 +212,7 @@ def test_stale_heartbeat_rc_manual_with_rearm_advice(tmp_path) -> None:
     advice = chr(10).join(brief["advice"])
     assert "--wire-up" in advice and "event_loop.py" in advice, (
         "advice must name the event-loop re-arm chain")
-    assert "register" in advice
+    assert "listen" in advice
 
 def test_missing_heartbeat_rc_manual(tmp_path) -> None:
     import kunglao_resume as kr
@@ -631,3 +631,265 @@ def test_cli_matrix_registers_resume_cli() -> None:
     (test_cli_matrix) so --help stays convergent."""
     src = (ROOT / "tests" / "test_cli_matrix.py").read_text(encoding="utf-8")
     assert "kunglao_resume.py" in src
+
+
+def test_text_mode_frames_the_decision_as_an_advisory_next_step(
+        tmp_path, capsys) -> None:
+    """State-machine advice is an ADVISORY next step, not an authoritative
+    decision: the render names the source and keeps the advisory frame."""
+    import kunglao_resume as kr
+    ws = _armed_ws(tmp_path)
+    kr.main([str(ws)])
+    out = capsys.readouterr().out
+    lines = [ln for ln in out.splitlines() if ln.startswith("advisory next-step:")]
+    assert lines and "(exit " in lines[0]
+    assert "advisory from convergence_check.decide" in out
+    assert not any(ln.startswith("decision:") for ln in out.splitlines())
+
+
+# ===========================================================================
+# 8. strict data-age / helper contract pins
+# ===========================================================================
+
+def _set_mtime(path: Path, when: datetime) -> None:
+    ts = when.timestamp()
+    os.utime(path, (ts, ts))
+
+
+def _full_age_ws(tmp_path: Path, now: datetime) -> Path:
+    ws = tmp_path / "ws"
+    (ws / "runs" / "logs").mkdir(parents=True)
+    (ws / "facts").mkdir()
+    (ws / "blockers").mkdir()
+    (ws / "claim-register.yaml").write_text(
+        "claims:\n  - id: C-1\n    status: OPEN\n", encoding="utf-8")
+    (ws / "facts" / "_INDEX.md").write_text("idx\n", encoding="utf-8")
+    (ws / ".convergence_ledger.jsonl").write_text("{}\n", encoding="utf-8")
+    (ws / "runs" / "worker-status-C-1.md").write_text(
+        "status: in-progress\n", encoding="utf-8")
+    (ws / "task_spec.yaml").write_text("primary_questions: []\n",
+                                       encoding="utf-8")
+    (ws / "analysis_state.txt").write_text("state\n", encoding="utf-8")
+    (ws / "global_plan.txt").write_text("plan\n", encoding="utf-8")
+    (ws / "progress.txt").write_text("progress\n", encoding="utf-8")
+    (ws / "blockers" / "B-1.md").write_text("open blocker\n", encoding="utf-8")
+    (ws / "runs" / "digest.md").write_text("digest\n", encoding="utf-8")
+    ev_ts = (now - timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    (ws / "runs" / "logs" / "kunglao-2026-12-26.jsonl").write_text(
+        json.dumps({"ts": ev_ts, "actor": "a", "action": "b"}) + "\n",
+        encoding="utf-8")
+    first = now - timedelta(minutes=30)
+    for rel in ("claim-register.yaml", "facts/_INDEX.md",
+                ".convergence_ledger.jsonl", "runs/worker-status-C-1.md",
+                "task_spec.yaml", "analysis_state.txt", "global_plan.txt",
+                "progress.txt", "runs/digest.md"):
+        _set_mtime(ws / rel, first)
+    _set_mtime(ws / "blockers", first)
+    expires = (now + timedelta(minutes=90)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    write_hook_state(ws, active_hooks=["completion_gate"],
+                     expires_at=expires)
+    # a live listener + an open claim makes the heartbeat leg ALIVE
+    import event_loop
+    event_loop.register_listener(ws, session="age-t")
+    return ws
+
+
+def test_data_age_rows_full_workspace_exact(tmp_path) -> None:
+    import kunglao_resume as kr
+    now = datetime(2026, 12, 26, 12, 0, 0, tzinfo=timezone.utc)
+    ws = _full_age_ws(tmp_path, now)
+    rows = kr._data_age_rows(ws, now)
+    assert rows == [
+        {"source": "claim-register.yaml", "class": "claims",
+         "exists": True, "age_min": 30.0, "flag": "ok"},
+        {"source": "facts/_INDEX.md", "class": "facts",
+         "exists": True, "age_min": 30.0, "flag": "ok"},
+        {"source": ".convergence_ledger.jsonl", "class": "events",
+         "exists": True, "age_min": 30.0, "flag": "ok"},
+        {"source": "runs/worker-status-*.md", "class": "workers",
+         "exists": True, "age_min": 30.0, "flag": "ok"},
+        {"source": "task_spec.yaml", "class": "value",
+         "exists": True, "age_min": 30.0, "flag": "ok"},
+        {"source": "analysis_state.txt", "class": "narrative",
+         "exists": True, "age_min": 30.0, "flag": "ok"},
+        {"source": "global_plan.txt", "class": "plan",
+         "exists": True, "age_min": 30.0, "flag": "ok"},
+        {"source": "progress.txt", "class": "narrative",
+         "exists": True, "age_min": 30.0, "flag": "ok"},
+        {"source": "blockers/", "class": "blockers",
+         "exists": True, "age_min": 30.0, "flag": "ok"},
+        {"source": "runs/.event-loop.json", "class": "liveness",
+         "exists": True, "age_min": None, "flag": "ok"},
+        {"source": ".hook_state.json", "class": "activation",
+         "exists": True, "age_min": -90.0, "flag": "ok"},
+        {"source": "runs/logs/kunglao-*.jsonl", "class": "eventlog",
+         "exists": True, "age_min": 15.0, "flag": "ok"},
+        {"source": "runs/digest.md", "class": "digest",
+         "exists": True, "age_min": 30.0, "flag": "ok"},
+    ]
+    assert kr._sources_flags(rows) == {
+        r["source"]: "present" for r in rows}
+
+
+def test_data_age_rows_missing_workspace_exact(tmp_path) -> None:
+    import kunglao_resume as kr
+    now = datetime(2026, 12, 26, 12, 0, 0, tzinfo=timezone.utc)
+    ws = tmp_path / "empty"
+    ws.mkdir()
+    rows = kr._data_age_rows(ws, now)
+    assert [(r["source"], r["class"], r["exists"], r["age_min"], r["flag"])
+            for r in rows] == [
+        ("claim-register.yaml", "claims", False, None, "critical-missing"),
+        ("facts/_INDEX.md", "facts", False, None, "missing"),
+        (".convergence_ledger.jsonl", "events", False, None, "missing"),
+        ("runs/worker-status-*.md", "workers", False, None, "missing"),
+        ("task_spec.yaml", "value", False, None, "missing"),
+        ("analysis_state.txt", "narrative", False, None, "missing"),
+        ("global_plan.txt", "plan", False, None, "missing"),
+        ("progress.txt", "narrative", False, None, "missing"),
+        ("blockers/", "blockers", False, None, "missing"),
+        ("runs/.event-loop.json", "liveness", False, None, "stale"),
+        (".hook_state.json", "activation", False, None, "missing"),
+        ("runs/logs/kunglao-*.jsonl", "eventlog", False, None, "missing"),
+        ("runs/digest.md", "digest", False, None, "missing"),
+    ]
+    assert kr._sources_flags(rows) == {
+        r["source"]: "missing" for r in rows}
+
+
+def test_data_age_rows_stale_plan_and_expired_activation(tmp_path) -> None:
+    import kunglao_resume as kr
+    now = datetime(2026, 12, 26, 12, 0, 0, tzinfo=timezone.utc)
+    ws = _full_age_ws(tmp_path, now)
+    old = now - timedelta(days=3)
+    _set_mtime(ws / "global_plan.txt", old)
+    write_hook_state(ws, active_hooks=["completion_gate"],
+                     expires_at="2026-12-26T11:00:00Z")
+    (ws / "runs" / ".event-loop.json").write_text(
+        json.dumps({"schema": "event-loop/1", "listeners": [],
+                    "events": []}), encoding="utf-8")
+    rows = {r["source"]: r for r in kr._data_age_rows(ws, now)}
+    assert rows["global_plan.txt"]["age_min"] == 4320.0
+    assert rows["global_plan.txt"]["flag"] == "plan-stale"
+    assert rows["global_plan.txt"]["exists"] is True
+    assert rows[".hook_state.json"]["flag"] == "expired"
+    assert rows[".hook_state.json"]["age_min"] == 60.0
+    assert rows["runs/.event-loop.json"]["flag"] == "stale"
+    assert rows["runs/.event-loop.json"]["age_min"] is None
+
+
+def test_parse_fmt_and_age_minutes_contracts() -> None:
+    import kunglao_resume as kr
+    assert kr._parse_ts(None) is None
+    assert kr._parse_ts("") is None
+    assert kr._parse_ts(123) is None
+    assert kr._parse_ts("garbage") is None
+    parsed = kr._parse_ts("2026-01-02T03:04:05Z")
+    assert parsed == datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+    aware = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+    assert kr._fmt_ts(aware) == "2026-01-02T03:04:05Z"
+    assert kr._fmt_ts(None) == "(none)"
+    assert kr._age_minutes(None, aware) is None
+    assert kr._age_minutes(aware - timedelta(minutes=7, seconds=30),
+                           aware) == 7.5
+
+
+def test_mtime_newest_and_fresh_workers(tmp_path) -> None:
+    import kunglao_resume as kr
+    now = datetime(2026, 12, 26, 12, 0, 0, tzinfo=timezone.utc)
+    ws = tmp_path / "ws"
+    runs = ws / "runs"
+    runs.mkdir(parents=True)
+    assert kr._mtime(runs / "nope") is None
+    assert kr._newest([]) is None
+    a = runs / "worker-status-a.md"
+    b = runs / "worker-status-b.md"
+    a.write_text("status: in-progress\n", encoding="utf-8")
+    b.write_text("status: done\n", encoding="utf-8")
+    real_now = datetime.now(timezone.utc)
+    _set_mtime(a, real_now - timedelta(minutes=5))
+    _set_mtime(b, real_now - timedelta(minutes=2))
+    assert kr._mtime(a) == real_now - timedelta(minutes=5)
+    assert kr._newest([a, b]) == real_now - timedelta(minutes=2)
+    assert kr.has_fresh_workers(runs, fresh_minutes=30) is True
+    assert kr.has_fresh_workers(runs / "missing", fresh_minutes=30) is False
+    assert kr.has_fresh_workers(runs, fresh_minutes=1) is False
+    _set_mtime(a, real_now - timedelta(minutes=60))
+    assert kr._stale_workers(ws, real_now) == [
+        {"worker": "a", "age_min": 60.0}]
+
+
+def test_plan_health_and_blocker_ids(tmp_path) -> None:
+    import kunglao_resume as kr
+    now = datetime(2026, 12, 26, 12, 0, 0, tzinfo=timezone.utc)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    assert kr._plan_health(ws, now) == {
+        "exists": False, "age_min": None, "stale": False, "variants": []}
+    (ws / "global_plan.txt").write_text("p\n", encoding="utf-8")
+    (ws / "global_plan.v2.txt").write_text("p2\n", encoding="utf-8")
+    _set_mtime(ws / "global_plan.txt", now - timedelta(hours=47))
+    plan = kr._plan_health(ws, now)
+    assert plan["variants"] == ["global_plan.txt", "global_plan.v2.txt"]
+    assert plan["exists"] is True and plan["stale"] is False
+    assert plan["age_min"] == 2820.0
+    _set_mtime(ws / "global_plan.txt", now - timedelta(hours=48))
+    plan2 = kr._plan_health(ws, now)
+    assert plan2["stale"] is True and plan2["age_min"] == 2880.0
+    assert kr._blocker_ids(ws, None) == []
+    assert kr._blocker_ids(ws, {"blockers": ["B-9"]}) == ["B-9"]
+    assert kr._blocker_ids(ws, {"blockers": []}) == []
+    (ws / "blockers").mkdir()
+    (ws / "blockers" / "b-2.md").write_text("open\n", encoding="utf-8")
+    (ws / "blockers" / "b-1.md").write_text("invalidated\n",
+                                            encoding="utf-8")
+    assert kr._blocker_ids(ws, None) == ["b-2"]
+    assert kr._blocker_ids(ws, {"other": 1}) == ["b-2"]
+
+
+def test_gate_rejections_and_last_event(tmp_path) -> None:
+    import kunglao_resume as kr
+    ws = tmp_path / "ws"
+    pass_dir = ws / "runs" / "logs"
+    pass_dir.mkdir(parents=True)
+    assert kr._gate_rejections(ws) is None
+    rej = ws / "runs" / "gate-rejections.jsonl"
+    rej.write_text("\n", encoding="utf-8")
+    assert kr._gate_rejections(ws) is None
+    rows = [{"claim": f"C-{i}"} for i in range(7)]
+    rej.write_text("\n".join(json.dumps(r) for r in rows) + "\n",
+                   encoding="utf-8")
+    doc = kr._gate_rejections(ws)
+    assert doc["total"] == 7
+    assert [r["claim"] for r in doc["last"]] == ["C-2", "C-3", "C-4",
+                                                 "C-5", "C-6"]
+    rej.write_text('"scratch"\n', encoding="utf-8")
+    assert kr._gate_rejections(ws) is None
+    assert kr._last_structured_event(ws) is None
+    (pass_dir / "kunglao-a.jsonl").write_text(
+        json.dumps({"ts": "T1", "actor": "a1", "action": "x1"}) + "\n",
+        encoding="utf-8")
+    (pass_dir / "kunglao-b.jsonl").write_text(
+        "not json\n" + json.dumps({"ts": "T2", "actor": "a2",
+                                   "action": "x2"}) + "\n",
+        encoding="utf-8")
+    assert kr._last_structured_event(ws) == {
+        "ts": "T2", "file": "kunglao-b.jsonl", "actor": "a2", "action": "x2"}
+
+
+def test_activation_health_contract(tmp_path) -> None:
+    import kunglao_resume as kr
+    now = datetime(2026, 12, 26, 12, 0, 0, tzinfo=timezone.utc)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    assert kr._activation_health(ws, now) == {
+        "status": "MISSING", "expires_at": None, "active_hooks": []}
+    write_hook_state(ws, active_hooks=["completion_gate", "write_guard"],
+                     expires_at="2026-12-26T12:30:00Z")
+    assert kr._activation_health(ws, now) == {
+        "status": "ACTIVE", "expires_at": "2026-12-26T12:30:00Z",
+        "active_hooks": ["completion_gate", "write_guard"]}
+    write_hook_state(ws, active_hooks=["completion_gate"],
+                     expires_at="2026-12-26T11:00:00Z")
+    assert kr._activation_health(ws, now)["status"] == "EXPIRED"
+    assert kr._open_hypotheses(ws) == {"open_count": 0, "pointers": []}

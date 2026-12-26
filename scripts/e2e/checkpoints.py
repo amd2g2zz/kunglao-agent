@@ -5,10 +5,11 @@ Encodes the runbook (.claude/e2e-runbook-source.md) exactly:
   C1  init (pending exit 8 → answers verbatim → --resolve WITH the
       lane/type flags repeated — rehearsal finding #1)
   C2  hooks wire-up + mechanical import sweep
-  C3  event-loop listener registered (register --session e2e) + the
-      armed verdict truthful vs process reality (live listener process)
+  C3  event-loop loop-face query (status — a query entry, no lifecycle
+      semantics) + the armed verdict truthful vs process reality (live
+      listener process)
   C4  entry via the registered `kunglao check-stale` console script
-  C5  listener re-arm (process liveness, no wait) + `kunglao analysis`
+  C5  loop-face status query (process liveness, no wait) + `kunglao analysis`
   C6  Phase-0 goal-operationalization (rehearsal finding #2), intake
       enrichment, claim registration, env_check, decide DISPATCH, rank
   C6  per-tick dispatch loop via the configured LLM face
@@ -376,17 +377,17 @@ def checkpoint_c2(ctx: RunContext) -> model.CheckpointResult:
 def checkpoint_c3(ctx: RunContext) -> model.CheckpointResult:
     total_ms = 0
     outs: list[tuple[str, model.CmdOutcome]] = []
-    out_el, ms = ctx.py("event_loop.py", str(ctx.ws), "register",
-                        "--session", "e2e")
+    # the loop face is a query entry; the listener lives in the resident loop
+    out_el, ms = ctx.py("event_loop.py", str(ctx.ws), "status")
     total_ms += ms
-    outs.append(("register", out_el))
+    outs.append(("status", out_el))
     degraded = [e for e in ("module_emit", "NameError") if e in out_el.stderr]
     el_file = ctx.ws / "runs" / ".event-loop.json"
     # the event-loop acceptance is PROCESS liveness and the armed verdict
     # must MATCH process reality (never vouch from the file alone): a
     # registry whose listener rows are dead/empty reads unarmed even when
     # the file exists; a live listener process reads armed. C3 passes when
-    # the row lands AND the verdict is truthful.
+    # the status face answers AND the verdict is truthful.
     try:
         doc = json.loads(el_file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -425,14 +426,13 @@ def checkpoint_c4(ctx: RunContext) -> model.CheckpointResult:
 def checkpoint_c5(ctx: RunContext) -> model.CheckpointResult:
     # the retired standard waited 5m ONCE for a second tick; the
     # event-loop acceptance is PROCESS liveness — no wait, no tick
-    # continuity. The checkpoint re-arms the listener (the loop face
-    # lives with the session) and runs the analysis entry gate.
-    out_el, ms = ctx.py("event_loop.py", str(ctx.ws), "register",
-                        "--session", "e2e")
+    # continuity. C5 queries the loop face (status — a query entry, no
+    # lifecycle semantics) and runs the analysis entry gate.
+    out_el, ms = ctx.py("event_loop.py", str(ctx.ws), "status")
     el_status = model.adjudicate("C5-listener", out_el.rc)
     if el_status != model.PASS:
         return _record(ctx, "C5", "analysis", model.FAIL, out_el.rc,
-                       out_el, ms, {"failed_step": "listener-register"})
+                       out_el, ms, {"failed_step": "listener-status"})
     out, ms2 = ctx.console("analysis")
     status = model.adjudicate("C5-analysis", out.rc)
     stop = model.classify_analysis_rc(out.rc)

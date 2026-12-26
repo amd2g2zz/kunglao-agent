@@ -31,6 +31,26 @@
       "symbol": "scripts/recall_index.py::TfidfBlock",
       "rationale": "the compiled lexical leg is consumed by references_recall.HybridSearch through a LAZY in-function import (import recall_index as _ri inside run(), attribute chain _ri.TfidfBlock.from_doc) - the static call graph cannot see across the lazy seam (the documented blind spot; #1236 decide_face precedent); production chain: HybridSearch.run -> block_for -> TfidfBlock.from_doc, reached from the references_recall CLI face",
       "issue": "#1264"
+    },
+    {
+      "symbol": "scripts/rlvr/event_harness.py::CausalContext",
+      "rationale": "the causal-precondition ledger is constructed inside EventLooper's default-parameter path (event_looper imports and instantiates it when no context is injected); the static name graph cannot trace a constructor invoked inside a method body - reached through the event_loop.py entry chain",
+      "issue": "#1267"
+    },
+    {
+      "symbol": "scripts/rlvr/event_harness.py::EventContext",
+      "rationale": "the read-only event context is the EventLooper's default context factory (used when no factory is injected) and the parameter type of subscription callbacks; constructed inside the module, reached through the event_loop.py entry chain",
+      "issue": "#1267"
+    },
+    {
+      "symbol": "scripts/rlvr/event_harness.py::ReActReason",
+      "rationale": "the Reason-stage verdict record is built by ReActHandler.default_reason and by injected reasoners; a declarative data seam carried in the public reasoner signature, no standalone production call site",
+      "issue": "#1267"
+    },
+    {
+      "symbol": "scripts/rlvr/event_looper.py::HarnessRuntime",
+      "rationale": "the assembled-runtime convenience face for embedders and tests; production wiring composes the same SubscriptionTable / Router / ReActHandler / EventLooper parts directly in event_loop._build_harness (the entrypoint)",
+      "issue": "#1267"
     }
   ]
 }

@@ -95,36 +95,37 @@ def undelivered(ws: Path) -> dict:
     if not ids:
         return {"owed": False, "claims": [], "reason": "all-terminal"}
     return {"owed": True, "claims": ids, "reason": "undelivered-claims",
-            "next_action": _next_action_line(ws)}
+            "next_action": _next_action_line(ws, ids)}
 
 
-#: The Stop interlock's red-team affordance (text only): the exact action
-#: that produces an accepted verification record.
-_REDTEAM_ACTION = ("dispatch kunglao-redteam (Agent) with the raw evidence "
-                   "path — it writes runs/verify-redteam-<target>.md "
-                   "(CONFIRMED + verifier-identity)")
+#: The Stop interlock's advisory authority note: the decide face prints
+#: the sampled id; the hook never re-picks and never scripts a dispatch.
+_ADVISORY_AUTHORITY = (
+    "the sampler-selected id it prints is the sole authority — execute "
+    "that id, never re-pick from the candidate list (candidate ratios "
+    "are reference only)")
 
 
-def _next_action_line(ws: Path) -> str:
-    """The Stop interlock's next-action affordance: drain the parked
-    settlement first when ``pending_settlements`` exists, else dispatch
-    the red-team verifier. Pure text — a read-face failure degrades to
-    the red-team line and never raises into the refusal path."""
-    pending: list = []
+def _next_action_line(ws: Path, open_ids: list[str] | None = None) -> str:
+    """The Stop interlock's advisory coordinate (never a decision, never
+    a fixed sequence, never a dispatch command): a state summary plus the
+    decide CLI coordinate. The agent runs the decide face itself and
+    executes the sampler-selected id it prints; a read-face failure
+    degrades to the summary without the settlement count and never
+    raises into the refusal path."""
+    pending = 0
     try:
         from rlvr import settlement_wire
-        pending = settlement_wire.pending_settlements(Path(ws))
+        pending = len(settlement_wire.pending_settlements(Path(ws)))
     except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError) as exc:  # the affordance never blocks
+            AttributeError) as exc:  # the advisory never blocks
         warn("terminal_delivery.next_action",
-             f"{type(exc).__name__}: {exc} — red-team line")
-        pending = []
-    if pending:
-        first = pending[0]
-        return ("Next action: drain the parked settlement FIRST — dispatch "
-                f"kunglao-settler (Agent) for {first.get('claim')} "
-                f"({first.get('path')}); then {_REDTEAM_ACTION}.")
-    return f"Next action: {_REDTEAM_ACTION}."
+             f"{type(exc).__name__}: {exc} — settlement count omitted")
+        pending = 0
+    summary = (f"{len(open_ids or [])} claim(s) not terminal; "
+               f"{pending} parked settlement(s) awaiting the settler")
+    return (f"State: {summary}. Next step (advisory — coordinate only): "
+            f"run `event_loop.py {ws} decide`; {_ADVISORY_AUTHORITY}.")
 
 
 def activation_expired(ws: Path) -> bool:

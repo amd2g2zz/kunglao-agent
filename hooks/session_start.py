@@ -14,11 +14,12 @@ Fires on Claude Code SessionStart (startup / resume / clear). Ensures:
 4. STRATEGY RESUME: the last round strategy re-attaches through the
    versioned seam (runs/round-strategy.json) when the object exists; an
    absent object renders nothing, cleanly (the producer lands later).
-5. AUTO-ARM: an analysis workspace with no live event-loop listener gets
-   a DETACHED `event_loop.py <ws> listen --session <session_id>` runner
-   (the runner self-registers its pid — process liveness is the
-   credential; no cron). Idempotent (a live listener is never duplicated)
-   and fail-open (a spawn failure warns; SessionStart never breaks).
+5. RESIDENT LOOP ADVISORY: an analysis workspace with no live
+   event-loop listener gets the coordinate only — mount the ONE resident
+   loop on the Claude Code shell background (run_in_background:
+   `event_loop.py <ws> listen`). A hook cannot host the loop and a
+   detached setsid listener is not a supported form; fail-open (the
+   advisory never breaks SessionStart).
 
 Usage in .claude/settings.json (registered by hook_activation
 --wire-up; payload arrives on stdin like every hook event):
@@ -28,10 +29,7 @@ Usage in .claude/settings.json (registered by hook_activation
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 import sys
-import time
 from pathlib import Path
 
 import yaml
@@ -95,14 +93,6 @@ def _resolve_ws(payload: dict) -> Path | None:
     return resolve_payload_ws(payload)
 
 
-LISTENER_LOG_REL = Path("runs") / "event-loop-listener.log"
-#: bounded wait for the detached listener's self-registration (the spawn
-#: returns before the child reaches register_listener; the hook must not
-#: return UNARMED while the liveness credential is still landing)
-LISTENER_ARM_WAIT_S = 5.0
-LISTENER_WAIT_STEP_S = 0.05
-
-
 def _is_analysis_workspace(ws: Path) -> bool:
     """An analysis workspace carries a claim register (layout-aware)."""
     from env_manifest import layout_conventions
@@ -113,44 +103,11 @@ def _listener_session(payload: dict) -> str:
     return str(payload.get("session_id") or "").strip() or "default"
 
 
-def _spawn_listener(ws: Path, session: str) -> subprocess.Popen:
-    """Spawn the DETACHED loop listener; `listen` self-registers its pid.
-    Detached = its own session/process group, stdin closed, stdout+stderr
-    appended to runs/event-loop-listener.log — the hook's exit never
-    signals the loop."""
-    log_path = ws / LISTENER_LOG_REL
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    detached: dict = {}
-    if os.name == "nt":
-        detached["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
-    else:
-        detached["start_new_session"] = True
-    with open(log_path, "ab") as log:
-        return subprocess.Popen(
-            [sys.executable,
-             str(_SKILL_ROOT / "scripts" / "event_loop.py"),
-             str(ws), "listen", "--session", session],
-            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-            cwd=str(ws), close_fds=True, **detached)
-
-
-def _await_listener(ws: Path, timeout_s: float | None = None) -> bool:
-    """Poll for the child's self-registration (the liveness credential)."""
-    import event_loop
-    wait = LISTENER_ARM_WAIT_S if timeout_s is None else timeout_s
-    deadline = time.monotonic() + wait
-    while True:
-        if event_loop.listening(ws):
-            return True
-        if time.monotonic() >= deadline:
-            return False
-        time.sleep(LISTENER_WAIT_STEP_S)
-
-
-def _auto_arm_listener(ws: Path, payload: dict) -> None:
-    """Start the detached listener when this analysis workspace has none:
-    idempotent (a live listener is never duplicated) and fail-open (a
-    spawn failure is a canonical warn; SessionStart never breaks)."""
+def _resident_loop_advisory(ws: Path, payload: dict) -> None:
+    """Advisory only: the resident loop is ONE process mounted on the
+    Claude Code shell background (run_in_background) — a hook cannot host
+    it, and a detached setsid listener is not a supported form. When no
+    live listener is present, print the coordinate; fail-open."""
     try:
         if not _is_analysis_workspace(ws):
             return
@@ -158,31 +115,16 @@ def _auto_arm_listener(ws: Path, payload: dict) -> None:
         if event_loop.listening(ws):
             return
         session = _listener_session(payload)
-        try:
-            proc = _spawn_listener(ws, session)
-        except (OSError, ValueError, TypeError, AttributeError,
-                subprocess.SubprocessError) as exc:  # spawn failure is fail-open
-            from kunglao_log import warn
-            warn("session_start_listener_spawn",
-                 f"{type(exc).__name__}: {exc}")
-            return
-        if _await_listener(ws):
-            print(f"[session_start] event loop auto-armed: detached listener "
-                  f"pid {proc.pid} (session {session})")
-        elif proc.poll() == 0:
-            # the loop settled cleanly (refs-empty) — nothing to arm
-            return
-        else:
-            from kunglao_log import warn
-            warn("session_start_listener_unregistered",
-                 f"detached listener pid {proc.pid} did not register within "
-                 f"{LISTENER_ARM_WAIT_S:g}s (exit={proc.poll()}) — "
-                 f"{LISTENER_LOG_REL}")
+        print("[session_start] event loop not listening — mount the ONE "
+              "resident loop on the Claude Code shell background "
+              f"(run_in_background): event_loop.py {ws} listen --session "
+              f"{session}")
     except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError, RecursionError,
-            yaml.YAMLError) as exc:  # the arm face is fail-open
+            AttributeError, RecursionError, RuntimeError,
+            yaml.YAMLError) as exc:
         from kunglao_log import warn
-        warn("session_start_listener_arm", f"{type(exc).__name__}: {exc}")
+        warn("session_start_listener_advisory",
+             f"{type(exc).__name__}: {exc}")
 
 
 def _inject_strategy(ws: Path) -> None:
@@ -241,7 +183,7 @@ def main_with_payload(payload: dict) -> int:
             if note:
                 print(note)
 
-        _auto_arm_listener(ws, payload)
+        _resident_loop_advisory(ws, payload)
 
         try:
             import kunglao_log
