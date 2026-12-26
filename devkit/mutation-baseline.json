@@ -2,8 +2,8 @@
   "schema": "mutation-baseline/1",
   "tool": "mutmut",
   "tool_version": "3.7.0",
-  "recorded_at": "2026-12-26T19:13:13Z",
-  "base_commit": "92d2eb28d2d66a6a4b6ebb0344fec606983b27d3",
+  "recorded_at": "2026-12-26T22:02:48Z",
+  "base_commit": "5c6bbb548ac98beba02f38c59faf1d0c177928aa",
   "scope": {
     "source_paths": [
       "scripts",
@@ -74,12 +74,13 @@
       "scripts/rlvr/route_arms.py",
       "scripts/rlvr/skill_arms.py",
       "scripts/rlvr/source_reliability.py",
-      "scripts/rlvr/step_credit.py"
+      "scripts/rlvr/step_credit.py",
+      "scripts/rlvr/l1_cells.py"
     ]
   },
   "totals": {
-    "killed": 7457,
-    "survived": 2185,
+    "killed": 7454,
+    "survived": 2188,
     "timeout": 0,
     "suspicious": 0,
     "skipped": 0,
@@ -89,5 +90,5 @@
     "not_checked": 0,
     "total": 10289
   },
-  "score": 0.7248
+  "score": 0.7245
 }

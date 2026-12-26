@@ -394,23 +394,6 @@ def test_rng_none_advances_the_continuous_decision_stream(tmp_path):
     assert dts_stream.DecisionStream(ws).load()["decisions"] == mid + 1
 
 
-def test_l1_seed_state_moves_with_the_store(tmp_path):
-    """The planner's rng rides the f(store, round) seed contract: the
-    same store replays the same seed, new evidence moves it (no wall
-    clock anywhere)."""
-    ws = _ws(tmp_path, [{"id": "C-732", "status": "OPEN"}])
-    sig = _sig(ws)
-    rng_a, round_a = lv.seed_state(ws)
-    rng_b, round_b = lv.seed_state(ws)
-    d_a, d_b = rng_a.getrandbits(64), rng_b.getrandbits(64)
-    assert (d_a, round_a) == (d_b, round_b), (
-        "same store + same round -> the same seed (deterministic replay)")
-    lv.record_observation(ws, sig, "dispatch", 1.0, claim="C-732")
-    rng_c, _ = lv.seed_state(ws)
-    assert rng_c.getrandbits(64) != d_a, (
-        "new evidence moves the seed (the #251 contract)")
-
-
 def test_action_vocabulary_is_the_ruling_list():
     """The L1 action space: the owner ruling's five actions plus the
     acquisition arm — priced in the vocabulary, joining the live

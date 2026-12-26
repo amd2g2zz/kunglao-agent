@@ -1535,7 +1535,7 @@ files:
   - src: scripts/rlvr/l1_cells.py
     dest: .claude/scripts/rlvr/l1_cells.py
     kind: scaffold
-    sha256: b815a8773fc12fe935322c5cc25952e0a6490aea40331971a287e27804261cad
+    sha256: 81710448e5633580562bc7cb8b3f1a33b0658ff8fcd697f680e356aa19c7a840
   - src: scripts/rlvr/l1_planner.py
     dest: .claude/scripts/rlvr/l1_planner.py
     kind: scaffold

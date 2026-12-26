@@ -3,7 +3,7 @@
 
 The successor of the retired L1 module keeps what the planner consumes:
 the observation store, the DTS-discounted fold over existing history, the
-Beta posteriors and draws, the seed source, and the offline table. The
+Beta posteriors and draws, and the offline table. The
 rollout-return recording face is retired with the frozen layer.
 """
 from __future__ import annotations
@@ -61,15 +61,6 @@ def test_posterior_and_sample_draw(tmp_path) -> None:
     assert alpha == 2.0 and beta == 1.0
     draw = l1_cells.sample_value(fold, SIG, "dispatch", random.Random(7))
     assert 0.0 < draw < 1.0
-
-
-def test_seed_state_is_deterministic(tmp_path) -> None:
-    ws = _ws(tmp_path)
-    assert l1_cells.record_observation(ws, SIG, "dispatch", 1.0)["appended"]
-    rng_a, round_a = l1_cells.seed_state(ws)
-    rng_b, round_b = l1_cells.seed_state(ws)
-    assert round_a == round_b
-    assert rng_a.random() == rng_b.random()
 
 
 def test_value_table_is_the_offline_report(tmp_path) -> None:

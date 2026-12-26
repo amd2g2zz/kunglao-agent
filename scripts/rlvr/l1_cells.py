@@ -4,8 +4,8 @@
 
 The L1 planner's read layer: append-order observation rows keyed by
 (state_signature, action_kind), the DTS-discounted Beta-fold over the
-history that exists, the posterior/draw faces, the deterministic seed
-source, and the offline cell table.
+history that exists, the posterior/draw faces, and the offline cell
+table.
 
 The rollout-return recording hook and its return arithmetic were retired
 with the frozen trajectory-credit layer; no production face appends new
@@ -15,7 +15,6 @@ fold's input shape and the eval/test seeding surface).
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import random
 import sys
@@ -274,28 +273,6 @@ def sample_value(fold_view: ValueFold, signature_hash: str,
     """One DTS draw theta ~ Beta(cell posterior)."""
     alpha, beta = cell_posterior(fold_view, signature_hash, action_kind)
     return rng.betavariate(alpha, beta)
-
-
-def seed_state(ws) -> tuple[random.Random, int]:
-    """The planner's seed source: a digest over the canonical fold payload
-    PLUS the round axis; no wall clock."""
-    from priority_ratio import round_index  # noqa: PLC0415
-    rnd = round_index(ws)
-    store = default_store(ws)
-    schedule = _resolve_schedule(None)
-    fold_view = fold(store, gamma=schedule)
-    payload = {
-        "cells": sorted(
-            [sig, kind, round(c.success, 9), round(c.failure, 9), c.n]
-            for (sig, kind), c in fold_view.cells.items()),
-        "gamma_schedule": {"floor": schedule.gamma_floor,
-                           "ema_lambda": schedule.ema_lambda},
-        "round": rnd,
-    }
-    digest = hashlib.sha256(
-        json.dumps(payload, sort_keys=True,
-                   ensure_ascii=False).encode("utf-8")).hexdigest()
-    return random.Random(int(digest[:16], 16)), rnd
 
 
 def value_table(ws, gamma=None) -> dict:

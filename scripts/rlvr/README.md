@@ -259,7 +259,7 @@ never an obstacle claim.
 | face | home |
 |------|------|
 | `record_observation()` | `rlvr.l1_cells` (the `l1-value-obs/1` append face — the fold's history input; library/eval seeding surface) |
-| `fold()`, `ValueFold`, `ValueCounts`, `cell_posterior()`, `sample_value()`, `seed_state()` | `rlvr.l1_cells` (the (state_signature, action_kind) Beta cells + the q_cells DTS machinery mirrored; the #428 adaptive schedule imported; `seed_state` = f(store, round)) |
+| `fold()`, `ValueFold`, `ValueCounts`, `cell_posterior()`, `sample_value()` | `rlvr.l1_cells` (the (state_signature, action_kind) Beta cells + the q_cells DTS machinery mirrored; the #428 adaptive schedule imported) |
 | `value_table()`, `main()` | `rlvr.l1_cells` (CLI `--table` — the offline cell table; the live faces are library calls) |
 | `candidate()`, `Candidate`, `plan()`, `plan_for_claim()` | `rlvr.l1_planner` (the policy: one DTS draw per candidate, argmax value/cost — park is the 0-ratio baseline; reuse joins on solved knowledge; no trigger rules exist) |
 | `knowledge_query()` | `rlvr.l1_planner` (register / facts index / cross-task store, each fail-open; `answer_strength` = the answer faces only — lifecycle is not an answer) |

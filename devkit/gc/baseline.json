@@ -2,11 +2,11 @@
   "schema": "gc-baseline/1",
   "legs": {
     "code": 158,
-    "doc": 908,
+    "doc": 757,
     "spec": 1,
     "test": 0,
     "worktree": 44,
-    "legacy": 826,
+    "legacy": 823,
     "skillmd": 0,
     "outface": 254
   },
