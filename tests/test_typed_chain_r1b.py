@@ -19,6 +19,7 @@ Pinned contracts:
 """
 from __future__ import annotations
 
+import json
 import random
 import sys
 from pathlib import Path
@@ -90,7 +91,7 @@ class TestTypedChainSteps:
                                            "policy", "strategic")
             assert "description" not in row, (
                 "natural-language step descriptions are out of the plan")
-            assert 0.0 <= float(row["expected_value"]) <= 1.0
+            assert "expected_value" not in row
         assert plan["actions"][0]["action"] == "orchestration.dispatch"
         assert plan["actions"][-1]["action"] == "orchestration.close_loop"
         assert any(r["action"] == "orchestration.verify"
@@ -315,17 +316,23 @@ class TestCompilerEdgeBranches:
                                None) == "default"
         assert cc._param_class("operator.observe", None) == "default"
 
-    def test_expected_value_branches(self, tmp_path):
-        cc = chain_compiler.ChainCompiler(_decision_ws(tmp_path))
-        v = {"chain_probability": 0.8, "evidence_factor": 0.5,
-             "posterior_mean": 0.4, "deps_factor": 0.25}
-        assert cc._expected_value(chain_compiler.DISPATCH_ACTION,
-                                  v) == 0.4
-        assert cc._expected_value(chain_compiler.VERIFY_ACTION, v) == 0.1
-        assert cc._expected_value(chain_compiler.CLOSE_ACTION, v) == 0.8
-        assert cc._expected_value("operator.observe", v) == 0.8
-        assert cc._expected_value(chain_compiler.DISPATCH_ACTION,
-                                  {}) == 0.0
+    def test_public_plan_and_envelope_carry_no_posterior_numbers(
+            self, tmp_path):
+        """The axiom: the agent-facing plan and dispatch envelope state
+        facts, never internal numeric quantities (no posterior mean,
+        chain probability, expected value or alpha/beta numbers)."""
+        ws = _decision_ws(tmp_path, facts=2)
+        plan = _decide(ws)
+        text = yaml.safe_dump(plan, allow_unicode=True, sort_keys=True)
+        env_text = json.dumps(plan["actions"][0]["envelope"],
+                              ensure_ascii=False, sort_keys=True)
+        for token in ("posterior_mean", "chain_probability",
+                      "expected_value", "α", "β"):
+            assert token not in text, token
+            assert token not in env_text, token
+        assert isinstance(plan["value_model"]["reference_ranking"], list)
+        assert "expected_value" not in plan
+        assert "total_expected_value" not in plan
 
     def test_compile_rng_paths(self, tmp_path):
         ws = _decision_ws(tmp_path)
@@ -337,27 +344,24 @@ class TestCompilerEdgeBranches:
                                      "dependencies": {},
                                      "evidence": {},
                                      "budget": {"fraction": 1.0}}}
-        values = {"chain_probability": 0.5, "evidence_factor": 1.0,
-                  "budget_factor": 1.0, "posterior_mean": 0.5,
-                  "deps_factor": 1.0}
         a = chain_compiler.ChainCompiler(
-            ws, rng=random.Random(4)).compile(plan, "p.json", values)
+            ws, rng=random.Random(4)).compile(plan, "p.json")
         b = chain_compiler.ChainCompiler(
-            ws, rng=random.Random(4)).compile(plan, "p.json", values)
+            ws, rng=random.Random(4)).compile(plan, "p.json")
         assert [r["action"] for r in a["actions"]] == \
             [r["action"] for r in b["actions"]]
         seeded = chain_compiler.ChainCompiler(ws).compile(
-            {**plan, "decision_seed": 9}, "p.json", values)
+            {**plan, "decision_seed": 9}, "p.json")
         again = chain_compiler.ChainCompiler(ws).compile(
-            {**plan, "decision_seed": 9}, "p.json", values)
+            {**plan, "decision_seed": 9}, "p.json")
         assert [r["action"] for r in seeded["actions"]] == \
             [r["action"] for r in again["actions"]]
         via_selection = chain_compiler.ChainCompiler(ws).compile(
-            {**plan, "selection": {"seed": 9}}, "p.json", values)
+            {**plan, "selection": {"seed": 9}}, "p.json")
         assert [r["action"] for r in via_selection["actions"]] == \
             [r["action"] for r in seeded["actions"]]
         hashed = chain_compiler.ChainCompiler(ws).compile(
-            {**plan, "decision_id": "dec-y"}, "p.json", values)
+            {**plan, "decision_id": "dec-y"}, "p.json")
         assert [r["action"] for r in hashed["actions"]]
 
     def test_family_support_fallback_and_empty(self, tmp_path):
@@ -455,16 +459,16 @@ class TestCompilerEdgeBranches:
                 "family": "static-decompile", "signature": "s",
                 "route_arms": {"context_recipe": "facts_snapshot"},
                 "skill_arm": {"arm": "author_skill", "propensity": 0.5},
+                "selection": {"reference_ranking": ["C-002", "C-001"]},
                 "decision_context": {"schema": "decision-context/1"}}
-        doc = cc.compile(plan, "pending.json",
-                         {"chain_probability": 0.5, "evidence_factor": 1.0,
-                          "budget_factor": 1.0, "posterior_mean": 0.5,
-                          "deps_factor": 1.0})
+        doc = cc.compile(plan, "pending.json")
         assert doc["route_arms"] == plan["route_arms"]
         assert doc["skill_arm"] == plan["skill_arm"]
-        assert doc["total_expected_value"] == 0.5
-        assert doc["value_model"]["sources"] == \
-            list(chain_compiler.VALUE_SOURCES)
+        assert "total_expected_value" not in doc
+        assert doc["value_model"]["reference_ranking"] == \
+            ["C-002", "C-001"]
+        assert doc["value_model"]["provenance"]
+        assert "expected_value" not in doc["actions"][0]
         assert doc["actions"][0]["envelope"]["skill_arm"] == "author_skill"
         assert doc["actions"][0]["envelope"]["skill_arm_propensity"] == 0.5
         assert doc["actions"][0]["depends_on"] == []

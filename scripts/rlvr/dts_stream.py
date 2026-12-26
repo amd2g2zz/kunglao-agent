@@ -158,16 +158,18 @@ class DecisionStream:
         self.dispose_frozen_markers()
         doc = self.load()
         decision = int(doc["decisions"])
-        epoch = int(doc["reseed_epoch"])
+        reseed_epoch = int(doc["reseed_epoch"])
         base_rng, _round = self._seed_source(self.ws)
-        if decision == 0 and epoch == 0:
+        if decision == 0 and reseed_epoch == 0:
             draw_rng = base_rng  # the pre-change per-round seed bytes
         else:
             draw_rng = random.Random(
-                stream_seed_int(base_rng.getrandbits(64), decision, epoch))
+                stream_seed_int(base_rng.getrandbits(64), decision,
+                                reseed_epoch))
         doc["decisions"] = decision + 1
         self.save(doc)
-        return DrawContext(draw_rng, "continuous-stream", decision, epoch)
+        return DrawContext(draw_rng, "continuous-stream", decision,
+                           reseed_epoch)
 
     # -- cold-start rotation ---------------------------------------------
 
@@ -189,14 +191,14 @@ class DecisionStream:
         bag = doc.get("bag") if isinstance(doc.get("bag"), dict) else {}
         order = [str(x) for x in bag.get("order") or []]
         pos = self._nonneg(bag.get("pos"))
-        epoch = self._nonneg(bag.get("epoch"))
+        bag_epoch = self._nonneg(bag.get("epoch"))
         if sorted(order) != ordered or pos >= len(order):
             order = list(ordered)
             ctx.rng.shuffle(order)
             pos = 0
-            epoch += 1
+            bag_epoch += 1
         chosen = order[pos]
-        doc["bag"] = {"epoch": epoch, "order": order, "pos": pos + 1}
+        doc["bag"] = {"epoch": bag_epoch, "order": order, "pos": pos + 1}
         self.save(doc)
         return chosen
 
@@ -214,8 +216,8 @@ class DecisionStream:
             return {"reseeded": False, "windows": len(marks),
                     "reseed_epoch": int(doc.get("reseed_epoch") or 0)}
         new_marks = marks[done:]
-        epoch = int(doc.get("reseed_epoch") or 0) + len(new_marks)
-        doc["reseed_epoch"] = epoch
+        reseed_epoch = int(doc.get("reseed_epoch") or 0) + len(new_marks)
+        doc["reseed_epoch"] = reseed_epoch
         doc["frozen_windows"] = len(marks)
         self.save(doc)
         for mark in new_marks:
@@ -223,11 +225,11 @@ class DecisionStream:
                 "reason": "frozen-sampling marker fired — stream "
                           "re-seeded (round + decision counter axis)",
                 "windows": len(marks),
-                "reseed_epoch": epoch,
+                "reseed_epoch": reseed_epoch,
                 "sampled": [sorted(mark.get("rounds") or [])],
             })
         return {"reseeded": True, "windows": len(marks),
-                "reseed_epoch": epoch}
+                "reseed_epoch": reseed_epoch}
 
     def _emit_event(self, kind: str, detail: dict) -> None:
         if self._emit is not None:

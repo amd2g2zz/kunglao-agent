@@ -173,7 +173,8 @@ def item_credit(meta: dict) -> float:
     return round(anchor * _provenance_weight(meta), 6)
 
 
-def step_credit(items, *, ws=None) -> float:
+def step_credit(items, *, ws=None,
+                rng: random.Random | None = None) -> float:
     """The step-boundary score: the mean credit of the evidence items
     the step touched, each discounted by its item's LEARNED source
     reliability (``weighted_step_credit`` — unlabeled items ride the
@@ -181,8 +182,9 @@ def step_credit(items, *, ws=None) -> float:
     window -> the unverified provisional floor (the step happened;
     claim-terminal calibration corrects it — a step with no evidence is
     never banked as 0, which would keep the signal degenerate). ``ws``
-    scopes the reliability store read (workspace-local)."""
-    return weighted_step_credit(items, ws=ws)
+    scopes the reliability store read (workspace-local); ``rng`` pins
+    the reliability draw (absent + workspace -> the continuous stream)."""
+    return weighted_step_credit(items, ws=ws, rng=rng)
 
 
 def weighted_step_credit(items, *, context_class=None,
@@ -197,7 +199,10 @@ def weighted_step_credit(items, *, context_class=None,
     theta = 1.0 ("weighted ... if available"), so an unlabeled window
     scores byte-identical to the pre-discount value. ``source_view``
     lets a caller reuse one fold across items; the store is read only
-    when a labeled item is present (no I/O for unlabeled windows)."""
+    when a labeled item is present (no I/O for unlabeled windows).
+    ``rng=None`` with a workspace mints one continuous decision-stream
+    draw on the first labeled item (a real Thompson draw, never a
+    replayed fixed-seed value); an explicit ``rng`` pins the draw."""
     rows = [i for i in (items or []) if isinstance(i, dict)]
     if not rows:
         return CREDIT_BY_CLASS[UNVERIFIED]
@@ -206,6 +211,9 @@ def weighted_step_credit(items, *, context_class=None,
     for meta in rows:
         weight = 1.0
         if _sr.has_source_labels(meta):
+            if rng is None and ws is not None:
+                from rlvr import dts_stream  # noqa: PLC0415 — lazy leaf
+                rng = dts_stream.decision_draw(ws).rng
             if view is None:
                 view = _sr.fold(ws=ws)
             weight = _sr.reliability_weight(meta,

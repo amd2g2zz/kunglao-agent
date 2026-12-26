@@ -247,8 +247,11 @@ def test_learner_read_addresses_the_banked_cell(tmp_path):
 
     # Act: the production learner draw at the frozen task anchor
     prior = {FAM: 1.0}
-    rng, _ = q_cells.q_cells_seed_state(ws)
+    from rlvr import dts_stream
+    before = dts_stream.DecisionStream(ws).load()["decisions"]
     receipt = ck.learner_draw(ws, prior, arm_context=_arm_ctx(dispatch))
+    assert dts_stream.DecisionStream(ws).load()["decisions"] == before + 1, \
+        "the learner draw rides the continuous decision stream"
 
     # Assert: receipt cell == extracted cell at the frozen anchor
     fold_view = q_cells.micro_fold(q_cells.JSONLQStore(ws))

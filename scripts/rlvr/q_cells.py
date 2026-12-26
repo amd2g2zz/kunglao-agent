@@ -876,6 +876,21 @@ def _death_multiplier(death, family: str) -> tuple[float, dict | None]:
                         "weight_multiplier": multiplier}
 
 
+def _sampler_rng(store: QCellStore,
+                 rng: random.Random | None) -> random.Random:
+    """The sampler's draw rng: an explicit rng pins the draw; a
+    workspace-backed store advances the continuous decision stream; a
+    pure in-memory store with no workspace keeps the anchor-deterministic
+    replay default (composition/tests only)."""
+    if rng is not None:
+        return rng
+    root = getattr(store, "root", None)
+    if root is None:
+        return random.Random(0)
+    from rlvr import dts_stream  # noqa: PLC0415 — lazy leaf
+    return dts_stream.decision_draw(root).rng
+
+
 def sample_method_family(state_signature, candidates_with_llm_prior,
                          store: QCellStore, rng: random.Random | None = None,
                          gamma: float | GammaSchedule | None = None, *,
@@ -894,10 +909,12 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
     schedule, imported from the posterior store); the receipt's
     ``gamma`` reports the schedule's post-replay γ (the adaptive band —
     never pinned at 1.0). Pure: (fold, candidates, rng) -> receipt;
-    every receipt number traces to store rows (逐句可归因). rng=None ->
-    random.Random(0) (anchor-deterministic default); live callers thread
-    q_cells_seed_state(ws) so the sample moves when evidence moves or
-    the round advances (the #251 contract).
+    every receipt number traces to store rows (逐句可归因). rng=None
+    advances the workspace's continuous decision stream when the store
+    is workspace-backed (its ``root`` is the workspace); a pure
+    in-memory store with no workspace keeps the random.Random(0)
+    anchor-deterministic replay default (composition/tests only —
+    production callers thread the continuous decision stream).
 
     #460 Part B (predict-before-try): ``features`` + ``feature_table``
     activate the feature-conditioned prior ONLY when
@@ -944,8 +961,7 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
     macro = ecpo.macro_mean(store.observations())
     fold_view = micro_fold(store, gamma=schedule)
     pools = _feature_pools(features, feature_table, prior)
-    if rng is None:
-        rng = random.Random(0)  # anchor-deterministic default
+    rng = _sampler_rng(store, rng)
     # deterministic fork order: a candidate reorder never reshuffles;
     # the draws advance one continuous stream in that order (never a
     # per-name child seed)
@@ -3079,6 +3095,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.sample:
         if not args.prior:
             ap.error("--sample requires --prior fam:p,...")
+        # offline diagnostic replay draw f(store state, round) — an
+        # inspection face, never a decision (the live samplers ride the
+        # continuous decision stream)
         rng, rnd = q_cells_seed_state(args.sample)
         receipt = sample_method_family(
             ssig.snapshot(args.sample), _parse_prior(args.prior),

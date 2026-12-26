@@ -407,7 +407,9 @@ def plan(ws, candidates, *, store=None, rng: random.Random | None = None,
     the budget lasts (skip-if-no-fit; park is the cost-0 floor). The
     receipt carries ``admitted`` (the key list, head = chosen). Without
     a budget the single-winner shape is byte-preserved. The choice is
-    still pure in (fold, candidates, rng, budget)."""
+    still pure in (fold, candidates, rng, budget); an explicit ``rng``
+    pins the draw, ``rng=None`` advances the continuous decision
+    stream (same-round calls never replay)."""
     cands = list(candidates or ())
     if not cands:
         raise ValueError("candidates is empty")
@@ -421,7 +423,9 @@ def plan(ws, candidates, *, store=None, rng: random.Random | None = None,
             store if store is not None else lv.default_store(ws),
             gamma=gamma)
     sig = state_signature or lv.state_signature_of(ws)
-    rng = rng if rng is not None else random.Random(0)
+    if rng is None:
+        from rlvr import dts_stream  # noqa: PLC0415 — lazy leaf
+        rng = dts_stream.decision_draw(ws).rng
     doc: dict[str, dict] = {}
     for c in sorted(cands, key=lambda c: c.key):
         alpha, beta = lv.cell_posterior(fold_view, sig, c.action_kind)
@@ -507,8 +511,10 @@ def advisory_factors(ws, claim_costs, *, store=None,
     artifact, not the register's lifecycle status: the rank frontier
     already enforces closure) is dragged by its replay dominance. {}
     while the value store is empty (the rank path's byte-identity
-    contract — nothing to advise yet). Deterministic per (store,
-    round): rng=None rides l1_cells.seed_state."""
+    contract — nothing to advise yet). An explicit ``rng`` pins the
+    draw; ``rng=None`` advances the continuous decision stream (the
+    rank consumer passes an input-digest rng for its determinism
+    wall)."""
     pairs = [(str(c), float(k)) for c, k in (claim_costs or ())]
     if not pairs:
         return {}
@@ -516,7 +522,8 @@ def advisory_factors(ws, claim_costs, *, store=None,
     if not lv.has_observations(l1_store):
         return {}
     if rng is None:
-        rng = lv.seed_state(ws)[0]
+        from rlvr import dts_stream  # noqa: PLC0415 — lazy leaf
+        rng = dts_stream.decision_draw(ws).rng
     sig = lv.state_signature_of(ws)
     fold_view = lv.fold(l1_store)      # ONE fold for the whole claim loop
     out: dict[str, float] = {}

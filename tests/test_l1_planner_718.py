@@ -375,6 +375,25 @@ def test_rank_consumes_planner_additively(tmp_path):
     assert moved[0].score < by_id[solved].score
 
 
+def test_rng_none_advances_the_continuous_decision_stream(tmp_path):
+    """A seed-less planner draw advances the persisted continuous
+    decision stream; an explicit rng pins without consuming it."""
+    from rlvr import dts_stream
+    ws = _ws(tmp_path, [{"id": "C-733", "status": "OPEN"}])
+    cands = [lp.candidate("dispatch", "C-733", cost=1.0),
+             lp.candidate("park", "C-733", cost=0.0)]
+    before = dts_stream.DecisionStream(ws).load()["decisions"]
+    lp.plan(ws, cands)
+    mid = dts_stream.DecisionStream(ws).load()["decisions"]
+    assert mid == before + 1
+    lp.plan(ws, cands, rng=random.Random(3))
+    assert dts_stream.DecisionStream(ws).load()["decisions"] == mid
+    sig = _sig(ws)
+    lv.record_observation(ws, sig, "dispatch", 0.5, claim="C-733")
+    assert lp.advisory_factors(ws, [("C-733", 1.0)])
+    assert dts_stream.DecisionStream(ws).load()["decisions"] == mid + 1
+
+
 def test_l1_seed_state_moves_with_the_store(tmp_path):
     """The planner's rng rides the f(store, round) seed contract: the
     same store replays the same seed, new evidence moves it (no wall

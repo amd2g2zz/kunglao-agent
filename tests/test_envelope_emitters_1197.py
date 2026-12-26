@@ -53,11 +53,7 @@ def test_decide_face_chain_plan_dispatch_action_carries_the_v2_tuple(tmp_path):
                                  "dependencies": {},
                                  "evidence": {},
                                  "budget": {"fraction": 1.0}}}
-    values = {"chain_probability": 0.5, "evidence_factor": 0.5,
-              "budget_factor": 0.5, "posterior_mean": 0.5,
-              "deps_factor": 1.0}
-    doc = decide_face.chain_plan_doc(tmp_path, plan, "pending.json",
-                                     values)
+    doc = decide_face.chain_plan_doc(tmp_path, plan, "pending.json")
     dispatch = [a for a in doc["actions"]
                 if a["action"] == "orchestration.dispatch"][0]
     _assert_v2(dispatch["envelope"], "decide_face.chain_plan_doc")

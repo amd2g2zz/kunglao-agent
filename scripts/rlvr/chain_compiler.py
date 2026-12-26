@@ -55,14 +55,11 @@ READ_FALLBACK = "exact-or-gap"
 READ_TARGETS_OPT_OUT = (
     "none (reasoning: no claim coordinates declared in the compiled "
     "context)")
-#: the value-model provenance text (the plan's mechanical prior)
+#: the value-model provenance text (agent-facing fact only — the
+#: public plan carries no posterior/expected numeric quantities)
 VALUE_PROVENANCE = (
-    "prior estimate — anchor posterior x negative knowledge x dependency "
-    "readiness x evidence strength x budget headroom; refine at "
-    "execution, never treat as measured")
-VALUE_SOURCES = ("posterior.anchor_cell", "negative_knowledge",
-                 "dependencies.ready", "evidence.verified_count",
-                 "budget.fraction")
+    "plan authored from the decision context; the execution face "
+    "records the observed outcome — never treat the plan as measured")
 
 
 def _now_z() -> str:
@@ -87,7 +84,6 @@ class TypedStep:
     action: str
     action_level: str
     cost: float
-    expected_value: float
     depends_on: tuple[int, ...]
     method_combo: tuple[str, ...]
     param_class: str
@@ -99,7 +95,6 @@ class TypedStep:
             "action": self.action,
             "action_level": self.action_level,
             "cost": self.cost,
-            "expected_value": self.expected_value,
             "depends_on": list(self.depends_on),
             "method_combo": list(self.method_combo),
             "param_class": self.param_class,
@@ -171,16 +166,20 @@ class ChainCompiler:
 
     # -- public faces -----------------------------------------------------
 
-    def compile(self, plan: Mapping[str, Any], pending_rel: str,
-                values: Mapping[str, Any]) -> dict:
-        """Compile one ``chain-plan/1`` doc for the decision ``plan``."""
+    def compile(self, plan: Mapping[str, Any], pending_rel: str) -> dict:
+        """Compile one ``chain-plan/1`` doc for the decision ``plan``.
+
+        The public plan carries agent-facing facts only: the typed
+        steps, the single-track envelope, the anchor/pending references
+        and the reference-ranking ORDER (ids, no numeric values). The
+        posterior/internal value quantities stay in the decision
+        context / ledger — never serialized into the plan."""
         claim = str(plan.get("claim") or "")
         family = str(plan.get("family") or "")
         route = plan.get("route_arms")
         skill_arm = plan.get("skill_arm")
         rng = self._compile_rng(plan)
-        steps = self._steps(rng, self._claim_row(claim), family, route,
-                            values)
+        steps = self._steps(rng, self._claim_row(claim), family, route)
         envelope = self.dispatch_envelope(plan, route=route,
                                           skill_arm=skill_arm)
         rows: list[dict] = []
@@ -189,11 +188,16 @@ class ChainCompiler:
                 step = TypedStep(
                     seq=step.seq, action=step.action,
                     action_level=step.action_level, cost=step.cost,
-                    expected_value=step.expected_value,
                     depends_on=step.depends_on,
                     method_combo=step.method_combo,
                     param_class=step.param_class, envelope=envelope)
             rows.append(step.to_row())
+        selection = plan.get("selection")
+        ranking = []
+        if isinstance(selection, dict):
+            raw_rank = selection.get("reference_ranking")
+            if isinstance(raw_rank, (list, tuple)):
+                ranking = [str(c) for c in raw_rank]
         doc: dict[str, Any] = {
             "schema": CHAIN_PLAN_SCHEMA,
             "decision_id": str(plan.get("decision_id") or ""),
@@ -206,14 +210,9 @@ class ChainCompiler:
                 (plan.get("decision_context") or {}).get("schema"),
             "method_binding": "per-step",
             "actions": rows,
-            "total_expected_value": round(
-                float(values.get("chain_probability") or 0.0)
-                * float(values.get("evidence_factor") or 1.0)
-                * float(values.get("budget_factor") or 1.0), 4),
             "value_model": {
                 "provenance": VALUE_PROVENANCE,
-                "sources": list(VALUE_SOURCES),
-                **dict(values),
+                "reference_ranking": ranking,
             },
         }
         if isinstance(route, dict) and route:
@@ -328,7 +327,7 @@ class ChainCompiler:
         return {"level": str(spec.level), "cost": float(spec.cost)}
 
     def _steps(self, rng: random.Random, claim_row: Mapping, family: str,
-               route, values: Mapping[str, Any]) -> list[TypedStep]:
+               route) -> list[TypedStep]:
         sequence = TypedStepSampler(rng).sequence(claim_row)
         combos = MethodComboSampler(rng, self._family_support(family))
         steps: list[TypedStep] = []
@@ -341,26 +340,11 @@ class ChainCompiler:
                 action=action,
                 action_level=str(spec["level"]),
                 cost=round(float(spec["cost"]), 4),
-                expected_value=round(
-                    self._expected_value(action, values), 4),
                 depends_on=() if seq == 1 else (seq - 1,),
                 method_combo=_combo_families(combo),
                 param_class=self._param_class(action, route),
             ))
         return steps
-
-    @staticmethod
-    def _expected_value(action: str, values: Mapping[str, Any]) -> float:
-        p_chain = float(values.get("chain_probability") or 0.0)
-        if action == DISPATCH_ACTION:
-            return min(1.0, p_chain
-                       * float(values.get("evidence_factor") or 1.0))
-        if action == VERIFY_ACTION:
-            return min(1.0, float(values.get("posterior_mean") or 0.0)
-                       * float(values.get("deps_factor") or 1.0))
-        if action == CLOSE_ACTION:
-            return min(1.0, p_chain)
-        return min(1.0, p_chain)
 
     @staticmethod
     def _param_class(action: str, route) -> str:

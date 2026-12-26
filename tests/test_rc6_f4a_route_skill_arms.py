@@ -149,6 +149,25 @@ def test_o1_deterministic_seed_gives_stable_route_draw(tmp_path):
                != first for s in range(8))
 
 
+def test_o1_seed_none_advances_the_continuous_decision_stream(tmp_path):
+    """A seed-less route/skill draw advances the persisted continuous
+    decision stream (two same-round decisions never replay); an explicit
+    seed pins the draw and leaves the stream counter untouched."""
+    from rlvr import dts_stream, skill_arms
+    ws = _ws(tmp_path)
+    before = dts_stream.DecisionStream(ws).load()["decisions"]
+    route_arms.sample_route(ws, FAM)
+    mid = dts_stream.DecisionStream(ws).load()["decisions"]
+    assert mid == before + 1
+    skill_arms.sample_skill_arm(ws)
+    assert dts_stream.DecisionStream(ws).load()["decisions"] == mid + 1
+    assert (route_arms.sample_route(ws, FAM, seed=17)
+            == route_arms.sample_route(ws, FAM, seed=17))
+    assert (skill_arms.sample_skill_arm(ws, seed=17)
+            == skill_arms.sample_skill_arm(ws, seed=17))
+    assert dts_stream.DecisionStream(ws).load()["decisions"] == mid + 1
+
+
 def test_o1_route_posteriors_move_only_on_settled_credit(tmp_path):
     ws = _ws(tmp_path)
     before_v = route_arms.arm_weights(ws, FAM, "verification_mode")

@@ -22,18 +22,18 @@ Order (the loop body's own ``_decision_step``, one step):
      state = the same action line).
 
 THE CHAIN PLAN (plan first, then the instruction): a new chain decision's
-complete action sequence is authored BEFORE the run_chain line prints —
-``runs/chain-plan/<decision-id>.yaml`` (schema ``chain-plan/1``):
-``actions[]`` ({seq, action, description, expected_value, depends_on} —
-dispatch, the chain's internal first step, then the relay's continue /
-verify / settle steps), ``total_expected_value``, the anchor and the
-pending-record (slice) references, and the ``value_model`` provenance
-block (prior estimates from the anchor posterior, negative knowledge,
-dependency readiness, evidence strength and budget headroom — refined at
-execution, never treated as measured). The pending decision record gains
-the additive ``chain_plan_file`` reference; the printed line names the
-file; a relay step attaches its chain's existing plan file. The execution
-face reads that file for plan-to-execute.
+complete typed action sequence is authored BEFORE the run_chain line
+prints — ``runs/chain-plan/<decision-id>.yaml`` (schema
+``chain-plan/1``): ``actions[]`` ({seq, action, action_level, cost,
+depends_on, method_combo, param_class}; the dispatch step carries the
+single-track envelope), the anchor and pending-record (slice)
+references, and a ``value_model`` provenance block carrying the
+reference-ranking ORDER only (candidate ids, never numeric posterior /
+expected values — the agent-facing plan states facts, not internal
+quantities). The pending decision record gains the additive
+``chain_plan_file`` reference; the printed line names the file; a relay
+step attaches its chain's existing plan file. The execution face reads
+that file for plan-to-execute.
 
 Exit codes (also on ``decide --help``):
 
@@ -188,50 +188,14 @@ class DecisionAdvisory:
             self.to_dict(), ensure_ascii=False, sort_keys=True)
 
 
-def _chain_plan_values(slice_doc: dict, family: str) -> dict:
-    """The plan's mechanical value estimates — a transparent prior, never
-    a fitted score. Sources: the decision-context slice's anchor
-    posterior cell (Beta mean under the Beta(1,1) cold prior),
-    negative knowledge (settled attempts + refusals), dependency
-    readiness, verified evidence strength and budget headroom. The
-    execution face refines; the plan never claims a precision it does
-    not have (every number names its source face)."""
-    cell = (((slice_doc.get("posterior") or {}).get("anchor_cell")
-             or {}).get(family) or {})
-    success = float(cell.get("success") or 0.0)
-    failure = float(cell.get("failure") or 0.0)
-    posterior_mean = (success + 1.0) / (success + failure + 2.0)
-    neg = slice_doc.get("negative_knowledge") or {}
-    attempts = int((((neg.get("attempts") or {}).get(family) or {})
-                    .get("count")) or 0)
-    rejects = int(((neg.get("rejects") or {})).get("count") or 0)
-    negative_factor = 1.0 / (1.0 + attempts + rejects)
-    deps = slice_doc.get("dependencies") or {}
-    deps_factor = 1.0 if deps.get("ready") else 0.25
-    ev = slice_doc.get("evidence") or {}
-    evidence_factor = min(
-        1.0 + 0.1 * int(ev.get("verified_count") or 0), 1.5)
-    budget = slice_doc.get("budget") or {}
-    budget_factor = max(0.05, 1.0 - float(budget.get("fraction") or 0.0))
-    return {
-        "posterior_mean": round(posterior_mean, 4),
-        "negative_factor": round(negative_factor, 4),
-        "deps_factor": round(deps_factor, 4),
-        "evidence_factor": round(evidence_factor, 4),
-        "budget_factor": round(budget_factor, 4),
-        "chain_probability":
-            round(posterior_mean * negative_factor * deps_factor, 4),
-    }
-
-
-def chain_plan_doc(ws, plan: dict, pending_rel: str, values: dict) -> dict:
+def chain_plan_doc(ws, plan: dict, pending_rel: str) -> dict:
     """The chain-plan/1 doc for one new-chain decision: typed actionType
     steps from the action_space vocabulary (per-step method combos, the
     single-track dispatch envelope embedding the dispatch context), the
-    chain total and the anchor + slice references."""
+    anchor + slice references and the reference-ranking ORDER only (no
+    numeric posterior/expected values enter the public plan)."""
     from rlvr import chain_compiler
-    return chain_compiler.ChainCompiler(ws).compile(plan, pending_rel,
-                                                    values)
+    return chain_compiler.ChainCompiler(ws).compile(plan, pending_rel)
 
 
 def _pending_record_path(ws, decision_id: str) -> Path | None:
@@ -277,8 +241,8 @@ def author_chain_plan(ws, plan: dict) -> Path | None:
             "event_loop.chain_plan",
             f"{dec}: refused — no pending decision record on disk")
         return None
-    doc = chain_plan_doc(ws, plan, pending_path.relative_to(ws).as_posix(),
-                         _chain_plan_values(context, family))
+    doc = chain_plan_doc(ws, plan,
+                         pending_path.relative_to(ws).as_posix())
     path = ws / CHAIN_PLAN_DIR_REL / f"{dec}.yaml"
     try:
         from _common import atomic_write_text

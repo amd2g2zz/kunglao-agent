@@ -249,13 +249,16 @@ class ReliabilityView:
               context_class=None, rng: random.Random | None = None
               ) -> float:
         """One Thompson draw from the read posterior (stdlib
-        betavariate; rng=None -> random.Random(0), the anchor-
-        deterministic default). The exploration engine is the posterior
-        width, never a rule."""
+        betavariate). The draw rides the caller's rng — the continuous
+        decision stream in production; a missing rng is refused at the
+        sampling boundary (never a replayed fixed-seed draw). The
+        exploration engine is the posterior width, never a rule."""
         post = self.posterior(evidence_or_source, reference_class,
                               context_class=context_class)
         if rng is None:
-            rng = random.Random(0)
+            raise ValueError(
+                "source_reliability.theta: explicit rng required — the "
+                "sampling boundary takes the continuous decision stream")
         return rng.betavariate(post["alpha"], post["beta"])
 
 
@@ -298,9 +301,14 @@ def reliability_weight(evidence, *, context_class=None,
     are absent ("weighted ... if available"). ``view`` lets a caller
     reuse one fold across many items; the composition itself
     (step_credit * theta) lives in rlvr.step_credit. ``ws`` scopes the
-    store read (workspace-local) when no view is supplied."""
+    store read (workspace-local) when no view is supplied; ``rng=None``
+    with a workspace advances the continuous decision stream (an
+    explicit ``rng`` pins the draw)."""
     if _resolve(evidence, None) is None:
         return 1.0
+    if rng is None and ws is not None:
+        from rlvr import dts_stream  # noqa: PLC0415 — lazy leaf
+        rng = dts_stream.decision_draw(ws).rng
     if view is None:
         view = fold(ws=ws)
     return view.theta(evidence, context_class=context_class, rng=rng)

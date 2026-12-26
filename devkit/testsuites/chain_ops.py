@@ -29,11 +29,8 @@ def compile_chain(ws: Path | str, *, claim: str, family: str,
             "negative_knowledge": {}, "dependencies": {},
             "evidence": {}, "budget": {"fraction": 1.0}},
     }
-    values = {"chain_probability": 0.5, "evidence_factor": 1.0,
-              "budget_factor": 1.0, "posterior_mean": 0.5,
-              "deps_factor": 1.0}
     doc = decide_face.chain_plan_doc(
-        ws, plan, "runs/.chain-decisions/pending-dst.json", values)
+        ws, plan, "runs/.chain-decisions/pending-dst.json")
     actions = [str(row.get("action") or "") for row in doc["actions"]]
     res = rollout_chain.open(
         ws, claim=claim, method_family=family, action=actions[0],

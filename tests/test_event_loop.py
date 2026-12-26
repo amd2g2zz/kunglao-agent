@@ -865,11 +865,11 @@ def test_decide_authors_the_chain_plan_file_the_decision_row_references(
     for action in actions:
         assert action["action"] in action_space.ACTIONS
         assert "description" not in action
-        assert 0.0 <= float(action["expected_value"]) <= 1.0
+        assert "expected_value" not in action
     assert plan["method_binding"] == "per-step"
-    assert 0.0 <= float(plan["total_expected_value"]) <= 1.0
-    assert plan["value_model"]["sources"]
+    assert "total_expected_value" not in plan
     assert plan["value_model"]["provenance"]
+    assert isinstance(plan["value_model"]["reference_ranking"], list)
     assert f"runs/chain-plan/{dec}.yaml" in r.stdout
 
 

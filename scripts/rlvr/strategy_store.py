@@ -1262,7 +1262,8 @@ def method_decision(receipt: dict, declared: str | None) -> dict:
 
 
 def reconcile_declaration(ws, declared: str | None,
-                          *, arm_context: dict | None = None) -> dict:
+                          *, arm_context: dict | None = None,
+                          seed: int | None = None) -> dict:
     """Sample once, even when the caller delegates the method choice.
 
     ``arm_context`` (the dispatch envelope's recipe/verif/tier/agent
@@ -1271,7 +1272,9 @@ def reconcile_declaration(ws, declared: str | None,
     never banks and the propensity describes an address nobody wrote.
     The signature is the task-open frozen anchor (the SAME freeze face
     the write side uses), never a fresh snapshot hash: the learner
-    read and the bank must address one cell.
+    read and the bank must address one cell. ``seed`` pins the draw
+    explicitly (same seed + same state = the same reconciliation view;
+    otherwise the continuous decision stream advances).
     """
     gap = {"sampled_family": None, "propensity": None,
            "prior_source": None, "deviates": False,
@@ -1286,7 +1289,10 @@ def reconcile_declaration(ws, declared: str | None,
         evidence_mode = _support_material_present(ws)
         store = PosteriorStrategyStore(ws)
         fp = q_cells.task_open_signature(ws)
-        receipt = store.method_sample(fp, arm_context=arm_context)
+        kwargs = {"arm_context": arm_context}
+        if seed is not None:
+            kwargs["seed"] = seed
+        receipt = store.method_sample(fp, **kwargs)
         if receipt is None:
             if _support_material_present(ws):
                 return {**gap, "supported": False,

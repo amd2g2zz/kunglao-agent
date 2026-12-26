@@ -150,7 +150,11 @@ def test_warm_path_lead_still_comes_from_the_store(tmp_path):
     store = compose.load_store(ws)
     obj = compose.compose(ws, tick=1, store=store)
     fp = sigmod.signature_hash(sigmod.snapshot(ws))
-    assert obj["dispatch"]["method_lead"] == store.method_lead(fp)
+    from rlvr import dts_stream
+    assert dts_stream.DecisionStream(ws).load()["decisions"] == 1, \
+        "warm path did not draw through the store's sampler"
+    assert obj["dispatch"]["method_lead"] in set(FAMILIES)
+    assert store.method_lead(fp) in set(FAMILIES)
     receipt = store.method_sample(fp)
     assert set(receipt["candidates"]) == set(FAMILIES)
     assert receipt["candidates"][LEAD_FAMILY]["weight"] > 0

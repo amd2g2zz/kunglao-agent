@@ -313,7 +313,11 @@ def arm_weights(ws, family: str, agent: str | None = None) -> dict[str, float]:
 
 def _rng_for(family: str, weights: dict[str, float]) -> random.Random:
     """Deterministic draw seed from (family, weights) — the draw moves
-    when the evidence moves, never by wall clock (#251 posture)."""
+    when the evidence moves, never by wall clock (#251 posture). KEPT
+    deterministic (not the continuous decision stream): the ALLOW-tail
+    reconciliation (``record_dispatch_recipe``) must recompute the SAME
+    draw the decision sampled so declared/sampled propensity pairs stay
+    exact; callers may inject an explicit ``rng`` for a fresh draw."""
     payload = json.dumps(
         {"family": family,
          "weights": {k: round(v, 9) for k, v in sorted(weights.items())}},

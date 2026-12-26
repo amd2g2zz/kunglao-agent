@@ -411,6 +411,82 @@ class TestMethodSampleStream:
         assert a == b
 
 
+# ------------------------------- sibling sampling faces ride the stream
+
+
+class TestSiblingSamplingFacesStream:
+    def test_q_cells_default_draw_rides_the_workspace_stream(self, tmp_path):
+        ws = _ws(tmp_path)
+        sig = _anchor(ws)
+        store = qc.JSONLQStore(ws)
+        prior = {FAM: 1.0, FAM_RUN: 1.0}
+        before = dts_stream.DecisionStream(ws).load()["decisions"]
+        first = qc.sample_method_family(sig, prior, store)
+        second = qc.sample_method_family(sig, prior, store)
+        assert dts_stream.DecisionStream(ws).load()["decisions"] == \
+            before + 2
+        assert first != second, (
+            "a workspace-backed store samples the continuous stream")
+
+    def test_q_cells_in_memory_store_keeps_the_pure_replay_default(self):
+        store = qc.InMemoryStore(())
+        prior = {FAM: 1.0, FAM_RUN: 1.0}
+        r1 = qc.sample_method_family("5e5e5e5e5e5e", prior, store)
+        r2 = qc.sample_method_family("5e5e5e5e5e5e", prior, store)
+        assert r1 == r2
+        pinned = qc.sample_method_family(
+            "5e5e5e5e5e5e", prior, store, rng=random.Random(3))
+        assert pinned == qc.sample_method_family(
+            "5e5e5e5e5e5e", prior, store, rng=random.Random(3))
+
+    def test_learner_draw_and_uniform_envelope_ride_the_stream(
+            self, tmp_path, monkeypatch):
+        from e2e import checkpoints
+        from rlvr import credit_keys
+        ws = _ws(tmp_path)
+        before = dts_stream.DecisionStream(ws).load()["decisions"]
+        assert credit_keys.learner_draw(ws, {FAM: 1.0}) is not None
+        assert dts_stream.DecisionStream(ws).load()["decisions"] == \
+            before + 1
+        monkeypatch.setenv("KUNGLAO_SCHEDULER", "uniform")
+        fam, receipt = checkpoints._sample_envelope_family(ws)
+        assert fam and receipt is not None
+        assert dts_stream.DecisionStream(ws).load()["decisions"] == \
+            before + 2
+        # an explicit seed pins the uniform draw without consuming it
+        fam_a, rec_a = checkpoints._sample_envelope_family(ws, seed=5)
+        fam_b, rec_b = checkpoints._sample_envelope_family(ws, seed=5)
+        assert (fam_a, rec_a) == (fam_b, rec_b)
+        assert dts_stream.DecisionStream(ws).load()["decisions"] == \
+            before + 2
+
+    def test_source_reliability_draws_require_an_rng(self, tmp_path):
+        from rlvr import source_reliability as sr
+        from rlvr import step_credit as sc
+        ws = _ws(tmp_path)
+        labeled = {"status": "PROVEN", "verify_status": "passes",
+                   "source": "ghidra", "reference_class": "derived"}
+        view = sr.fold(ws=ws)
+        with pytest.raises(ValueError):
+            view.theta(labeled)
+        before = dts_stream.DecisionStream(ws).load()["decisions"]
+        weight = sr.reliability_weight(labeled, ws=ws)
+        assert 0.0 < weight < 1.0
+        assert dts_stream.DecisionStream(ws).load()["decisions"] == \
+            before + 1
+        pin_a = sc.weighted_step_credit([labeled], ws=ws,
+                                        rng=random.Random(7))
+        pin_b = sc.weighted_step_credit([labeled], ws=ws,
+                                        rng=random.Random(7))
+        assert pin_a == pin_b
+        assert dts_stream.DecisionStream(ws).load()["decisions"] == \
+            before + 1
+        streamed = sc.step_credit([labeled], ws=ws)
+        assert 0.0 <= streamed <= sc.item_credit(labeled)
+        assert dts_stream.DecisionStream(ws).load()["decisions"] == \
+            before + 2
+
+
 # ------------------------------------- stream state robustness
 
 
