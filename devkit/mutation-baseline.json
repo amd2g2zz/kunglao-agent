@@ -2,8 +2,8 @@
   "schema": "mutation-baseline/1",
   "tool": "mutmut",
   "tool_version": "3.7.0",
-  "recorded_at": "2026-12-26T02:59:36Z",
-  "base_commit": "ca5f3f65337070703e6517f59cfcc6ec703ffd26",
+  "recorded_at": "2026-12-26T07:11:19Z",
+  "base_commit": "189d20129e7041a0d01106dcb17ad684107a7bb2",
   "scope": {
     "source_paths": [
       "scripts",
@@ -22,9 +22,12 @@
       "devkit/testsuites/dst_harness.py",
       "scripts/rlvr/event_harness.py",
       "scripts/rlvr/event_looper.py",
+      "scripts/rlvr/event_sources.py",
+      "scripts/rlvr/seven_step.py",
       "scripts/rlvr/terminal_delivery.py",
       "scripts/kunglao_resume.py",
-      "hooks/session_start.py"
+      "hooks/session_start.py",
+      "devkit/testsuites/source_probes.py"
     ],
     "test_selection": [
       "tests/test_env_governance_1274.py",
@@ -36,6 +39,9 @@
       "tests/test_qa_dst_units.py",
       "tests/test_qa_dst_ops.py",
       "tests/test_event_harness_r1a.py",
+      "tests/test_event_sources_r1a2.py",
+      "tests/test_seven_step_r1a2.py",
+      "tests/test_event_source_probes_r1a2.py",
       "tests/test_terminal_delivery_1199.py",
       "tests/test_kunglao_resume.py",
       "tests/test_session_start_auto_arm_1165.py"
@@ -53,16 +59,16 @@
     ]
   },
   "totals": {
-    "killed": 6066,
-    "survived": 1679,
+    "killed": 6684,
+    "survived": 1931,
     "timeout": 0,
     "suspicious": 0,
     "skipped": 0,
-    "no_tests": 618,
+    "no_tests": 647,
     "type_check_error": 0,
     "interrupted": 0,
     "not_checked": 0,
-    "total": 8363
+    "total": 9262
   },
-  "score": 0.7253
+  "score": 0.7217
 }

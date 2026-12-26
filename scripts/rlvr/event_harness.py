@@ -425,10 +425,29 @@ class Route:
 class Router:
     """The declarative route table: event looper -> router -> handler.
     Only subscriptions declared in the table are routable (no implicit
-    handler); an unmet causal precondition raises loudly."""
+    handler); an unmet causal precondition raises loudly. An optional
+    required-handler list is the declaration-completeness check the loop
+    start enforces (a missing declaration is a red start)."""
 
-    def __init__(self, table: SubscriptionTable):
+    def __init__(self, table: SubscriptionTable, *,
+                 required_handlers: Iterable[str] | None = None):
         self.table = table
+        req = tuple(str(h or "").strip()
+                    for h in (required_handlers or ()))
+        if any(not h for h in req):
+            raise ValueError("required_handlers must be non-empty ids")
+        self.required_handlers = tuple(dict.fromkeys(req))
+
+    def validate_completeness(self) -> list[str]:
+        """Errors naming required handlers with no declaration in the
+        subscription table (empty = the table covers every requirement)."""
+        errors: list[str] = []
+        for hid in self.required_handlers:
+            if self.table.get(hid) is None:
+                errors.append(
+                    f"required handler {hid!r} has no declaration in the "
+                    "subscription table")
+        return errors
 
     def route(self, event: Mapping[str, Any], causal: CausalContext
               ) -> tuple[Route, ...]:

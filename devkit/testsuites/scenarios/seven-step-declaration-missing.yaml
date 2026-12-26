@@ -1,0 +1,21 @@
+# Scenario (R1a2 declaration completeness): a subscription table that
+# omits one of the eight seven-step handler declarations must fail the
+# router/bootstrap completeness validation with a loud error naming the
+# missing handler; the complete table starts cleanly. Green when both
+# halves hold.
+schema: dst-scenario/1
+id: seven-step-declaration-missing
+kind: green
+origin: |
+  rc7 r1a2 (#1267/#1268) seven-step declarations: dts_sample /
+  subtask_resolve / chain_compile / step_handoff / verify_dispatch /
+  settle_gate / env_update / state_transition declared on the
+  SubscriptionTable; loop start validates the table covers the seven
+  steps (a missing declaration is a red start).
+hooks: []
+properties: []
+ops:
+  - op: declaration_completeness_probe
+    missing: env_update
+expect: green
+seed: 0

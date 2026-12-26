@@ -483,6 +483,20 @@ class OpRunner:
         self.h.vars["env_overrides_observed"] = observed
         return {"observed": observed, "render_nonempty": bool(text)}
 
+    def op_watcher_fault_probe(self, spec: dict) -> dict:
+        """Inject a faulty watcher (loop.attach) -> handler.failed ->
+        ReAct takeover (green when the escalation chain lands)."""
+        from devkit.testsuites.source_probes import WatcherFaultProbe
+        return WatcherFaultProbe(self.h.root).run()
+
+    def op_declaration_completeness_probe(self, spec: dict) -> dict:
+        """A table missing one seven-step handler must fail the
+        router/bootstrap completeness validation (green when refused)."""
+        from devkit.testsuites.source_probes import (
+            DeclarationCompletenessProbe)
+        return DeclarationCompletenessProbe(self.h.root).run(
+            str(spec.get("missing") or ""))
+
 
 def claims_store_begin(ws: Path, claim: str, agent: str) -> dict:
     """The dispatch transaction's open step (the real face): the

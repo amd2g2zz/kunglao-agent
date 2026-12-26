@@ -40,6 +40,8 @@ from . import episode_pool
 from . import episode_schema
 from . import event_harness
 from . import event_looper
+from . import event_sources
+from . import seven_step
 from . import production_terminal
 from . import expansion
 from . import face_spans
@@ -143,6 +145,8 @@ __all__ = [
     "episode_pool",
     "event_harness",
     "event_looper",
+    "event_sources",
+    "seven_step",
     "production_terminal", "disposition_producer",
     # pool_indexer lives OUT of __all__ by the facade external-consumer scan:
     # its consumers are the submodule-path import

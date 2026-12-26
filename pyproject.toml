@@ -272,9 +272,12 @@ only_mutate = ["scripts/runtime_switches.py",
                "devkit/testsuites/dst_harness.py",
                "scripts/rlvr/event_harness.py",
                "scripts/rlvr/event_looper.py",
+               "scripts/rlvr/event_sources.py",
+               "scripts/rlvr/seven_step.py",
                "scripts/rlvr/terminal_delivery.py",
                "scripts/kunglao_resume.py",
-               "hooks/session_start.py"]
+               "hooks/session_start.py",
+               "devkit/testsuites/source_probes.py"]
 # e2e_only: changed files whose tests are SUBPROCESS-driven or by-path
 # exec_module-loaded (they execute the real module, so the stats mapping
 # cannot attribute in-process mutant kills to them — mutmut physics). A
@@ -299,6 +302,9 @@ pytest_add_cli_args_test_selection = ["tests/test_env_governance_1274.py",
                                       "tests/test_qa_dst_units.py",
                                       "tests/test_qa_dst_ops.py",
                                       "tests/test_event_harness_r1a.py",
+                                      "tests/test_event_sources_r1a2.py",
+                                      "tests/test_seven_step_r1a2.py",
+                                      "tests/test_event_source_probes_r1a2.py",
                                       "tests/test_terminal_delivery_1199.py",
                                       "tests/test_kunglao_resume.py",
                                       "tests/test_session_start_auto_arm_1165.py"]

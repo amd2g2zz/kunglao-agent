@@ -1,0 +1,19 @@
+# Scenario (R1a2 event sources): a faulty watcher injected through the
+# declarative loop.attach() triggers handler.failed and the ReAct
+# takeover observes it (handler.react + handler.escalated). The probe is
+# green when the escalation chain lands in the event stream.
+schema: dst-scenario/1
+id: watcher-fault-react
+kind: green
+origin: |
+  rc7 r1a2 (#1268) watcher abstraction: one watcher class per event
+  source held inside the EventLooper; a watcher fault is isolated as a
+  handler.failed event and the ReAct subscription takes over
+  (Reason -> Act -> Observe -> escalate when no handler-local action
+  applies).
+hooks: []
+properties: []
+ops:
+  - op: watcher_fault_probe
+expect: green
+seed: 0

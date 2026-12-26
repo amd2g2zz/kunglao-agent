@@ -63,6 +63,8 @@ OP_NAMES = (
     "resample",           # sample again (the replay-detection seam)
     "advance_clock",      # controlled clock tick
     "env_overrides_probe",  # env injection -> observability face (#1274)
+    "watcher_fault_probe",  # faulty watcher -> ReAct escalation
+    "declaration_completeness_probe",  # missing seven-step handler -> red
 )
 
 #: the result-level property ids (invariant ids + harness-level faces)

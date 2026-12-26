@@ -551,7 +551,7 @@ files:
   - src: scripts/event_loop.py
     dest: .claude/scripts/event_loop.py
     kind: scaffold
-    sha256: 135ae6e4881312ecf54d76feea7903de7e51aa59d402a44fd2c2cdd83c111b6e
+    sha256: 9605dae43b507017650dcacb4151cbd005514961f921899679e3271411af9b3a
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
@@ -1371,7 +1371,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: 1fc5afc50eb16c58655d6ee1101ef4ea0e48734bff4649f3eb9db56ba99142b8
+    sha256: b10136a14150988d6422ce10321f645fefe1ddca2e9930f922653ddbff69ae86
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold
@@ -1479,11 +1479,15 @@ files:
   - src: scripts/rlvr/event_harness.py
     dest: .claude/scripts/rlvr/event_harness.py
     kind: scaffold
-    sha256: e5874fa6a012831e3b72f00897a2d91f1e99b46596ec60835d12662b814f5261
+    sha256: e46309780f81d8ca6f652c8bc412a73db3b3c80593395c54cb697bb77ebe80ce
   - src: scripts/rlvr/event_looper.py
     dest: .claude/scripts/rlvr/event_looper.py
     kind: scaffold
-    sha256: c33552cac4099c39a28aed4898ae1737cfca8ffdb616a044e81efb8c3a3eafc4
+    sha256: 33d6586a1a8418b23dbc4c4fb8618abb77a2b885d997b300d881d74136216648
+  - src: scripts/rlvr/event_sources.py
+    dest: .claude/scripts/rlvr/event_sources.py
+    kind: scaffold
+    sha256: 33996f34e71fc5bb4fb1805f489df5c541d0cf1fe18fd55459fe695a9ca7babc
   - src: scripts/rlvr/expansion.py
     dest: .claude/scripts/rlvr/expansion.py
     kind: scaffold
@@ -1688,6 +1692,10 @@ files:
     dest: .claude/scripts/rlvr/settlement_wire.py
     kind: scaffold
     sha256: b8bd2871096f3195a41c73961cc5dc773a7b32a749d0f1911419cec057e4287b
+  - src: scripts/rlvr/seven_step.py
+    dest: .claude/scripts/rlvr/seven_step.py
+    kind: scaffold
+    sha256: a4d6138b07075b14c74ad476f6eb83136a7c0e98419f47d3ee0db872eae7b60d
   - src: scripts/rlvr/signal_arrival.py
     dest: .claude/scripts/rlvr/signal_arrival.py
     kind: scaffold
