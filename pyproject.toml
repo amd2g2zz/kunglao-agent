@@ -262,7 +262,7 @@ source_paths = ["scripts", "devkit", "devkit/quality_gates.py",
                 "devkit/mutation_baseline.py", "hooks/session_start.py"]
 also_copy = ["tests", "conftest.py", "pytest.ini", "hooks", "tools",
              "devkit/mutation-baseline.json", "devkit/githooks", "docs",
-             "skills", "README.md", "SKILL.md"]
+             "skills", "agents", "README.md", "SKILL.md"]
 only_mutate = ["scripts/runtime_switches.py",
                "scripts/premise_gate.py",
                "scripts/rlvr/meta_policy.py",
@@ -279,7 +279,8 @@ only_mutate = ["scripts/runtime_switches.py",
                "hooks/session_start.py",
                "devkit/testsuites/source_probes.py",
                "scripts/rlvr/chain_compiler.py",
-               "scripts/rlvr/dts_stream.py"]
+               "scripts/rlvr/dts_stream.py",
+               "scripts/rlvr/loop_dispatch.py"]
 # e2e_only: changed files whose tests are SUBPROCESS-driven or by-path
 # exec_module-loaded (they execute the real module, so the stats mapping
 # cannot attribute in-process mutant kills to them — mutmut physics). A
@@ -307,7 +308,22 @@ e2e_only = ["devkit/quality_gates.py",
             "scripts/rlvr/skill_arms.py",
             "scripts/rlvr/source_reliability.py",
             "scripts/rlvr/step_credit.py",
-            "scripts/rlvr/l1_cells.py"]
+            "scripts/rlvr/l1_cells.py",
+            "scripts/rlvr/rollout_relay.py",
+            "scripts/rlvr/settlement_feed.py",
+            "scripts/convergence_check.py",
+            "scripts/action_space.py",
+            "scripts/intelligent_scheduling.py",
+            "scripts/scheduling_selection.py",
+            "scripts/workguard.py",
+            "scripts/kunglao-decide.py",
+            "scripts/kunglao-monitor.py",
+            "hooks/lib_kunglao.py",
+            "hooks/worker_budget_core.py",
+            "hooks/worker_budget_gates.py",
+            "hooks/worker_budget_sinks.py",
+            "scripts/arms_policy.py",
+            "scripts/slot_monitor.py"]
 pytest_add_cli_args_test_selection = ["tests/test_env_governance_1274.py",
                                       "tests/test_runtime_switches_985.py",
                                       "tests/test_premise_gate_340.py",
@@ -327,5 +343,6 @@ pytest_add_cli_args_test_selection = ["tests/test_env_governance_1274.py",
                                       "tests/test_typed_chain_r1b.py",
                                       "tests/test_dts_dispatch_selection_1168.py",
                                       "tests/test_learning_liveness_1241.py",
-                                      "tests/test_candidate_support_1033.py"]
+                                      "tests/test_candidate_support_1033.py",
+                                      "tests/test_dispatch_authority_r1b2.py"]
 

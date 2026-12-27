@@ -157,9 +157,9 @@ class TestActionableSetPredicate:
         assert [c["id"] for c in res["claims"]] == ["C-3"], res
         assert res["claims"][0]["why"] == "returned-worker", res
 
-    def test_saturation_with_open_claim_is_legal_sleep(self, tmp_path):
-        """All worker slots busy + one queued OPEN claim: the wake is the
-        slot-freeing completion event, not the guard."""
+    def test_open_claim_is_actionable_with_workers_in_flight(self, tmp_path):
+        """No slot cap: an open claim stays actionable while workers are in
+        flight (concurrency is the subagent mechanism's native face)."""
         import workguard
         claims = [{"id": f"C-{i}", "status": "IN_PROGRESS"}
                   for i in (1, 2, 3)]
@@ -168,9 +168,8 @@ class TestActionableSetPredicate:
         for i in (1, 2, 3):
             write_worker_status(ws, f"w{i}", "in-progress")
         res = workguard.actionable_set(ws)
-        assert res["claims"] == [], res
-        assert res["free_slots"] == 0, res
-        assert res["legal_sleep"] is True
+        assert [c["id"] for c in res["claims"]] == ["C-4"], res
+        assert res["legal_sleep"] is False
 
     def test_exhausted_attempts_not_actionable(self, tmp_path):
         """promotion_attempts >= 3 is the dead-letter band — the claim is

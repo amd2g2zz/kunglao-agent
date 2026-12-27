@@ -56,7 +56,7 @@ FINGERPRINTS = REPO_ROOT / "devkit" / "liveness_fingerprints.json"
 #: list (or to the registry) turns BOTH this anchor and the runtime launch
 #: gate red — the fail-closed pin.
 CODE_BATTERY = frozenset({
-    "stepsettled", "workers", "max_retries", "cap", "branchbudget",
+    "stepsettled", "max_retries", "cap", "branchbudget",
     "tools", "hostchan", "deadline", "tiercons", "tier", "selfcap",
     "heartbeat", "drift", "health", "envfresh", "envpremise",
     "backtrack", "zerooutput", "plan", "granularity", "toolfirst",
@@ -131,7 +131,7 @@ class TestFailClosedRegistration:
 
     def _entry(self, **over) -> dict:
         base = {"name": "workers", "battery": "dispatch",
-                "entry": "worker_budget_gates:check_workers_lt_3",
+                "entry": "worker_budget_gates:check_promotion_attempts",
                 "trigger": {"type": "event", "gate": "always"},
                 "cost_class": "cheap",
                 "telemetry_word": "worker_budget.workers",

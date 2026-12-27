@@ -38,7 +38,6 @@ from _path_hygiene import (  # #671 sys.path hygiene authority
 
 # ---------- constants ----------
 
-MAX_WORKERS = 3
 MAX_PROMOTION_ATTEMPTS = 3
 
 # v0.1.3 (#604): worker-level silent-failure retry counter. Distinct from

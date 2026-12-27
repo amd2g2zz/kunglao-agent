@@ -4,12 +4,11 @@
 The decision recorder (scripts/intelligent_scheduling.py) needs three
 derived quantities, and all three are pure functions of numbers:
 
-  width      k = min(free_slots, f(entropy)) — the entropy-derived
-             demand, floored at one action, capped by the slot room. No
-             branch tests the state against a threshold: f() names an
-             AMOUNT, and the amount is the learnable prior's seat (the
-             decision recorder supplies the day-one priors and logs what
-             the width actually was).
+  width      k = f(entropy) — the entropy-derived demand, floored at
+             one action. No branch tests the state against a threshold:
+             f() names an AMOUNT, and the amount is the learnable
+             prior's seat (the decision recorder supplies the day-one
+             priors and logs what the width actually was).
   sampler    Gumbel top-k WITHOUT replacement: perturb every logit with
              Gumbel(0, 1) noise and take the ordered top k. By the
              Gumbel-max lemma the ordered draw is exactly a
@@ -49,15 +48,9 @@ def f_entropy(h_bits: float | None) -> int:
     return max(K_MIN, int(math.ceil(value)))
 
 
-def adapt_k(entropy_bits: float | None, free_slots: int | None) -> int:
-    """The selection width: k = min(free_slots, f(entropy)).
-
-    free_slots None (no slot ledger) -> the demand stands alone; free_slots
-    0 -> k = 0, the forced-null case (no room to act)."""
-    demand = f_entropy(entropy_bits)
-    if free_slots is None:
-        return demand
-    return max(0, min(int(free_slots), demand))
+def adapt_k(entropy_bits: float | None) -> int:
+    """The selection width: k = f(entropy) (floored at one action)."""
+    return f_entropy(entropy_bits)
 
 
 def gumbel_topk(logits: dict[str, float], k: int, rng) -> list[str]:

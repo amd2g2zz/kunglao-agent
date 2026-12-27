@@ -16,8 +16,6 @@
     "partial_facts",
     "partial_count",
     "active_workers",
-    "free_slots",
-    "worker_cap",
     "stuck_workers",
     "active_blockers",
     "orphan_claims",
@@ -92,14 +90,6 @@
     "active_workers": {
       "type": "integer",
       "description": "Currently active (in-progress) workers"
-    },
-    "free_slots": {
-      "type": "integer",
-      "description": "Available worker slots (worker_cap - active_workers)"
-    },
-    "worker_cap": {
-      "type": "integer",
-      "description": "Maximum concurrent workers"
     },
     "stuck_workers": {
       "type": "array",

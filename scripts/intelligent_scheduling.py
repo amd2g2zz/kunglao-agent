@@ -12,13 +12,12 @@ the wake decision an ACTION like any dispatch:
                none. ``none`` is the null action: do nothing, cost 0,
                value 0.
 
-  width        k = min(free_slots, f(entropy)) — the slot room (the slot
-               monitor's own ledger) caps the entropy-derived demand. Both
-               inputs and the derived k ride every decision. No trigger
-               rule exists: f() is a derived prior, and the prior is
-               itself the seat learning fills (the observed cost /
-               progress pair — the signal stream this module writes —
-               updates it). The math lives in scheduling_selection.
+  width        k = f(entropy) — the entropy-derived demand. The input
+               and the derived k ride every decision. No trigger rule
+               exists: f() is a derived prior, and the prior is itself
+               the seat learning fills (the observed cost / progress
+               pair — the signal stream this module writes — updates
+               it). The math lives in scheduling_selection.
 
   selection    Gumbel top-k WITHOUT replacement over the candidate logits
                (scheduling_selection.gumbel_topk): the ordered draw is
@@ -30,15 +29,15 @@ the wake decision an ACTION like any dispatch:
                runs/signals.jsonl gains one kind=scheduling row per
                decision carrying {action, propensity, source,
                probability_source, k, selected, null_propensity,
-               budgets, entropy_bits, free_slots}. ``source`` follows
+               budgets, entropy_bits}. ``source`` follows
                the dispatch-action trichotomy: sampled (the sampler
                chose it) / declared (deterministic, the behavior policy
                itself) / none (the intervention IS inaction).
                ``probability_source`` follows the dispatch face's
                provenance vocabulary instead: selection_law_exact when
                the propensity is read back off the law that made the
-               draw, unknown when no draw backs it (declared, or the
-               k=0 forced null) — never a marginal.
+               draw, unknown when no draw backs it (a declared action)
+               — never a marginal.
 
   baseline     EVERY decision also logs the null action's own propensity
                at the same decision point (the record's ``null`` block,
@@ -181,28 +180,16 @@ def read_state(ws, *, now: datetime | None = None) -> dict:
     own guard (honest nulls, never an exception):
 
       entropy_bits  frontier PQ entropy (entropy_face);
-      free_slots    slot room from the slot monitor's ledger (cap - active);
-      active / cap  the same ledger's raw counts;
       interval_min  the armed cadence interval (cadence advisor; None when
                     no source exists — the watchdog default stands)."""
     ws = Path(ws)
-    out: dict = {"entropy_bits": None, "free_slots": None, "active": None,
-                 "cap": None, "interval_min": None}
+    out: dict = {"entropy_bits": None, "interval_min": None}
     try:
         import entropy_face
         out["entropy_bits"] = entropy_face.face(ws).get("h_bits")
     except (ImportError, OSError, ValueError, KeyError, TypeError,
             AttributeError, RecursionError, yaml.YAMLError) as exc:
         warn("intelligent_scheduling.entropy", f"{type(exc).__name__}: {exc}")
-    try:
-        import slot_monitor
-        scan = slot_monitor.scan(ws, now=now)
-        out["free_slots"] = scan.get("free")
-        out["active"] = scan.get("active")
-        out["cap"] = scan.get("cap")
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError) as exc:
-        warn("intelligent_scheduling.slots", f"{type(exc).__name__}: {exc}")
     try:
         import cadence_advisor
         out["interval_min"] = cadence_advisor.current_interval_min(ws)
@@ -256,18 +243,17 @@ def _validate_logits(logits: dict | None) -> dict[str, float]:
 
 def decide(ws, *, rng=None, declared_action: str | None = None,
            logits: dict | None = None, entropy_bits=_UNSET,
-           free_slots=_UNSET, now: datetime | None = None) -> dict:
+           now: datetime | None = None) -> dict:
     """One wake decision, recorded and logged.
 
     Selection: Gumbel top-k without replacement over the candidate logits,
-    width k = min(free_slots, f(entropy)). A DECLARED action skips the
-    sampler (deterministic, propensity 1.0); the forced-null case (k = 0,
-    no slot room) is the null action at propensity 1.0 — the only legal
-    move under the constraint. Every decision logs the null action's own
-    propensity beside the choice (the do-nothing baseline). The record's
-    ``probability_source`` names the propensity's provenance in the
-    dispatch face's vocabulary: selection_law_exact for a draw, unknown
-    for the deterministic faces (no draw receipt backs their 1.0).
+    width k = f(entropy). A DECLARED action skips the sampler
+    (deterministic, propensity 1.0). Every decision logs the null
+    action's own propensity beside the choice (the do-nothing baseline).
+    The record's ``probability_source`` names the propensity's provenance
+    in the dispatch face's vocabulary: selection_law_exact for a draw,
+    unknown for the deterministic faces (no draw receipt backs their
+    1.0).
 
     The persisted record (runs/.scheduling-decision.json) and the signal
     row (kind=scheduling) carry the same decision; both writes fail open —
@@ -276,9 +262,8 @@ def decide(ws, *, rng=None, declared_action: str | None = None,
     rng = rng or random.Random()
     state = read_state(ws, now=now)
     h_bits = state["entropy_bits"] if entropy_bits is _UNSET else entropy_bits
-    free = state["free_slots"] if free_slots is _UNSET else free_slots
     candidates = _validate_logits(logits)
-    k = min(adapt_k(h_bits, free), len(candidates))
+    k = min(adapt_k(h_bits), len(candidates))
     budgets = budget_face(ws)
     null_p = pl_propensity([NULL_ACTION], candidates)
 
@@ -290,10 +275,6 @@ def decide(ws, *, rng=None, declared_action: str | None = None,
                 f"{declared_action!r}")
         ordered = [declared_action]
         terms = [1.0]
-    elif k == 0:
-        # no room to act: the null action is the only legal move
-        ordered = [NULL_ACTION]
-        terms = [1.0]
     else:
         ordered = gumbel_topk(candidates, k, rng)
         terms = pl_terms(ordered, candidates)
@@ -301,9 +282,9 @@ def decide(ws, *, rng=None, declared_action: str | None = None,
     # the provenance of the logged propensity, in the dispatch face's
     # vocabulary: only a draw that ran through the selection law reads
     # selection_law_exact (pl_terms over the same draw — an exact law on
-    # its own information set); a declared or k=0-forced face carries no
-    # draw receipt, so its 1.0 is by fiat and reads unknown
-    if declared_action is not None or k == 0:
+    # its own information set); a declared face carries no draw receipt,
+    # so its 1.0 is by fiat and reads unknown
+    if declared_action is not None:
         probability_source = PROBABILITY_SOURCE_UNKNOWN
     else:
         probability_source = PROBABILITY_SOURCE_EXACT
@@ -331,7 +312,7 @@ def decide(ws, *, rng=None, declared_action: str | None = None,
         "source": _entry_source(primary),
         "probability_source": probability_source,
         "k": k,
-        "k_inputs": {"entropy_bits": h_bits, "free_slots": free,
+        "k_inputs": {"entropy_bits": h_bits,
                      "demand": f_entropy(h_bits)},
         "selected": [{"action": name,
                       "propensity": round(terms[i], 12),
@@ -376,8 +357,7 @@ def _log(ws, record: dict) -> None:
         selected=[s["action"] for s in record["selected"]],
         null_propensity=record["null"]["propensity"],
         budgets=record["budgets"],
-        entropy_bits=record["k_inputs"]["entropy_bits"],
-        free_slots=record["k_inputs"]["free_slots"])
+        entropy_bits=record["k_inputs"]["entropy_bits"])
 
 
 def main(argv: list[str] | None = None) -> int:

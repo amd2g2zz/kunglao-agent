@@ -90,18 +90,18 @@ class TestScenarioModel:
         assert ids == sorted(ids)
 
     def test_library_profile(self) -> None:
-        """6 fault scenarios expect red (the tr-air derived forms still
-        open) + fi-02 / fi-05 / fi-06 (already-held pins: replay dedupe,
-        DTS sampling diversity, typed chain compile) + the green
-        baseline + the rc7 s0d env-overrides observability pin (a
-        non-hook face) + the rc7 r1a2 watcher-fault and
-        declaration-completeness pins."""
+        """5 fault scenarios expect red (the tr-air derived forms still
+        open) + fi-02 / fi-05 / fi-06 / fi-09 (already-held pins: replay
+        dedupe, DTS sampling diversity, typed chain compile, loop
+        dispatch coverage) + the green baseline + the rc7 s0d
+        env-overrides observability pin (a non-hook face) + the rc7 r1a2
+        watcher-fault and declaration-completeness pins."""
         docs = {d.scenario_id: d for d in list_scenarios()}
         assert len(docs) == 13
         reds = [d for d in docs.values() if d.expect == "red"]
         greens = [d for d in docs.values() if d.expect == "green"]
-        assert len(reds) == 6
-        assert len(greens) == 7
+        assert len(reds) == 5
+        assert len(greens) == 8
         assert "green-baseline-seven-steps" in docs
         assert docs["green-baseline-seven-steps"].kind == "green"
         assert docs["env-overrides-nonempty"].kind == "green"
@@ -109,6 +109,7 @@ class TestScenarioModel:
         assert docs["seven-step-declaration-missing"].kind == "green"
         assert docs["fi-05-dts-replay"].expect == "green"
         assert docs["fi-06-steps-nonvocab"].expect == "green"
+        assert docs["fi-09-scaffold-undispatched"].expect == "green"
 
     def test_every_scenario_declares_real_hooks(self) -> None:
         """Every hook-chain scenario deploys the real chain; the s0d

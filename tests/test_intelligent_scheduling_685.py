@@ -9,7 +9,7 @@ that turn scheduling into a recorded decision surface:
 
   1. sleep / wake scheduling actions are recorded with propensity +
      source (the dispatch-action trichotomy sampled | declared | none);
-  2. the selection width k = min(free_slots, f(entropy)) is observable
+  2. the selection width k = f(entropy) is observable
      and logged per decision;
   3. the null action ("do nothing") is a first-class selectable action
      (cost 0, value 0) and every decision carries its propensity — the
@@ -133,23 +133,19 @@ class TestSchedulingActionLogging:
 class TestAdaptiveWidth:
 
     def test_k_is_logged_and_derived_from_the_state_inputs(self, tmp_path):
-        # the width the sampled decision committed to, with both inputs
+        # the width the sampled decision committed to, from the state input
         ws = _mk_ws(tmp_path)
-        d = isch.decide(ws, entropy_bits=2.0, free_slots=1,
-                        rng=random.Random(3))
-        assert d["k"] == 1
+        d = isch.decide(ws, entropy_bits=2.0, rng=random.Random(3))
+        assert d["k"] == 2
         assert d["k_inputs"]["entropy_bits"] == 2.0
-        assert d["k_inputs"]["free_slots"] == 1
         row = _last_row(ws)
-        assert row["k"] == 1
-        assert len(row["selected"]) == 1
+        assert row["k"] == 2
+        assert len(row["selected"]) == 2
         assert row["entropy_bits"] == 2.0
-        assert row["free_slots"] == 1
 
-        # a wider demand widens the batch: k = min(free, f(entropy))
+        # a wider demand widens the batch: k = f(entropy)
         ws2 = _mk_ws(tmp_path, "ws2")
-        d2 = isch.decide(ws2, entropy_bits=3.0, free_slots=3,
-                         rng=random.Random(3))
+        d2 = isch.decide(ws2, entropy_bits=3.0, rng=random.Random(3))
         assert d2["k"] == 3
         assert len(d2["selected"]) == 3
         assert len(set(s["action"] for s in d2["selected"])) == 3
@@ -158,11 +154,8 @@ class TestAdaptiveWidth:
         # (1/5 * 1/4 * 1/3 under flat logits) — never one member's marginal
         assert abs(d2["propensity"] - 1.0 / 60.0) < 1e-9
 
-        # the ENTROPY demand binds too (not just the slot room): with room
-        # to spare, k follows f(2 bits) = 2
         ws3 = _mk_ws(tmp_path, "ws3")
-        d3 = isch.decide(ws3, entropy_bits=2.0, free_slots=3,
-                         rng=random.Random(3))
+        d3 = isch.decide(ws3, entropy_bits=2.0, rng=random.Random(3))
         assert d3["k"] == 2
 
     def test_flat_logits_decisions_actually_vary_across_seeds(self, tmp_path):
@@ -195,15 +188,7 @@ class TestNullBaseline:
         assert row["source"] == "none"    # the intervention IS none
         assert 0.0 < row["propensity"] <= 1.0
 
-        # (b) forced when there is no room to act at all
-        ws2 = _mk_ws(tmp_path, "ws2")
-        d2 = isch.decide(ws2, free_slots=0)
-        assert d2["k"] == 0
-        assert d2["selected"][0]["action"] == "none"
-        assert d2["selected"][0]["source"] == "none"
-        assert d2["selected"][0]["propensity"] == 1.0
-
-        # (c) EVERY decision carries the null baseline: the comparison
+        # (b) EVERY decision carries the null baseline: the comparison
         # anchor any timer action is measured against off-policy
         ws3 = _mk_ws(tmp_path, "ws3")
         d3 = isch.decide(ws3, rng=random.Random(5))
@@ -247,12 +232,12 @@ class TestNullBaseline:
         assert _sched_rows(ws) == [], "a refused decision must not log"
         assert not (ws / "runs" / ".scheduling-decision.json").exists()
 
-    def test_declared_action_wins_even_without_slot_room(self, tmp_path):
+    def test_declared_action_wins_over_the_sampler(self, tmp_path):
         # a declaration is the behavior policy itself: it overrides the
         # sampler, while k stays the state's own honest width
         ws = _mk_ws(tmp_path)
-        d = isch.decide(ws, declared_action="probe", free_slots=0)
-        assert d["k"] == 0
+        d = isch.decide(ws, declared_action="probe")
+        assert d["k"] == 1
         assert d["selected"][0]["action"] == "probe"
         assert d["selected"][0]["source"] == "declared"
         assert d["selected"][0]["propensity"] == 1.0

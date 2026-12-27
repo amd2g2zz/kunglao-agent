@@ -6,7 +6,7 @@ Exploration entropy is the learning loop's fuel; with LLM sampling
 temperature OFF the table (owner: "温度在我们这边无效"), the arm set is the
 only comparison surface. The optimum is derived from three constraints —
 the per-arm sample floor (~3 observations), the 3-slot dispatch pool
-(WORKER_CAP=3 -> waves), and the (context x arm) matrix — and it is
+(caps -> waves), and the (context x arm) matrix — and it is
 FALSIFIABLE, not dogma: measure the separation-efficiency curve
 (k=3/5/8) with the multi-arm eval matrix (#569) + policy_compare's SNIPS,
 then tune under #295 governance (replay evidence only).

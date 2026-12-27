@@ -175,9 +175,6 @@ _ENTRIES: tuple[tuple, ...] = (
      "frida server port (validated by the call-site defensive parser)"),
     ("KUNGLAO_MECH_BUDGET_S", "float", 90.0, "ops", "operator",
      "scripts/mechanism_scheduler.py", "mechanism scheduler budget seconds"),
-    ("KUNGLAO_DISPATCH_SLOTS", "int", 1, "ops", "operator",
-     "scripts/event_loop.py",
-     "explicit dispatch-slot parameter (1..5) gating the dispatch arm"),
     ("KUNGLAO_MECH_PASS_ON_BEAT", "bool", True, "ops", "operator",
      "scripts/event_loop.py",
      "A16: run the registry mechanism pass (run_due) on worker/settle "

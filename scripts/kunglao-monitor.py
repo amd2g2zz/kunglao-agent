@@ -232,7 +232,7 @@ def decide_next(hb: str, health: dict, help_reqs: list[str], stuck: list[str],
         return f"reconcile ledger for gone agent(s): {', '.join(gone)}"
     if active_workers == 0:
         return "converged-check: run convergence_check.py (no active workers)"
-    return "poll active workers (SATURATED — no free slot)"
+    return "poll active workers (SATURATED)"
 
 
 def env_drift_watch(ws: Path) -> dict:

@@ -4,8 +4,8 @@
 Three derived quantities carry the wake decision's width and weights, and
 all three are pure functions (scripts/scheduling_selection.py):
 
-  1. k = min(free_slots, f(entropy)) — derived from two state quantities,
-     never a threshold trigger;
+  1. k = f(entropy) — derived from the state quantity, never a
+     threshold trigger;
   2. the Gumbel top-k WITHOUT replacement — an ordered draw of distinct
      members;
   3. the exact Plackett-Luce propensity of that draw — the sampling
@@ -31,14 +31,12 @@ FLAT_FIVE = {name: 0.0
 
 class TestAdaptiveWidth:
 
-    def test_k_adapts_to_entropy_and_free_slots(self):
-        # the demand grows with the frontier entropy; the slot room caps it
-        assert sel.adapt_k(2.0, 3) == 2    # f(2 bits) = 2, room 3
-        assert sel.adapt_k(2.0, 1) == 1    # room caps the demand
-        assert sel.adapt_k(0.0, 3) == 1    # the floor: one action minimum
-        assert sel.adapt_k(None, 3) == 1   # unknown entropy -> conservative
-        assert sel.adapt_k(1.5, 0) == 0    # no slot room -> no action
-        assert sel.adapt_k(2.0, None) == 2  # unknown room -> demand stands
+    def test_k_follows_the_entropy_demand(self):
+        # the demand grows with the frontier entropy
+        assert sel.adapt_k(2.0) == 2      # f(2 bits) = 2
+        assert sel.adapt_k(0.0) == 1      # the floor: one action minimum
+        assert sel.adapt_k(None) == 1     # unknown entropy -> conservative
+        assert sel.adapt_k(1.5) == 2      # ceil, not round
 
     def test_f_entropy_is_a_derived_amount_not_a_trigger(self):
         assert sel.f_entropy(0.0) == 1

@@ -130,9 +130,6 @@
     "partial_count": {
       "type": "integer"
     },
-    "free_slots": {
-      "type": "integer"
-    },
     "error": {
       "type": "string",
       "description": "error description for the conservative BLOCKED on exceptions (additional field)"

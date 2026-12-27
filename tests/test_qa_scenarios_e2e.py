@@ -89,10 +89,16 @@ def test_dts_sampling_diversity_holds(results) -> None:
     assert len(set(draws)) >= 2, draws
 
 
-def test_stranded_scaffold_form_is_detected(results) -> None:
-    v = results["fi-09-scaffold-undispatched"].violations[0]
-    assert v["invariant"] == "dispatch-covers-dispatchable"
-    assert "stranded" in v["reason"]
+def test_stranded_scaffold_form_holds_green(results) -> None:
+    """rc7 r1b2a: the loop dispatch authority runs the loop's own DTS
+    draw + dispatch transaction — the scaffold claim is dispatched and
+    the dispatch-covers-dispatchable property holds."""
+    result = results["fi-09-scaffold-undispatched"]
+    assert result.verdict == "green"
+    assert result.violations == []
+    dispatched = [t["detail"] for t in result.trace
+                  if t["op"] == "loop_dispatch"]
+    assert any(d.get("dispatched") for d in dispatched)
 
 
 def test_typed_chain_compile_holds(results) -> None:

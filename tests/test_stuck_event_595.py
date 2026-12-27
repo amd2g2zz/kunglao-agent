@@ -112,13 +112,12 @@ def test_stuck_workers_present_at_schedule_index_2() -> None:
         f"gate, the #484 PARTIALS slot and the issue-1005 S8 feedback "
         f"pair), got {probes[6]!r} "
         f"at position 6")
-    # #484 completion: PARTIALS_AND_FREE_SLOT precedes WORK_AND_FREE_SLOT
+    # #484 completion: PARTIALS_PENDING precedes WORK_DISPATCHABLE
     # (verify-first interleave; the seven-round starved-verifier mode).
-    assert probes[4] is cc.Event.PARTIALS_AND_FREE_SLOT
-    assert probes[5] is cc.Event.WORK_AND_FREE_SLOT
+    assert probes[4] is cc.Event.PARTIALS_PENDING
+    assert probes[5] is cc.Event.WORK_DISPATCHABLE
     tail = probes[7:]
-    assert tail == [cc.Event.WORK_NO_FREE_SLOT,
-                    cc.Event.FAILURE_ARTIFACTS_DUE,
+    assert tail == [cc.Event.FAILURE_ARTIFACTS_DUE,
                     cc.Event.LADDER_EXHAUSTED_BLOCKER,
                     cc.Event.LADDER_REQUIRED_BLOCKER,
                     cc.Event.UNEXPECTED_STATE]
@@ -149,7 +148,7 @@ def test_act_stuck_workers_writes_report(tmp_path: Path) -> None:
     snap = cc._DecideInputs(
         workspace=tmp_path, opens=[], partials=[], active=1,
         stuck=[{"worker": "worker-status-w1", "age_min": 25}],
-        done_violations=[], free_slots=2, blockers=[], failure_blocked_ids=[],
+        done_violations=[], blockers=[], failure_blocked_ids=[],
         orphans=[], unverified_pqs=[], pq_note_gaps=[], pq_error=None,
         blocked_claims=[], unblocked_open=[], failure_blocked_open=[])
     # MUST NOT raise — non-fatal report.
@@ -170,7 +169,7 @@ def test_decide_escalates_to_blocked_when_stuck_present(tmp_path: Path) -> None:
       - 1 OPEN claim with blocked=True  (so unblocked_open = [])
       - 1 worker-status file backdated 25 min (in-progress, > STUCK_MINUTES=20)
       - no failure_analysis file (so FAILURE_ARTIFACTS_DUE does not fire)
-      - SCHEDULE probe order: WORK_AND_FREE_SLOT (False), PARTIALS_AND_FREE_SLOT
+      - SCHEDULE probe order: PARTIALS_PENDING (False), WORK_DISPATCHABLE
         (False), STUCK_WORKERS_PRESENT (True) -> BLOCKED + _act_stuck_workers.
     """
     ws = _ws(tmp_path)

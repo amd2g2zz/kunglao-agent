@@ -1273,16 +1273,19 @@ def wake_queue(ws: Path | str, poll_s: float = 0.05) -> WakeQueue:
 
 UNEXECUTED = "unexecuted"
 
-#: the action space — the scheduling actions (run_chain / wait).
-#: Legality is state-gated (see ThompsonPolicy.legal), posteriors move
-#: on settlement credit only. chain-decision-execution-binding D7:
-#: ``run_chain`` replaces the bare ``dispatch`` action — the policy
-#: decides CHAINS (the plan rides the loop state into one ``run_chain``
-#: call); dispatch is the chain's internal first step, never a policy
-#: action. The phantom unstick arms are gone (#1236): a stall is the
-#: planner's correction face (monitor.stale -> replan), never a policy
-#: action — credit settles chains only.
-ACTION_SPACE = ("run_chain", "wait")
+#: the action space — the dispatch life-cycle arms (run_chain / verify /
+#: settle / wait). Legality is state-gated (see ThompsonPolicy.legal),
+#: posteriors move on settlement credit only. chain-decision-execution-
+#: binding D7: ``run_chain`` replaces the bare ``dispatch`` action — the
+#: policy decides CHAINS (the plan rides the loop state into one
+#: ``run_chain`` call); dispatch is the chain's internal first step,
+#: never a policy action. The relay step is the loop action source
+#: (continue -> run_chain, verify -> verify, settle -> settle). The
+#: phantom unstick arms are gone (#1236): a stall is the planner's
+#: correction face (monitor.stale -> replan), never a policy action —
+#: credit settles chains only. Concurrency is owned by the Claude Code
+#: subagent mechanism; kunglao keeps no slot bookkeeping.
+ACTION_SPACE = ("run_chain", "verify", "settle", "wait")
 
 
 def _unexecuted(action: str) -> dict:
@@ -1290,17 +1293,40 @@ def _unexecuted(action: str) -> dict:
             "policy": UNEXECUTED}
 
 
-def default_executor(ws: Path | str, action: str, state) -> None:
-    """The declared default executor (listen mode): records the policy
-    action on the existing ledger surface (kunglao_log) and prints it
-    loud — the session consuming its own loop acts on the record;
-    integration faces override executors via run_loop(actions=...).
-    Never raises: a ledger hiccup is a loud stderr line, not a dead
-    loop. chain-decision-execution-binding D7: a ``run_chain`` step carrying the state's chain
-    plan prints the actionable line — a new chain names the claim,
-    family, decision id and the pending-file path; a relay step names
-    the rollout, its step and the relay record the next segment
-    reads."""
+def _loop_dispatch_action(ws, action: str, state) -> None:
+    """The loop's role dispatch for one policy action: the worker
+    (run_chain), the blind red-team verifier (verify) or the settler
+    (settle) envelope rides the role corridor and lands the dispatch
+    event. Never raises: a dispatch fault is one loud stderr line."""
+    plan = getattr(state, "chain_plan", None)
+    if action not in ("run_chain", "verify", "settle") \
+            or not isinstance(plan, dict) or not plan:
+        return
+    try:
+        from rlvr import loop_dispatch  # noqa: PLC0415 — lazy (cycle)
+        dispatcher = loop_dispatch.LoopDispatcher(ws)
+        family = str(plan.get("family") or "")
+        if action == "run_chain":
+            attempt = dispatcher.worker(plan)
+        elif action == "verify":
+            attempt = dispatcher.verifier(str(plan.get("claim") or ""),
+                                          family)
+        else:
+            attempt = dispatcher.settler(str(plan.get("claim") or ""),
+                                         family)
+        dispatcher.dispatch(attempt)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError, RuntimeError) as exc:  # loud, never dead loop
+        print(f"[event_loop] loop dispatch FAILED "
+              f"({type(exc).__name__}: {exc})", file=sys.stderr)
+
+
+def advisory_executor(ws: Path | str, action: str, state) -> None:
+    """The print-only action executor (the decide face's operator
+    surface): records the policy action on the existing ledger surface
+    (kunglao_log) and prints it loud — never dispatches (the resident
+    loop is the dispatcher). Never raises: a ledger hiccup is a loud
+    stderr line, not a dead turn."""
     line = _policy_action_line(ws, action, state)
     print(line)
     try:
@@ -1312,11 +1338,27 @@ def default_executor(ws: Path | str, action: str, state) -> None:
         print(f"[event_loop] ledger advisory FAILED ({exc})", file=sys.stderr)
 
 
+def default_executor(ws: Path | str, action: str, state) -> None:
+    """The declared default executor (listen mode): records the policy
+    action on the existing ledger surface (kunglao_log), prints it loud
+    and — for a plan-riding action — runs the role dispatch corridor (the
+    loop dispatches worker/verifier/settler itself). The session
+    consuming the printed line is the operator surface; integration faces
+    override executors via run_loop(actions=...). Never raises: a ledger
+    hiccup is a loud stderr line, not a dead loop. chain-decision-
+    execution-binding D7: a ``run_chain`` step carrying the state's chain
+    plan prints the actionable line — a new chain names the claim,
+    family, decision id and the pending-file path; a relay step names
+    the rollout, its step and the relay record the next segment reads."""
+    advisory_executor(ws, action, state)
+    _loop_dispatch_action(ws, action, state)
+
+
 def _policy_action_line(ws, action: str, state) -> str:
     """The policy-action print: ``run_chain`` with a plan riding the
     state is the actionable line (the session's chain instruction);
-    every other action — and a bare run_chain turn — keeps the generic
-    record."""
+    a relay step names the role its action dispatches; every other
+    action — and a bare run_chain turn — keeps the generic record."""
     plan = getattr(state, "chain_plan", None)
     if action == "run_chain" and isinstance(plan, dict) and plan:
         claim = str(plan.get("claim") or "")
@@ -1329,6 +1371,14 @@ def _policy_action_line(ws, action: str, state) -> str:
                     f"segment resumes from {relay_p}" + sfx)
         from rlvr import decision_context  # noqa: PLC0415 — lazy (cycle-clean)
         return "[event_loop] " + decision_context.render_plan_line(ws, plan)
+    if action in ("verify", "settle") and isinstance(plan, dict) and plan:
+        claim = str(plan.get("claim") or "")
+        rid = str(plan.get("rollout_id") or "")
+        role = ("kunglao-redteam" if action == "verify"
+                else "kunglao-settler")
+        return (f"[event_loop] {action}: relay {rid} step "
+                f"{plan.get('step')} (claim {claim}) — loop dispatch "
+                f"{role} (action_type={action})")
     return (f"[event_loop] policy action: {action} (state "
             f"{json.dumps(state.snapshot(), ensure_ascii=False)[:300]})")
 
@@ -1594,14 +1644,34 @@ class LoopState:
         r = refs(self.ws)
         return r["workers"] == 0 and r["claims"] == 0
 
+    def _relay_step(self) -> str:
+        """The open chain's relay step ("continue" / "verify" / "settle")
+        or "" — the relay is the action source (an open chain's step is
+        the loop's next action), so the snapshot exposes it for the
+        legality mask."""
+        try:
+            from rlvr import rollout_relay  # noqa: PLC0415 — lazy (cycle)
+            plan = rollout_relay.relay_plan(self.ws)
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, yaml.YAMLError, RuntimeError):
+            return ""
+        if not isinstance(plan, dict):
+            return ""
+        return str(plan.get("step") or "")
+
     def snapshot(self) -> dict:
         """The read face for the policy step (pure numbers; stall and
-        budget are ledger queries, never fields)."""
+        budget are ledger queries, never fields). The relay step rides
+        the snapshot so legality masks verify/settle by state."""
+        step = self._relay_step()
         return {"converged": self.converged,
                 "exhausted": self.exhausted,
                 "budget_exceeded": self.budget_exceeded(),
                 "dispatchable": self.dispatchable,
                 "workers_active": self.workers_active,
+                "relay_step": step,
+                "verify_ready": step == "verify",
+                "settle_ready": step == "settle",
                 "stall": ledger_stall(self.ws),
                 "spent_usd": round(ledger_cost(self.ws), 4)}
 
@@ -1646,17 +1716,33 @@ def _observation_of(kind: str, detail: dict) -> tuple[str, float] | None:
             credit = _credit_number(detail.get("credit"))
     if credit is None:
         return None
-    arm = str(detail.get("arm") or "")
-    if arm not in ACTION_SPACE:
-        family = ""
-        if isinstance(row, dict):
-            family = str(row.get("method_family") or row.get("arm_key") or "")
-        arm = family.split(".")[0].split("|")[0] if family else "run_chain"
-    if arm not in ACTION_SPACE:
-        arm = "run_chain"
     # the SIGNED credit rides the observation (ECPO update): the macro /
     # micro signals price positive and negative evidence separately.
-    return (arm, max(-1.0, min(1.0, credit)))
+    return (_observation_arm(detail, row),
+            max(-1.0, min(1.0, credit)))
+
+
+def _observation_arm(detail: dict, row) -> str:
+    """The policy arm a credit observation lands on: the explicit ``arm``
+    detail when it names an action-space arm, else the row's action_type
+    (verify / settle), else the method-family cell's base token, else the
+    primary dispatch arm."""
+    arm = str(detail.get("arm") or "")
+    if arm in ACTION_SPACE:
+        return arm
+    action_type = ""
+    if isinstance(row, dict):
+        action_type = str(row.get("action_type") or "")
+    if not action_type:
+        action_type = str(detail.get("action_type") or "")
+    action_type = action_type.strip().lower()
+    if action_type in ("verify", "settle"):
+        return action_type
+    family = ""
+    if isinstance(row, dict):
+        family = str(row.get("method_family") or row.get("arm_key") or "")
+    base = family.split(".")[0].split("|")[0] if family else "run_chain"
+    return base if base in ACTION_SPACE else "run_chain"
 
 
 def _assert_sync_caller(face: str) -> None:
@@ -1678,9 +1764,12 @@ class ThompsonPolicy:
     Beta(a, b) per arm; rewards come ONLY from mechanically-settled
     credit (settlement events -> observe()). Given the same seed and the
     same state, the sampled action sequence is deterministic (mechanical
-    replay). Legality is state-gated (invalid actions masked) — the
-    dispatch arm requires an idle slot + a dispatchable claim; a stall
-    is the planner's correction face, never a policy action."""
+    replay). Legality is state-gated (invalid actions masked): run_chain
+    requires a dispatchable claim, verify requires a worker-finished
+    claim awaiting verification, settle requires a verified claim
+    awaiting settlement; a stall is the planner's correction face, never
+    a policy action. Concurrency is owned by the subagent mechanism —
+    there is no slot bookkeeping."""
 
     def __init__(self, seed: int | None = None):
         self.rng = random.Random(seed)
@@ -1719,14 +1808,17 @@ class ThompsonPolicy:
         return ecpo.context_mean(self.posterior_mean(a) for a in names)
 
     def legal(self, state: dict) -> list[str]:
-        """The state-gated legality mask (mechanical conditions only).
-        The slot count is the explicit dispatch-slot parameter (1..5)."""
-        import runtime_switches
-        slots = max(1, min(5, runtime_switches.get_int("KUNGLAO_DISPATCH_SLOTS")))
+        """The state-gated legality mask (mechanical conditions only):
+        run_chain when a dispatchable claim exists, verify when a
+        worker-finished claim awaits verification, settle when a verified
+        claim awaits settlement, wait always."""
         legal: list[str] = []
-        if state.get("dispatchable", 0) > 0 and \
-                state.get("workers_active", 0) < slots:
-            legal.append("run_chain")  # slot idle AND a dispatchable claim
+        if state.get("dispatchable", 0) > 0:
+            legal.append("run_chain")
+        if state.get("verify_ready"):
+            legal.append("verify")
+        if state.get("settle_ready"):
+            legal.append("settle")
         legal.append("wait")  # always legal (idle / no-op turn)
         return legal
 
@@ -2010,13 +2102,39 @@ def decide_chain(ws: Path | str, state: LoopState,
     return _run_chain_plan(ws, state, plan, executors)
 
 
+def _run_relay_action(ws: Path | str, state: LoopState, relay: dict,
+                      action: str, executors: dict) -> None:
+    """Run one relay-stepped action: ``run_chain`` keeps the chain-plan
+    path; ``verify`` / ``settle`` ride the loop state into their action
+    executor (the role dispatch corridor)."""
+    if action == "run_chain":
+        _run_chain_plan(ws, state, relay, executors)
+        return
+    state.chain_plan = relay
+    try:
+        execute(ws, action, state, executors)
+    finally:
+        state.chain_plan = None
+
+
+def _relay_step_plan(ws: Path | str) -> tuple[dict | None, str | None]:
+    """The relay plan (first) and its loop action (the relay's step is
+    the loop's action source). None when no relay step is pending."""
+    from rlvr import rollout_relay  # noqa: PLC0415 — lazy (cycle)
+    relay = rollout_relay.relay_plan(ws)
+    if relay is None:
+        return None, None
+    return relay, rollout_relay.RelayActionSource.action_for(relay)
+
+
 def _decision_step(ws: Path | str, state: LoopState, policy: ThompsonPolicy,
                    executors: dict) -> str | None:
-    """One decision turn: an open chain's relay step, or a chain plan
-    when a new chain may open (the decision product is the rollout
-    chain, conditioned on prior chains); the step-action policy
-    otherwise (in-chain work). Returns the loop exit reason, or None to
-    continue."""
+    """One decision turn: an open chain's relay step (the relay's step IS
+    the loop action: continue -> run_chain, verify -> verify, settle ->
+    settle), or a chain plan when a new chain may open (the decision
+    product is the rollout chain, conditioned on prior chains); the
+    step-action policy otherwise (in-chain work). Returns the loop exit
+    reason, or None to continue."""
     import kunglao_log
     import pq_claims  # noqa: PLC0415 — lazy seam: PQ claims before ref judge
     if pq_claims.seed_from_task_spec(Path(ws)): state.dispatchable = refs(ws)["claims"]
@@ -2028,6 +2146,15 @@ def _decision_step(ws: Path | str, state: LoopState, policy: ThompsonPolicy,
         kunglao_log.emit(ws, actor="event_loop", action="converge",
                          detail=f"loop exit: {reason}")
         return reason
+    relay, relay_action = _relay_step_plan(ws)
+    if relay is not None and relay_action is not None:
+        # the relay's step is the loop's action (never printed advice)
+        kunglao_log.emit(ws, actor="event_loop", action="policy_action",
+                         detail=f"relay action: {relay_action}")
+        _run_relay_action(ws, state, relay, relay_action, executors)
+        if state.refs_empty() and not _pending_sources(ws):
+            return _refs_empty_exit(ws, "refs-empty")
+        return None
     # chain-decision-execution-binding 7.3: decide_chain consults the
     # relay FIRST — an open chain
     # yields its relay step (or blocks a second decision); a new chain

@@ -463,7 +463,7 @@ def test_observer_edge_values_are_not_overrides():
     assert rs.OverridesObserver(mapping={"KUNGLAO_CHANNEL": ""}).records() \
         == ()
     assert rs.OverridesObserver(mapping={
-        "KUNGLAO_DISPATCH_SLOTS": "abc",
+        "KUNGLAO_INIT_REPORT_KEEP": "abc",
         "KUNGLAO_VERIFY_STALE_MINUTES": "abc"}).records() == ()
     assert rs.OverridesObserver(mapping={"KUNGLAO_RECALL": "yes"}).records() \
         == ()
@@ -504,7 +504,7 @@ def test_observer_render_orders_by_registry_declaration():
 
 def test_typed_helper_refuses_a_type_mismatch():
     with pytest.raises(ValueError, match="declared as"):
-        rs.get_bool("KUNGLAO_DISPATCH_SLOTS")
+        rs.get_bool("KUNGLAO_INIT_REPORT_KEEP")
     with pytest.raises(ValueError, match="declared as"):
         rs.get_int("KUNGLAO_CHANNEL")
 

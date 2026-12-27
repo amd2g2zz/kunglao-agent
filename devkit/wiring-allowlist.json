@@ -61,6 +61,11 @@
       "symbol": "scripts/rlvr/seven_step.py::StepSpec",
       "rationale": "the declaration-builder record is instantiated only inside the module-level STEP_SPECS literal and consumed by SevenStepDeclarations.declarations (whose chain reaches event_loop._build_harness); the static name graph does not treat module-literal construction as a caller",
       "issue": "#1267"
+    },
+    {
+      "symbol": "scripts/rlvr/rollout_relay.py::RelayActionSource",
+      "rationale": "the relay step -> loop action mapping is consumed by event_loop._relay_step_plan through a LAZY in-function import (from rlvr import rollout_relay) plus the staticmethod class-attribute call RelayActionSource.action_for - the static call graph cannot see across the lazy seam (the decide_face.observe_and_persist precedent); production chain: event_loop.py:run_loop -> _mdp_step -> _decision_step / decide_face.decide_once -> _relay_step_plan -> RelayActionSource.action_for",
+      "issue": "#1263"
     }
   ]
 }

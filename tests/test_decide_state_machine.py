@@ -82,7 +82,7 @@ def test_event_enum_declared_with_landed_vocabulary() -> None:
         "GLOBAL_CONTRADICTION",      # #147 completion transaction
         "ANOMALY_DETECTED",          # #663 anomaly observation gate
         "DRAIN_CLEAN",
-        "WORK_AND_FREE_SLOT", "PARTIALS_AND_FREE_SLOT", "WORK_NO_FREE_SLOT",
+        "WORK_DISPATCHABLE", "PARTIALS_PENDING",
         "STUCK_WORKERS_PRESENT",     # #595 silent-detect consumes stuck_workers
         "ACTIVE_WORKERS_PRESENT",    # #98 DRAIN: live worker on a drained claim surface
         "ORACLE_CASE_RED",           # #108 DRAIN: runner verdict joins the completion transaction

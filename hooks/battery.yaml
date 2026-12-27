@@ -49,15 +49,6 @@ entries:
     liveness_fingerprint: battery-check-stepsettled
     description: the settle->update->decide sync barrier (#690)
 
-  - name: workers
-    battery: dispatch
-    entry: worker_budget_gates:check_workers_lt_3
-    trigger: {type: event, gate: always}
-    cost_class: cheap
-    telemetry_word: worker_budget.workers
-    liveness_fingerprint: battery-check-workers
-    description: the <3 concurrent workers slot gate
-
   - name: max_retries
     battery: dispatch
     entry: worker_budget_gates:check_max_retries

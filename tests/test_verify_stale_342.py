@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Issue #342 — VERIFY_STALE: verification-slot forcing (anti-starvation).
 
-Failure class (V1): the SCHEDULE probe list evaluates WORK_AND_FREE_SLOT
+Failure class (V1): the SCHEDULE probe list evaluates WORK_DISPATCHABLE
 FIRST, so with a healthy claim frontier PARTIAL facts accumulate unverified
 for the whole mission — the verifier is scheduled but never chosen. Back-end
 enforcement (blind_gate) works; the defect is TIMELINESS.
@@ -9,7 +9,7 @@ enforcement (blind_gate) works; the defect is TIMELINESS.
 Contract (2026-09-22 owner restraint ruling: verification cadence only):
   - New SCHEDULE event VERIFY_STALE, evaluated FIRST, fires when any PARTIAL
     fact's frontmatter age exceeds N wall-clock minutes (default 60;
-    cadence) AND a free slot exists. Mirrors the #595 precedent
+    cadence). Mirrors the #595 precedent
     (STUCK_WORKERS_PRESENT inserted before the saturation tail so a stuck
     worker can never be masked) — here a stale partial can never be masked
     by dispatchable open claims.
@@ -156,7 +156,6 @@ def test_verify_stale_preempts_dispatchable_open_claims(tmp_path):
         facts=[fact])
     snap = cc._decide_inputs(ws)
     assert snap.unblocked_open, "fixture needs a dispatchable open claim"
-    assert snap.free_slots > 0
     assert cc._verify_stale(snap), "VERIFY_STALE must fire before DISPATCH"
 
 
@@ -167,8 +166,8 @@ def test_verify_stale_preempts_dispatchable_open_claims(tmp_path):
 # ------------------------------------------------------------------
 
 def test_fresh_partial_routes_to_verifier_exit_2(tmp_path, monkeypatch):
-    """age < N + open claims + free slot -> exit 2. #484 completion:
-    PARTIALS_AND_FREE_SLOT precedes WORK_AND_FREE_SLOT (verify-first
+    """age < N + open claims + partial -> exit 2. #484 completion:
+    PARTIALS_PENDING precedes WORK_DISPATCHABLE (verify-first
     interleave; the #342 fresh-partial DISPATCH priority is superseded
     by the seven-round starved-verifier evidence). The env knob (issue:
     configurable) pins freshness deterministically at date granularity."""
@@ -262,19 +261,19 @@ def test_env_threshold_override_changes_the_verdict(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------
-# slot semantics: no free slot -> no forced verification
+# no slot semantics: a stale partial forces verification regardless of
+# how many workers are active
 # ------------------------------------------------------------------
 
-def test_stale_partial_without_free_slot_does_not_force_verify(tmp_path):
-    """VERIFY_STALE requires a free slot (sibling semantics of
-    _work_and_free_slot/_partials_and_free_slot): with all 3 slots busy the
-    machine reads SATURATED (poll) — never DISPATCH_VERIFIER without a slot."""
+def test_stale_partial_with_active_workers_still_forces_verify(tmp_path):
+    """No slot cap: VERIFY_STALE fires whether or not workers are in
+    flight — the machine reads DISPATCH_VERIFIER (never SATURATED)."""
     fact = _write_fact_file(tmp_path, "F001", STALE_DAY)
     ws = _make_ws(tmp_path,
                   index_rows=["F001 | PARTIAL | C-001 | x"], facts=[fact])
-    for i in range(cc.WORKER_CAP):
+    for i in range(3):
         write_worker_status(ws, f"w{i}", "in-progress", age_min=1)
-    assert _run_cc(ws) == cc.EXIT_SATURATED
+    assert _run_cc(ws) == cc.EXIT_VERIFY
 
 
 # ------------------------------------------------------------------
@@ -283,20 +282,18 @@ def test_stale_partial_without_free_slot_does_not_force_verify(tmp_path):
 
 def test_schedule_probe_order_puts_verify_stale_first(tmp_path):
     """#342 mirrors #595: the inserted event sits at the FRONT of the
-    SCHEDULE probes (before WORK_AND_FREE_SLOT), and the rest of the order
+    SCHEDULE probes (before WORK_DISPATCHABLE), and the rest of the order
     is unchanged — a fresh partial still reaches DISPATCH exactly as
-    before, and STUCK still precedes the saturation tail. The issue-1005
+    before, and STUCK still precedes the disposition tail. The issue-1005
     S8 feedback pair later displaced VERIFY_STALE from index 0 to index 2
     (the gate keeps refusing the dispatch the stale-verify forcing would
     re-emit, so the feedback precedes it); the pin's intent is unchanged:
     VERIFY_STALE still precedes every dispatch flavor below it."""
     order = cc.STAGE_PROBES[cc.State.SCHEDULE]
     assert order.index(cc.Event.VERIFY_STALE) \
-        < order.index(cc.Event.PARTIALS_AND_FREE_SLOT)
-    assert order.index(cc.Event.STUCK_WORKERS_PRESENT) \
-        < order.index(cc.Event.WORK_NO_FREE_SLOT)
-    for ev in (cc.Event.WORK_AND_FREE_SLOT, cc.Event.PARTIALS_AND_FREE_SLOT,
-               cc.Event.STUCK_WORKERS_PRESENT, cc.Event.WORK_NO_FREE_SLOT,
+        < order.index(cc.Event.PARTIALS_PENDING)
+    for ev in (cc.Event.WORK_DISPATCHABLE, cc.Event.PARTIALS_PENDING,
+               cc.Event.STUCK_WORKERS_PRESENT,
                cc.Event.FAILURE_ARTIFACTS_DUE, cc.Event.UNEXPECTED_STATE):
         assert ev in order, f"existing event {ev} must stay in the table"
     assert (cc.State.SCHEDULE, cc.Event.VERIFY_STALE) in cc.TRANSITIONS

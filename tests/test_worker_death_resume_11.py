@@ -165,7 +165,7 @@ def test_death_record_written_with_artifact_snapshot(tmp_path: Path) -> None:
     snap = cc._DecideInputs(
         workspace=ws, opens=[], partials=[], active=1,
         stuck=[_dead_stuck_entry("worker-status-C-1")],
-        done_violations=[], free_slots=2, blockers=[], failure_blocked_ids=[],
+        done_violations=[], blockers=[], failure_blocked_ids=[],
         orphans=[], unverified_pqs=[], pq_note_gaps=[], pq_error=None,
         blocked_claims=[], unblocked_open=[], failure_blocked_open=[])
     cc._act_stuck_workers(snap)
@@ -200,7 +200,7 @@ def test_death_record_excludes_worker_state_and_machine_files(
     snap = cc._DecideInputs(
         workspace=ws, opens=[], partials=[], active=1,
         stuck=[_dead_stuck_entry("worker-status-C-1")],
-        done_violations=[], free_slots=2, blockers=[], failure_blocked_ids=[],
+        done_violations=[], blockers=[], failure_blocked_ids=[],
         orphans=[], unverified_pqs=[], pq_note_gaps=[], pq_error=None,
         blocked_claims=[], unblocked_open=[], failure_blocked_open=[])
     cc._act_stuck_workers(snap)
@@ -226,7 +226,7 @@ def test_death_record_anchor_fallback_chain(tmp_path: Path) -> None:
     snap = cc._DecideInputs(
         workspace=ws, opens=[], partials=[], active=1,
         stuck=[_dead_stuck_entry("worker-status-C-2")],
-        done_violations=[], free_slots=2, blockers=[], failure_blocked_ids=[],
+        done_violations=[], blockers=[], failure_blocked_ids=[],
         orphans=[], unverified_pqs=[], pq_note_gaps=[], pq_error=None,
         blocked_claims=[], unblocked_open=[], failure_blocked_open=[])
     cc._act_stuck_workers(snap)

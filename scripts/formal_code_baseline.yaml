@@ -22,7 +22,7 @@ files:
   hooks/violation_capture.py: 4
   hooks/worker_budget.py: 7
   hooks/worker_budget_core.py: 47
-  hooks/worker_budget_gates.py: 124
+  hooks/worker_budget_gates.py: 122
   hooks/worker_budget_sinks.py: 120
   hooks/worker_pulse.py: 18
   hooks/workguard_gate.py: 2
@@ -63,13 +63,13 @@ files:
   scripts/claim_granularity.py: 12
   scripts/claims_store.py: 21
   scripts/claims_view.py: 43
-  scripts/claudemd_frame.py: 8
+  scripts/claudemd_frame.py: 7
   scripts/completion_gate.py: 26
   scripts/compute_priors.py: 2
   scripts/consolidate_ledgers.py: 1
   scripts/context_budget.py: 12
   scripts/contracts.py: 12
-  scripts/convergence_check.py: 182
+  scripts/convergence_check.py: 181
   scripts/convergence_health.py: 13
   scripts/cost_gate.py: 2
   scripts/dead_letter.py: 5
@@ -86,9 +86,9 @@ files:
   scripts/dispatch_context.py: 22
   scripts/dual_gate.py: 4
   scripts/e2e/audit.py: 10
-  scripts/e2e/checkpoints.py: 100
+  scripts/e2e/checkpoints.py: 98
   scripts/e2e/evidence.py: 1
-  scripts/e2e/llm_faces.py: 16
+  scripts/e2e/llm_faces.py: 15
   scripts/e2e/model.py: 7
   scripts/e2e/runtime.py: 13
   scripts/emit_gate.py: 12
@@ -158,7 +158,7 @@ files:
   scripts/intelligent_scheduling.py: 1
   scripts/jadx_exec.py: 21
   scripts/kunglao-decide.py: 11
-  scripts/kunglao-init.py: 286
+  scripts/kunglao-init.py: 282
   scripts/kunglao-monitor.py: 13
   scripts/kunglao-status.py: 1
   scripts/kunglao.py: 24
@@ -174,7 +174,7 @@ files:
   scripts/lane_spec.py: 2
   scripts/lessons_telemetry.py: 3
   scripts/lint_facts.py: 47
-  scripts/liveness_policy.py: 29
+  scripts/liveness_policy.py: 28
   scripts/local_gate.py: 1
   scripts/log_setup.py: 4
   scripts/loop_holds.py: 1
@@ -261,7 +261,7 @@ files:
   scripts/rlvr/posteriors.py: 7
   scripts/rlvr/prediction_ledger.py: 6
   scripts/rlvr/priors.py: 18
-  scripts/rlvr/q_cells.py: 139
+  scripts/rlvr/q_cells.py: 138
   scripts/rlvr/recipe_arms.py: 28
   scripts/rlvr/refutation_fold.py: 1
   scripts/rlvr/reward.py: 10
@@ -291,7 +291,6 @@ files:
   scripts/shell_defaults.py: 4
   scripts/signals_stream.py: 3
   scripts/silent_except_lint.py: 1
-  scripts/slot_monitor.py: 8
   scripts/stale_blocker_prune.py: 1
   scripts/state_signature.py: 2
   scripts/status_defs.py: 4
@@ -372,5 +371,5 @@ files:
   tools/static/yara-gen.py: 3
   tools/static/yara-scan.py: 3
   tools/tool-search.py: 35
-  tools/validate_index.py: 36
+  tools/validate_index.py: 34
   tools/web/jsvmp_triage.py: 5

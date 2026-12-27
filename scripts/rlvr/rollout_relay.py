@@ -257,6 +257,30 @@ def relay_plan(ws) -> dict | None:
         return None
 
 
+# ------------------------------------------------------- the relay action
+
+class RelayActionSource:
+    """The relay step -> loop action face: the relay's step suggestion is
+    the loop's action source (never printed advice). continue -> run_chain,
+    verify -> verify, settle -> settle; an unknown/absent step maps to
+    None (the caller falls through to the policy step)."""
+
+    ACTIONS = {"continue": "run_chain", "verify": "verify",
+               "settle": "settle"}
+
+    def __init__(self, ws):
+        self.ws = Path(ws)
+
+    def plan(self) -> dict | None:
+        return relay_plan(self.ws)
+
+    @classmethod
+    def action_for(cls, plan: dict | None) -> str | None:
+        if not isinstance(plan, dict):
+            return None
+        return cls.ACTIONS.get(str(plan.get("step") or ""))
+
+
 # ------------------------------------------------------- the settle mark
 
 def mark_settled(ws, rollout_id, *, ts=None) -> dict:

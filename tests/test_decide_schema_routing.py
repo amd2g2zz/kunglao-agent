@@ -128,7 +128,7 @@ class TestSchemaFieldIntegrity:
         ws = _make_ws(tmp_path, claims=[{"id": "C-1", "status": "OPEN"}])
         out = _run_cc(ws)
         for required in ("action", "open_claims", "open_count", "active_workers",
-                         "free_slots", "worker_cap", "stuck_workers", "active_blockers",
+                         "stuck_workers", "active_blockers",
                          "orphan_claims", "unverified_primary_qs", "note_layer_gaps",
                          "pq_parse_error"):
             assert required in out, f"cc.decide() must produce '{required}'"

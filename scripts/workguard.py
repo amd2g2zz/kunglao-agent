@@ -54,11 +54,6 @@ from kunglao_log import warn  # canonical warn: ONE implementation
 
 from status_defs import IN_PROGRESS_STATUSES, SUSPENDED, TERMINAL
 
-#: Worker capacity (worker_budget MAX_WORKERS / convergence WORKER_CAP —
-#: restating per-module would rot; the guard imports the worker-protocol
-#: owner's constant when available and pins the same value as fallback).
-WORKER_CAP = 3
-
 WHY_DISPATCHABLE = "dispatchable"
 WHY_RETURNED = "returned-worker"
 
@@ -254,7 +249,7 @@ def actionable_set(ws: Path, *, now: datetime | None = None) -> dict:
                                           faces first — settle before
                                           dispatch), then register order
          "walls":  [{"wall", "detail"}],  standing blocking walls
-         "active_workers": int, "free_slots": int,
+         "active_workers": int,
          "legal_sleep": bool}             claims == []
 
     Walls gate BOTH faces (a paused/deadline'd run may not dispatch nor
@@ -292,7 +287,6 @@ def actionable_set(ws: Path, *, now: datetime | None = None) -> dict:
         warn("workguard_waiting", f"{type(exc).__name__}: {exc}")
         waiting_live = 0
     live = active + waiting_live
-    free_slots = max(0, WORKER_CAP - live)
     depends_on = _deps_map(ws, claims)
     terminal = {str(c["id"]) for c in claims
                 if c.get("id") and str(c.get("status")) in TERMINAL}
@@ -318,10 +312,9 @@ def actionable_set(ws: Path, *, now: datetime | None = None) -> dict:
             and str(c.get("status")) not in IN_PROGRESS_STATUSES
             and str(c.get("status")) not in SUSPENDED
             and _attempts_left(c)
-            and free_slots > 0
             and _deps_satisfied(c, depends_on, terminal, superseded))
     return {"claims": actionable, "walls": walls,
-            "active_workers": active, "free_slots": free_slots,
+            "active_workers": active,
             "legal_sleep": not actionable}
 
 
@@ -356,7 +349,7 @@ def turn_exit_guidance(ws: Path, result: dict | None = None) -> str:
         lines.append(
             f"dispatchable claims {', '.join(dispatchable)} — dispatch the "
             f"top-ranked action (priority_ratio) or PARK with a "
-            f"wake_condition; do not idle with a free slot.")
+            f"wake_condition.")
     lines.append(
         "Exit becomes legal when the actionable set is empty (all "
         "PARKed/blocked/walled) — recompute by ending the turn again.")

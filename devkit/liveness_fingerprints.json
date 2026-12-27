@@ -118,19 +118,6 @@
    }
   },
   {
-   "id": "battery-check-workers",
-   "face": "the dispatch battery ran with the workers check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "workers",
-    "min": 1
-   }
-  },
-  {
    "id": "battery-check-max_retries",
    "face": "the dispatch battery ran with the max_retries check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
    "ledger": "runs/gate-telemetry.jsonl",

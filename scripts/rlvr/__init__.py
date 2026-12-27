@@ -59,6 +59,7 @@ from . import key_freeze
 from . import launch_stash
 from . import ledger
 from . import learning_seal
+from . import loop_dispatch
 from . import marl
 from . import meta_context
 from . import meta_policy
@@ -172,6 +173,7 @@ __all__ = [
     "launch_stash",
     "ledger",
     "learning_seal",
+    "loop_dispatch",
     "marl",
     "meta_arms",
     "meta_context",

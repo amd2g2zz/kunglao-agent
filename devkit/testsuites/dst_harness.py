@@ -513,6 +513,34 @@ class OpRunner:
         return DeclarationCompletenessProbe(self.h.root).run(
             str(spec.get("missing") or ""))
 
+    def op_loop_dispatch(self, spec: dict) -> dict:
+        """The loop's own dispatch step (rc7 r1b2a): the DTS selection law
+        draws the claim (cold-start rotation over EVERY dispatchable
+        claim — a scaffold claim is never stranded), then the loop
+        dispatch corridor runs the claim transaction (dispatch-ledger row
+        landed). Repeats `times` (default 2) turns."""
+        from rlvr import dispatch_selection, loop_dispatch, q_cells
+        family = str(spec.get("family") or "static_recovery")
+        times = int(spec.get("times") or 2)
+        anchor = q_cells.task_open_signature(self.h.ws)
+        dispatched: list[str] = []
+        for _ in range(times):
+            if not dispatch_selection.dispatchable_claims(self.h.ws):
+                break
+            selection = dispatch_selection.select_claims(
+                self.h.ws, anchor, family)
+            claim = str(selection.get("chosen") or "")
+            if not claim:
+                break
+            dispatcher = loop_dispatch.LoopDispatcher(self.h.ws)
+            attempt = dispatcher.worker({"claim": claim, "family": family})
+            receipt = dispatcher.dispatch(attempt)
+            if receipt.get("dispatched"):
+                dispatched.append(claim)
+                self.h.vars[f"loop_dispatch:{claim}"] = str(
+                    receipt.get("dispatch_id") or "")
+        return {"dispatched": dispatched}
+
 
 def claims_store_begin(ws: Path, claim: str, agent: str) -> dict:
     """The dispatch transaction's open step (the real face): the

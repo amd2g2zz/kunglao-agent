@@ -169,6 +169,21 @@ import posteriors_case as po  # noqa: E402  (#146 arming fixture: settlement led
 # so 31 frozen cases failed from that point on. The c5cb1ae anchor remains
 # recoverable from git history (and documents the original #443
 # zero-semantics-change proof). Machine-generated via .tmp/regen_anchor.py.
+# 2026-12-27 SEMANTIC anchor refresh (rc7 r1b2a dispatch authority — slot
+# retirement): the slot concept is retired (concurrency is owned by the
+# Claude Code subagent mechanism). decide()'s output loses the
+# `free_slots` and `worker_cap` keys on every case; the DISPATCH /
+# SATURATED branches are re-expressed without slots — an unblocked open
+# claim is always dispatchable (3 active workers + open claim now
+# DISPATCH, not SATURATED), partial/stale facts always route to
+# DISPATCH_VERIFIER, and the reachable old-else case (opens==0 +
+# partials>0 + slots==0) now reaches the verifier. Diffed old-vs-new
+# case-by-case before re-capture: every case shows only the two key
+# removals plus the free-slot wording drop; exactly three cases flip
+# decision (order_queue_beats_failure SATURATED->DISPATCH,
+# sched_saturated_no_slots SATURATED->DISPATCH,
+# sched_unexpected_partials_no_slots SATURATED->DISPATCH_VERIFIER).
+# Re-captured via capture_current().
 BASELINE_COMMIT = "cabc7d9"  # the #51 value-flag-removal commit — decide() outputs frozen at the 2026-09-05 re-pin (see below)
 # 2026-10-01 SEMANTIC re-pin (#491, #484 completion): PARTIALS_AND_FREE_SLOT
 # now precedes WORK_AND_FREE_SLOT (verify-first interleave). Drifted case:
@@ -893,15 +908,18 @@ def test_frozen_snapshot_output_equality(case: str, tmp_path: Path) -> None:
 
 
 def test_anchor_matrix_covers_every_decision() -> None:
-    """Meta: the matrix must exercise all six decisions and all distinct
-    action families (incl. the reachable 'Unexpected state' fallback)."""
+    """Meta: the matrix must exercise all six decisions and the distinct
+    action families (the 'Unexpected state' catch-all is unreachable after
+    the slot retirement — the old reachable else case now routes to the
+    verifier)."""
     frozen = _load_frozen()
     decisions = {frozen[c]["decision"] for c in frozen}
     assert decisions == {"INVALID", "CONVERGED", "DISPATCH", "DISPATCH_VERIFIER",
                          "SATURATED", "BLOCKED"}, decisions
     actions = "\n".join(frozen[c]["action"] for c in frozen)
-    for needle in ("Unexpected state", "failure_analysis_gate", "orphan",
-                   "priority_ratio.py", "partial fact(s)", "slots busy",
-                   "STOP dispatch; deliver", "primary_questions"):
+    for needle in ("failure_analysis_gate", "orphan",
+                   "priority_ratio.py", "partial fact(s)",
+                   "Dispatch verifier", "STOP dispatch; deliver",
+                   "primary_questions"):
         assert needle in actions, f"action family {needle!r} not covered by matrix"
     assert set(frozen) == set(CASES), "frozen anchor and CASES matrix diverged"

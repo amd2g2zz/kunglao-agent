@@ -74,30 +74,6 @@ def test_rollup_notes_due_success_no_warn(tmp_path, capsys):
 # identity across warn patch-out (warn remains pure telemetry).
 # ---------------------------------------------------------------------------
 
-def test_check_workers_lt_3_scan_failure_warn_and_frozen_verdict(
-        monkeypatch, capsys):
-    class _BoomLib:
-        @staticmethod
-        def scan_active_workers(_ws):
-            raise RuntimeError("scan exploded")
-
-    monkeypatch.setattr(gates, "load_hooks_lib", lambda: _BoomLib)
-
-    kl406._WARN_LAST.clear()
-    live = gates.check_workers_lt_3({"workspace": "/tmp/ws"})
-    assert live[0] is False  # FAIL_CLOSED: the error no longer passes
-    assert "RuntimeError" in live[1] and "ACTIVE-WORKERS GATE" in live[1]
-    err = _stderr(capsys)
-    assert "gate_error:active_workers_scan" in err
-    assert "RuntimeError" in err
-
-    # Freeze: with the warn patched out the verdict is byte-identical —
-    # the warn is pure telemetry, never a verdict input.
-    monkeypatch.setattr(gates, "warn", _noop_warn)
-    frozen = gates.check_workers_lt_3({"workspace": "/tmp/ws"})
-    assert frozen == live
-
-
 def test_reset_retry_counter_write_failure_warns(tmp_path, monkeypatch, capsys):
     key = gates._retry_key("w1", "C-1")
     monkeypatch.setattr(gates, "read_retry_counter", lambda _ws: {key: 1})
@@ -356,21 +332,12 @@ def test_gate_verdict_freeze_warn_is_pure_telemetry(monkeypatch):
     """The warn patch-out changes NOTHING about returned verdicts. Since
     the 2026-09-28 ruling the gate-error verdict is REJECT with the
     cause carried in the reason — the warn stays pure telemetry."""
-    class _BoomLib:
-        @staticmethod
-        def scan_active_workers(_ws):
-            raise RuntimeError("x")
-
     def _boom(_tier, _tools):
         raise ValueError("y")
 
-    monkeypatch.setattr(gates, "load_hooks_lib", lambda: _BoomLib)
     monkeypatch.setattr(sinks, "_env_caps_needed", _boom)
 
     with monkeypatch.context() as m:
-        m.setattr(gates, "warn", _noop_warn)
         m.setattr(sinks, "warn", _noop_warn)
-        v1 = gates.check_workers_lt_3({"workspace": "/tmp/ws"})
         v2 = sinks.check_env_premise({"workspace": "/tmp/ws"}, 0, tools=[])
-    assert v1[0] is False and "RuntimeError" in v1[1]
     assert v2[0] is False and "ValueError" in v2[1]

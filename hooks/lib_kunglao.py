@@ -78,8 +78,9 @@ DISPATCH_PROTOCOL_VERSION = 1
 # reject). The 4-dim arm key (family|recipe|verif|tier) is DERIVED, not
 # carried — tier already rides the envelope.
 DISPATCH_PROTOCOL_VERSIONS = (1, 2)
-ACTION_TYPES = ("dispatch", "verify", "recall-history", "distill-online",
-                "distill-hybrid", "replan", "rollback", "stop",
+ACTION_TYPES = ("dispatch", "verify", "settle", "recall-history",
+                "distill-online", "distill-hybrid", "replan", "rollback",
+                "stop",
                 # WS4 (#546): the discovery-layer move — obstacles reach
                 # K + tried arms collapsed => generate novel hypotheses
                 # outside the failed set (verifier-gated admission)
@@ -924,14 +925,14 @@ def scan_active_workers(workspace: Path, states: list | None = None) -> tuple[in
 
     A LAST status of ``waiting`` (delivered, alive, awaiting the next
     dispatch signal) is exempt from BOTH counts: the wait loop renews the
-    file mtime itself, so a waiting file can neither inflate the capacity
-    gate nor age into the stuck list. Terminal and waiting files are the
+    file mtime itself, so a waiting file can neither inflate the active
+    count nor age into the stuck list. Terminal and waiting files are the
     only exemptions — unknown tokens still count active (invisible worker
-    is worse than an extra slot).
+    is worse than a missed count).
 
     Output shape is FROZEN (#37 consumers): ``(active, stuck)`` where each
     stuck entry is ``{"worker": <file stem>, "age_min": int}`` —
-    worker_budget.check_workers_lt_3, worker_pulse flags and kunglao-decide's
+    worker_pulse flags and kunglao-decide's
     ``stale`` derivation all read exactly this. #11 ADDITIVE key: each stuck
     entry also carries ``dead: bool`` — True when the silence exceeds
     DEAD_WORKER_MINUTES (2x STUCK_MINUTES, liveness_policy): the worker is

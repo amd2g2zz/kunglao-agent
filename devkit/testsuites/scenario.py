@@ -66,6 +66,7 @@ OP_NAMES = (
     "env_overrides_probe",  # env injection -> observability face (#1274)
     "watcher_fault_probe",  # faulty watcher -> ReAct escalation
     "declaration_completeness_probe",  # missing seven-step handler -> red
+    "loop_dispatch",      # the loop's own DTS draw + dispatch transaction
 )
 
 #: the result-level property ids (invariant ids + harness-level faces)

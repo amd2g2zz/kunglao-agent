@@ -83,12 +83,13 @@ def test_convergence_check(tmp: Path) -> None:
     d = cc.decide(ws)
     check("cc.dispatch", d["decision"] == "DISPATCH" and d["exit_code"] == 1, str(d))
 
-    # Branch 3: SATURATED (open + no free slots) — simulate 3 active workers
+    # Branch 3: no slot cap — 3 active workers + an open claim still reads
+    # DISPATCH (concurrency is the subagent mechanism's native face)
     (ws / "runs" / "worker-status-w1.md").write_text("## Status\nstatus: in-progress\n", encoding="utf-8")
     (ws / "runs" / "worker-status-w2.md").write_text("## Status\nstatus: in-progress\n", encoding="utf-8")
     (ws / "runs" / "worker-status-w3.md").write_text("## Status\nstatus: in-progress\n", encoding="utf-8")
     d = cc.decide(ws)
-    check("cc.saturated", d["decision"] == "SATURATED" and d["exit_code"] == 3, str(d))
+    check("cc.dispatch_with_active", d["decision"] == "DISPATCH" and d["exit_code"] == 1, str(d))
 
     # Branch 4: BLOCKED (open but all blocked) — via failure_analysis_gate scan
     make_claim_reg(ws, [{"id": "C-1", "status": "PROVEN"},

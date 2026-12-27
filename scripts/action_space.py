@@ -315,7 +315,7 @@ _register(
           "observation — a probe reads liveness, it never settles a claim "
           "(worker_death owns the record)",
           "orchestrator (wake decision)",
-          references=("slot_monitor verdicts", "the smart-ping protocol"),
+          references=("worker_pulse flags", "the smart-ping protocol"),
           scheduling=True),
     _spec("close_loop", ORCHESTRATION, 1,
           "convergence reached and the completion oracle closed — stop "

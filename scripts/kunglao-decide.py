@@ -109,21 +109,21 @@ def decide(ws: Path, scan_text: str | None = None) -> dict:
       1. convergence_check.decide() — base convergence matrix.
          Schema: decision, exit_code, action, open_claims, open_count,
          unblocked_open_count, blocked_open_count, failure_blocked,
-         partial_facts, partial_count, active_workers, free_slots,
-         worker_cap, stuck_workers, done_artifact_violations (#444 W-15
+         partial_facts, partial_count, active_workers,
+         stuck_workers, done_artifact_violations (#444 W-15
          diagnostic), active_blockers, orphan_claims,
          unverified_primary_qs, note_layer_gaps, pq_parse_error.
          Validated against convergence-check-output.json.
       2. kunglao-decide.decide() (this function) — composed M1 DecideOutput.
          Schema: decision, exit_code, top_actions, blocked, failure_blocked,
-         stale, drifts, selfcheck, open_count, partial_count,
-         free_slots (+ optional error from _conservative_blocked).
+         stale, drifts, selfcheck, open_count, partial_count
+         (+ optional error from _conservative_blocked).
          Validated against decide-output.json.
       3. _conservative_blocked() — error fallback, subset of (2) + error.
          Schema: decision, exit_code, top_actions, blocked, failure_blocked,
          stale, drifts, selfcheck, error.
-         Intentionally omits open_count/partial_count/free_slots because
-         those values are unreliable on the exception path.
+         Intentionally omits open_count/partial_count because those
+         values are unreliable on the exception path.
 
     #792: top_actions come from ONE deterministic ranking path — the
     evidence ranker (posterior-mean case value; no seed axis), the same
@@ -145,7 +145,6 @@ def decide(ws: Path, scan_text: str | None = None) -> dict:
             "selfcheck": selfcheck(scan_text) if scan_text else [],
             "open_count": base["open_count"],
             "partial_count": base["partial_count"],
-            "free_slots": base["free_slots"],
         }
         if base["decision"] != "DISPATCH":
             return out
@@ -156,7 +155,7 @@ def decide(ws: Path, scan_text: str | None = None) -> dict:
         claims = [c for c in (reg.get("claims") or []) if c.get("id") not in failure_blocked_ids]
         actions = pr.priority_ratio(claims, deps, evidence,
                                     round_no=pr.round_index(ws))
-        for a in actions[: max(base["free_slots"], 0)]:
+        for a in actions:
             out["top_actions"].append({
                 "claim_id": a.claim_id, "action": a.action,
                 "score": round(a.score, 3),

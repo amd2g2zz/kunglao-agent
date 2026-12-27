@@ -39,42 +39,6 @@ def _active_worker(ws: Path, name: str, status="in-progress") -> None:
         encoding="utf-8")
 
 
-def test_capacity_gate_no_workspace_is_a_noop_pass() -> None:
-    assert wbg.check_workers_lt_3({}) == (True, "")
-    assert wbg.check_workers_lt_3({"workspace": ""}) == (True, "")
-
-
-def test_capacity_gate_counts_active_workers_and_blocks_at_cap(
-        tmp_path) -> None:
-    ws = tmp_path / "ws"
-    (ws / "runs").mkdir(parents=True)
-    ok, msg = wbg.check_workers_lt_3({"workspace": str(ws)})
-    assert ok is True and "active_workers=0" in msg
-    for i in range(3):
-        _active_worker(ws, f"w{i}")
-    ok, msg = wbg.check_workers_lt_3({"workspace": str(ws)})
-    assert ok is False and ">= 3" in msg
-    # a waiting worker is exempt from the count (the wait loop renews it)
-    (ws / "runs" / "worker-status-w0.md").write_text(
-        "[2026-10-24T00:00:00Z] step: x | status: waiting\n",
-        encoding="utf-8")
-    ok, msg = wbg.check_workers_lt_3({"workspace": str(ws)})
-    assert ok is True and "active_workers=2" in msg
-
-
-def test_capacity_gate_scan_error_is_fail_closed(tmp_path,
-                                                 monkeypatch) -> None:
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    from _path_hygiene import load_hooks_lib
-    def boom(_ws):
-        raise OSError("scan exploded")
-    monkeypatch.setattr(load_hooks_lib(), "scan_active_workers", boom)
-    ok, msg = wbg.check_workers_lt_3({"workspace": str(ws)})
-    assert ok is False
-    assert "fail-closed" in msg and "scan exploded" in msg
-
-
 # ---------- promotion ladder (#520) ----------
 
 def test_promotion_attempts_gate(tmp_path) -> None:

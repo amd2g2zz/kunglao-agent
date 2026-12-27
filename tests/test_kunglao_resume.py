@@ -229,8 +229,8 @@ def test_blocked_decision_rc_manual(tmp_path, monkeypatch) -> None:
     import kunglao_resume as kr
     ws = _armed_ws(tmp_path)
     blocked = {"decision": "BLOCKED", "exit_code": 4, "action": "x",
-               "open_count": 1, "partial_count": 0, "active_workers": [],
-               "free_slots": 3, "worker_cap": 3, "stuck_workers": [],
+               "open_count": 1, "partial_count": 0, "active_workers": 0,
+               "stuck_workers": [],
                "active_blockers": ["B-1"], "failure_blocked": []}
     monkeypatch.setattr(kr, "_decide", lambda ws: blocked)
     brief = kr.build_brief(ws)
@@ -261,7 +261,7 @@ def test_crash_drill_brief_matches_pre_crash_convergence(tmp_path) -> None:
     brief = kr.build_brief(ws)
     d = brief["summary"]["decision"]
     for key in ("decision", "exit_code", "action", "open_count",
-                "partial_count", "active_workers", "free_slots",
+                "partial_count", "active_workers",
                 "active_blockers"):
         assert d[key] == pre[key], f"resume diverged from pre-crash on {key}"
     assert brief["rc"] == kr.RC_RESUMABLE
@@ -279,8 +279,7 @@ def test_decision_counters_are_ints_not_collections(tmp_path) -> None:
     assert pre["active_workers"] == 1, (
         f"fixture must put one worker in flight, got {pre['active_workers']!r}")
     d = kr.build_brief(ws)["summary"]["decision"]
-    for key in ("open_count", "partial_count", "active_workers",
-                "free_slots", "worker_cap"):
+    for key in ("open_count", "partial_count", "active_workers"):
         assert isinstance(d[key], int) and not isinstance(d[key], bool), (
             f"summary.{key} must stay decide()'s int, got {type(d[key])}")
 
@@ -495,7 +494,7 @@ def test_text_mode_renders_with_worker_in_flight(tmp_path, capsys) -> None:
     rc = kr.main([str(ws)])
     out = capsys.readouterr().out
     assert rc == kr.RC_RESUMABLE
-    assert "workers: 1/3 (2 free)" in out, (
+    assert "workers: 1" in out, (
         f"text brief must render the in-flight worker count verbatim, got: {out!r}")
 
 
@@ -508,7 +507,7 @@ def test_kunglao_entry_text_mode_with_worker_in_flight(tmp_path) -> None:
         [sys.executable, str(SCRIPTS / "kunglao.py"), "resume", str(ws)],
         capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=str(ROOT))
     assert r.returncode == 0, f"stdout={r.stdout[-400:]}\nstderr={r.stderr[-400:]}"
-    assert "workers: 1/3" in r.stdout
+    assert "workers: 1" in r.stdout
     assert "Traceback" not in r.stderr
 
 
@@ -521,7 +520,7 @@ def test_text_mode_counters_withheld_not_faked_when_register_missing(
     rc = kr.main([str(ws)])
     out = capsys.readouterr().out
     assert rc == kr.RC_MANUAL
-    assert "workers: -/-" in out
+    assert "workers: -" in out
 
 
 def test_render_crash_exits_rc_error_with_distinct_message(

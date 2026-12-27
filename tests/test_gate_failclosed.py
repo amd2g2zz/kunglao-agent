@@ -13,7 +13,6 @@ and budget = HARD classes, out of #801's scope). Demotion pins assert
 (a') rc 0, (b) the cause on stderr, (c) a durable sidecar row.
 
 Converted sites covered here:
-  worker_budget_gates.check_workers_lt_3          (audited #417 site)
   worker_budget_gates.check_rotation_experiment   (audited #417 site)
   worker_budget_gates.check_tool_search_citation
   worker_budget_gates.check_zero_output_circuit
@@ -43,21 +42,6 @@ def _stderr(capsys) -> str:
 # ---------------------------------------------------------------------------
 # worker_budget_gates
 # ---------------------------------------------------------------------------
-
-def test_workers_lt_3_scan_error_rejects(monkeypatch, capsys):
-    class _BoomLib:
-        @staticmethod
-        def scan_active_workers(_ws):
-            raise OSError("scan exploded")
-
-    monkeypatch.setattr(gates, "load_hooks_lib", lambda: _BoomLib)
-    kunglao_log._WARN_LAST.clear()
-    ok, msg = gates.check_workers_lt_3({"workspace": "/tmp/ws"})
-    assert ok is False  # (a) rejected
-    assert "OSError" in msg and "scan exploded" in msg  # (b) cause
-    assert "ACTIVE-WORKERS GATE" in msg
-    assert "gate_error:active_workers_scan" in _stderr(capsys)
-
 
 def test_rotation_experiment_error_rejects(monkeypatch, capsys):
     def _boom(_ws):
@@ -419,21 +403,12 @@ def test_write_guard_liveness_scan_error_arms(tmp_path, monkeypatch, capsys):
 # ---------------------------------------------------------------------------
 
 def test_failclosed_verdicts_survive_warn_patchout(monkeypatch):
-    class _BoomLib:
-        @staticmethod
-        def scan_active_workers(_ws):
-            raise OSError("x")
-
     def _boom(_tier, _tools):
         raise TypeError("y")
 
-    monkeypatch.setattr(gates, "load_hooks_lib", lambda: _BoomLib)
     monkeypatch.setattr(sinks, "_env_caps_needed", _boom)
 
     with monkeypatch.context() as m:
-        m.setattr(gates, "warn", lambda op, reason: None)
         m.setattr(sinks, "warn", lambda op, reason: None)
-        v1 = gates.check_workers_lt_3({"workspace": "/tmp/ws"})
         v2 = sinks.check_env_premise({"workspace": "/tmp/ws"}, 0, tools=[])
-    assert v1[0] is False and "OSError" in v1[1]
     assert v2[0] is False and "TypeError" in v2[1]

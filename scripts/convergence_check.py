@@ -8,15 +8,14 @@ Companion to priority_ratio.py:
 
 This exists because the #1 failure mode across 8 sessions / 6 workspaces was
 notification-driven idling: the agent finished processing a worker result and
-went idle with open claims + free slots, waiting to be poked. SKILL.md v1.9
+went idle with open claims still dispatchable, waiting to be poked. SKILL.md v1.9
 makes convergence-driven dispatch the core behavior; this script is the
 executable form of that check, so the agent has a concrete tool rather than
 aspirational prose.
 
 Decision matrix:
-  open_claims>0 AND free_slots>0           → DISPATCH       (run priority_ratio.py, dispatch top)
-  partial_facts>0 AND free_slots>0         → DISPATCH_VERIFIER
-  open_claims>0 AND free_slots==0          → SATURATED      (poll workers, don't idle)
+  open_claims>0                            → DISPATCH       (run priority_ratio.py, dispatch top)
+  partial_facts>0                          → DISPATCH_VERIFIER
   open_claims==0 AND partial_facts==0      → CONVERGED      (loop done, write report)
   open_claims>0 AND all open are blocked   → BLOCKED        (escalate with specifics)
   non-empty malformed primary_questions    → INVALID        (escalate, target undefined)
@@ -24,7 +23,7 @@ Decision matrix:
 Exit codes (machine-readable for hooks — consumer contract, see the
 registry constant block for #99):
   0 = CONVERGED (nothing to do)
-  1 = DISPATCH (open work + free slots)
+  1 = DISPATCH (open work to dispatch)
   2 = DISPATCH_VERIFIER (partial facts need checking)
   3 = SATURATED (busy, poll)
   4 = BLOCKED (open work but all blocked — escalate); INVALID (bad task_spec) reuses this
@@ -95,8 +94,6 @@ import replay_equivalence as _replay_eq
 # #863 Family C: workspace resolution is single-sourced in ws_layout (this
 # module used to be the ONLY manifest-aware copy — now every consumer is).
 from ws_layout import resolve_quiet as _resolve_ws
-
-WORKER_CAP = 3
 
 # #240: workspace identity markers. A resolved directory is a kunglao
 # workspace only when BOTH exist — the register alone let a stray empty
@@ -1117,9 +1114,8 @@ class Event(str, Enum):
     ORACLE_CASE_RED = "ORACLE_CASE_RED"               # #108 DRAIN: runner verdict joins the completion transaction; #147: the declared-coverage gate composes into the same acceptance face
     DRAIN_CLEAN = "DRAIN_CLEAN"                        # DRAIN catch-all
     # SCHEDULE stage
-    WORK_AND_FREE_SLOT = "WORK_AND_FREE_SLOT"
-    PARTIALS_AND_FREE_SLOT = "PARTIALS_AND_FREE_SLOT"
-    WORK_NO_FREE_SLOT = "WORK_NO_FREE_SLOT"
+    WORK_DISPATCHABLE = "WORK_DISPATCHABLE"
+    PARTIALS_PENDING = "PARTIALS_PENDING"
     FAILURE_ARTIFACTS_DUE = "FAILURE_ARTIFACTS_DUE"    # #495: analysis lacks
     #      validated_capability / identified_obstacle (or is absent/stale)
     LADDER_REQUIRED_BLOCKER = "LADDER_REQUIRED_BLOCKER"    # #497 climb flavor
@@ -1191,7 +1187,6 @@ class _DecideInputs:
     active: int
     stuck: list
     done_violations: list
-    free_slots: int
     blockers: list
     failure_blocked_ids: list
     orphans: list
@@ -1498,7 +1493,6 @@ def _decide_inputs(workspace: Path) -> _DecideInputs:
     opens = _open_claims(reg)
     partials = _partial_facts(workspace)
     active, stuck, done_violations = _scan_workers(workspace)
-    free_slots = max(0, WORKER_CAP - active)
     blockers = _active_blockers(workspace)
     failure_blocked_ids = _failure_blocked(workspace)
 
@@ -1515,7 +1509,7 @@ def _decide_inputs(workspace: Path) -> _DecideInputs:
 
     return _DecideInputs(
         workspace=workspace, opens=opens, partials=partials, active=active,
-        stuck=stuck, done_violations=done_violations, free_slots=free_slots,
+        stuck=stuck, done_violations=done_violations,
         blockers=blockers, failure_blocked_ids=failure_blocked_ids,
         orphans=orphans, unverified_pqs=unverified_pqs, pq_note_gaps=pq_note_gaps,
         pq_error=pq_error, blocked_claims=blocked_claims,
@@ -1582,33 +1576,29 @@ def _drain_clean(s: _DecideInputs) -> bool:
     return True  # DRAIN catch-all (tail invariant, see tests)
 
 
-def _work_and_free_slot(s: _DecideInputs) -> bool:
-    return bool(s.unblocked_open) and s.free_slots > 0
+def _work_dispatchable(s: _DecideInputs) -> bool:
+    return bool(s.unblocked_open)
 
 
-def _partials_and_free_slot(s: _DecideInputs) -> bool:
-    return bool(s.partials) and s.free_slots > 0
+def _partials_pending(s: _DecideInputs) -> bool:
+    return bool(s.partials)
 
 
 def _verify_stale(s: _DecideInputs) -> bool:
-    # #342: verification-slot forcing — ANY partial fact older than
-    # VERIFY_STALE takes the free slot BEFORE claim dispatch, so a
-    # healthy claim frontier can never starve the verify chain (the
-    # #595 insert-before-saturation shape). Free-slot condition mirrors
-    # the sibling slot events: without a slot the machine reads SATURATED
-    # (poll) — never DISPATCH_VERIFIER it cannot act on.
-    return any(r.get("stale") for r in s.stale_partials()) \
-        and s.free_slots > 0
+    # #342: verification timeliness — ANY partial fact older than
+    # VERIFY_STALE forces the verifier BEFORE claim dispatch, so a healthy
+    # claim frontier can never starve the verify chain. Verification
+    # cadence only — no distillation/note/recall trigger here.
+    return any(r.get("stale") for r in s.stale_partials())
 
 
 def _debt_gate(s: _DecideInputs) -> bool:
     # Verification debt above the policy threshold with verifiable
-    # claims on the books: verify is the highest-priority action. Unlike
-    # the fact-age gate this one carries no free-slot condition by
-    # design — the debt gate must stay able to preempt the BLOCKED tail
-    # (all-open-blocked with verifiable debt is the diagnosed failure
-    # shape), and a verifier dispatch queued over a busy cap still beats
-    # a blocked verdict that pays nothing down. D == gate does not fire
+    # claims on the books: verify is the highest-priority action. The
+    # debt gate must stay able to preempt the BLOCKED tail (all-open-
+    # blocked with verifiable debt is the diagnosed failure shape) and a
+    # verifier dispatch still beats a blocked verdict that pays nothing
+    # down. D == gate does not fire
     # (strict >).
     face = s.debt_face()
     if not face["verifiable_open"]:
@@ -1648,10 +1638,6 @@ def _oracle_case_red(s: _DecideInputs) -> bool:
     # required/unknown with zero armed cases, blocks exactly here (no
     # second probe row; the issue scopes the gate INTO the oracle face).
     return bool(s.oracle_blocks() or s.coverage_blocks())
-
-
-def _work_no_free_slot(s: _DecideInputs) -> bool:
-    return bool(s.unblocked_open) and s.free_slots == 0
 
 
 def _failure_artifacts_due(s: _DecideInputs) -> bool:
@@ -1733,14 +1719,13 @@ _EVENT_PREDICATES = {
     Event.GLOBAL_CONTRADICTION: _global_contradiction,
     Event.ANOMALY_DETECTED: _anomaly_detected,
     Event.DRAIN_CLEAN: _drain_clean,
-    Event.WORK_AND_FREE_SLOT: _work_and_free_slot,
-    Event.PARTIALS_AND_FREE_SLOT: _partials_and_free_slot,
+    Event.WORK_DISPATCHABLE: _work_dispatchable,
+    Event.PARTIALS_PENDING: _partials_pending,
     Event.VERIFY_STALE: _verify_stale,
     Event.DEBT_GATE: _debt_gate,
     Event.STUCK_WORKERS_PRESENT: _stuck_workers_present,
     Event.ACTIVE_WORKERS_PRESENT: _active_workers_present,
     Event.ORACLE_CASE_RED: _oracle_case_red,
-    Event.WORK_NO_FREE_SLOT: _work_no_free_slot,
     Event.FAILURE_ARTIFACTS_DUE: _failure_artifacts_due,
     Event.LADDER_REQUIRED_BLOCKER: _ladder_required_blocker,
     Event.LADDER_EXHAUSTED_BLOCKER: _ladder_exhausted_blocker,
@@ -1893,7 +1878,7 @@ def _act_converged(s: _DecideInputs) -> str:
 
 def _act_dispatch_top(s: _DecideInputs) -> str:
     return (f"Run priority_ratio.py and dispatch the top claim. "
-            f"{len(s.unblocked_open)} unblocked open claim(s), {s.free_slots} free slot(s).")
+            f"{len(s.unblocked_open)} unblocked open claim(s).")
 
 
 def _act_verify_partials(s: _DecideInputs) -> str:
@@ -1930,18 +1915,13 @@ def _act_debt(s: _DecideInputs) -> str:
             f"unverified debt.")
 
 
-def _act_saturated_queue(s: _DecideInputs) -> str:
-    return (f"All {WORKER_CAP} slots busy with {len(s.unblocked_open)} open claim(s) queued. "
-            f"Poll workers - do not wait idly.")
-
-
 def _act_active_workers(s: _DecideInputs) -> str:
     # #98 DRAIN leg: healthy in-flight work on a drained claim face. SATURATED
     # (busy: poll) rather than BLOCKED (escalate) — nothing is wrong, the loop
     # is simply not done. Delivery over live work is forbidden either way.
     return (f"{s.active} worker(s) still in flight on an otherwise-drained "
-            f"claim surface ({s.free_slots} free slot(s) under cap {WORKER_CAP}). "
-            f"Poll workers - do not deliver; re-check convergence after they report.")
+            f"claim surface. Poll workers - do not deliver; re-check "
+            f"convergence after they report.")
 
 
 def _act_oracle_red(s: _DecideInputs) -> str:
@@ -1980,8 +1960,8 @@ def _act_stuck_workers(s: _DecideInputs) -> str:
     stuck and for HOW LONG. Report write is non-fatal (try/except) — the
     state machine must still return a verdict even on a read-only filesystem
     or a permission error. Order probe (SCHEDULE index 2) gates this: it
-    fires BEFORE WORK_NO_FREE_SLOT/FAILURE/LADDER/UNEXPECTED, so a stuck
-    worker always wins over those flavors.
+    fires BEFORE FAILURE/LADDER/UNEXPECTED, so a stuck worker always wins
+    over those flavors.
 
     #11 composition: stuck entries flagged ``dead`` (silent >
     DEAD_WORKER_MINUTES — the worker is GONE, backtrack_gate territory ends)
@@ -2217,31 +2197,26 @@ STAGE_PROBES = {
                   Event.ORACLE_CASE_RED,
                   Event.STUCK_WORKERS_PRESENT, Event.ACTIVE_WORKERS_PRESENT,
                   Event.DRAIN_CLEAN],
-    # SCHEDULE: dispatchable work first, then saturation, then WHY nothing
-    # is dispatchable (#495 failure artifacts, #497 ladder flavors), then
-    # the catch-all (reachable: opens==0 + partials>0 + slots==0).
+    # SCHEDULE: dispatchable work first, then WHY nothing is dispatchable
+    # (#495 failure artifacts, #497 ladder flavors), then the catch-all.
     # #595: STUCK_WORKERS_PRESENT at index 2 — silent-detect fires BEFORE
-    # the saturation/failure/ladder tail so a stuck worker can never be
-    # masked by an unblocked-open claim whose dispatch would collide.
+    # the failure/ladder tail so a stuck worker can never be masked by an
+    # unblocked-open claim whose dispatch would collide.
     # #342: VERIFY_STALE at index 0 — a PARTIAL fact older than
     # VERIFY_STALE first (the verifier can never be starved), then
-    # PARTIALS_AND_FREE_SLOT BEFORE claim dispatch (#484 completion:
-    # maker-checker interleave — verify what exists before making more;
-    # the seven-round starved-verifier failure mode is this slot's old
-    # order). WORK_AND_FREE_SLOT follows; verification landing consumes
-    # the partials so the next tick returns to DISPATCH.
+    # PARTIALS_PENDING BEFORE claim dispatch (#484 completion: verify what
+    # exists before making more). WORK_DISPATCHABLE follows; verification
+    # landing consumes the partials so the next tick returns to DISPATCH.
     # issue-1005 S8: the dispatch-reject feedback pair now sits at the
-    # FRONT (pushing the indexes above down — the prepend precedent, the
-    # insert-before-saturation shape): the verdict whose dispatch
-    # the gate keeps refusing must never mask the feedback, so
-    # escalation (REJECT_RETRY_EXHAUSTED, terminal BLOCKED) precedes the
-    # backoff (REJECT_SEEN, PARK) and both precede the
-    # verify-forcing flavors. When the feedback is silent the probe list
-    # reads exactly as before.
+    # FRONT (the prepend precedent): the verdict whose dispatch the gate
+    # keeps refusing must never mask the feedback, so escalation
+    # (REJECT_RETRY_EXHAUSTED, terminal BLOCKED) precedes the backoff
+    # (REJECT_SEEN, PARK) and both precede the verify-forcing flavors.
+    # When the feedback is silent the probe list reads exactly as before.
     State.SCHEDULE: [Event.REJECT_RETRY_EXHAUSTED, Event.REJECT_SEEN,
                      Event.VERIFY_STALE, Event.DEBT_GATE,
-                     Event.PARTIALS_AND_FREE_SLOT, Event.WORK_AND_FREE_SLOT,
-                     Event.STUCK_WORKERS_PRESENT, Event.WORK_NO_FREE_SLOT,
+                     Event.PARTIALS_PENDING, Event.WORK_DISPATCHABLE,
+                     Event.STUCK_WORKERS_PRESENT,
                      Event.FAILURE_ARTIFACTS_DUE,
                      Event.LADDER_EXHAUSTED_BLOCKER, Event.LADDER_REQUIRED_BLOCKER,
                      Event.UNEXPECTED_STATE],
@@ -2270,10 +2245,9 @@ TRANSITIONS = {
     (State.DRAIN, Event.DRAIN_CLEAN): (State.CONVERGED, _act_converged),
     (State.SCHEDULE, Event.VERIFY_STALE): (State.DISPATCH_VERIFIER, _act_verify_stale),
     (State.SCHEDULE, Event.DEBT_GATE): (State.DISPATCH_VERIFIER, _act_debt),
-    (State.SCHEDULE, Event.WORK_AND_FREE_SLOT): (State.DISPATCH, _act_dispatch_top),
-    (State.SCHEDULE, Event.PARTIALS_AND_FREE_SLOT): (State.DISPATCH_VERIFIER, _act_verify_partials),
+    (State.SCHEDULE, Event.WORK_DISPATCHABLE): (State.DISPATCH, _act_dispatch_top),
+    (State.SCHEDULE, Event.PARTIALS_PENDING): (State.DISPATCH_VERIFIER, _act_verify_partials),
     (State.SCHEDULE, Event.STUCK_WORKERS_PRESENT): (State.BLOCKED, _act_stuck_workers),
-    (State.SCHEDULE, Event.WORK_NO_FREE_SLOT): (State.SATURATED, _act_saturated_queue),
     (State.SCHEDULE, Event.FAILURE_ARTIFACTS_DUE): (State.BLOCKED, _act_failure_analysis),
     (State.SCHEDULE, Event.LADDER_REQUIRED_BLOCKER): (State.BLOCKED, _act_all_blocked),
     (State.SCHEDULE, Event.LADDER_EXHAUSTED_BLOCKER): (State.BLOCKED, _act_all_blocked),
@@ -2386,8 +2360,6 @@ def decide(workspace: Path, *, emit_snapshot: bool = True, stop_token: str = "")
                             for h in snap.open_hypotheses()],
         "open_hypothesis_count": len(snap.open_hypotheses()),
         "active_workers": snap.active,
-        "free_slots": snap.free_slots,
-        "worker_cap": WORKER_CAP,
         "stuck_workers": snap.stuck,
         # W-15 (#444): workers reporting done whose declared artifacts: files
         # are missing / explicitly none. Diagnostic field — decision branches
@@ -2714,7 +2686,7 @@ def _human(d: dict) -> str:
     lines.append("")
     lines.append(f"open claims:    {d['open_count']} ({d['unblocked_open_count']} unblocked, {d['blocked_open_count']} blocked)")
     lines.append(f"partial facts:  {d['partial_count']}")
-    lines.append(f"workers:        {d['active_workers']}/{d['worker_cap']} active -> {d['free_slots']} free slot(s)")
+    lines.append(f"workers:        {d['active_workers']} active")
     if d["stuck_workers"]:
         lines.append(f"stuck (> {_load_worker_lib().STUCK_MINUTES}m): {d['stuck_workers']}")
     if d.get("done_artifact_violations"):
@@ -2842,7 +2814,7 @@ def main(argv: list[str] | None = None) -> int:
         from kunglao_log import emit
         emit(workspace, actor="orchestrator", action="converge",
              detail=(f"{d['decision']} open={d['open_count']} "
-                     f"partial={d['partial_count']} slots={d['free_slots']} "
+                     f"partial={d['partial_count']} "
                      f"workers={d['active_workers']}"),
              exit=d["exit_code"])
     except (ImportError, OSError, ValueError, KeyError, TypeError,

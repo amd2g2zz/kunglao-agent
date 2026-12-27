@@ -421,21 +421,18 @@ def _mixed_workspace(tmp_path) -> Path:
 def test_two_layer_consistency_same_fixture(tmp_path):
     """AC-3 behavioral: on ONE fixture (both line shapes + a .wt-* worktree),
     the advisory layer (convergence_check.decide) and the hook layer
-    (worker_budget.check_workers_lt_3) must report the SAME active count.
+    (lib_kunglao.scan_active_workers) must report the SAME active count.
     Re-forking either side onto a private parser (e.g. an anchored variant that
     misses the pipe shape) breaks this equality."""
     from convergence_check import decide
-    from worker_budget import check_workers_lt_3
+    from _hooks_path import load_hooks_lib
     ws = _mixed_workspace(tmp_path)
     d = decide(ws)
     assert d["active_workers"] == 3, d
     assert [s["worker"] for s in d["stuck_workers"]] == ["worker-status-w1"], d
-    # 3 active == WORKER_CAP: the gate correctly rejects, but its COUNT must
-    # equal the advisory layer's count — that equality is the two-layer contract.
-    ok, msg = check_workers_lt_3({"workspace": str(ws)})
-    assert ok is False, msg
-    assert "active_workers=3" in msg, (
-        f"hook layer count must equal advisory layer count (3); got: {msg}"
+    active, _stuck = load_hooks_lib().scan_active_workers(ws)
+    assert active == 3 == d["active_workers"], (
+        f"hook layer count must equal advisory layer count (3); got: {active}"
     )
 
 

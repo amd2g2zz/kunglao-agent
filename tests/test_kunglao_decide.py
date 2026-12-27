@@ -160,7 +160,7 @@ def test_decide_is_deterministic_and_replayable(tmp_path):
                                 round_no=pr.round_index(ws))
     expected = [{"claim_id": a.claim_id, "action": a.action,
                  "score": round(a.score, 3), "skill": None}
-                for a in actions[:out1["free_slots"]]]
+                for a in actions]
     assert out1["top_actions"] == expected
 
 

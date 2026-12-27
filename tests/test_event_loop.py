@@ -764,7 +764,8 @@ DECIDE_SCRIPT = ROOT / "scripts" / "event_loop.py"
 #: the decide face's exit-code contract (documented in --help): 0 = a
 #: chain plan, 10-13 = the sampled policy arm, 14 = a bare run_chain
 #: sample without a plan, 20 = terminal, 2 = refusal.
-DECIDE_RC_POLICY = {"wait": 13, "run_chain": 14}
+DECIDE_RC_POLICY = {"wait": 13, "run_chain": 14, "verify": 15,
+                    "settle": 16}
 
 
 def _run_decide(ws, *args, timeout: int = 180):
@@ -1025,8 +1026,8 @@ def test_decide_relay_verify_when_the_worker_session_ended(tmp_path):
     # Act
     r = _run_decide(ws, "--seed", "1")
 
-    # Assert
-    assert r.returncode == 0, (r.stdout, r.stderr)
+    # Assert: the relay step is the loop action (verify arm rc 15)
+    assert r.returncode == DECIDE_RC_POLICY["verify"], (r.stdout, r.stderr)
     assert "relay rl-1 step verify" in r.stdout
 
 
@@ -1048,8 +1049,8 @@ def test_decide_relay_settle_when_the_claim_is_terminal(tmp_path):
     # Act
     r = _run_decide(ws, "--seed", "1")
 
-    # Assert
-    assert r.returncode == 0, (r.stdout, r.stderr)
+    # Assert: the relay step is the loop action (settle arm rc 16)
+    assert r.returncode == DECIDE_RC_POLICY["settle"], (r.stdout, r.stderr)
     assert "relay rl-1 step settle" in r.stdout
 
 

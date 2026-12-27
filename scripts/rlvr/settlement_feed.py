@@ -51,7 +51,7 @@ _EVENT_REL = Path("runs") / ".event-loop.json"
 #: arm family projection). Absent keys stay absent.
 RECEIPT_KEYS = ("claim", "dispatch_id", "method_family", "arm_key",
                 "signature_hash", "credit", "source", "credit_kind",
-                "cost_t", "cost_source", "reason")
+                "cost_t", "cost_source", "reason", "action_type")
 
 
 def coerce_cost(cost_t, cost_source=None) -> tuple[float | None, str | None]:

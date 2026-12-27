@@ -1910,7 +1910,8 @@ def observe_settlement(ws, dispatch_id: str, credit,
                                  # row stays byte-identical)
                                  reason=reason,
                                  cost_t=bank_cost,
-                                 cost_source=cost_src)
+                                 cost_source=cost_src,
+                                 action_type=match.get("action_type"))
         _feed.emit_bank_events(
             ws, out.get("row") if out.get("appended") else None)
         # the #1236 env reference rides the RECEIPT (never the reward
@@ -2008,7 +2009,8 @@ def _bank_matched(ws, did: str, match: dict, credit, *,
                              failure_delta=failure_delta,
                              reason=reason,
                              cost_t=bank_cost,
-                             cost_source=cost_src)
+                             cost_source=cost_src,
+                             action_type=match.get("action_type"))
     return {"appended": out["appended"], "matched": True,
             "reason": None if out["appended"] else "write-failed",
             "dispatch_id": did,
@@ -2390,7 +2392,8 @@ def _append_reward_row(ws, match: dict, did: str, block: dict,
         credit_kind=CREDIT_KIND_A1_REWARD, reward=float(block["r"]),
         reward_block=block, rubric_version=rubric_version,
         rubric_triggers=rubric_triggers, evidence_refs=evidence_refs,
-        redteam_ref=redteam_ref, reason=reason)
+        redteam_ref=redteam_ref, reason=reason,
+        action_type=match.get("action_type"))
 
 
 def observe_reward(ws, identity, reward_block, *, rubric_version: int,

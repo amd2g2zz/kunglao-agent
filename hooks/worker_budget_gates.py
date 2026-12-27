@@ -15,8 +15,8 @@ except (ImportError, OSError):  # fail-open lifeline, never block the hook
         print(f"[kunglao-agent] WARN (fail-open): {op}: {reason}",
               file=sys.stderr)
 from worker_budget_core import (  # noqa: F401 — broad re-export surface:
-    # tests + sinks consume these via module attributes (gates.MAX_WORKERS etc.)
-    MAX_WORKERS, MAX_PROMOTION_ATTEMPTS, MAX_RETRIES, RETRY_COUNTER_FILE,
+    # tests + sinks consume these via module attributes (gates.MAX_RETRIES etc.)
+    MAX_PROMOTION_ATTEMPTS, MAX_RETRIES, RETRY_COUNTER_FILE,
     ENV_STATE_FILE, ENV_STATE_TTL_MINUTES,
     VM_TOOLS, KNOWN_TOOLS, HOST_FORBIDDEN_TOOLS,
     TOOL_ERRORS_FILE, GENERIC_WORK_AGENT, _SKILL_ROOT,
@@ -40,7 +40,7 @@ from pathlib import Path
 
 import yaml  # noqa: E402
 
-from _path_hygiene import load_hooks_lib, on_path  # noqa: E402  # #671 sys.path hygiene authority
+from _path_hygiene import on_path  # noqa: E402  # #671 sys.path hygiene authority
 
 from status_defs import TERMINAL, SUSPENDED  # noqa: E402,F401  # single source (#34, #95, #627)
 
@@ -283,37 +283,6 @@ def _read_all_claims(path: Path) -> list[dict]:
 
 
 # ---------- checks ----------
-
-def check_workers_lt_3(paths: dict) -> tuple[bool, str]:
-    """Single source of truth (issue #37): count ACTIVE workers from status files
-    (lib_kunglao.scan_active_workers), NOT the analysis_state.txt [active_workers]
-    cache — reconcile can clear or leave that cache stale, so reading it made the
-    gate and convergence_check disagree on the active count.
-
-    FAIL_POSTURE (owner ruling 2026-09-28): a scan ERROR is fail-closed —
-    the gate REJECTS with the cause (a gate that cannot see must not wave
-    the dispatch through; a buggy gate blocking dispatches until fixed is
-    the accepted tradeoff). A missing workspace key stays a no-op pass
-    (nothing to scan — not an error).
-    """
-    ws = paths.get('workspace') if isinstance(paths, dict) else None
-    if not ws:
-        return True, ''
-    try:
-        n, _stuck = load_hooks_lib().scan_active_workers(Path(ws))
-    except (ImportError, OSError, ValueError, RuntimeError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
-        warn('gate_error:active_workers_scan', f'{type(exc).__name__}: {exc}')
-        # A gate that cannot see must not wave the dispatch through: the
-        # scan error REJECTS, carrying the cause (blocks dispatches until
-        # the wiring is fixed — the accepted tradeoff).
-        return (False, f'ACTIVE-WORKERS GATE: scan failed '
-                       f'({type(exc).__name__}: {exc}) — '
-                       'gate error is fail-closed; repair the hooks lib '
-                       'wiring before dispatching.')
-    if n >= MAX_WORKERS:
-        return (False, f'active_workers={n} >= {MAX_WORKERS}')
-    return (True, f'active_workers={n}')
-
 
 def check_promotion_attempts(reg_path: Path, claim_id: str | None) -> tuple[bool, str]:
     if not claim_id:
@@ -887,7 +856,7 @@ def check_worker_plan(paths: dict, cid: str | None, prompt: str = '') -> tuple[b
         return (True, 'no target claim')
     ws = paths.get('workspace') if isinstance(paths, dict) else None
     if not ws:
-        return (True, '')  # FAIL_OPEN — mirrors check_workers_lt_3
+        return (True, '')
     key = cid.replace('-', '')  # C-001 -> C001 (claim key inside plan names)
     # #239 v2: re-dispatch = a prior dispatch that actually EXECUTED —
     # the approval anchor alone is not execution (the audit's repeated

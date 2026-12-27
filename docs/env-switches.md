@@ -14,7 +14,7 @@ and safety direction. Effective values may be steered per run; the
 run actually steers (the active-overrides face). Raw reads outside the
 registry are allowlisted below; anything else fails closed.
 
-Declared switches: 87 (6 host environment facts, 10 raw-read allowlist names).
+Declared switches: 86 (6 host environment facts, 10 raw-read allowlist names).
 
 ## supply — knowledge/context supply faces
 
@@ -71,7 +71,6 @@ no polarity rule; the default is documented per switch
 | `KUNGLAO_VM_SHELL_PORT` | str | `9876` | operator | `scripts/toolchain.py` | VM shell port (validated by the call-site defensive parser) |
 | `KUNGLAO_FRIDA_PORT` | str | `1337` | operator | `scripts/toolchain.py` | frida server port (validated by the call-site defensive parser) |
 | `KUNGLAO_MECH_BUDGET_S` | float | `90.0` | operator | `scripts/mechanism_scheduler.py` | mechanism scheduler budget seconds |
-| `KUNGLAO_DISPATCH_SLOTS` | int | `1` | operator | `scripts/event_loop.py` | explicit dispatch-slot parameter (1..5) gating the dispatch arm |
 | `KUNGLAO_MECH_PASS_ON_BEAT` | bool | `True` | operator | `scripts/event_loop.py` | A16: run the registry mechanism pass (run_due) on worker/settle beats — default ON (the registered mechanisms are production behavior); set an exact 0 only where the subprocess wall-clock cost is prohibitive (CI/eval harnesses may opt out explicitly) |
 | `KUNGLAO_WORKER_REAP_TOLERANCE_MIN` | int | `150` | operator | `scripts/event_loop.py` | A14 worker-status silence tolerance (minutes) before the reap-window probe flags a worker |
 | `KUNGLAO_SDK_PLUGIN_DIR` | str | `` | operator | `scripts/eval_sdk_session.py` | SDK session plugin root |

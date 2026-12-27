@@ -173,19 +173,19 @@ class TestScanWaitingWorkers:
 
 # ---------- capacity gate unjam ----------
 
-class TestBudgetGateUnjammed:
-    def test_three_waiting_workers_allow_dispatch(self, tmp_path):
-        from worker_budget_gates import check_workers_lt_3
+class TestActiveWorkerCountUnjammed:
+    def test_three_waiting_workers_are_not_active(self, tmp_path):
+        from _hooks_path import load_hooks_lib
         ws = _mk_ws(tmp_path)
         for i in range(3):
             _write_status(ws, f"w-{i}", "waiting")
-        allowed, msg = check_workers_lt_3({"workspace": str(ws)})
-        assert allowed is True, f"waiting-only pool must not jam the gate: {msg}"
+        active, _stuck = load_hooks_lib().scan_active_workers(ws)
+        assert active == 0
 
-    def test_three_in_progress_control_blocks(self, tmp_path):
-        from worker_budget_gates import check_workers_lt_3
+    def test_three_in_progress_workers_count_active(self, tmp_path):
+        from _hooks_path import load_hooks_lib
         ws = _mk_ws(tmp_path)
         for i in range(3):
             _write_status(ws, f"w-{i}", "in-progress")
-        allowed, _msg = check_workers_lt_3({"workspace": str(ws)})
-        assert allowed is False
+        active, _stuck = load_hooks_lib().scan_active_workers(ws)
+        assert active == 3

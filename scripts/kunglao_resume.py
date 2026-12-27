@@ -128,13 +128,12 @@ NEXT_STEP_BY_DECISION = {
     "CONVERGED": ("loop is done — run the handoff checklist (blind_gate "
                   "spot-check + kunglao-verify L1 + --heartbeat-check) "
                   "before delivering; do not dispatch"),
-    "DISPATCH": ("dispatch the priority_ratio top claim (<=3 workers "
-                 "cap + tier gate); worker done -> verify facts -> update "
-                 "claim-register + _INDEX"),
+    "DISPATCH": ("dispatch the priority_ratio top claim (tier gate); "
+                 "worker done -> verify facts -> update claim-register "
+                 "+ _INDEX"),
     "DISPATCH_VERIFIER": ("dispatch an independent verifier for the partial "
                           "fact(s) — no PROVEN without sign-off"),
-    "SATURATED": ("poll ALL active workers before anything else (behavior "
-                  "#4 — no idle waiting while slots are full)"),
+    "SATURATED": ("poll ALL active workers before anything else"),
     "BLOCKED": ("self-recovery first (behavior #1: L1 same-MCP mode swap -> "
                 "L2 skill setup.sh -> L3 env-fix worker); ladder exhausted "
                 "-> escalate to the human"),
@@ -660,8 +659,6 @@ def build_brief(ws) -> dict:
         "open_count": d.get("open_count"),
         "partial_count": d.get("partial_count"),
         "active_workers": d.get("active_workers"),
-        "free_slots": d.get("free_slots"),
-        "worker_cap": d.get("worker_cap"),
         "stuck_workers": d.get("stuck_workers"),
         "active_blockers": d.get("active_blockers", blockers),
         "failure_blocked": d.get("failure_blocked"),
@@ -704,8 +701,8 @@ def build_brief(ws) -> dict:
 # ---------- render ----------
 
 def _fmt_count(v) -> str:
-    """decide()'s counters (open_count / partial_count / active_workers /
-    free_slots / worker_cap) are INTs — active_workers is a COUNT
+    """decide()'s counters (open_count / partial_count / active_workers)
+    are INTs — active_workers is a COUNT
     (convergence_check._DecideInputs.active: int), never a worker list.
     Render the int directly; '-' only when the decision is withheld
     (register missing — counts unknown, never faked as 0). Review F1:
@@ -745,9 +742,7 @@ def render_text(brief: dict) -> str:
         L.append(f"action: {d['action']}")
     L.append(f"open claims: {_fmt_count(b['summary']['open_count'])} | partial "
              f"facts: {_fmt_count(b['summary']['partial_count'])} | workers: "
-             f"{_fmt_count(b['summary']['active_workers'])}/"
-             f"{_fmt_count(b['summary']['worker_cap'])} "
-             f"({_fmt_count(b['summary']['free_slots'])} free)")
+             f"{_fmt_count(b['summary']['active_workers'])}")
 
     L.append("")
     L.append("## data age (per-source, STALE rules by class)")

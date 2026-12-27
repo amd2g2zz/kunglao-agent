@@ -202,22 +202,6 @@ mechanisms:
       watchdog / RL signal bus) and emits the kind=cadence RL signal
       (#637). The SCHEDULE change itself is orchestrator-applied.
 
-  - name: slot_monitor
-    entry: scripts/slot_monitor.py
-    channel: tick
-    trigger:
-      type: tick
-      gate: parked
-    cost_class: cheap
-    depth: workspace
-    argv: ["--json"]
-    cockpit_signal: "runs/.slot-report.json (per-worker verdicts + slot ledger)"
-    owner: scripts/slot_monitor.py
-    description: >
-      #636: subagent slot decision table — age/silence/progress ->
-      keep|ping|terminate_review|gone + cap/active/free; non-keep verdicts
-      emit kind=slot RL signals. Recommends; never kills.
-
   - name: credit_settle
     entry: scripts/settle_round_credit.py
     channel: tick

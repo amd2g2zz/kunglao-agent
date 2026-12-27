@@ -26,7 +26,6 @@ from worker_budget import (  # noqa: E402
     register_worker,
     remove_worker,
     read_claim,
-    check_workers_lt_3,
     check_promotion_attempts,
     check_tools_allowed,
     check_host_forbidden_tools,
@@ -215,57 +214,6 @@ def test_read_claim_missing(tmp_path):
 
 
 # ---------- checks ----------
-
-def test_check_workers_lt_3_ok(tmp_path):
-    """#37: gate counts status files (single source of truth), not the state cache."""
-    ws = tmp_path / 'ws'
-    _write_status(ws, 'w1', 'in-progress')
-    _write_status(ws, 'w2', 'in-progress')
-    ok, msg = check_workers_lt_3({'workspace': str(ws)})
-    assert ok, msg
-
-
-def test_check_workers_lt_3_reject(tmp_path):
-    """#37: 3 in-progress status files fill the cap regardless of the state cache."""
-    ws = tmp_path / 'ws'
-    for i in range(1, 4):
-        _write_status(ws, f'w{i}', 'in-progress')
-    ok, msg = check_workers_lt_3({'workspace': str(ws)})
-    assert not ok and '3' in msg
-
-
-def test_check_workers_lt_3_empty_state_cache(tmp_path):
-    """#37: an empty [active_workers] cache must NOT fool the gate into over-allowing."""
-    ws = tmp_path / 'ws'
-    _write_status(ws, 'w1', 'in-progress')
-    _write_state(ws / 'analysis_state.txt')  # no active_workers segment
-    ok, msg = check_workers_lt_3({'workspace': str(ws)})
-    assert ok  # 1 active via status file, < 3
-
-
-def test_check_workers_lt_3_ignores_done(tmp_path):
-    """#37: a status file whose last line is done does NOT occupy a slot."""
-    ws = tmp_path / 'ws'
-    _write_status(ws, 'w1', 'in-progress')
-    _write_status(ws, 'w2', 'done')
-    ok, msg = check_workers_lt_3({'workspace': str(ws)})
-    assert ok
-
-
-def test_check_workers_lt_3_last_status_line_decides(tmp_path):
-    """#37: a file whose LAST status line is done is not active, even if an earlier
-    line said in-progress (worktree snapshots carry historical files)."""
-    ws = tmp_path / 'ws'
-    _write_status(ws, 'w1', 'done', prior=['in-progress'])
-    ok, msg = check_workers_lt_3({'workspace': str(ws)})
-    assert ok  # last line done -> not counted -> 0 active
-
-
-def test_check_workers_lt_3_missing_workspace_fails_open():
-    """#37: no workspace key -> FAIL_OPEN (allow) — scan failure never blocks dispatch."""
-    ok, msg = check_workers_lt_3({})
-    assert ok and msg == ''
-
 
 def test_check_promotion_attempts_ok(tmp_path):
     reg = tmp_path / 'claim-register.yaml'
@@ -800,7 +748,7 @@ def test_check_tool_first_bool_face_is_documented_constant():
 # REJECT semantics unchanged: exit 2, `REJECT <name>` on stderr.
 
 REJECT_NAMES = [
-    'workers', 'cap', 'tools', 'hostchan', 'deadline', 'tier',
+    'cap', 'tools', 'hostchan', 'deadline', 'tier',
     'tiercons',  # #680: envelope tier == action_tier(claim)
     'selfcap', 'heartbeat', 'drift', 'health', 'backtrack', 'zerooutput',
     'plan',
@@ -822,7 +770,6 @@ REJECT_NAMES = [
 # not boilerplate
 REJECT_FIX_KEYWORDS = {
     'batteryreg': 'battery.yaml',  # issue 805: the registration face
-    'workers': 'TaskStop',
     'cap': 'promotion_attempts',
     'tools': 'vm_detonation',
     'hostchan': 'connect_remote',
@@ -979,14 +926,7 @@ def test_e2e_every_reject_emits_guidance(tmp_path, capsys, monkeypatch):
 
     scenarios = []
 
-    # 1 workers — 3 in-progress status files fill the cap
-    ws = _healthy_ws(tmp_path / 'workers')
-    for i in range(1, 4):
-        _write_status(ws, f'w{i}', 'in-progress')
-    scenarios.append(('workers', 'TaskStop',
-                      lambda ws=ws: wb.pre_check(_budget_payload(), _paths_for(ws))))
-
-    # 2 cap — per-claim promotion cost cap reached
+    # 1 cap — per-claim promotion cost cap reached
     ws = _healthy_ws(tmp_path / 'cap')
     _write_register(ws / 'claim-register.yaml', [
         {'id': 'C-001', 'status': 'OPEN', 'promotion_attempts': 3,
@@ -1087,7 +1027,7 @@ def test_e2e_every_reject_emits_guidance(tmp_path, capsys, monkeypatch):
     # kunglao-worker dispatch for a ghidra-shaped claim (no
     # agent-reasoning anywhere) PASSES. Pinned in test_specialist_gate.py.
 
-    assert len(scenarios) == 11
+    assert len(scenarios) == 10
     for name, keyword, run in scenarios:
         _assert_reject_guidance(capsys, run(), name, keyword)
 

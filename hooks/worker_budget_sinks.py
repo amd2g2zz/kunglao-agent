@@ -16,7 +16,7 @@ except (ImportError, OSError):  # fail-open lifeline, never block the hook
               file=sys.stderr)
 from worker_budget_core import (  # noqa: F401 — broad re-export surface:
     # worker_budget.py aggregator + tests consume these via module attrs
-    MAX_WORKERS, MAX_PROMOTION_ATTEMPTS, ENV_STATE_FILE, ENV_STATE_TTL_MINUTES,
+    MAX_PROMOTION_ATTEMPTS, ENV_STATE_FILE, ENV_STATE_TTL_MINUTES,
     HOST_FORBIDDEN_TOOLS, TOOL_ERRORS_FILE, _SKILL_ROOT,
     VM_TOOLS, KNOWN_TOOLS,
     check_priority, check_plan_drift, check_convergence_health, check_backtrack_gate,
@@ -30,7 +30,7 @@ from worker_budget_core import (  # noqa: F401 — broad re-export surface:
 from worker_budget_core import check_claim_status_change  # noqa: E402,F401
 from cost_input_capture import check_cost_breaker, COST_BREAKER_FIX  # noqa: E402
 from worker_budget_gates import (
-    check_workers_lt_3, check_promotion_attempts, check_tools_allowed,
+    check_promotion_attempts, check_tools_allowed,
     check_max_retries,  # #427: the #604 breaker wired into live enforcement
     check_host_forbidden_tools, check_deadline, check_tier_gate,
     check_tier_consistency,  # #680: envelope tier == action_tier(claim)
@@ -105,15 +105,6 @@ def _gate_verdict(text: str) -> str:
 
 REJECT_FIXES: dict[str, dict[str, str]] = {
     'costbreaker': {'additionalContext': COST_BREAKER_FIX},
-    'workers': {
-        'additionalContext': (
-            'active workers >= MAX_WORKERS (3) - slot-full, the loop has no '
-            'capacity for another worker. Fix: wait for an active worker to '
-            'finish (runs/worker-status-*.md last status line = done), or '
-            'TaskStop the stuck/retired worker to release a slot, then '
-            're-dispatch.'
-        ),
-    },
     'cap': {
         'additionalContext': (
             'per-claim cost cap reached: promotion_attempts >= 3. Fix: STOP '
@@ -1457,13 +1448,12 @@ def pre_check(payload: dict, paths: dict) -> int:
          else check_cost_breaker(paths)),
         # #690: the settle->update->decide sync barrier (the grain bound).
         ('stepsettled', check_step_settled(paths)),
-        ('workers', check_workers_lt_3(paths)),
         # issue #427: the #604 silent-failure circuit breaker graduates
         # from latent (built, never called by any enforcement path) to
         # live battery enforcement — a dispatch whose (worker_id, claim_id)
         # retry counter has hit MAX_RETRIES=3 is REJECTED with the
         # escalation message (failure-analysis artifact REQUIRED). Worker-
-        # health slot, right after workers-lt-3. Worker identity = payload
+        # health gate. Worker identity = payload
         # tool_input.name (agent_name) — the SAME identity the approval
         # point registers via register_worker; an absent name stays the
         # gate's own documented FAIL_OPEN skip (no fabricated id). The

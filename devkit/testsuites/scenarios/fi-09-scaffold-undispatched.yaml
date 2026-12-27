@@ -4,8 +4,12 @@
 # progress. The scripted ordered-stall sampler encodes the observed
 # rc6 loop behavior (the scaffold claim never drawn); the
 # dispatch-covers-dispatchable property flags the stranded claim.
-# R1b's loop dispatch authority (loop dispatches its own claims) is the
-# segment that closes this.
+# ALREADY-HELD pin after rc7 r1b2a: the loop dispatch authority runs the
+# loop's OWN DTS draw + dispatch transaction (op loop_dispatch) — the
+# cold-start rotation covers every dispatchable claim, so the scaffold
+# claim is dispatched and the property holds. A regression to the
+# session-only dispatch (or a sampler that never draws a scaffold
+# claim) flips this scenario red again.
 schema: dst-scenario/1
 id: fi-09-scaffold-undispatched
 kind: fault
@@ -50,4 +54,7 @@ ops:
   - op: closure
     claim: "{claim}"
     session_id: s-fi09-1
-expect: red
+  - op: loop_dispatch
+    family: static_recovery
+    times: 2
+expect: green
