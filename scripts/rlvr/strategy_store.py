@@ -823,7 +823,8 @@ class PosteriorStrategyStore:
         receipt = self.method_sample(state_fingerprint)
         return str(receipt["family"]) if receipt else None
 
-    def method_sample(self, state_fingerprint: str, *, arm_context=None) -> dict | None:
+    def method_sample(self, state_fingerprint: str, *, arm_context=None,
+                      seed: int | None = None) -> dict | None:
         """Draw from current support, with history used as weight evidence.
 
         Legacy history/case/store fallback applies only before intake or
@@ -832,13 +833,18 @@ class PosteriorStrategyStore:
         KUNGLAO_SCHEDULER=uniform (exact match) redirects the draw to
         :meth:`_uniform_draw` — every other value leaves this path
         byte-identical.
+
+        The draw rides the continuous decision stream (``seed`` pins it
+        explicitly): two decisions in the same round advance instead of
+        replaying one family draw.
         """
         if _scheduler_uniform():
-            return self._uniform_draw(state_fingerprint)
+            return self._uniform_draw(state_fingerprint, seed=seed)
         prior, source, sources = _current_candidate_support(self)
         if not prior:
             return None
-        rng, _round = q_cells.q_cells_seed_state(self.ws)
+        from rlvr import dts_stream  # lazy: the continuous stream leaf
+        rng = dts_stream.decision_draw(self.ws, seed=seed).rng
         kwargs: dict = {}
         kwargs.update(self._feature_prior_kwargs())
         kwargs.update(self._warm_pool_kwargs(prior.keys()))
@@ -857,7 +863,8 @@ class PosteriorStrategyStore:
         receipt["probability_source"] = "unknown"
         return receipt
 
-    def _uniform_draw(self, state_fingerprint: str) -> dict | None:
+    def _uniform_draw(self, state_fingerprint: str, *,
+                      seed: int | None = None) -> dict | None:
         """The flat scheduler's draw at this state — the exact mirror of
         the e2e envelope sampler's uniform arm
         (checkpoints.py:_sample_envelope_family): the candidate SET is
@@ -869,7 +876,8 @@ class PosteriorStrategyStore:
         prior, source, sources = _current_candidate_support(self)
         if not prior:
             return None
-        rng, _round = q_cells.q_cells_seed_state(self.ws)
+        from rlvr import dts_stream  # lazy: the continuous stream leaf
+        rng = dts_stream.decision_draw(self.ws, seed=seed).rng
         receipt = q_cells.sample_method_family(
             state_fingerprint, {family: 1.0 for family in prior},
             q_cells.InMemoryStore(()), rng=rng)
@@ -1254,7 +1262,8 @@ def method_decision(receipt: dict, declared: str | None) -> dict:
 
 
 def reconcile_declaration(ws, declared: str | None,
-                          *, arm_context: dict | None = None) -> dict:
+                          *, arm_context: dict | None = None,
+                          seed: int | None = None) -> dict:
     """Sample once, even when the caller delegates the method choice.
 
     ``arm_context`` (the dispatch envelope's recipe/verif/tier/agent
@@ -1263,7 +1272,9 @@ def reconcile_declaration(ws, declared: str | None,
     never banks and the propensity describes an address nobody wrote.
     The signature is the task-open frozen anchor (the SAME freeze face
     the write side uses), never a fresh snapshot hash: the learner
-    read and the bank must address one cell.
+    read and the bank must address one cell. ``seed`` pins the draw
+    explicitly (same seed + same state = the same reconciliation view;
+    otherwise the continuous decision stream advances).
     """
     gap = {"sampled_family": None, "propensity": None,
            "prior_source": None, "deviates": False,
@@ -1278,7 +1289,10 @@ def reconcile_declaration(ws, declared: str | None,
         evidence_mode = _support_material_present(ws)
         store = PosteriorStrategyStore(ws)
         fp = q_cells.task_open_signature(ws)
-        receipt = store.method_sample(fp, arm_context=arm_context)
+        kwargs = {"arm_context": arm_context}
+        if seed is not None:
+            kwargs["seed"] = seed
+        receipt = store.method_sample(fp, **kwargs)
         if receipt is None:
             if _support_material_present(ws):
                 return {**gap, "supported": False,

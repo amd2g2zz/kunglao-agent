@@ -203,9 +203,12 @@ def learner_draw(ws: str | Path, candidates_with_llm_prior, *,
     face the dispatch write side keys its rows with) and the supplied
     arm context, so the draw's candidate cells and the propensity that
     lands on them address the keyed cell the bank wrote. None = the
-    caller's contract (an empty prior draws nothing)."""
+    caller's contract (an empty prior draws nothing). The draw rides the
+    workspace's continuous decision stream (two draws in the same round
+    never replay)."""
+    from rlvr import dts_stream  # noqa: PLC0415 — lazy stream leaf
     sig = q_cells.task_open_signature(ws)
     return q_cells.sample_method_family(
         sig, candidates_with_llm_prior, q_cells.JSONLQStore(ws),
-        rng=q_cells.q_cells_seed_state(ws)[0],
+        rng=dts_stream.decision_draw(ws).rng,
         arm_context=arm_context)

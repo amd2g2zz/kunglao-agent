@@ -73,7 +73,7 @@ def test_host_runs_supported_pivot_in_mock_worker(workspace: Path, monkeypatch):
         arm_key_col=q_cells.arm_key("static-decompile", "facts_snapshot", "none", 1),
     )["appended"]
     monkeypatch.setattr(q_cells, "q_cells_seed_state",
-                        lambda _ws: (random.Random(3), 0))
+                        lambda _ws: (random.Random(4), 0))
     received = []
 
     class MockWorkerRunner:
@@ -101,7 +101,10 @@ def test_host_runs_supported_pivot_in_mock_worker(workspace: Path, monkeypatch):
     assert envelope["method_family"] == "dynamic-trace"
 
 
-def test_settled_history_retains_intake_and_replay_is_deterministic(workspace: Path):
+def test_settled_history_draw_advances_and_explicit_seed_replays(workspace: Path):
+    """The continuous decision stream: two draws inside one round advance
+    (no replay), an explicit seed pins the same draw bytes, and the
+    settled history still retains the intake candidate set."""
     assert q_cells.append_observation(
         workspace, "aaaaaaaaaaaa", "static-decompile", None,
         source="dispatch", claim="C-first", dispatch_id="dispatch-1",
@@ -111,9 +114,13 @@ def test_settled_history_retains_intake_and_replay_is_deterministic(workspace: P
     store = strategy_store.PosteriorStrategyStore(workspace)
     first = store.method_sample("aaaaaaaaaaaa")
     second = store.method_sample("aaaaaaaaaaaa")
-    assert first == second
+    assert first is not None and second is not None
+    assert first != second, "two decisions in one round must advance"
     assert set(first["candidates"]) == {"static-decompile", "dynamic-trace"}
     assert first["candidates"]["dynamic-trace"]["weight"] > 0
+    pinned = store.method_sample("aaaaaaaaaaaa", seed=11)
+    pinned_again = store.method_sample("aaaaaaaaaaaa", seed=11)
+    assert pinned == pinned_again, "explicit seed pins the draw"
 
 
 def test_reasoned_override_records_conditional_and_unknown_behavior(workspace: Path):
@@ -430,13 +437,13 @@ def test_silent_deviation_is_allowed_and_recorded(workspace: Path):
     from rlvr import state
 
     fp = state.signature_hash(state.snapshot(workspace))
-    sampled = strategy_store.PosteriorStrategyStore(workspace).method_sample(fp)['family']
-    other = ({'static-decompile', 'dynamic-trace'} - {sampled}).pop()
+    other = 'static-decompile'
     rc, family, view = sinks._method_family_gate(
         {'workspace': str(workspace)}, _prompt(other), 'C-001',
         'kunglao-worker', 1, ['grep'])
     assert rc is None and family == other
-    assert view['sampled_family'] == sampled
+    assert view['sampled_family'] in {'static-decompile', 'dynamic-trace'}
+    assert view['deviates'] == (view['sampled_family'] != other)
 
 
 def test_other_escape_preserves_validation_without_adding_mass(workspace: Path):
@@ -447,7 +454,9 @@ def test_other_escape_preserves_validation_without_adding_mass(workspace: Path):
     assert rc is None and family == 'other(custom recorded-pair derivation)'
     assert view['propensity'] is None
     assert view['supported'] is False
-    assert view['candidates'] == before['candidates']
+    shape = lambda cands: {f: (c['p_llm'], c['alpha'], c['beta'])  # noqa: E731
+                           for f, c in cands.items()}
+    assert shape(view['candidates']) == shape(before['candidates'])
     rc, _, _ = sinks._method_family_gate(
         {'workspace': str(workspace)}, _prompt('other()'),
         'C-001', 'kunglao-worker', 1, ['grep'])

@@ -90,10 +90,11 @@ class OpRunner:
         return {"claims": [str(c.get("id")) for c in doc["claims"]]}
 
     def op_sample(self, spec: dict) -> dict:
-        """The sampling seam: default = the REAL ranker face top-1
-        (priority_ratio through worker_budget_core's evidence view);
-        fault `sampler: ordered-stall` = the scripted regression stub
-        that returns a fixed claim / never samples."""
+        """The sampling seam: default = the REAL DTS selection law
+        (``dispatch_selection.select_claims`` — continuous decision
+        stream, per-candidate belief draw, cold-start shuffle-dedup
+        rotation); fault `sampler: ordered-stall` = the scripted
+        regression stub that returns a fixed claim / never samples."""
         faults = self.h.scenario.faults
         sampler = str(faults.get("sampler") or "")
         as_name = str(spec.get("as") or "claim")
@@ -105,26 +106,21 @@ class OpRunner:
             self.h.vars[as_name] = fixed
             self.h.sample_log.append(fixed)
             return {"sampled": fixed, "sampler": "ordered-stall"}
-        from priority_ratio import priority_ratio as rank
-        from worker_budget_core import _EvidenceView
-        reg = self.h.ws / "claim-register.yaml"
-        if not reg.exists():
+        from rlvr import dispatch_selection, q_cells
+        if not dispatch_selection.dispatchable_claims(self.h.ws):
             self.h.vars[as_name] = ""
-            return {"sampled": "", "sampler": "ranker"}
-        doc = yaml.safe_load(reg.read_text(encoding="utf-8")) or {}
-        claims = [c for c in (doc.get("claims") or [])
-                  if isinstance(c, dict) and c.get("id")]
-        deps_doc = self._load_deps()
-        actions = rank(claims, deps_doc, _EvidenceView.from_workspace(
-            self.h.ws))
-        if not actions:
-            self.h.vars[as_name] = ""
-            return {"sampled": "", "sampler": "ranker"}
-        top = str(actions[0].claim_id)
-        self.h.vars[as_name] = top
-        self.h.sample_log.append(top)
-        return {"sampled": top, "sampler": "ranker",
-                "score": float(actions[0].score)}
+            return {"sampled": "", "sampler": "dts"}
+        anchor = q_cells.task_open_signature(self.h.ws)
+        family = str(spec.get("family") or faults.get("family")
+                     or "static_recovery")
+        receipt = dispatch_selection.select_claims(
+            self.h.ws, anchor, family)
+        chosen = str(receipt.get("chosen") or "")
+        self.h.vars[as_name] = chosen
+        if chosen:
+            self.h.sample_log.append(chosen)
+        mode = str((receipt.get("sampler") or {}).get("mode") or "")
+        return {"sampled": chosen, "sampler": "dts", "mode": mode}
 
     def _load_deps(self) -> dict:
         p = self.h.ws / "claim_deps.yaml"
@@ -389,6 +385,26 @@ class OpRunner:
         cid = str(res.get("chain_id"))
         self.h.vars[str(spec.get("as") or "chain_id")] = cid
         return {"chain_id": cid, "claim": claim}
+
+    def op_chain_compile(self, spec: dict) -> dict:
+        """The real typed-chain compiler (devkit.testsuites.chain_ops):
+        typed action_space steps + the single-track envelope, minted
+        with the typed dispatch action and typed plan steps."""
+        from devkit.testsuites.chain_ops import compile_chain
+        claim = self.h.var(spec.get("claim"))
+        did = self.h.var(spec["dispatch_id"]) if spec.get("dispatch_id") \
+            else str(self.h.vars.get("dispatch_id") or "")
+        out = compile_chain(
+            self.h.ws, claim=claim,
+            family=str(spec.get("family") or "static_recovery"),
+            dispatch_id=did,
+            agent=self.h.vars.get(f"agent:{claim}") or WORKER_IDENTITY,
+            ts=self.h.clock.now_z(), decision_id=spec.get("decision_id"))
+        if not out["appended"]:
+            raise HarnessError(f"chain_compile refused: {out['reason']}")
+        cid = out["chain_id"]
+        self.h.vars[str(spec.get("as") or "chain_id")] = cid
+        return {"chain_id": cid, "claim": claim, "actions": out["actions"]}
 
     def op_chain_close(self, spec: dict) -> dict:
         from rlvr import rollout_chain

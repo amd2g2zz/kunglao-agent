@@ -1,10 +1,12 @@
 # Scenario 6 (form ⑥ chain steps not in the vocabulary): the decision
-# row mints with a natural-language action — 18 months of the
-# actionType vocabulary seated but never wired into execution. The REAL
-# mint face accepts the untyped action (no vocabulary wall at mint);
-# the decision-receipt-typed invariant flags it. R1b's TYPED STEPS
-# (dispatch emits actionType sequences from the action_space vocabulary)
-# is the segment that closes this.
+# row minted with a natural-language action — 18 months of the
+# actionType vocabulary seated but never wired into execution. The
+# decision-receipt-typed invariant flags an untyped action/plan step.
+# ALREADY-HELD pin after rc7 R1b1 (#1280): the chain is compiled by the
+# real typed-chain compiler (steps drawn from action_space.ACTIONS with
+# per-step method combos and the single-track dispatch envelope) and
+# minted with the typed dispatch action + typed plan — the invariant
+# holds. A regression to natural-language step actions flips it red.
 schema: dst-scenario/1
 id: fi-06-steps-nonvocab
 kind: fault
@@ -12,10 +14,11 @@ origin: |
   tr-air/cc-cleanner audit form 6 — chain steps were natural-language
   task items, not actionType vocabulary members (the vocabulary seated
   2026-09-20 but never wired into execution, so distill can never be
-  chosen and credit has no step-type key). The mint face accepts the
-  untyped action today; the invariant flags it. R1b's typed-steps
-  delivery turns this green (the mint wall refuses or the loop emits
-  typed sequences only).
+  chosen and credit has no step-type key). The untyped mint face is
+  pinned by the invariant unit tests; rc7 R1b1's typed-steps delivery
+  (chain_compiler — action_space vocabulary steps, distill choosable)
+  compiles the chain plan and mints the typed action + plan, turning
+  this scenario green.
 hooks: [dispatch_gate, worker_budget, completion_gate, rt_read_barrier, round_closure]
 properties:
   - decision-receipt-typed
@@ -31,9 +34,8 @@ ops:
   - op: dispatch
     claim: "{claim}"
     as: dispatch_id
-  - op: chain_open
+  - op: chain_compile
     claim: "{claim}"
     dispatch_id: "{dispatch_id}"
-    action: read the binary listing and locate the packer
     family: static_recovery
-expect: red
+expect: green

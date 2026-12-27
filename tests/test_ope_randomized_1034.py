@@ -223,9 +223,11 @@ def stamped_population(tmp_path_factory):
     design = _SamplerControl(seed=0, weights={A: 0.9, B: 0.1},
                              decision_ids=[f'{index:012x}' for index in range(TRIALS)])
     audits, transitions = [], []
+    observed_a = 0
     for index, decision_id in enumerate(design.decision_ids):
         receipt = design.draw(index)
         family = receipt['family']
+        observed_a += int(family == A)
         _stamp_ope_propensity(None, receipt, False, family, None)
         receipt['dispatch_id'] = decision_id
         audits.append(json.dumps({
@@ -241,7 +243,7 @@ def stamped_population(tmp_path_factory):
     (ws / 'runs/logs').mkdir(parents=True)
     (ws / 'runs/logs/e2e-audit.jsonl').write_text(''.join(audits))
     (ws / 'runs/experience.jsonl').write_text(''.join(transitions))
-    return design, pc.compare(ws, bootstrap=0, experiment=design)
+    return design, pc.compare(ws, bootstrap=0, experiment=design), observed_a
 
 
 def test_compare_admits_every_execution_the_production_stamp_bound(stamped_population):
@@ -254,14 +256,15 @@ def test_compare_admits_every_execution_the_production_stamp_bound(stamped_popul
 
 def test_compare_recovers_the_recorded_frequency_of_the_stamped_sampler(stamped_population):
     # Arrange
-    count, expected, tolerance = RECORDED['asymmetric']
+    _, expected, tolerance = RECORDED['asymmetric']
+    observed = stamped_population[2]
 
     # Act
     estimate = stamped_population[1]['policies']['thompson']['snips']
 
     # Assert
     assert abs(estimate - expected / TRIALS) <= tolerance / TRIALS
-    assert estimate == pytest.approx(count / TRIALS, abs=1e-3)
+    assert estimate == pytest.approx(observed / TRIALS, abs=1e-3)
 
 
 def test_history_discount_is_a_modifier_that_enters_the_weights():

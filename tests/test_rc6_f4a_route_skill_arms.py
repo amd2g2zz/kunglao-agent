@@ -149,6 +149,25 @@ def test_o1_deterministic_seed_gives_stable_route_draw(tmp_path):
                != first for s in range(8))
 
 
+def test_o1_seed_none_advances_the_continuous_decision_stream(tmp_path):
+    """A seed-less route/skill draw advances the persisted continuous
+    decision stream (two same-round decisions never replay); an explicit
+    seed pins the draw and leaves the stream counter untouched."""
+    from rlvr import dts_stream, skill_arms
+    ws = _ws(tmp_path)
+    before = dts_stream.DecisionStream(ws).load()["decisions"]
+    route_arms.sample_route(ws, FAM)
+    mid = dts_stream.DecisionStream(ws).load()["decisions"]
+    assert mid == before + 1
+    skill_arms.sample_skill_arm(ws)
+    assert dts_stream.DecisionStream(ws).load()["decisions"] == mid + 1
+    assert (route_arms.sample_route(ws, FAM, seed=17)
+            == route_arms.sample_route(ws, FAM, seed=17))
+    assert (skill_arms.sample_skill_arm(ws, seed=17)
+            == skill_arms.sample_skill_arm(ws, seed=17))
+    assert dts_stream.DecisionStream(ws).load()["decisions"] == mid + 1
+
+
 def test_o1_route_posteriors_move_only_on_settled_credit(tmp_path):
     ws = _ws(tmp_path)
     before_v = route_arms.arm_weights(ws, FAM, "verification_mode")
@@ -363,8 +382,9 @@ def test_o1_envelope_and_worker_brief_carry_the_sampled_route(tmp_path):
     assert env["verification_propensity"] == \
         route["verification_propensity"]
     assert env["recipe_propensity"] == route["recipe_propensity"]
-    assert route["context_recipe"] in dispatch_action["description"]
-    assert route["verification_mode"] in dispatch_action["description"]
+    assert dispatch_action["action"] == "orchestration.dispatch"
+    assert dispatch_action["param_class"] == route["context_recipe"]
+    assert dispatch_action["action_level"] == "orchestration"
 
     # the pending record's signal binding carries the route into the
     # worker brief (F3b K11 dispatch_context path)
@@ -687,7 +707,8 @@ def test_o2_decision_samples_and_records_skill_arm_into_plan_and_brief(
         (ws / pending["chain_plan_file"]).read_text(encoding="utf-8"))
     assert plan["skill_arm"]["arm"] == use_arm
     assert plan["actions"][0]["envelope"]["skill_arm"] == use_arm
-    assert use_arm in plan["actions"][0]["description"]
+    assert plan["actions"][0]["action"] == "orchestration.dispatch"
+    assert plan["actions"][0]["method_combo"] == [plan["family"]]
     fields = pending["prompt_binding"]["prompt_fields"]
     assert fields["skill_arm"] == use_arm
     assert fields["skill_arm_propensity"] == arm["propensity"]

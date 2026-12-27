@@ -105,14 +105,18 @@ def _rng_for(weights: dict[str, float],
 
 def sample_skill_arm(ws, *, seed: int | None = None) -> dict:
     """Draw ONE skill-operation arm. Returns the skill-arm/1 record
-    ``{schema, arm, propensity, weights}``; deterministic for (seed,
-    weights)."""
+    ``{schema, arm, propensity, weights}``; deterministic for explicit
+    ``seed``, ``seed=None`` advances the continuous decision stream."""
     weights = arm_weights(ws)
     order = sorted(weights)
     total = sum(weights.values())
     if total <= 0.0 or not total == total:  # pragma: no cover — floor > 0
         raise ValueError("skill_arms: degenerate sampling weights")
-    rng = _rng_for(weights, seed)
+    if seed is None:
+        from rlvr import dts_stream  # noqa: PLC0415 — lazy leaf
+        rng = dts_stream.decision_draw(ws).rng
+    else:
+        rng = _rng_for(weights, seed)
     u = rng.random() * total
     chosen, cumulative = order[-1], 0.0
     for arm in order:

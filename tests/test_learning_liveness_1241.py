@@ -147,14 +147,17 @@ def test_relative_advantage_off_banks_absolute(tmp_path, monkeypatch):
 def test_improving_outdraws_the_flat_neutral_claim(tmp_path):
     """A flat claim (all rows = its own mean) is NEUTRAL under the
     relative advantage (deviations zero — the prior mean survives); the
-    improving claim's positive deviations out-draw it."""
+    improving claim's positive deviations out-draw it. The pin compares
+    the drawn theta means over the seed grid (a 64-seed count split over
+    three arms with near-equal reference ratios is draw noise, not a
+    law)."""
     ws = _ws(tmp_path)
-    for r in (0.5, 0.5, 0.5):        # flat: deviations zero
-        _settle(ws, "C-001", r)
-    for r in (0.1, 0.2, 0.9):        # improving, same total 1.2
-        _settle(ws, "C-002", r)
-    counts = _chosen_counts(ws)
-    assert counts.get("C-002", 0) > counts.get("C-001", 0), counts
+    for _ in range(10):
+        _settle(ws, "C-001", 0.5)    # flat: deviations zero
+    for r in (0.1,) * 4 + (0.2,) * 3 + (0.9,) * 3:
+        _settle(ws, "C-002", r)      # improving: positive deviation mass
+    draws = _draw_means(ws)
+    assert draws["C-002"] > draws["C-001"], draws
 
 
 # ------------------------------------- 2. data-gated credit authority

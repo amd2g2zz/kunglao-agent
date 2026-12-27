@@ -468,6 +468,13 @@ EVENTS: dict[str, dict] = {
         "producer": "scripts/rlvr/seven_step.py",
         "description": "state_transition judged the loop exit",
     },
+    # -- the sampler draw stream (continuous rng / frozen-detector disposal) --
+    "sampler.frozen-reseeded": {
+        "severity": "warn", "payload_schema": ["reason"],
+        "producer": "scripts/rlvr/dts_stream.py",
+        "description": "the frozen-sampling detector fired and the draw "
+                       "stream re-seeded (round + decision counter axis)",
+    },
 }
 
 #: kinds registered by register_extension (stage-2 escape) beyond EVENTS.
@@ -1799,17 +1806,20 @@ def _has_open_chain(ws: Path | str) -> bool:
 
 
 def _cold_start_receipt(ws: Path | str,
-                        state_fp: str) -> dict | None:
+                        state_fp: str,
+                        seed: int | None = None) -> dict | None:
     """The cold-start draw: with no declared candidate support, sample
     over the registered method-family vocabulary under the wide
     Beta(1,1) — exploration is the prior, never a fabricated score.
-    None only when the vocabulary is empty."""
+    None only when the vocabulary is empty. The draw rides the continuous
+    decision stream (``seed`` pins it explicitly)."""
     import method_families
     from rlvr import q_cells
+    from rlvr import dts_stream
     registered = sorted(method_families.registered_tokens(ws))
     if not registered:
         return None
-    rng, _round = q_cells.q_cells_seed_state(ws)
+    rng = dts_stream.decision_draw(ws, seed=seed).rng
     return q_cells.sample_method_family(
         state_fp, {f: 1.0 for f in registered},
         q_cells.InMemoryStore(), rng=rng)
@@ -1879,9 +1889,10 @@ def chain_decision(ws: Path | str, state: LoopState,
     # the decision reads the SAME cell the learning bank keys: the
     # task-open frozen anchor, never a fresh state snapshot hash
     state_fp = q_cells.task_open_signature(ws)
-    receipt = PosteriorStrategyStore(Path(ws)).method_sample(state_fp)
+    receipt = PosteriorStrategyStore(Path(ws)).method_sample(
+        state_fp, seed=seed)
     if receipt is None:
-        receipt = _cold_start_receipt(ws, state_fp)
+        receipt = _cold_start_receipt(ws, state_fp, seed=seed)
         if receipt is not None:
             receipt["prior_source"] = "cold_registry"
     if receipt is None:

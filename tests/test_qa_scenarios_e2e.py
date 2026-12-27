@@ -77,10 +77,16 @@ def test_oracle_starvation_form_is_detected(results) -> None:
     assert v["invariant"].startswith("liveness-")
 
 
-def test_dts_replay_form_is_detected(results) -> None:
-    v = results["fi-05-dts-replay"].violations[0]
-    assert v["invariant"] == "sample-diversity-under-updated-belief"
-    assert "replays instead of sampling" in v["reason"]
+def test_dts_sampling_diversity_holds(results) -> None:
+    """rc7 R1b1: the sampling seam runs the real DTS selection
+    law — two same-round draws advance (no fixed-order replay), so the
+    form holds green."""
+    result = results["fi-05-dts-replay"]
+    assert result.verdict == "green"
+    assert result.violations == []
+    draws = [t["detail"]["sampled"] for t in result.trace
+             if t["op"] in ("sample", "resample")]
+    assert len(set(draws)) >= 2, draws
 
 
 def test_stranded_scaffold_form_is_detected(results) -> None:
@@ -89,10 +95,17 @@ def test_stranded_scaffold_form_is_detected(results) -> None:
     assert "stranded" in v["reason"]
 
 
-def test_typed_steps_form_is_detected(results) -> None:
-    v = results["fi-06-steps-nonvocab"].violations[0]
-    assert v["invariant"] == "decision-receipt-typed"
-    assert "vocabulary member" in v["reason"]
+def test_typed_chain_compile_holds(results) -> None:
+    """rc7 R1b1: the chain is compiled from the action_space
+    vocabulary (typed actionType steps + typed plan) and minted with the
+    typed dispatch action, so the typed-steps form holds green."""
+    result = results["fi-06-steps-nonvocab"]
+    assert result.verdict == "green"
+    assert result.violations == []
+    compiled = [t["detail"] for t in result.trace
+                if t["op"] == "chain_compile"]
+    assert compiled and all(a.startswith(("operator.", "orchestration."))
+                            for a in compiled[0]["actions"])
 
 
 def test_blind_settler_form_is_detected(results) -> None:

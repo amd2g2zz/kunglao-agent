@@ -375,13 +375,13 @@ def test_recorded_deviation_to_in_support_arm_carries_positive_propensity(
     from rlvr import state as rlvr_state
     ws = _deviation_ws(tmp_path)
     receipt = ss.PosteriorStrategyStore(ws).method_sample(
-        rlvr_state.signature_hash(rlvr_state.snapshot(ws)))
+        rlvr_state.signature_hash(rlvr_state.snapshot(ws)), seed=7)
     sampled = str(receipt["family"])
     weights = {str(f): float((c or {}).get("weight") or 0.0)
                for f, c in (receipt.get("candidates") or {}).items()}
     total = sum(weights.values())
     other = next(f for f in (FAM_A, FAM_C) if f != sampled)
-    view = ss.reconcile_declaration(ws, other)
+    view = ss.reconcile_declaration(ws, other, seed=7)
     assert view["deviates"] is True
     assert view["propensity"] is None
     assert view["supported"] is True
@@ -398,12 +398,12 @@ def test_in_support_declaration_propensity_unchanged(tmp_path):
     from rlvr import state as rlvr_state
     ws = _deviation_ws(tmp_path)
     receipt = ss.PosteriorStrategyStore(ws).method_sample(
-        rlvr_state.signature_hash(rlvr_state.snapshot(ws)))
+        rlvr_state.signature_hash(rlvr_state.snapshot(ws)), seed=7)
     sampled = str(receipt["family"])
     weights = {str(f): float((c or {}).get("weight") or 0.0)
                for f, c in (receipt.get("candidates") or {}).items()}
     total = sum(weights.values())
-    view = ss.reconcile_declaration(ws, sampled)
+    view = ss.reconcile_declaration(ws, sampled, seed=7)
     assert view["deviates"] is False
     assert view["propensity"] is None
     assert view["conditional_sampler_weight"] > 0.0
@@ -472,11 +472,11 @@ def test_fixture_deviation_face_replays_propensity_positive(tmp_path):
             ws, "envelope", envelope_meta={"method_family": fam},
             claim="C-9")
     receipt = ss.PosteriorStrategyStore(ws).method_sample(
-        rlvr_state.signature_hash(rlvr_state.snapshot(ws)))
+        rlvr_state.signature_hash(rlvr_state.snapshot(ws)), seed=7)
     sampled = str(receipt["family"])
     declared = next(f for f in material["history_families"]
                     if f != sampled)
-    view = ss.reconcile_declaration(ws, declared)
+    view = ss.reconcile_declaration(ws, declared, seed=7)
     assert view["deviates"] is True
     assert view["propensity"] is None
     assert view["supported"] is True

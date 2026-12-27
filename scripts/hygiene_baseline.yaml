@@ -396,8 +396,6 @@ files:
     r1: 1
   scripts/rlvr/crystallize.py:
     r1: 1
-  scripts/rlvr/dispatch_selection.py:
-    r1: 3
   scripts/rlvr/episode_pool.py:
     r1: 3
   scripts/rlvr/episode_schema.py:

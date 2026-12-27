@@ -111,10 +111,17 @@ def test_low_reliability_source_discounts_credit(store):
     assert credit_bad < 0.35
     assert credit_good > 0.65
     assert credit_bad < credit_good
-    # the production entry (step_credit) carries the same discount
-    assert sc.step_credit([bad], ws=store) == \
-        sc.weighted_step_credit([bad], ws=store)
-    assert sc.step_credit([bad], ws=store) < 0.35
+    # the production entry (step_credit) carries the same discount: an
+    # explicit rng pins the draw; the seedless draw rides the continuous
+    # decision stream and advances it
+    assert sc.step_credit([bad], ws=store, rng=random.Random(7)) == \
+        credit_bad
+    from rlvr import dts_stream
+    before = dts_stream.DecisionStream(store).load()["decisions"]
+    credit_stream = sc.step_credit([bad], ws=store)
+    assert 0.0 <= credit_stream <= sc.item_credit(bad)
+    assert dts_stream.DecisionStream(store).load()["decisions"] == \
+        before + 1
     # unlabeled evidence rides the neutral weight — byte-identical score
     plain = {"status": "PROVEN", "verify_status": "passes"}
     assert sc.weighted_step_credit([plain]) == \

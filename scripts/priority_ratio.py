@@ -575,7 +575,10 @@ def priority_ratio(claims: list[dict], deps: dict, evidence: EvidenceView,
     # and their feeds untouched. Fail-open: a broken planner never
     # touches the ranking result. #792: the planner fork seed derives
     # from the rank INPUT digests (never the round), so the planner face
-    # cannot reintroduce round-dependence into the rank.
+    # cannot reintroduce round-dependence into the rank. This is the
+    # legit deterministic-reproduction face of the planner draw (same
+    # inputs -> the same advisory factors, any call); the planner's
+    # decision-time entry takes the continuous decision stream.
     planner_block: dict | None = None
     if evidence.ws is not None:
         factors: dict = {}

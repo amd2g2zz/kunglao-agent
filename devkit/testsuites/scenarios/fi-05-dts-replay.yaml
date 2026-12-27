@@ -1,23 +1,23 @@
-# Scenario 5 (form ⑤ DTS same-round replay): the sampler replays a
+# Scenario 5 (form ⑤ DTS same-round replay): the sampler replaying a
 # fixed draw instead of sampling — two draws inside the same round
-# return the identical claim while the belief state advanced (the
-# scripted ordered-stall stub encodes the observed rc6 sampler
-# behavior; R1b's real DTS sampling replaces the handler and the
-# scenario goes green).
+# returning the identical claim while the belief state advanced.
+# ALREADY-HELD pin after rc7 R1b1 (#1270): the sampling seam runs the
+# REAL DTS selection law (continuous decision stream, belief draws,
+# cold-start shuffle-dedup rotation) — the two same-round draws advance
+# and the property holds. A regression to a fixed-order / name-keyed
+# seed replays the old form and flips the scenario red again.
 schema: dst-scenario/1
 id: fi-05-dts-replay
 kind: fault
 origin: |
   tr-air/cc-cleanner audit form 5 — DTS worked in sequence, not in
   sample: the same claim drew every round regardless of the posterior
-  state (#1270). The scripted ordered-stall sampler is the regression
-  stub at the sampling seam; R1b's DTS sampling in-loop (continuous rng,
-  settle-driven ratio, full-candidate print, never top-k) is the
-  handler that must turn this scenario green.
+  state (#1270). The scripted ordered-stall sampler encoded the rc6
+  regression stub; rc7 R1b1 replaced the sampling seam with the real
+  DTS selection law (continuous rng, belief draws, settle-driven ratio,
+  full-candidate print, never top-k, cold-start shuffle-dedup rotation)
+  and this scenario now holds green.
 hooks: [dispatch_gate, worker_budget, completion_gate, rt_read_barrier, round_closure]
-faults:
-  sampler: ordered-stall
-  sampled_claim: C-1
 properties:
   - sample-diversity-under-updated-belief
 ops:
@@ -53,4 +53,4 @@ ops:
     status: settled
   - op: resample
     as: resample_1
-expect: red
+expect: green

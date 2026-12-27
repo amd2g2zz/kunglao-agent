@@ -45,7 +45,8 @@ devkit/
 │   ├── scenario.py           ← 场景模型 + YAML 加载器(dst-scenario/1;未知 op/property/hook/kind 加载即拒)
 │   ├── invariants.py         ← 账本不变量集(Jepsen 式,纯函数 ws→violations;七个不变量)
 │   ├── liveness.py           ← 跑后 duckdb 对账(settled/promotion/posterior bump/身份 100%,零=红;duckdb 缺席→响亮 stdlib fold)
-│   └── scenarios/            ← 场景库(10 个:tr-air/cc-cleanner 八红基准 + fi-02 已守住钉 + 七步绿基准;衍生式,非人工固定)
+│   ├── chain_ops.py          ← DST typed-chain op 助手(decide_face.chain_plan_doc 编译 typed steps + rollout_chain.open typed 铸造)
+│   └── scenarios/            ← 场景库(13 个:tr-air/cc-cleanner 六红基准 + fi-02/fi-05/fi-06 已守住钉 + 七步绿基准 + r1a2/s0d 绿钉;衍生式,非人工固定)
 ├── githooks/                 ← hook 模板(devkit 根路径由 __KUNGLAO_DEVKIT_ROOT__ 占位符或安装期 `# devkit-installed:` 标记解析,模板里不许硬编码路径)
 │   └── pre-commit
 ├── docs/                     ← devkit 自己的文档

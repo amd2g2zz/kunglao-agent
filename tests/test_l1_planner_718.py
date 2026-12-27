@@ -375,21 +375,23 @@ def test_rank_consumes_planner_additively(tmp_path):
     assert moved[0].score < by_id[solved].score
 
 
-def test_l1_seed_state_moves_with_the_store(tmp_path):
-    """The planner's rng rides the f(store, round) seed contract: the
-    same store replays the same seed, new evidence moves it (no wall
-    clock anywhere)."""
-    ws = _ws(tmp_path, [{"id": "C-732", "status": "OPEN"}])
+def test_rng_none_advances_the_continuous_decision_stream(tmp_path):
+    """A seed-less planner draw advances the persisted continuous
+    decision stream; an explicit rng pins without consuming it."""
+    from rlvr import dts_stream
+    ws = _ws(tmp_path, [{"id": "C-733", "status": "OPEN"}])
+    cands = [lp.candidate("dispatch", "C-733", cost=1.0),
+             lp.candidate("park", "C-733", cost=0.0)]
+    before = dts_stream.DecisionStream(ws).load()["decisions"]
+    lp.plan(ws, cands)
+    mid = dts_stream.DecisionStream(ws).load()["decisions"]
+    assert mid == before + 1
+    lp.plan(ws, cands, rng=random.Random(3))
+    assert dts_stream.DecisionStream(ws).load()["decisions"] == mid
     sig = _sig(ws)
-    rng_a, round_a = lv.seed_state(ws)
-    rng_b, round_b = lv.seed_state(ws)
-    d_a, d_b = rng_a.getrandbits(64), rng_b.getrandbits(64)
-    assert (d_a, round_a) == (d_b, round_b), (
-        "same store + same round -> the same seed (deterministic replay)")
-    lv.record_observation(ws, sig, "dispatch", 1.0, claim="C-732")
-    rng_c, _ = lv.seed_state(ws)
-    assert rng_c.getrandbits(64) != d_a, (
-        "new evidence moves the seed (the #251 contract)")
+    lv.record_observation(ws, sig, "dispatch", 0.5, claim="C-733")
+    assert lp.advisory_factors(ws, [("C-733", 1.0)])
+    assert dts_stream.DecisionStream(ws).load()["decisions"] == mid + 1
 
 
 def test_action_vocabulary_is_the_ruling_list():
@@ -445,8 +447,8 @@ def test_knowledge_query_reads_the_cross_task_store(tmp_path, monkeypatch):
 
 
 def test_planner_theta_is_the_l1_cells_sample_draw(tmp_path):
-    """The plan's theta is the l1_cells sampling face's own draw: same
-    (state, action) cell and the same documented child seed — the
+    """The plan's theta is the l1_cells sampling face's own draw on the
+    continuous stream: one draw per candidate in sorted order — the
     successor seam, not a parallel betavariate copy (drift pin)."""
     ws = _ws(tmp_path, [{"id": "C-733", "status": "OPEN"}])
     sig = _sig(ws)
@@ -456,7 +458,5 @@ def test_planner_theta_is_the_l1_cells_sample_draw(tmp_path):
     out = lp.plan(ws, [lp.candidate("dispatch", "C-733", cost=1.0)],
                   store=store, rng=random.Random(0),
                   state_signature=sig, gamma=1.0, fold_view=fold)
-    base = random.Random(0).getrandbits(64)
-    child = random.Random(f"l1plan/{base}/dispatch/C-733")
-    expected = lv.sample_value(fold, sig, "dispatch", child)
+    expected = lv.sample_value(fold, sig, "dispatch", random.Random(0))
     assert out["chosen"]["theta"] == pytest.approx(round(expected, 6))
