@@ -2,8 +2,8 @@
   "schema": "mutation-baseline/1",
   "tool": "mutmut",
   "tool_version": "3.7.0",
-  "recorded_at": "2026-12-27T04:34:21Z",
-  "base_commit": "346f471916608088cb6418bf00b2843a567ded61",
+  "recorded_at": "2026-12-27T06:03:34Z",
+  "base_commit": "13c3a81f58da79d6bf954aa10ec4494d5048bd4d",
   "scope": {
     "source_paths": [
       "scripts",
@@ -90,12 +90,14 @@
       "hooks/lib_kunglao.py",
       "hooks/worker_budget_core.py",
       "hooks/worker_budget_gates.py",
-      "hooks/worker_budget_sinks.py"
+      "hooks/worker_budget_sinks.py",
+      "scripts/arms_policy.py",
+      "scripts/slot_monitor.py"
     ]
   },
   "totals": {
-    "killed": 8036,
-    "survived": 2429,
+    "killed": 8032,
+    "survived": 2433,
     "timeout": 0,
     "suspicious": 0,
     "skipped": 0,
@@ -105,5 +107,5 @@
     "not_checked": 0,
     "total": 11173
   },
-  "score": 0.7192
+  "score": 0.7189
 }

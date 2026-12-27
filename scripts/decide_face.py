@@ -492,19 +492,6 @@ def _sync_policy(target: event_loop.ThompsonPolicy,
     target._decide_seen = list(getattr(source, "_decide_seen", []))
 
 
-def _load_policy(ws: Path,
-                 seed: int | None) -> tuple[event_loop.ThompsonPolicy, list[str]]:
-    """The persisted step-action posterior + seen-event keys (delegates
-    to PolicyStateFile; the lock-taking callers wrap their whole turn)."""
-    return PolicyStateFile(Path(ws)).load(seed)
-
-
-def _save_policy(ws: Path, policy: event_loop.ThompsonPolicy,
-                 seen: list[str]) -> None:
-    """Persist the policy posterior (delegates to PolicyStateFile)."""
-    PolicyStateFile(Path(ws)).save(policy, seen)
-
-
 def _event_key(event: dict) -> str:
     payload = json.dumps([event.get("ts"), event.get("kind"),
                           event.get("detail")], sort_keys=True,

@@ -409,13 +409,13 @@ def test_policy_state_file_is_lock_guarded_and_merges(tmp_path):
     p1._decide_seen = []
     p2 = event_loop.ThompsonPolicy(seed=2)
     p2._decide_seen = []
-    decide_face._save_policy(ws, p1, [])
+    decide_face.PolicyStateFile(ws).save(p1, [])
     # a stale in-memory policy observing one credit must merge with the
     # file, never clobber the stored posterior
     p1.observe("run_chain", 1.0)
-    decide_face._save_policy(ws, p1, [])
+    decide_face.PolicyStateFile(ws).save(p1, [])
     decide_face.observe_and_persist(ws, p2, ("verify", 1.0))
-    loaded, _seen = decide_face._load_policy(ws, seed=None)
+    loaded, _seen = decide_face.PolicyStateFile(ws).load(seed=None)
     assert loaded.observations == 2
     assert loaded.alpha["run_chain"] > 1.0
     assert loaded.alpha["verify"] > 1.0

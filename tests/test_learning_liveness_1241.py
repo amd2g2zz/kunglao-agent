@@ -220,8 +220,8 @@ def test_persisted_posterior_restores_across_runs(tmp_path):
     ws = _ws(tmp_path)
     policy = decide_face.event_loop.ThompsonPolicy(seed=3)
     policy.observe("run_chain", 0.8)
-    decide_face._save_policy(ws, policy, [])
-    loaded = decide_face._load_policy(ws, seed=99)[0]
+    decide_face.PolicyStateFile(ws).save(policy, [])
+    loaded = decide_face.PolicyStateFile(ws).load(seed=99)[0]
     assert loaded.alpha["run_chain"] == pytest.approx(
         policy.alpha["run_chain"])
     assert loaded.beta["run_chain"] == pytest.approx(
