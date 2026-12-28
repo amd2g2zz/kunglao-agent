@@ -4,7 +4,7 @@ The evaluator owns the independent random stream and never accepts a claimed
 probability or chosen action from a workspace audit record as a receipt.
 ``recorded_control`` writes a temporary workspace through the real audit and
 ledger writers before the comparison reads it. ``sampler_calibration`` holds
-the production proportional sampler against the marginal law of each
+the production sampled-argmax sampler against the marginal law of each
 configuration - a law stated by hand and integrated over its posterior draws,
 never summed from the receipts' own weights. A failed check raises. Run:
 ``PYTHONPATH=scripts python -m devkit.experiments.ope_randomized_1034``.
@@ -122,31 +122,21 @@ def recorded_control(design: policy_compare.ControlledOPE, measure) -> dict:
 
 
 def marginal_choice(law: Mapping, chosen: str) -> tuple[float, float]:
-    """P(chosen) and E[p(1-p)] of the proportional selection law - each
-    family's weight is a coefficient times an independent Beta draw -
-    integrated over the posterior draws. ``law`` states that law by hand,
-    ``{family: ((alpha, beta), prior * modifier)}`` for one or two families
-    with alpha, beta >= 1, so the expectation is a property of the law and
-    cannot follow a receipt whose weights lost a prior or a modifier."""
-    import numpy as np
-    from numpy.polynomial.legendre import leggauss
-
+    """P(chosen) and its Bernoulli spread P(1-P) of the sampled-argmax
+    law — each family draws theta ~ Beta(alpha, beta) and the highest
+    theta * multiplier wins. ``law`` states that law by hand,
+    ``{family: ((alpha, beta), multiplier)}`` for one or two families,
+    never read off a receipt; the integral is the sampler's own selection
+    probability face."""
     if chosen not in law or len(law) > 2:
         raise ValueError('the law names the chosen family and at most one rival')
     if len(law) == 1:
         return 1.0, 0.0
-    nodes, weights = leggauss(128)
-    theta = (nodes + 1.0) / 2.0
-    mass, share = {}, {}
-    for family, ((alpha, beta), coefficient) in law.items():
-        norm = math.lgamma(alpha) + math.lgamma(beta) - math.lgamma(alpha + beta)
-        mass[family] = np.exp((alpha - 1) * np.log(theta)
-                              + (beta - 1) * np.log1p(-theta) - norm) * weights / 2
-        share[family] = coefficient * theta
-    rival = next(family for family in law if family != chosen)
-    p = share[chosen][:, None] / (share[chosen][:, None] + share[rival][None, :])
-    joint = mass[chosen][:, None] * mass[rival][None, :]
-    return float((joint * p).sum()), float((joint * p * (1 - p)).sum())
+    from rlvr import q_cells
+    params = {str(family): (float(ab[0]), float(ab[1]), float(mult))
+              for family, (ab, mult) in law.items()}
+    p = q_cells._selection_probabilities(params)[chosen]
+    return p, p * (1.0 - p)
 
 
 def measure_selection(name: str, candidates: Mapping[str, float], rows: list[dict],
@@ -180,8 +170,8 @@ def measure_selection(name: str, candidates: Mapping[str, float], rows: list[dic
 
 
 def sampler_calibration() -> list[dict]:
-    """Audit the production proportional sampler against each configuration's
-    marginal law (fixed gamma=1; A is the counted family)."""
+    """Audit the production sampled-argmax sampler against each
+    configuration's marginal law (fixed gamma=1; A is the counted family)."""
     from rlvr import q_cells
 
     history = [{
@@ -191,19 +181,24 @@ def sampler_calibration() -> list[dict]:
         'credit_kind': q_cells.CREDIT_KIND_SIGNED_STEP,
     } for i in range(4)]
     # The law of each configuration, stated by hand - never read off a
-    # receipt. A family without settled credit draws from Beta(1,1); four
-    # credited B settlements and no failure enter B's shrunk family anchor
-    # with mean (1+4)/(2+4) at weight min(8, 4), so B draws from
-    # Beta(1 + 4*5/6, 1 + 4/6) = Beta(13/3, 5/3). A coefficient is the
-    # prior times the death multiplier.
-    cold, credited = (1.0, 1.0), (13.0 / 3, 5.0 / 3)
+    # receipt. A family without settled credit has a cell posterior of
+    # Beta(1,1); four credited B settlements and no failure enter B's
+    # shrunk family anchor with mean (1+4)/(2+4) at weight min(8, 4), so
+    # B's cell posterior is Beta(13/3, 5/3). The prior is one
+    # pseudo-observation at the normalised prior mean (PRIOR_STRENGTH=1,
+    # authority 0 here): the sampling Beta adds p to alpha and 1-p to
+    # beta. The multiplier is the death multiplier (1.0 unless dead).
     prior = {A: 0.9, B: 0.1}
     dead_a = {A: {'dead': True, 'weight_multiplier': 0.1}}
+    law_a = ((1.0 + 0.9, 1.0 + 0.1), 1.0)
+    law_b = ((1.0 + 0.1, 1.0 + 0.9), 1.0)
+    hist_b = ((13.0 / 3 + 0.1, 5.0 / 3 + 0.9), 1.0)
     cases = [
-        ('asymmetric', prior, [], None, {A: (cold, 0.9), B: (cold, 0.1)}),
-        ('history', prior, history, None, {A: (cold, 0.9), B: (credited, 0.1)}),
-        ('excluded', {A: 0.9}, history, None, {A: (cold, 0.9)}),
-        ('downweighted', prior, history, dead_a, {A: (cold, 0.09), B: (credited, 0.1)}),
+        ('asymmetric', prior, [], None, {A: law_a, B: law_b}),
+        ('history', prior, history, None, {A: law_a, B: hist_b}),
+        ('excluded', {A: 0.9}, history, None, {A: ((2.0, 1.0), 1.0)}),
+        ('downweighted', prior, history, dead_a,
+         {A: ((1.0 + 0.9, 1.0 + 0.1), 0.1), B: hist_b}),
     ]
     reports = []
     for name, candidates, rows, death, law in cases:

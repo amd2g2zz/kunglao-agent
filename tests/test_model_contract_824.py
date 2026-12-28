@@ -397,11 +397,24 @@ class TestRewardSignal:
                               cost_tokens=0.0, cost_seconds=0.0)
         assert r == pytest.approx(1.0 + 0.5)
 
-    def test_cost_term_drag(self):
+    def test_cost_never_drags_a_full_return(self):
+        # owner ruling 2026-11-19: a solved task scores full whatever the
+        # cost — high-cost high-reward is acceptable
         r = rs.compute_reward(completion=1.0, milestone_progress=0.0,
                               cost_tokens=rs.COST_TOKENS_NORM,
                               cost_seconds=0.0)
-        assert r == pytest.approx(0.0)  # 1.0 - 1.0 (cost saturated)
+        assert r == pytest.approx(1.0)
+
+    def test_cost_gates_the_low_return_quadrant(self):
+        # zero return + saturated cost -> negative (expensive-and-empty
+        # is the one quadrant that must be learned away)
+        assert rs.compute_reward(0.0, 0.0, rs.COST_TOKENS_NORM,
+                                 0.0) == pytest.approx(-1.0)
+        # partial return: the cost is scaled by the remaining headroom
+        assert rs.compute_reward(0.5, 0.0, rs.COST_TOKENS_NORM,
+                                 0.0) == pytest.approx(0.0)
+        # cheap-and-empty stays near zero
+        assert rs.compute_reward(0.0, 0.0, 0.0, 0.0) == pytest.approx(0.0)
 
     def test_pe_pathology_scores_zero(self):
         """A1: many correct facts, zero task completion => ~0 learning

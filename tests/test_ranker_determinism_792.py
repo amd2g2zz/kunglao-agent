@@ -377,9 +377,8 @@ def test_recorded_deviation_to_in_support_arm_carries_positive_propensity(
     receipt = ss.PosteriorStrategyStore(ws).method_sample(
         rlvr_state.signature_hash(rlvr_state.snapshot(ws)), seed=7)
     sampled = str(receipt["family"])
-    weights = {str(f): float((c or {}).get("weight") or 0.0)
-               for f, c in (receipt.get("candidates") or {}).items()}
-    total = sum(weights.values())
+    probs = {str(f): float((c or {}).get("selection_probability") or 0.0)
+             for f, c in (receipt.get("candidates") or {}).items()}
     other = next(f for f in (FAM_A, FAM_C) if f != sampled)
     view = ss.reconcile_declaration(ws, other, seed=7)
     assert view["deviates"] is True
@@ -388,7 +387,7 @@ def test_recorded_deviation_to_in_support_arm_carries_positive_propensity(
     assert view["conditional_sampler_weight"] is not None and view["conditional_sampler_weight"] > 0.0, (
         f"recorded deviation with propensity {view['conditional_sampler_weight']!r}")
     assert view["conditional_sampler_weight"] == pytest.approx(
-        weights[other] / total, abs=1e-6)
+        probs[other], abs=1e-6)
 
 
 def test_in_support_declaration_propensity_unchanged(tmp_path):
@@ -400,15 +399,14 @@ def test_in_support_declaration_propensity_unchanged(tmp_path):
     receipt = ss.PosteriorStrategyStore(ws).method_sample(
         rlvr_state.signature_hash(rlvr_state.snapshot(ws)), seed=7)
     sampled = str(receipt["family"])
-    weights = {str(f): float((c or {}).get("weight") or 0.0)
-               for f, c in (receipt.get("candidates") or {}).items()}
-    total = sum(weights.values())
+    probs = {str(f): float((c or {}).get("selection_probability") or 0.0)
+             for f, c in (receipt.get("candidates") or {}).items()}
     view = ss.reconcile_declaration(ws, sampled, seed=7)
     assert view["deviates"] is False
     assert view["propensity"] is None
     assert view["conditional_sampler_weight"] > 0.0
     assert view["conditional_sampler_weight"] == pytest.approx(
-        weights[sampled] / total, abs=1e-6)
+        probs[sampled], abs=1e-6)
 
 
 # ---------- the determinism fixture: android production-shape rows --------

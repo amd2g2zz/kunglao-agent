@@ -43,7 +43,7 @@ SCHEMA = "reward-rubric/1"
 REVISION_SCHEMA = "rubric-revision/1"
 
 #: the base rubric version and its documented constants (policy values,
-#: not fitted: A1 = completion + verified milestones - cost)
+#: not fitted: A1 = completion + verified milestones − quadrant-gated cost)
 BASE_VERSION = 1
 BASE_RUBRIC = {
     "version": BASE_VERSION,

@@ -30,13 +30,20 @@ governance pattern (replay evidence + pins).
 
 ## The DTS draw (call site 2)
 
-Envelope synthesis samples ∝ P_LLM(proposal) ⊗ Q:
+Envelope synthesis uses the sampled-argmax law (probability matching):
 
-    theta_f ~ Beta(cell posterior)     weight_f = P_LLM(f) · theta_f
+    theta_f ~ Beta(a_f, b_f)   a_f = alpha + kappa*p_f, b_f = beta + kappa*(1-p_f)
+    score_f = theta_f * death multiplier
+    chosen  = argmax score_f   (ties: name ascending)
 
-Day one every posterior is the wide Beta(1,1) and the draw degenerates
-to the pure LLM prior — Q is the learned ADJUSTMENT, never the
-proposal channel. The SHIPPED γ default is the posterior store's
+kappa = PRIOR_STRENGTH * (1 - authority): the LLM support prior enters
+as pseudo-observations at its normalised mean and fades as the
+data-gated credit authority ramps — it is a prior, never a
+multiplicative weight. Day one the cell is the wide Beta(1,1) plus the
+prior: the draw degenerates to the pure LLM prior — Q is the learned
+ADJUSTMENT, never the proposal channel. The receipt carries each
+candidate's exact selection probability (the law's P(win) integral) for
+the propensity face. The SHIPPED γ default is the posterior store's
 adaptive DTS schedule (floor 0.8 / EMA λ 0.9); an explicit number
 selects a constant-γ calibration face. Age = append-order distance
 from the end of the credit stream (machine-independent, no wall clock);
@@ -115,6 +122,12 @@ CELLS_SCHEMA = "q-cell-table/1"
 BASE_ALPHA = 1.0
 BASE_BETA = 1.0
 
+# Prior pseudo-count strength: how many observations the LLM candidate
+# prior is worth at birth (the sampling Beta is the cell posterior plus
+# PRIOR_STRENGTH·(1 − authority) pseudo-counts at the prior mean). It
+# fades with the data-gated credit authority, so data outgrows the prior.
+PRIOR_STRENGTH = 1.0
+
 # Hierarchical-shrinkage anchor cap: the family-global posterior enters
 # a cell as at most SHRINK_CAP pseudo-observations, so local evidence
 # can always outgrow the anchor and specialize the cell. Policy constant
@@ -180,7 +193,7 @@ SIGNED_CREDIT_KINDS = (CREDIT_KIND_STEP_CALIBRATION,
                        CREDIT_KIND_MICRO_CALIBRATION)
 
 #: THE macro reward source: an A1 reward row (completion + verified
-#: milestones - cost, claim/arm attributed). It is the ONLY feed of the
+#: milestones − quadrant-gated cost, claim/arm attributed). It is the ONLY feed of the
 #: claim-cell DTS selection (``selection_fold``); the [0,1] scalar
 #: ladder rows are audit-only on that face.
 A1_SOURCE = "a1"
@@ -876,6 +889,133 @@ def _death_multiplier(death, family: str) -> tuple[float, dict | None]:
                         "weight_multiplier": multiplier}
 
 
+def _beta_pdf(x: float, a: float, b: float) -> float:
+    """Beta(a, b) density at x (endpoints guarded for a, b >= 1)."""
+    if x <= 0.0:
+        return b if a == 1.0 else 0.0
+    if x >= 1.0:
+        return a if b == 1.0 else 0.0
+    ln = (math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b)
+          + (a - 1.0) * math.log(x) + (b - 1.0) * math.log1p(-x))
+    return math.exp(ln)
+
+
+def _betacf(a: float, b: float, x: float) -> float:
+    """The continued fraction of the incomplete beta (modified Lentz)."""
+    qab, qap, qam = a + b, a + 1.0, a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    d = 1.0 / (d if abs(d) > 1e-300 else 1e-300)
+    h = d
+    for m in range(1, 200):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        d = 1.0 / (d if abs(d) > 1e-300 else 1e-300)
+        c = 1.0 + aa / c
+        if abs(c) < 1e-300:
+            c = 1e-300
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        d = 1.0 / (d if abs(d) > 1e-300 else 1e-300)
+        c = 1.0 + aa / c
+        if abs(c) < 1e-300:
+            c = 1e-300
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < 3e-14:
+            break
+    return h
+
+
+def _beta_cdf(x: float, a: float, b: float) -> float:
+    """Regularized incomplete beta I_x(a, b) — the Beta(a, b) CDF."""
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    bt = math.exp(math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b)
+                  + a * math.log(x) + b * math.log1p(-x))
+    if x < (a + 1.0) / (a + b + 2.0):
+        return bt * _betacf(a, b, x) / a
+    return 1.0 - bt * _betacf(b, a, 1.0 - x) / b
+
+
+_GL_TABLES: dict[int, list[tuple[float, float]]] = {}
+
+
+def _legendre_pair(n: int, x: float) -> tuple[float, float]:
+    """(P_n(x), P_{n-1}(x)) by the three-term Legendre recurrence."""
+    p0, p1 = 1.0, x
+    for k in range(2, n + 1):
+        p0, p1 = p1, ((2 * k - 1) * x * p1 - (k - 1) * p0) / k
+    return p1, p0
+
+
+def _gauss_legendre(n: int) -> list[tuple[float, float]]:
+    """n-point Gauss-Legendre nodes/weights mapped to [0, 1] (cached)."""
+    table = _GL_TABLES.get(n)
+    if table is not None:
+        return table
+    table = []
+    for i in range(1, n + 1):
+        x = math.cos(math.pi * (i - 0.25) / (n + 0.5))
+        dp = 1.0
+        for _ in range(100):
+            pn, pm1 = _legendre_pair(n, x)
+            dp = n * (x * pn - pm1) / (x * x - 1.0)
+            step = pn / dp
+            x -= step
+            if abs(step) < 1e-15:
+                break
+        table.append(((x + 1.0) / 2.0,
+                      1.0 / ((1.0 - x * x) * dp * dp)))
+    table.sort()
+    _GL_TABLES[n] = table
+    return table
+
+
+def _selection_probabilities(
+        params: Mapping[str, tuple[float, float, float]]) -> dict[str, float]:
+    """Exact per-candidate win probability of the sampled-argmax draw:
+    with score_i = theta_i · multiplier_i and independent
+    theta_i ~ Beta(a_i, b_i),
+
+        P(i wins) = ∫_0^1 f_i(x) · Π_{j≠i} F_j(min(1, x·m_i/m_j)) dx
+
+    (Gauss-Legendre quadrature over the exact incomplete-beta CDF). The
+    sampled-argmax law has no weight-share closed form — this is its
+    exact selection probability."""
+    names = sorted(params)
+    if len(names) == 1:
+        return {names[0]: 1.0}
+    nodes = _gauss_legendre(64)
+    out: dict[str, float] = {}
+    for name in names:
+        a_i, b_i, m_i = params[name]
+        rivals = [(params[j][0], params[j][1], params[j][2])
+                  for j in names if j != name]
+        acc = 0.0
+        for x, w in nodes:
+            density = _beta_pdf(x, a_i, b_i)
+            if density <= 0.0:
+                continue
+            prob = 1.0
+            for a_j, b_j, m_j in rivals:
+                t = x * m_i / m_j
+                if t < 1.0:
+                    prob *= _beta_cdf(t, a_j, b_j)
+                    if prob <= 0.0:
+                        break
+            acc += w * density * prob
+        out[name] = acc
+    total = _seq_sum(list(out.values()))
+    if total > 0.0:
+        out = {name: value / total for name, value in out.items()}
+    return out
+
+
 def _sampler_rng(store: QCellStore,
                  rng: random.Random | None) -> random.Random:
     """The sampler's draw rng: an explicit rng pins the draw; a
@@ -902,9 +1042,9 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
                          negative_pools: Mapping | None = None) -> dict:
     """DTS call site 2 — sample ONE method family for envelope synthesis.
 
-    sampling ∝ P_LLM(proposal) ⊗ Q (#429 §8 day-one ruling): per-family
-    DTS draw theta_f from the shrunk cell posterior, weight =
-    P_LLM · theta, one proportional selection. The fold runs under the
+    Sampled-argmax law: theta_f ~ Beta(alpha + κ·(1−authority)·p_f,
+    beta + κ·(1−authority)·(1−p_f)); score_f = theta_f · death
+    multiplier, argmax wins (ties: name ascending). The fold runs under the
     shipped default schedule (gamma=None — the #428 adaptive DTS
     schedule, imported from the posterior store); the receipt's
     ``gamma`` reports the schedule's post-replay γ (the adaptive band —
@@ -966,8 +1106,10 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
     # the draws advance one continuous stream in that order (never a
     # per-name child seed)
     order = sorted(prior)
+    prior_total = _seq_sum(list(prior.values()))
     cand_doc: dict[str, dict] = {}
     weights: dict[str, float] = {}
+    draw_params: dict[str, tuple[float, float, float]] = {}
     for family in order:
         ak = None
         if arm_context is not None:
@@ -985,18 +1127,23 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
             feature_pool=pools.get(family) if pools else None,
             warm_pool=warm, arm_key=ak, negative_pool=neg,
             macro_mean=macro)
-        theta = rng.betavariate(alpha, beta)
-        multiplier, death_doc = _death_multiplier(death, family)
         authority = _credit_authority(store, family)
-        # the prior fades out with authority; theta always carries weight
-        weights[family] = ((prior[family] ** max(0.0, 1.0 - authority))
-                           * theta * multiplier)
+        prior_mass = PRIOR_STRENGTH * max(0.0, 1.0 - authority)
+        prior_mean = prior[family] / prior_total
+        a, b = (alpha + prior_mass * prior_mean,
+                beta + prior_mass * (1.0 - prior_mean))
+        theta = rng.betavariate(a, b)
+        multiplier, death_doc = _death_multiplier(death, family)
+        weights[family] = theta * multiplier
+        draw_params[family] = (a, b, multiplier)
         cand = {
             "p_llm": prior[family],
             "alpha": alpha,
             "beta": beta,
+            "sampling_alpha": a,
+            "sampling_beta": b,
             "theta": round(theta, 6),
-            "weight": weights[family],  # decision data must retain positive support
+            "weight": weights[family],
             "credit_authority": round(authority, 3),
         }
         if ak is not None:
@@ -1028,21 +1175,14 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
                 "rows": neg.rows,
             }
         cand_doc[family] = cand
-    # numpy adoption (issue 420 Phase 2, README rule 1): the sampling
-    # weight total runs through _seq_sum — candidate insertion order
-    # (the sorted fork order), bit-identical to the former builtin
-    # sum() and interpreter-stable.
-    total = _seq_sum(list(weights.values()))
-    if total <= 0.0:  # pragma: no cover — theta > 0 a.s.
-        raise ValueError("degenerate sampling weights (all zero)")
-    u = rng.random() * total
-    chosen = order[-1]
-    cumulative = 0.0
-    for family in order:
-        cumulative += weights[family]
-        if u <= cumulative:
+    chosen = order[0]
+    for family in order[1:]:
+        if weights[family] > weights[chosen]:
             chosen = family
-            break
+    selected = _selection_probabilities(draw_params)
+    for family in order:
+        cand_doc[family]["selection_probability"] = round(
+            selected[family], 6)
     return {
         "schema": SAMPLE_SCHEMA,
         "signature_hash": sig,
@@ -1216,7 +1356,7 @@ def _coerce_credit(credit, credit_kind, failure_delta):
     input), a "step_calibration" credit is taken SIGNED with finite-only
     validation (the clawback's job is to be negative), an A1 reward row
     takes the signed episode reward verbatim (the macro signal is
-    R = completion + milestones - cost in [-1, 2]), a "signed_step"
+    R = completion + milestones − quadrant-gated cost in [-1, 2]), a "signed_step"
     micro credit takes the signed sigmoid value and enforces the
     documented (-1, 1) band, and failure_delta is legal ONLY on a
     calibration row (ONE warn, else dropped). Returns

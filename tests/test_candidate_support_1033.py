@@ -123,18 +123,27 @@ def test_settled_history_draw_advances_and_explicit_seed_replays(workspace: Path
     assert pinned == pinned_again, "explicit seed pins the draw"
 
 
-def test_reasoned_override_records_conditional_and_unknown_behavior(workspace: Path):
-    from rlvr import state
+def test_reasoned_override_records_conditional_and_unknown_behavior(
+        workspace: Path, monkeypatch):
+    # pin the gate's own draw: the declared family is the complement of
+    # the pinned sampled family, so the override is structural (never an
+    # accident of the stream state)
+    real = strategy_store.reconcile_declaration
+    pinned = real(workspace, None, seed=11)
+    actual = ({"static-decompile", "dynamic-trace"}
+              - {pinned["sampled_family"]}).pop()
 
-    fp = state.signature_hash(state.snapshot(workspace))
-    store = strategy_store.PosteriorStrategyStore(workspace)
-    sample = store.method_sample(fp)
-    actual = ({"static-decompile", "dynamic-trace"} - {sample["family"]}).pop()
+    def _seeded(ws, declared, **kwargs):
+        return real(ws, declared, seed=11, **kwargs)
+
+    monkeypatch.setattr(strategy_store, "reconcile_declaration", _seeded)
     view = strategy_store.reconcile_declaration(workspace, actual)
+    assert view["deviates"] is True
     rc, family, gated = sinks._method_family_gate(
         {"workspace": str(workspace)}, _prompt(actual, "new independent evidence"),
         "C-001", "kunglao-worker", 1, ["grep"])
     assert rc is None and family == actual
+    assert gated["sampled_family"] == pinned["sampled_family"] != actual
     assert view["propensity"] is None
     assert view["probability_source"] == "unknown"
     assert view["conditional_sampler_weight"] > 0
@@ -147,7 +156,7 @@ def test_reasoned_override_records_conditional_and_unknown_behavior(workspace: P
     assert out["appended"]
     row = q_cells.dispatch_rows(workspace)[-1]
     assert row["method_family"] == actual
-    assert row["sampled_family"] == sample["family"]
+    assert row["sampled_family"] == pinned["sampled_family"]
     assert row["override_reason"] == "new independent evidence"
     assert row["propensity"] is None
     assert row["probability_source"] == "unknown"

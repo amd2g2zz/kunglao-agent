@@ -248,17 +248,21 @@ def _dist_store():
 
 
 def _target_probs(prior, store, sig="5e5e5e5e5e5e", gamma=None):
+    """The sampled-argmax law's exact win probability of each candidate:
+    the sampling Beta (cell posterior + PRIOR_STRENGTH·(1−authority)
+    pseudo-counts at the normalised prior mean) enters the selection
+    probability integral, which is the property of the law (same code
+    path as the sampler's receipt)."""
     fold = q_cells.micro_fold(store, gamma=gamma)
-    raw = {}
+    total = sum(prior.values())
+    params = {}
     for fam, p in prior.items():
-        # family-grain read (arm_key=None) — the sampler's own face when
-        # it CHOOSES a family (production callers pass no arm_context):
-        # #804 de-compat makes the family-grain read pure anchor (local
-        # empty), so targets mirror the sampler exactly.
         a, b = q_cells.cell_posterior(fold, sig, fam)
-        raw[fam] = p * (a / (a + b))
-    total = sum(raw.values())
-    return {f: v / total for f, v in raw.items()}
+        authority = q_cells._credit_authority(store, fam)
+        mass = q_cells.PRIOR_STRENGTH * max(0.0, 1.0 - authority)
+        mean = p / total
+        params[fam] = (a + mass * mean, b + mass * (1.0 - mean), 1.0)
+    return q_cells._selection_probabilities(params)
 
 
 def test_sampling_distribution_matches_discounted_posterior():

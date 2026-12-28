@@ -6,7 +6,7 @@ rubric calibration.
 Contracts pinned here:
 
   1. the production settle leg computes + banks the A1 reward row
-     (completion + verified milestones - cost, claim/arm attributed,
+     (completion + verified milestones − quadrant-gated cost, claim/arm attributed,
      rubric version stamped) and a replay appends nothing;
   2. the claim-cell selection fold consumes A1 rows ONLY (ladder rows
      are audit-only), and a zero reward banks zero mass — many proven
@@ -133,8 +133,32 @@ def test_settle_claim_reward_banks_the_a1_row(tmp_path):
     block = row["reward_block"]
     assert block["completion"] == 1.0
     assert block["milestone_progress"] == 0.0
-    assert block["r"] == pytest.approx(1.0 - block["cost_term"])
+    # quadrant gate (owner ruling 2026-11-19): a full return is never
+    # dragged by cost — r stays 1.0 whatever the cost term is
+    assert block["r"] == pytest.approx(1.0)
     assert row["evidence_refs"] == ["runs/verification-C-001.md"]
+
+
+def test_negative_finding_is_a_completed_outcome(tmp_path):
+    """NEGATIVE sign unification: a verified rule-out finding is real
+    verified work — the sign step_credit (cross-validated 1.0) and the
+    rule-out ladder (verified rule-out banks FULL) give it; the A1
+    completion closes over NEGATIVE alongside PROVEN / VERIFIED (the
+    trust spine still gates the evidence)."""
+    ws = _ws(tmp_path, claims=[{"id": "C-001", "status": "NEGATIVE"}])
+    _verification(ws, "C-001")
+    _dispatch(ws, "C-001")
+    out = rs.settle_claim_reward(ws, "C-001", status="NEGATIVE")
+    assert out["reward"]["completion"] == 1.0
+    assert out["reward"]["r"] == pytest.approx(1.0)
+
+
+def test_negative_without_a_passing_trust_record_stays_incomplete(tmp_path):
+    ws = _ws(tmp_path, claims=[{"id": "C-001", "status": "NEGATIVE"}])
+    _verification(ws, "C-001", word="refuted")
+    _dispatch(ws, "C-001")
+    out = rs.settle_claim_reward(ws, "C-001", status="NEGATIVE")
+    assert out["reward"]["completion"] == 0.0
 
 
 def test_a1_reward_replay_appends_once(tmp_path):
@@ -198,8 +222,7 @@ def test_round_credit_pass_runs_the_a1_leg(tmp_path, monkeypatch):
     assert out["a1_rewards"] == 1
     rows = _a1_rows(ws)
     assert len(rows) == 1 and rows[0]["claim"] == "C-001"
-    assert rows[0]["reward_block"]["r"] == pytest.approx(
-        1.0 - rows[0]["reward_block"]["cost_term"])
+    assert rows[0]["reward_block"]["r"] == pytest.approx(1.0)
 
 
 def test_settlement_rows_stamp_the_rubric_version(tmp_path):
