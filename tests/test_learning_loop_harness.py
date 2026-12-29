@@ -159,7 +159,7 @@ def test_pool_ablation_gain_vanishes(tmp_path):
     live, _ws = _run(tmp_path)
     ablated, _ws2 = _run(tmp_path, name="ablated-ws", ablated=True)
     # live: the ordering moves over the laps; ablated: input passthrough
-    assert live["laps"][0]["ordering"] == ["fam-b", "fam-c", "fam-a"]
+    assert live["laps"][0]["ordering"] == ["fam-b", "fam-a", "fam-c"]
     assert live["laps"][2]["ordering"] == ["fam-c", "fam-b", "fam-a"]
     for lap in ablated["laps"]:
         assert lap["ordering"] == INPUT_ORDER

@@ -608,7 +608,7 @@ class ClosureBenchCore:
 
     def _round(self, round_no: int, kind: str) -> dict:
         import decide_face  # noqa: PLC0415
-        rc = decide_face.decide_once(self.ws, seed=self.seed)
+        rc = decide_face.decide_once(self.ws, seed=self.seed + round_no)
         pending = _newest_pending(self.ws)
         claim = str(pending.get("claim") or "")
         family = str(pending.get("family") or "")
