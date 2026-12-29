@@ -406,9 +406,8 @@ def test_end_to_end_stamp_audit_compare_uses_the_exact_law(tmp_path):
         'aaaaaaaaaaaa', {'a': 1.0, 'b': 3.0}, qc.InMemoryStore(()), rng=rng)
     chosen = receipt['family']
     _stamp_ope_propensity(None, receipt, False, chosen, None)
-    weights = {f: float(c['weight'])
-               for f, c in receipt['candidates'].items()}
-    exact = round(weights[chosen] / sum(weights.values()), 4)
+    exact = round(
+        receipt['candidates'][chosen]['selection_probability'], 4)
     assert receipt['propensity'] == exact
     assert receipt['probability_source'] == 'selection_law_exact'
     ws = tmp_path / 'ws'

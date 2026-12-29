@@ -18,21 +18,23 @@ A, B = 'static-decompile', 'dynamic-trace'
 TRIALS = 5000
 # design.md, the calibration record: each configuration's observed A count,
 # the expected count and the tolerance the protocol fixed beforehand.
+# Re-recorded for the sampled-argmax law (2026-12-28): the prior enters the
+# sampling Beta as one pseudo-observation at its normalised mean
+# (alpha + p, beta + 1 - p), the draw is argmax(theta . multiplier).
 RECORDED = {
-    'asymmetric': (4177, 4208.02, 92.2),
-    'history': (3939, 3957.97, 103.9),
+    'asymmetric': (3892, 3895.68, 118.33),
+    'history': (2654, 2608.86, 142.29),
     'excluded': (5000, 5000.0, 1.0),
-    'downweighted': (1789, 1794.77, 128.1),
+    'downweighted': (0, 0.49, 3.80),
 }
 # the same selection laws integrated over their posterior draws. This is the
 # comparison target: a property of the law, so it stays put when a receipt's
-# own weights move. (The recorded expectations are the realized draws'
-# conditional probabilities; each carries roughly 12 counts of draw noise.)
+# own weights move.
 LAW_TARGET = {
-    'asymmetric': 4231.00,
-    'history': 3967.28,
+    'asymmetric': 3895.678,
+    'history': 2608.859,
     'excluded': 5000.0,
-    'downweighted': 1793.81,
+    'downweighted': 0.489,
 }
 
 
@@ -187,12 +189,14 @@ class _SamplerControl(pc.ControlledOPE):
         receipts = {}
         for index, decision_id in enumerate(self.decision_ids):
             receipt = self.draw(index)
-            weights = {family: row['weight'] for family, row in receipt['candidates'].items()}
+            weights = {family: row['selection_probability']
+                       for family, row in receipt['candidates'].items()}
             # what the production dispatcher's stamp puts on this draw: the
-            # chosen family's weight share under the law that made it
+            # chosen family's exact selection probability under the sampled-argmax law
+            chosen = receipt['family']
             receipts[decision_id] = {
-                'family': receipt['family'], 'weights': weights,
-                'propensity': round(weights[receipt['family']] / sum(weights.values()), 4),
+                'family': chosen, 'weights': weights,
+                'propensity': round(receipt['candidates'][chosen]['selection_probability'], 4),
                 'information_set': None, 'probability_source': 'selection_law_exact'}
         return receipts
 
@@ -276,10 +280,16 @@ def test_history_discount_is_a_modifier_that_enters_the_weights():
                 'credit_kind': q_cells.CREDIT_KIND_SIGNED_STEP}
                for i in range(4)]
     # stated by hand: gamma=0.25 leaves 1 + .25 + .25^2 + .25^3 of credited
-    # success, so B's shrunk anchor has that weight and the mean (1 + m)/(2 + m)
+    # success; the shrunk anchor mean (1 + mass)/(2 + mass) enters the ECPO
+    # noisy-anchor fallback (n = mass < 2) which blends toward 0.5 at
+    # weight min(1, n / 2)
     mass = 1 + 0.25 + 0.25 ** 2 + 0.25 ** 3
-    discounted = (1 + mass * (1 + mass) / (2 + mass), 1 + mass / (2 + mass))
-    law = {A: ((1.0, 1.0), 0.9), B: (discounted, 0.1)}
+    anchor = (1 + mass) / (2 + mass)
+    weight = min(1.0, mass / 2.0)
+    m = weight * anchor + (1.0 - weight) * 0.5
+    discounted = (1 + mass * m, 1 + mass * (1 - m))
+    law = {A: ((1.0 + 0.9, 1.0 + 0.1), 1.0),
+           B: ((discounted[0] + 0.1, discounted[1] + 0.9), 1.0)}
 
     # Act
     row = exp.measure_selection('discounted', {A: 0.9, B: 0.1}, history, None, law, gamma=0.25)
@@ -305,7 +315,8 @@ def test_credited_history_moves_the_posterior_on_a_host_with_an_armed_learning_s
                 'dispatch_id': f'history-{i}', 'credit': 1.0,
                 'credit_kind': q_cells.CREDIT_KIND_SIGNED_STEP}
                for i in range(4)]
-    law = {A: ((1.0, 1.0), 0.9), B: ((13.0 / 3, 5.0 / 3), 0.1)}
+    law = {A: ((1.0 + 0.9, 1.0 + 0.1), 1.0),
+           B: ((13.0 / 3 + 0.1, 5.0 / 3 + 0.9), 1.0)}
 
     # Act
     row = exp.measure_selection('history', {A: 0.9, B: 0.1}, history, None, law)

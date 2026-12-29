@@ -307,7 +307,11 @@ e2e_only = ["devkit/quality_gates.py",
             "scripts/rlvr/skill_arms.py",
             "scripts/rlvr/source_reliability.py",
             "scripts/rlvr/step_credit.py",
-            "scripts/rlvr/l1_cells.py"]
+            "scripts/rlvr/l1_cells.py",
+            "scripts/rlvr/policy_compare.py",
+            "scripts/rlvr/reward_signal.py",
+            "devkit/experiments/ope_randomized_1034.py",
+            "scripts/rlvr/rubric.py"]
 pytest_add_cli_args_test_selection = ["tests/test_env_governance_1274.py",
                                       "tests/test_runtime_switches_985.py",
                                       "tests/test_premise_gate_340.py",

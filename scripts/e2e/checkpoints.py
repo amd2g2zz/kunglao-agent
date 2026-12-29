@@ -598,12 +598,12 @@ def _stamp_ope_propensity(ctx: RunContext, receipt: dict | None,
     Three sources: a declared selection has no draw receipt behind it
     (propensity None, source "unknown"); the flat scheduler's marginal
     is exactly 1/K ("uniform_exact"); the learned face reads the
-    proportional law's final per-candidate weights back off the same
-    sample receipt that made the draw — weight(chosen)/total is the
-    exact conditional probability under that law on its own
-    information set ("selection_law_exact"), never a trajectory
-    marginal. An unreconstructable receipt falls to the honest unknown
-    face; the off-policy comparison admits only known-law sources.
+    sampled-argmax law's per-candidate selection_probability off the
+    same sample receipt that made the draw — the exact conditional
+    probability on its own information set ("selection_law_exact"),
+    never a trajectory marginal. An unreconstructable receipt falls to
+    the honest unknown face; the off-policy comparison admits only
+    known-law sources.
     """
     if not method_family or receipt is None:
         return
