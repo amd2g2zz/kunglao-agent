@@ -170,20 +170,19 @@ class TestPulseDispatchPath:
         orchestrator cannot proceed past it silently."""
         ws = _pulse_ws(tmp_path)
         write_hook_state(ws, active_hooks=["worker_pulse"])
-        # cap the claim slots: three in-progress workers -> saturated shape
+        # slot retirement: three in-progress workers on an OPEN claim face
+        # are DISPATCH, not SATURATED. The DRAIN leg still reaches
+        # SATURATED — a drained claim face with live in-flight workers.
+        (ws / "claim-register.yaml").write_text(
+            "claims:\n- id: C-1\n  status: PROVEN\n", encoding="utf-8")
         for i in range(3):
             _status_file(ws, f"W-{i}", "in-progress", age_min=0)
         rc = wp.main(_dispatch_payload(ws))
-        err = capsys.readouterr().err
-        out = capsys.readouterr().out
-        if rc == 3:
-            assert "[worker_pulse]" in err
-            assert "DECISION" in err
-            assert out == ""
-        else:
-            # the saturation shape depends on the cap constants; a clean
-            # completion is still contract-true — pin whichever face fired
-            assert rc == 0 and "DECISION" in out
+        captured = capsys.readouterr()
+        assert rc == 3
+        assert "[worker_pulse]" in captured.err
+        assert "DECISION: SATURATED" in captured.err
+        assert captured.out == ""
 
     def test_stale_non_dispatch_pulse_only_names_stale_workers(
             self, tmp_path, capsys) -> None:

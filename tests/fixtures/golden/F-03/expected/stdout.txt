@@ -1,7 +1,7 @@
 {
-  "decision": "SATURATED",
-  "exit_code": 3,
-  "action": "All 3 slots busy with 1 open claim(s) queued. Poll workers — do not idle.",
+  "decision": "DISPATCH",
+  "exit_code": 1,
+  "action": "Run priority_ratio.py and dispatch the top claim. 1 unblocked open claim(s).",
   "open_claims": [
     {
       "id": "C-1",
@@ -15,9 +15,33 @@
   "failure_blocked": [],
   "partial_facts": [],
   "partial_count": 0,
+  "anomalies": [],
+  "anomaly_count": 0,
+  "open_hypotheses": [],
+  "open_hypothesis_count": 0,
   "active_workers": 3,
-  "free_slots": 0,
-  "worker_cap": 3,
   "stuck_workers": [],
-  "active_blockers": []
+  "done_artifact_violations": [],
+  "active_blockers": [],
+  "orphan_claims": [],
+  "unverified_primary_qs": [],
+  "note_layer_gaps": [],
+  "pq_parse_error": null,
+  "oracle": {
+    "red": 0,
+    "green": 0,
+    "pending": 0,
+    "low_discriminativity": [],
+    "blocked": [],
+    "absent": true
+  },
+  "value_signals": {
+    "v": 0.5,
+    "source": "uninformative",
+    "error_band": 0.5,
+    "d": 0.5,
+    "eta_min": 0.0,
+    "infeasible_candidate": false,
+    "v_flat_rounds": 0
+  }
 }

@@ -211,6 +211,7 @@ __all__ = [
     "skill_exemption",
     "route_ledger",
     "scalar",
+    "settlement_feed",
     "settlement_scorer",
     "settlement_wire",
     "source_reliability",

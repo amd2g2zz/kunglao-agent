@@ -123,7 +123,7 @@ def test_golden_replay(case: dict) -> None:
             tmp_ws.mkdir()
         # Determinism (#595 stuck-scan is mtime-based): copytree preserves
         # source mtimes, so a fixture checked out >20m ago would flip the
-        # F-03 SATURATED golden into BLOCKED (stuck workers). The anchor
+        # F-03 DISPATCH golden into BLOCKED (stuck workers). The anchor
         # suite's doctrine ("worker-status files freshly written →
         # stuck_workers always []") applies here too: refresh mtimes,
         # content bytes untouched (tree digest unaffected).

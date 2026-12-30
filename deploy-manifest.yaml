@@ -359,7 +359,7 @@ files:
   - src: scripts/decide_face.py
     dest: .claude/scripts/decide_face.py
     kind: scaffold
-    sha256: b155f9a12e7e2069a4d9d04c11e2c4d539fac368f8f789c415c6aaa56d732004
+    sha256: 686bdaea1d8c8ca1155835582e2f43484a3d8e5fb84a72a9f592ed0ac003879c
   - src: scripts/decision_lint.py
     dest: .claude/scripts/decision_lint.py
     kind: scaffold
@@ -1367,7 +1367,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: d3afb0e83b26296f95f7afc61978011923b1ddb24d28033a4a6da27797d72e2b
+    sha256: 1d7685c1e7eb91b5bd52012adc4b506b48f23be32633f91f06e2d1aed7ff4d34
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold
@@ -2563,7 +2563,7 @@ files:
   - src: tools/auxiliary/capture_golden.py
     dest: .claude/tools/auxiliary/capture_golden.py
     kind: asset
-    sha256: 928d5b0af18b5f8aa2572992d6af0c04aeb0e79c5f131bf7139cb5f6700eaf75
+    sha256: 6bff1c485a621cd9298d95bada7cdec9a46c23c776076e46653ddc861bc45577
   - src: tools/auxiliary/hybrid_distill.py
     dest: .claude/tools/auxiliary/hybrid_distill.py
     kind: asset

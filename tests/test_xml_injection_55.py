@@ -139,7 +139,7 @@ def test_budget_reject_additional_context_wrapped_in_gate_verdict():
     the repair path (the canned fix text) must sit inside the tag."""
     from worker_budget_sinks import REJECT_FIXES, _reject
 
-    for name in ("plan", "toolfirst", "workers", "cap", "devreason"):
+    for name in ("plan", "toolfirst", "cap", "devreason"):
         entry = REJECT_FIXES[name]
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr("worker_budget_sinks._SKILL_ROOT", REPO_ROOT)

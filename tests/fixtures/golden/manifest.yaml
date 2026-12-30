@@ -23,8 +23,8 @@ cases:
     cwd: "{{ROOT}}"
 - id: F-03
   script: convergence_check.py
-  intent: F3 saturated 3 workers -> SATURATED
-  expected_exit: 3
+  intent: F3 active workers no slot cap -> DISPATCH
+  expected_exit: 1
   cmd:
     argv:
     - "{{PYTHON}}"
