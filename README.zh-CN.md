@@ -114,8 +114,10 @@ kunglao 的回报在长时程、验证纪律、跨任务复利。
 ![两类目标路由到两本不同的打法](docs/assets/rl-features.gif)
 
 **2. 哪些方法是死路。** 反复失败的方法被雪藏——不再烧预算（但永不删除；
-目标变了可以回来）。当*所有方法*都没用时，循环会试着发明新路：一个
-发现 act 提出真正不同的新方案，对照失败集查新——换个名字的老路被拒收。
+目标变了可以回来）。当*所有方法*都没用时，规划者的 discovery 面会提出
+新路：它对累积的障碍证据和已坍缩的臂做推理，准入真正新的候选臂——
+按 token 新颖性对照失败集查新，换个名字的老路被拒收。能不能上桌由
+采样决定。
 
 ![死路被雪藏；真正的新想法获得准入](docs/assets/rl-death-discovery.gif)
 
@@ -135,12 +137,13 @@ flowchart LR
     F --> B
 ```
 
-笔记是每条臂上的 Beta 计数，键由四维组成：方法族、上下文配方（目标长
-什么样）、验证模式、难度档；一旦有不止一种 worker 参与，再加第五维 agent，
-让每类 worker 各自对到自己的格子。选路从格子里抽样，而不是取最大值：证据
-少的臂分布宽，照样有机会被试到，探索随分布收窄恰好衰减。奖励 = 进度 ×
-权重 − 成本，所以「花了大价钱却几乎不推进」的习惯在简单目标上亏钱；每个
-数字都能追溯到一条 append-only 账本行。
+笔记是每条臂上的 Beta 计数，键是场景签名——开局长什么样（probe 面、
+活跃障碍、证据桶）——开局相似的目标共享同一份笔记。候选集是开放词表：
+注册家族、已观测过的臂、以及 rollout 声明的任何新 token。选路从臂的
+后验里抽样，而不是取最大值：证据少的臂分布宽，照样有机会被试到，
+探索随分布收窄恰好衰减。每个结算步骤都按步计价——回报高不论成本
+拿满额信用，回报低成本高就亏钱；每个数字都能追溯到一条 append-only
+账本行。
 
 ### 这买到什么——以及刻意不买什么
 
@@ -241,7 +244,7 @@ runs/                 # 会话审计轨迹
 `check-stale`、`upgrade`、`analysis`、`seal`）。专用入口：
 `kunglao-init`、`kunglao-verify`、`kunglao-upgrade`、
 `convergence-check`。事件循环面是 uv-run 模块：
-`uv run python scripts/event_loop.py <workspace> register|emit|armed|listen`。
+`uv run python scripts/event_loop.py <workspace> listen|emit|status`。
 
 ---
 
@@ -348,31 +351,48 @@ flowchart LR
     Workers --> Facts[(facts + 证据索引)]
     Verifier --> Gates[机械门 — settlements]
     Gates --> Ledger[(append-only 账本)]
-    Ledger --> Policy[外部策略：DTS 后验 + 发现层]
+    Ledger --> Policy[唯一策略：场景键 Beta 后验 + 开放臂]
     Policy --> Loop
     Ledger --> Report[claim 登记簿 — 每条 claim 终态]
 ```
 
-### 链 —— 决策、执行、接力、结算
+### 循环 —— 单一策略、单一环境、单一奖励
 
-循环的执行单元是 **rollout 链**，不是裸派遣。`decide_chain` 先落计划
-—— claim、方法族、`prior_chains`、决策 id，在 task-open 冻结锚上抽取
-—— 写入 `runs/` chain-decision pending store `pending-<claim>.json`（schema
-`chain-decision-pending/1`），**之后**才派任何 worker；pending 决策在
-claim 离开可派遣集、更新的决策取代它、或其链闭合时过期。循环的动作
-空间是 `run_chain / probe / reanchor / env_repair / wait`
-（`scripts/event_loop.py`）—— 派遣是链内部的第一步，不是策略动作。
-`kunglao-worker` 是唯一的链执行者：它按链声明的方法族选打法
-（`references/methods/`），执行并落 facts。
+RL 循环是一个闭环：策略采样下一条链、环境同步执行、每步计价、观测
+写回下一次采样所读的同一份后验。
 
-链在飞时，它的 **rollout 接力**（`runs/rollouts/<chain id>.json`，
-schema `rollout-relay/1`）是唯一续接路径 —— 循环在产生新决策前先读
-`relay_plan`（continue / verify / settle）；没有编排者通道传递交接。
+- **一份后验。** 每个结算步骤落一行观测（`runs/experience.jsonl`，
+  `q-cell-obs/1`），键是场景签名——开局长什么样（probe 面、活跃障碍、
+  证据桶）——加上它所骑的方法臂。一个场景的失败从不压制另一个场景
+  的臂；读取时的近因加权承担非平稳性，以前有效后来失效的方法会自然
+  淡出。这份存储是循环的共享学习面：每条链、每一步、同一个 Beta
+  后验库。
+- **开放候选臂。** 候选集是开放词表：注册家族、循环已观测过的臂、
+  以及 rollout 声明的任何新 token。策略抽样的动作空间是
+  `run_chain / wait`（`scripts/event_loop.py`）—— 派遣是链内部的
+  第一步，不是策略动作。
+- **一个环境。** 循环的执行单元是 **rollout 链**，不是裸派遣。
+  `run_chain` 同步跑完整条链 —— rollout → 盲验证 → 结算都在一次
+  调用内完成 —— 链的相位状态落盘以支持崩溃恢复。`kunglao-worker`
+  是唯一的链执行者：它按链声明的方法族选打法（`references/methods/`），
+  执行并落 facts。
+- **一个奖励、一个结算者。** 每步由同一个奖励公式计价（成本四象限
+  门控：回报高不论成本拿满额信用，回报低成本高记负），链返回其各步
+  奖励的均值。结算同步、每链一个知情结算者——它对每步对照机械
+  oracle 裁决，maker 的自述永远不入后验质量。
+- **一次更新。** 结算的逐步行是唯一的学习写入：它们喂养的后验就是
+  下一次 sample 的读取对象；每个决策持久化自己的抽样回执（被抽臂
+  抽样时刻的后验状态），账本上的任何数字都可重推。
 
-每个决策读一个有界的 **decision-context 切片**
-（`scripts/rlvr/decision_context.py`）：开放假设、已验证证据强度、
-依赖就绪、负知识（先前尝试与拒绝）、锚点处的方法族后验、预算/在飞
-—— 每个字段读穿既有面（没有第二 store），每个列表按构造封顶。
+### 环境更新门与纠偏路由
+
+结算增量只有在 looper 的环境更新门放行时才翻转 claim 的判决
+（claim 在登记簿中存在、来判决定性明确）；每次放行的翻转发一条
+`verdict.delivered` 事件。纠偏是事件驱动的：轮询面在真实上升沿
+（0→stalled 或 0→failing 的转换各发一次，从不逐拍发）发射
+`monitor.stale` 与 `monitor.step-failure`，路由到规划者的 replan
+面。监控拓扑只有事件唤醒：一个常驻循环进程，没有 tick 调度器、
+没有 cron；没有东西唤醒循环时，循环就在休息——这是设计使然。
 
 ### 工作区 skills —— 暂存、cue 门、证据晋升
 
@@ -601,9 +621,10 @@ MCP 服务）而不是重试。
 
 **怎么看循环学到了什么？**
 `uv run python scripts/winrate_curve.py <ws>` 看趋势；
-`runs/round-strategy.json` 看当前生效策略（方法引导/反提示/预算）；
 `runs/posterior/` knowledge store 看原始后验行；
-`runs/experience.jsonl` 看学习流（逐臂的派遣与结算行）。
+`runs/experience.jsonl` 看学习流（逐步的派遣与结算行）。重复失手
+基准（`scripts/bench_repeat_miss.py`）重放一个脚本化任务类并打印
+逐臂学习曲线。
 
 **崩溃后怎么恢复？**
 `/kunglao-agent:resume <workspace>`（或 `kunglao resume <workspace>`）：

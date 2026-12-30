@@ -112,6 +112,7 @@ FAST_MODULES = frozenset({
     "test_value_shadow_gates", "test_verdict_scorer_contract", "test_verifier_blind", "test_verifier_identity_825",
     "test_violation_capture_718", "test_vm_normalization_10", "test_warn_delegation_863f",
     "test_windowed_stalker_template", "test_windows_reserved_names", "test_winrate_curve_156", "test_wire_up_settings",
+    "test_readme_mechanism_drift", "test_bench_repeat_miss",
     "test_worker_death_resume_11", "test_worker_liveness_protocol", "test_worker_lookup_constitution_145", "test_workspace_export_540",
     "test_worktree_marker", "test_write_gate", "test_ws_layout_delegation_863c", "test_zero_output_fingerprint",})
 
