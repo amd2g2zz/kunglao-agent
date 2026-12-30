@@ -248,14 +248,11 @@ def test_uniform_draw_matches_its_own_cold_start(
         assert (cand["alpha"], cand["beta"]) == (1.0, 1.0)
 
 
-def test_uniform_lead_and_reconcile_suggestions_ignore_credit(
+def test_uniform_reconcile_suggestions_ignore_credit(
         learned_ws: Path, monkeypatch):
     monkeypatch.setenv("KUNGLAO_SCHEDULER", "uniform")
-    store = strategy_store.PosteriorStrategyStore(learned_ws)
-    # the advisory lead face renders the uniform draw, not the learned one
-    lead = store.method_lead("aaaaaaaaaaaa")
-    assert lead is not None
-    assert lead in METHOD_SAMPLE_GOLDEN["candidates"]
+    # the uniform draw ignores the learned credit: the reconcile view
+    # renders the flat law on every candidate
     view = strategy_store.reconcile_declaration(learned_ws, None)
     assert view["sampled_family"] == view["actual_method_family"]
     for family, cand in view["candidates"].items():

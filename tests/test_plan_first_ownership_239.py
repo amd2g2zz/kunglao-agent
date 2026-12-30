@@ -199,16 +199,18 @@ def _anchor_only_ws(tmp_path, name: str):
     return ws
 
 
-def test_a_settled_dispatch_transition_arms_the_gate(tmp_path, monkeypatch):
-    """The transition path is load-bearing: a settled DISPATCH row for the
-    claim arms plan-first even when no step row exists."""
-    from rlvr import learning_seal
-    monkeypatch.setattr(learning_seal, 'armed', lambda: False)
+def test_a_settled_step_grain_arms_the_gate(tmp_path):
+    """The settled step grain is load-bearing: a claim-attributed
+    step-record/2 row for the claim arms plan-first even when the only
+    other record is the approval anchor. The transition-ledger fallback
+    retired with the dead-input sweep — the grain IS the settled
+    dispatch record now."""
     from worker_budget_gates import check_worker_plan
     ws = _anchor_only_ws(tmp_path, 'ws')
-    _seed_transition(ws, 'dispatch')
+    from _factories import seed_execution_evidence
+    seed_execution_evidence(ws, 'C-001')
     ok, msg = check_worker_plan({'workspace': str(ws)}, 'C-001')
-    assert not ok, f'a settled dispatch must arm the gate: {msg}'
+    assert not ok, f'a settled step grain must arm the gate: {msg}'
     assert 'plan' in msg.lower()
 
 
@@ -227,9 +229,7 @@ def test_prediction_settle_does_not_arm_the_gate(tmp_path, monkeypatch):
 
 def test_execution_evidence_memo_invalidates_on_append(tmp_path, monkeypatch):
     """The per-process memo must not serve a stale False after the ledger
-    grows: appending a dispatch transition re-arms the gate."""
-    from rlvr import learning_seal
-    monkeypatch.setattr(learning_seal, 'armed', lambda: False)
+    grows: appending a claim-attributed step grain re-arms the gate."""
     import worker_budget_gates as wbg
     calls = []
     real = wbg._scan_execution_evidence
@@ -243,7 +243,8 @@ def test_execution_evidence_memo_invalidates_on_append(tmp_path, monkeypatch):
     assert wbg._execution_evidence(ws, 'C-001') is False
     assert wbg._execution_evidence(ws, 'C-001') is False
     assert len(calls) == 1, 'the memo must serve the second call'
-    _seed_transition(ws, 'dispatch')
+    from _factories import seed_execution_evidence
+    seed_execution_evidence(ws, 'C-001')
     assert wbg._execution_evidence(ws, 'C-001') is True, (
         'an appended row must invalidate the memo')
     assert len(calls) == 2

@@ -2,25 +2,26 @@
 # -*- coding: utf-8 -*-
 """tests/test_decision_teeth.py — decision-loop value teeth (#496).
 
-Three teeth on the un-bypassable dispatch face (hooks/dispatch_gate.py)
+Two teeth on the un-bypassable dispatch face (hooks/dispatch_gate.py)
 plus the typed-fact consumption in the authoritative scorer's evidence
 input (scripts/priority_ratio.py, #499 authority):
 
-  1. top-1 enforcement — dispatching a non-top-1 claim (rank >= 2 under
-     worker_budget.check_priority, i.e. priority_ratio) without an
-     `agent-reasoning:` prefix in the prompt REJECTs (exact copy of the
-     #310 agenttype-deviation structure: stderr + additionalContext +
-     exit 2); with the reason it passes AND leaves a trace in the unified
-     event log (kunglao_log, action=priority_deviation).
-  2. capability cards — a validated_capability (#495 artifact) in hand
+  1. capability cards — a validated_capability (#495 artifact) in hand
      constrains tool choice: switching to a DIFFERENT tool family
      REJECTs unless the prompt shows the disproof
      (`capability-disproof: <family>`). Trajectory-1 replay: frida
      validated, switching to xposed requires showing frida failed.
-  3. strategy novelty (minimal interface) — a `[strategy <id>]` marker
+  2. strategy novelty (minimal interface) — a `[strategy <id>]` marker
      makes the gate log the dispatch; same-strategy historical failures
      (derived from #495's covers_attempt, no new writer) lower that
      claim's novelty in the ratio.
+
+The rank-enforcement tooth (the rank >= 2 REJECT / agent-reasoning
+deviation pass) is retired from the gate: the dispatch face no longer
+enforces or records a rank deviation, and the tests that pinned it are
+gone with it. What stays pinned below on the same workspace fixture is
+the failure-blocked corrective guidance — a surviving slice the
+retirement must not have taken down with it.
 
 ②(b) obstacle leverage: pinned (already-green by design — #495's promoted
 depends_on edge is consumed naturally by ratio's rev_deps leverage and the
@@ -160,63 +161,15 @@ def _event_rows(ws: Path) -> list[dict]:
     return out
 
 
-# ---------- ① top-1 enforcement -----------------------------------------
+# ---------- failure-blocked corrective guidance --------------------------
 
-class TestTop1Enforcement:
-    def test_dispatch_rank3_without_reasoning_rejected(self, tmp_path) -> None:
-        """#496 AC: dispatching a non-top-1 claim (C-3) with no
-        `agent-reasoning:` prefix MUST REJECT (stderr + fix guidance
-        naming the marker). #801 SUPERSESSION: the rejection is
-        format-class — it DEMOTES to rc 0 (WARN + the guidance rides the
-        tool result, so the orchestrator corrects in-turn instead of
-        burning a ~120k re-read per rc=2 loop, the #741 shape). The tooth
-        is the verdict+guidance, not the block."""
-        root = tmp_path / "r1"
-        ws = _top1_ws(root)
-        r = _run_gate(root, ws, '{"kunglao_dispatch": {"version": 1, "claim": "C-3", "tier": 2, "tools": ["grep"]}}\nbackground sweep')
-        assert r.returncode == 0, (
-            f"#801: format-class demotion must proceed rc=0; got rc="
-            f"{r.returncode}, stdout={r.stdout!r}, stderr={r.stderr!r}")
-        assert "REJECT top1" in r.stderr, f"stderr={r.stderr!r}"
-        assert "agent-reasoning" in r.stdout, (
-            f"fix guidance must teach the agent-reasoning marker; "
-            f"stdout={r.stdout!r}")
-        assert "C-1" in (r.stderr + r.stdout), (
-            "the rejection must name the authority top-1 (C-1)")
-
-    def test_dispatch_rank2_with_agent_reasoning_passes_and_logs(self, tmp_path) -> None:
-        """#496 AC: with `agent-reasoning:` the deviation passes AND leaves
-        a trace (unified event log action=priority_deviation, claim=C-2)."""
-        root = tmp_path / "r2"
-        ws = _top1_ws(root)
-        prompt = ('{"kunglao_dispatch": {"version": 1, "claim": "C-2", "tier": 1, "tools": ["grep"]}}\nbackground work\nagent-reasoning: C-1 needs the VM lease which is not up yet; C-2 is pure-static and unblocked')
-        r = _run_gate(root, ws, prompt)
-        assert r.returncode == 0, (
-            f"agent-reasoning deviation must pass; stderr={r.stderr!r}")
-        assert "TOP1 (deviation recorded)" in r.stderr, (
-            f"pass must be observable on stderr (agenttype mirror); "
-            f"stderr={r.stderr!r}")
-        rows = [e for e in _event_rows(ws)
-                if e.get("action") == "priority_deviation"]
-        assert any(e.get("claim") == "C-2" for e in rows), (
-            f"unified log must carry the deviation trace; rows={rows}")
-
-    def test_dispatch_top1_silent(self, tmp_path) -> None:
-        """Dispatching the authority top-1 (C-1) stays silent — no REJECT,
-        no deviation trace (guard: the tooth is narrow, rank-#1 only)."""
-        root = tmp_path / "r3"
-        ws = _top1_ws(root)
-        r = _run_gate(root, ws, '{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 1, "tools": ["grep"]}}\nbackground work')
-        assert r.returncode == 0, f"stderr={r.stderr!r}"
-        assert "REJECT top1" not in r.stderr
-        assert not [e for e in _event_rows(ws)
-                    if e.get("action") == "priority_deviation"]
-
+class TestFailureBlockedGuidance:
     def test_failure_blocked_claim_keeps_guidance_path(self, tmp_path) -> None:
-        """Guard: rank-None dispatches (here: failure-blocked, no current
-        analysis) keep the #495 injection path — the top-1 tooth must not
-        hijack the failure-blocked slice (parity with worker_budget's
-        devreason: REJECT only on a known rank >= 2)."""
+        """A rank-unrankable dispatch (here: failure-blocked, no current
+        analysis) keeps the corrective injection path — the rank-REJECT
+        retirement must not have taken the failure-blocked guidance down
+        with it (the guidance fires on the slice that needs it, never
+        blocks)."""
         root = tmp_path / "r4"
         ws = _top1_ws(root)
         reg = yaml.safe_load((ws / "claim-register.yaml").read_text(encoding="utf-8"))
@@ -225,8 +178,8 @@ class TestTop1Enforcement:
                               "answers_question": "q4",
                               "promotion_attempts": 1})
         _write(ws / "claim-register.yaml", reg)
-        # #146: arm the failure-blocked slice the live way — a linked
-        # oracle case carrying a fail settlement in the #106 ledger.
+        # arm the failure-blocked slice the live way — a linked oracle
+        # case carrying a fail settlement in the case-posterior ledger.
         import posteriors_case as po
         cdir = ws / "oracle" / "cases"
         cdir.mkdir(parents=True, exist_ok=True)
@@ -239,10 +192,10 @@ class TestTop1Enforcement:
         led.save(ws)
         r = _run_gate(root, ws, '{"kunglao_dispatch": {"version": 1, "claim": "C-4", "tier": 1, "tools": ["grep"]}}\nretry the failed')
         assert r.returncode == 0, (
-            f"failure-blocked slice belongs to the #495 injection, not the "
-            f"top-1 REJECT; stderr={r.stderr!r}")
+            f"the failure-blocked slice is guidance-only; "
+            f"stderr={r.stderr!r}")
         assert "failure-blocked" in (r.stdout + r.stderr), (
-            "the #495 corrective guidance must still fire")
+            "the corrective guidance must still fire")
 
 
 # ---------- ②(a) capability switch — pure judgment -----------------------

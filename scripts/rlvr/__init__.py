@@ -28,6 +28,7 @@ from . import dashboard
 from . import decision_context
 from . import dispatch_reject
 from . import dispatch_selection
+from . import disposition
 from . import dts_stream
 from . import distill_dgate
 from . import distill_rollout
@@ -119,8 +120,9 @@ __all__ = [
     "decision_context",
     "deliverable_checker",
     "dispatch_reject",
-    "ecpo",
     "dispatch_selection",
+    "disposition",
+    "ecpo",
     "dts_stream",
     "distill_dgate",
     "distill_rollout",

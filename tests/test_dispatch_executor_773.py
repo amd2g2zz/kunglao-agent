@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """tests/test_dispatch_executor_773.py — the RL executor wiring.
 
-W2: the dispatch gate's sampler draw is recorded evidence — an
-undeclared dispatch ADOPTS the draw as its declaration when the
-sampler has material; a cold sampler keeps the honest default row (no
-family fabricated). W3: plan() consumes live — the admission receipt
-lands at the dispatch ALLOW tail (runs/plan-receipts.jsonl, schema
-plan-receipt/1).
+The policy owns the draw: an undeclared dispatch keeps the honest
+unspecified face even when the strategy store holds material (no family
+is ever adopted or fabricated), and a declared dispatch records the
+declared family with the sampler columns explicitly null. The plan
+receipt face is retired: a passing dispatch writes no
+runs/plan-receipts.jsonl. The oracle-case compiler pins close the file.
 
 All fixtures are SYNTHETIC (privacy rule).
 """
@@ -84,12 +84,12 @@ def test_reconciliation_cold_returns_gap(tmp_path, ss):
     assert not gap.get("actual_method_family")
 
 
-def test_undeclared_adopts_the_sampled_family(
+def test_undeclared_dispatch_ignores_the_store_draw(
         sinks, tmp_path, capsys, monkeypatch):
-    """The wiring pin: an undeclared dispatch adopts the gate's own
-    sampled family as its declaration (the gate RETURNS the token, and
-    the ALLOW tail's lifecycle record lands it) — record-only, no
-    reject, no fabricated family: the draw IS the record."""
+    """The wiring pin: the strategy store's draw has NO voice at the
+    gate — an undeclared dispatch stays unspecified (no family adopted,
+    none fabricated) even when the store holds material, and nothing
+    leaks onto the envelope's stdout channel."""
     ws = _bare_ws(tmp_path)
     import rlvr.strategy_store
     monkeypatch.setattr(
@@ -101,29 +101,31 @@ def test_undeclared_adopts_the_sampled_family(
     paths = {"workspace": str(ws)}
     rc, value, _view = sinks._method_family_gate(
         paths, UNDECLARED, "C-001", "kunglao-worker", 1, [])
-    assert rc is None and value == "static-decompile"
+    assert rc is None and value is None
     out = capsys.readouterr().out
     assert "methodfamily" not in out
 
 
-def test_declared_dispatch_records_the_sample_view(
+def test_declared_dispatch_records_the_declared_view(
         sinks, tmp_path, monkeypatch):
+    """A declared dispatch records its OWN declaration: the gate returns
+    the declared family with ``method_source: declared`` and the sampler
+    columns explicitly null (nothing was drawn); no side ledger is
+    written — the view rides the ALLOW tail's observation row."""
     ws = _bare_ws(tmp_path)
-    import rlvr.strategy_store
-    monkeypatch.setattr(rlvr.strategy_store, "reconcile_declaration",
-                        lambda ws, declared, arm_context=None: {
-                            "sampled_family": "static-decompile",
-                            "propensity": 0.62, "prior_source": "store",
-                            "deviates": False})
     paths = {"workspace": str(ws)}
     rc, value, view = sinks._method_family_gate(
         paths, DECLARED, "C-001", "kunglao-worker", 1, [])
     assert rc is None and value == "static-decompile"
-    # #804 usage merge: the gate RETURNS the reconciliation view; the
-    # ALLOW tail's lifecycle record lands it on the dispatch observation
-    # row (the side usage ledger is closed — no file is written here)
-    assert view["sampled_family"] == "static-decompile"
-    assert view["propensity"] == 0.62
+    assert view["actual_method_family"] == "static-decompile"
+    assert view["method_source"] == "declared"
+    assert view["sampled_family"] is None
+    assert view["propensity"] is None
+    assert view["prior_source"] is None
+    assert view["deviates"] is False
+    # usage merge: the gate RETURNS the view; the ALLOW tail's
+    # lifecycle record lands it on the dispatch observation row (the
+    # side usage ledger is closed — no file is written here)
     assert not (ws / "runs" / "method-family-log.jsonl").exists()
 
 
@@ -156,22 +158,19 @@ def test_strategy_row_unchanged_without_sampled(dg, tmp_path):
     assert rows[-1]["strategy"] == "default" and rows[-1]["declared"] is False
 
 
-def test_plan_receipt_written_with_admitted_set(dg, tmp_path):
-    ws = _bare_ws(tmp_path)
-    dg._write_plan_receipt(ws, "C-001")
-    rows = [json.loads(l) for l in
-            (ws / "runs" / "plan-receipts.jsonl")
-            .read_text(encoding="utf-8").splitlines() if l.strip()]
-    assert rows and rows[0]["schema"] == "plan-receipt/1"
-    assert rows[0]["claim"] == "C-001"
-    assert rows[0]["admitted"], ("dispatch is always a candidate — the "
-                                 "admitted set is non-empty")
-    assert rows[0]["chosen"]
-
-
-def test_plan_receipt_skips_unclaimable(dg, tmp_path):
-    ws = _bare_ws(tmp_path)
-    dg._write_plan_receipt(ws, None)
+def test_gate_pass_writes_no_plan_receipt(tmp_path):
+    """The planner receipt face is retired, not dormant: a dispatch the
+    gate lets through (real subprocess, full gate) leaves no
+    runs/plan-receipts.jsonl behind — there is no writer left to run."""
+    from test_decision_teeth import _run_gate, _top1_ws
+    root = tmp_path / "r1"
+    ws = _top1_ws(root)
+    r = _run_gate(root, ws,
+                  '{"kunglao_dispatch": {"version": 1, "claim": "C-1", '
+                  '"tier": 1, "tools": ["grep"]}}\nbackground work')
+    assert r.returncode == 0, (
+        f"the dispatch must pass for the absence to mean anything; "
+        f"stderr={r.stderr!r}")
     assert not (ws / "runs" / "plan-receipts.jsonl").exists()
 
 

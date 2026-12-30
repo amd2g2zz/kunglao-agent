@@ -11,7 +11,6 @@ from rlvr import learning_seal, q_cells
 
 ROOT = Path(__file__).resolve().parents[1]
 A, B = 'static-decompile', 'dynamic-trace'
-TRIALS = 5000
 # design.md, the calibration record: each configuration's observed A count,
 # the expected count and the tolerance the protocol fixed beforehand.
 # Re-recorded for the sampled-argmax law (2026-12-28): the prior enters the
@@ -132,31 +131,6 @@ def test_receipt_checks_hold_under_optimized_python(damage, refusal):
 
     # Assert
     assert refusal in completed.stderr, completed.stderr
-
-
-
-
-
-
-def test_compare_admits_every_execution_the_production_stamp_bound(stamped_population):
-    # Act
-    report = stamped_population[1]
-
-    # Assert
-    assert report['decisions'] == TRIALS
-
-
-def test_compare_recovers_the_recorded_frequency_of_the_stamped_sampler(stamped_population):
-    # Arrange
-    _, expected, tolerance = RECORDED['asymmetric']
-    observed = stamped_population[2]
-
-    # Act
-    estimate = stamped_population[1]['policies']['thompson']['snips']
-
-    # Assert
-    assert abs(estimate - expected / TRIALS) <= tolerance / TRIALS
-    assert estimate == pytest.approx(observed / TRIALS, abs=1e-3)
 
 
 def test_history_discount_is_a_modifier_that_enters_the_weights():

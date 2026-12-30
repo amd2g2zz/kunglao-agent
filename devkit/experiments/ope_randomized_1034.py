@@ -41,9 +41,9 @@ def _ope_snips(decisions, policy: str) -> dict:
         return inv_pi(row) ** 2
 
     settled = [row for row in decisions
-               if row.get('r_settle') is not None]
+               if row.get('reward') is not None]
     den = sum(inv_pi(row) for row in settled)
-    num = sum(row.get('r_settle') for row in settled)
+    num = sum(row.get('reward') for row in settled)
     n = max(len(decisions), 1)
     value = (num / den * len(settled) / n) if den else None
     ess = (sum(inv_pi(row) for row in settled) ** 2

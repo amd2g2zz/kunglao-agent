@@ -57,13 +57,17 @@ def _waiver_text(cid: str, justify: str) -> str:
 
 
 def _seed_ledger(ws, cids=("C-001", "C-002")) -> None:
-    """Prior sanctioned state: the transition ledger's dispatch_id column
-    (the experience family's transition rows — the one face)."""
+    """Prior sanctioned state: the dispatch ledger's committed claim
+    column (q-cell-obs dispatch rows in the consolidated log — the live
+    read face behind the wipe wall)."""
     from rlvr import consolidated_ledger
     for c in cids:
         consolidated_ledger.append(ws, "experience", {
-            "schema": "transition/1", "ts": "2026-10-09T00:00:00Z",
-            "dispatch_id": c, "action_type": "verify"})
+            "schema": "q-cell-obs/1", "ts": "2026-10-09T00:00:00Z",
+            "source": "dispatch", "claim": c,
+            "method_family": "static-decompile",
+            "signature_hash": "sig-" + c,
+            "action_type": "verify"})
 
 
 # ---------- Fix 1 (5-F6): the waiver skip needs the orchestrator stamp ------

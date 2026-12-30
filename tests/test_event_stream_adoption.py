@@ -30,17 +30,19 @@ from pathlib import Path
 
 import pytest
 
-from _factories import stamp_current
+from _factories import stamp_current, write_hook_state
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+import yaml  # noqa: E402  (supply-reject fixture writes)
 
 import posteriors_case as po  # noqa: E402  (#146 arming fixture: settlement ledger)
 
 # hook-level fixtures reuse the #496 suite's builders (same test dir is on
 # sys.path under pytest's rootdir collection; test_decide_state_machine.py
 # uses the same cross-test import convention).
-from test_decision_teeth import _capability_ws, _event_rows, _run_gate, _top1_ws  # noqa: E402
+from test_decision_teeth import _capability_ws, _event_rows, _run_gate  # noqa: E402
 
 
 # ---------- shared seam: capture kunglao_log.emit in-process ----------
@@ -314,23 +316,54 @@ class TestAskForDirectionGateEmit:
         assert not events, f"clean pass must not emit; got {events}"
 
 
-# ---------- ① dispatch_gate #496 REJECT faces (real subprocess) ----------
+# ---------- ① dispatch_gate REJECT faces (real subprocess) ---------------
+
+def _supply_ws(root: Path) -> Path:
+    """Workspace where the supply-admission floor rejects: a scaffolded
+    hypotheses/ carrier, a register claim with no linked open hypothesis,
+    and the gate active."""
+    ws = root / "malware-analysis-workspace"
+    ws.mkdir(parents=True)
+    (ws / "claim-register.yaml").write_text(
+        yaml.safe_dump({"claims": [
+            {"id": "C-1", "status": "OPEN",
+             "statement": "recover the header mac",
+             "answers_question": "q1"}]}, sort_keys=False),
+        encoding="utf-8")
+    (ws / "claim_deps.yaml").write_text(
+        yaml.safe_dump({"depends_on": {}, "competitor_groups": {}}),
+        encoding="utf-8")
+    (ws / "task_spec.yaml").write_text(
+        yaml.safe_dump({"primary_questions": ["q1"]}), encoding="utf-8")
+    (ws / "hypotheses").mkdir()
+    (ws / "runs").mkdir()
+    write_hook_state(ws, active_hooks=["dispatch_gate"])
+    return ws
+
 
 class TestDispatchGateRejectEmit:
-    def test_top1_reject_leaves_trace(self, tmp_path):
-        """#459: the top-1 REJECT face must reach the unified log — the
-        excused deviation already traces (priority_deviation, #496); the
-        REJECT side was stderr-only."""
+    def test_supply_reject_leaves_trace(self, tmp_path):
+        """The unified log must carry a dispatch REJECT trace — the
+        surviving hard-reject face (a claim with no linked open hypothesis
+        is refused at dispatch) lands hypothesis_supply_reject with the
+        claim and the actual rc. The retired rank-reject face is gone; the
+        REJECT-to-log contract survives on the faces that remain."""
         root = tmp_path / "r1"
-        ws = _top1_ws(root)
-        r = _run_gate(root, ws, '{"kunglao_dispatch": {"version": 1, '
-       '"claim": "C-3", "tier": 2, "tools": ["grep"]}}\nbackground sweep')
-        assert r.returncode == 0, f"#801 demotion rc0; stderr={r.stderr!r}"
-        rows = [e for e in _event_rows(ws) if e.get("action") == "top1_reject"]
-        assert any(e.get("claim") == "C-3" for e in rows), (
-            f"unified log must carry the top1 REJECT trace; rows={_event_rows(ws)}")
-        # #801: the trace carries the ACTUAL rc (format-class demotion).
-        assert all(e.get("exit") == 0 for e in rows), f"rows={rows}"
+        ws = _supply_ws(root)
+        r = _run_gate(root, ws,
+                      '{"kunglao_dispatch": {"version": 1, "claim": "C-1", '
+                      '"tier": 1, "tools": ["Read", "Write"], '
+                      '"agent": "kunglao-worker"}}\nprobe the header mac path')
+        assert r.returncode == 2, (
+            f"a hypothesis-less dispatch must be refused; "
+            f"stderr={r.stderr!r}")
+        assert "hypothesis_supply" in r.stderr, f"stderr={r.stderr!r}"
+        rows = [e for e in _event_rows(ws)
+                if e.get("action") == "hypothesis_supply_reject"]
+        assert any(e.get("claim") == "C-1" for e in rows), (
+            f"unified log must carry the REJECT trace; rows={_event_rows(ws)}")
+        # the trace carries the ACTUAL rc (a real block, not a demotion).
+        assert all(e.get("exit") == 2 for e in rows), f"rows={rows}"
 
     def test_capability_reject_leaves_trace(self, tmp_path):
         """#459: the capability-card REJECT face must reach the unified log
@@ -599,21 +632,23 @@ class TestFailOpenEmit:
         assert r["recorded"], f"record must survive emit crash; got {r}"
 
     def test_dispatch_reject_survives_unwritable_log(self, tmp_path):
-        """Hook side: sabotage runs/ (make it a FILE so the log dir cannot
-        be created) — the #496 teeth must still REJECT with rc=2."""
+        """Hook side: sabotage the log face (make runs/logs a FILE so the
+        log dir cannot be created) — the dispatch REJECT must still land
+        its verdict (rc=2), independent of the trace write."""
         root = tmp_path / "r1"
-        ws = _top1_ws(root)
+        ws = _supply_ws(root)
         # sabotage the LOG face: runs/logs is now a FILE, so the log dir
-        # cannot be created (the #107 re-pinned fixture keeps runs/posteriors
-        # readable — the rank state must not change with the log sabotage)
+        # cannot be created; the register/posteriors reads stay untouched —
+        # the verdict must not change with the log sabotage
         (ws / "runs" / "logs").write_text("", encoding="utf-8")
-        r = _run_gate(root, ws, '{"kunglao_dispatch": {"version": 1, '
-       '"claim": "C-3", "tier": 2, "tools": ["grep"]}}\nbackground sweep')
-        # #801: demotion rc 0 — and the verdict must not depend on the log
-        # write either (both fail-open layers independent).
-        assert r.returncode == 0, (
-            f"demotion must not depend on the log write; rc={r.returncode}, "
-            f"stderr={r.stderr!r}")
+        r = _run_gate(root, ws,
+                      '{"kunglao_dispatch": {"version": 1, "claim": "C-1", '
+                      '"tier": 1, "tools": ["Read", "Write"], '
+                      '"agent": "kunglao-worker"}}\nprobe the header mac path')
+        assert r.returncode == 2, (
+            f"the REJECT must not depend on the log write; rc="
+            f"{r.returncode}, stderr={r.stderr!r}")
+        assert "hypothesis_supply" in r.stderr, f"stderr={r.stderr!r}"
 
     def test_convergence_round_rc_survives_emit_crash(self, tmp, events,
                                                       monkeypatch):

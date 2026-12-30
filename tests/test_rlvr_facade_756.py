@@ -98,7 +98,9 @@ def test_every_submodule_has_its_package_line():
     ``from . import`` line."""
     import rlvr
     pkg_dir = SCRIPTS / "rlvr"
-    private = {"__init__.py"}
+    # private: meta_context is package-private (consumed by reward_signal
+    # only, never externally) — the facade deliberately does not declare it
+    private = {"__init__.py", "meta_context.py"}
     for f in sorted(pkg_dir.glob("*.py")):
         if f.name in private:
             continue

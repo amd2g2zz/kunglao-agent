@@ -41,7 +41,10 @@ def test_worker_prompt_carries_the_act_budget():
 
 def test_verifier_prompt_carries_the_scoped_budget():
     assert "verify ONLY" in SRC
-    assert "{llm_faces.CLAUDE_ACT_TIMEOUT_S}s" in SRC
+    # the pure template's kill time ({timeout_s}s) is bound to the shared
+    # constant at the V-dispatch wiring site
+    assert "{timeout_s}s" in SRC
+    assert "llm_faces.CLAUDE_ACT_TIMEOUT_S," in SRC
     assert "leaves the claim unverified" in SRC
 
 

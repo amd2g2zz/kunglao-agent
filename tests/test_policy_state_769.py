@@ -9,9 +9,9 @@ Three pins:
      admitted / chosen / posterior summary / ts) — a projection over the
      SAME receipts the dispatch gate lands, never a re-sampling; a
      receipt-less workspace writes nothing; an unchanged receipt dedups.
-  2. The dispatch-gate receipt carries the candidates projection
-     (additive: admitted/chosen untouched), and the statusline snapshot
-     carries the policy display face.
+  2. The statusline snapshot carries the policy display face (the
+     receipt row is whatever the receipts ledger holds — the projection
+     is a dumb view, never a second writer).
   3. The policy-state-fresh fingerprint: absence on a live workspace is
      a FAIL (a decorative face is the failure mode the gate exists to
      catch); the projection's EMIT word is registered.
@@ -182,26 +182,6 @@ class TestPolicyStateProjection:
                 logs[-1].read_text(encoding="utf-8").splitlines() if l]
         actions = [r.get("action") for r in rows]
         assert "policy_state_projected" in actions
-
-    def test_receipt_gains_the_candidates_projection(self, tmp_path):
-        """The dispatch-gate receipt row carries the candidate projection
-        (additive — the consumers' admitted/chosen keys are untouched)."""
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            "dispatch_gate_779", HOOKS / "dispatch_gate.py")
-        dg = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(dg)
-        ws = _ws(tmp_path)
-        dg._write_plan_receipt(ws, "C-5")
-        rows = [json.loads(l) for l in
-                (ws / "runs" / "plan-receipts.jsonl")
-                .read_text(encoding="utf-8").splitlines() if l.strip()]
-        row = rows[-1]
-        assert row["admitted"] and row["chosen"], (
-            "the legacy keys are untouched")
-        assert "dispatch/C-5" in row["candidates"]
-        assert "ratio" in row["candidates"]["dispatch/C-5"]
-        assert row["state_signature"]
 
     def test_statusline_carries_the_policy_face(self, tmp_path):
         import statusline_snapshot as sls

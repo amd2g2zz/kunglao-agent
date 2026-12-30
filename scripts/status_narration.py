@@ -89,16 +89,17 @@ def _face_next(ws: Path, current: dict) -> dict:
     import decision_view as dv  # noqa: PLC0415 — next_candidates 单源
     view = dv.build_view(ws)
     rows = list(view["faces"]["next_candidates"]["candidates"])
-    menu = current.get("commit_menu") or None
     if current.get("claim"):
-        how = (f"在途 {current['claim']} 处于 {current['phase']}；"
-               f"边界可选动作：{'/'.join(menu)}（meta-policy 定夺，本面只投影）")
+        how = (f"在途 {current['claim']}；边界动作选择已随 meta-policy 面"
+               f"退役，本面只投影在途状态")
     elif rows:
         first = rows[0]
         how = f"无在途 claim；dispatch 队首候选 {first.get('claim')}"
     else:
         how = "无在途 claim，无排队候选——等待新输入"
-    return {"candidates": rows, "commit_menu": menu, "how": how}
+    return {"candidates": rows,
+            "commit_menu": tuple(current.get("commit_menu") or ()),
+            "how": how}
 
 
 def _face_waiting_on(ws: Path) -> dict:

@@ -385,17 +385,6 @@ def test_gate_still_rejects_overlay_token_without_receipt(tmp_path, capsys):
 # E. the wiring (register after the receipt, fail-open)
 # ---------------------------------------------------------------------------
 
-def test_wiring_registers_after_the_receipt():
-    src = (ROOT / "scripts" / "e2e" / "checkpoints.py").read_text(
-        encoding="utf-8")
-    body = src.split("def _maybe_expand")[1].split("def _maybe_distill")[0]
-    receipt_at = body.find("ex.record_receipt(")
-    register_at = body.find("ex.register_admitted(")
-    assert receipt_at != -1, "the receipt must still land first"
-    assert register_at > receipt_at, \
-        "register_admitted runs after record_receipt (the overlay cites it)"
-
-
 class _FakeAct:
     outcome = "DISPATCHED"
     mode = "auto"

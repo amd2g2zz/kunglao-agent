@@ -56,9 +56,9 @@ FINGERPRINTS = REPO_ROOT / "devkit" / "liveness_fingerprints.json"
 #: list (or to the registry) turns BOTH this anchor and the runtime launch
 #: gate red — the fail-closed pin.
 CODE_BATTERY = frozenset({
-    "stepsettled", "workers", "max_retries", "cap", "branchbudget",
-    "tools", "hostchan", "deadline", "tiercons", "tier", "selfcap",
-    "heartbeat", "drift", "health", "envfresh", "envpremise",
+    "costbreaker", "workers", "max_retries", "cap", "branchbudget",
+    "tools", "hostchan", "deadline", "envelope", "tiercons", "tier",
+    "selfcap", "heartbeat", "drift", "health", "envfresh", "envpremise",
     "backtrack", "zerooutput", "plan", "granularity", "toolfirst",
     "toolsearch", "handroll", "rotation",
     "snapshot", "priority", "methodfamily",

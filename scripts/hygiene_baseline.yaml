@@ -859,8 +859,8 @@ files:
   tests/test_decision_surface_anchor.py:
     r1: 2
   tests/test_decision_teeth.py:
-    r1: 22
-    r2: 9
+    r1: 16
+    r2: 7
   tests/test_declaration_scan.py:
     r1: 2
     r2: 1
@@ -922,7 +922,7 @@ files:
   tests/test_dispatch_contract.py:
     r1: 1
   tests/test_dispatch_executor_773.py:
-    r1: 3
+    r1: 2
   tests/test_dispatch_gate_237_passthrough.py:
     r1: 4
   tests/test_dispatch_intent_105.py:
@@ -1036,8 +1036,7 @@ files:
   tests/test_event_loop.py:
     r1: 6
   tests/test_event_stream_adoption.py:
-    r1: 27
-    r2: 1
+    r1: 21
   tests/test_event_wirings_434.py:
     r1: 2
   tests/test_evidence_certify_803.py:
@@ -1543,7 +1542,7 @@ files:
   tests/test_rho_verifier_823p2.py:
     r1: 1
   tests/test_rl_output_path_691.py:
-    r1: 5
+    r1: 3
   tests/test_rl_v2_action_params_924.py:
     r1: 1
   tests/test_rl_v2_channel_pins_904.py:
@@ -1937,7 +1936,7 @@ files:
   tests/test_wire_up_settings.py:
     r1: 14
   tests/test_worker_budget.py:
-    r1: 60
+    r1: 58
     r2: 1
   tests/test_worker_budget_gates_measured_818.py:
     r1: 8
@@ -1988,8 +1987,6 @@ files:
     r1: 1
     r2: 1
   tests/test_ws4_expansion_546.py:
-    r1: 1
-  tests/test_ws4_wiring_546.py:
     r1: 1
   tests/test_ws_layout_delegation_863c.py:
     r1: 5

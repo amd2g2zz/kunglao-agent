@@ -81,10 +81,6 @@ def test_distill_dispatch_emitter_carries_the_v2_tuple():
     _assert_v2(checkpoints._distill_envelope("d-1"), "e2e.distill")
 
 
-def test_expand_dispatch_emitter_carries_the_v2_tuple():
-    _assert_v2(checkpoints._expand_envelope(), "e2e.expand")
-
-
 def test_dispatch_request_serializes_the_v2_tuple():
     req = model.DispatchRequest(claim="C-004", workspace="/ws",
                                 prompt_file="p.md", run_id="r1")

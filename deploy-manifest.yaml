@@ -1183,7 +1183,7 @@ files:
   - src: scripts/status_narration.py
     dest: .claude/scripts/status_narration.py
     kind: scaffold
-    sha256: b84b1475636b86b1e4630bbb63568419008c7f4c18e54ae061c40e52d93ffb6d
+    sha256: a5138efbb872d2ab7810c80777c2a554ce4972d16e6fa40731a213f7776c8160
   - src: scripts/statusline_snapshot.py
     dest: .claude/scripts/statusline_snapshot.py
     kind: scaffold
@@ -1371,7 +1371,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: 1098e027c854e1371bbf971df92cdff7ec8a546a5bbeff99821d9aebae6c4da6
+    sha256: 547771d4ca7cf22c5da57f2ab7290e28be741f4bf465f71e3664326f3236897e
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold
@@ -1755,7 +1755,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 54769d9d97ec1029e83ddb61254839afee7fbbf6e3e58524f0616d2fa854fa6a
+    sha256: af6f40781d6e313165bd6927ce323412ed9ead73a11a5939ab0c9f83bf99a766
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold
@@ -1779,11 +1779,11 @@ files:
   - src: references/_INDEX.md
     dest: .claude/references/_INDEX.md
     kind: asset
-    sha256: 4254b36fb790d04475b8af76520f4b6d8729ed21a081a13b4253b66e93f9318e
+    sha256: f10ccac2ea0fda4a081d17f712e8f1efa626a66ed4b689a93951b6a45275acab
   - src: references/_INDEX.yaml
     dest: .claude/references/_INDEX.yaml
     kind: asset
-    sha256: f883e0f38bf117272ab3263372f3d8f0238e8e6351f949c4840e928aaf578c36
+    sha256: fe77f1c99ddee9f6bf7f030c4a7837e7495b7f6d2d4ed1627d995a10ff2db26f
   - src: references/_index-android.md
     dest: .claude/references/_index-android.md
     kind: asset
@@ -1839,7 +1839,7 @@ files:
   - src: references/contracts/cold-start-contract.md
     dest: .claude/references/contracts/cold-start-contract.md
     kind: asset
-    sha256: 2bb0ec204731b9402286a765c11a555a162f6a749e771e17fcadd68035543e62
+    sha256: 1f641ddc8c104b50572bb06474dfe79047bbc4a209f17a669ad9c07da10a0f82
   - src: references/contracts/convergence-loop.md
     dest: .claude/references/contracts/convergence-loop.md
     kind: asset
@@ -1867,7 +1867,7 @@ files:
   - src: references/contracts/machine-check-contract.md
     dest: .claude/references/contracts/machine-check-contract.md
     kind: asset
-    sha256: 2cc22d860cf666aabfc3c330dd1c7eedd8d96bd0045c07bb1ba98271639ef5aa
+    sha256: 50777994be69b4f66e58bb50db05079759b3650a2298522a9b4913f0efefe0d5
   - src: references/contracts/reward-rules.yaml
     dest: .claude/references/contracts/reward-rules.yaml
     kind: asset
@@ -1879,11 +1879,11 @@ files:
   - src: references/contracts/rubrics/llm-redteam-rubric.md
     dest: .claude/references/contracts/rubrics/llm-redteam-rubric.md
     kind: asset
-    sha256: 497dea687756d6537a4125594a71d0e0e5c631c12626e2472df1005a8fce63a3
+    sha256: 0f2e3987ec38a722599a7d81157d43e86677770a34233d31bd5ffba7e69ca2bf
   - src: references/contracts/rubrics/llm-settlement-rubric.md
     dest: .claude/references/contracts/rubrics/llm-settlement-rubric.md
     kind: asset
-    sha256: 82cf48a3b2967943338ba3e84cd894eebf5daa8144814c03ca90f1ff36f29a5b
+    sha256: 3ca6f300674e5a30f0778f720f03ca489439e3aa28664909f51ac3475651e752
   - src: references/contracts/wal-protocol.md
     dest: .claude/references/contracts/wal-protocol.md
     kind: asset
@@ -1903,7 +1903,7 @@ files:
   - src: references/governance/guardrails.md
     dest: .claude/references/governance/guardrails.md
     kind: asset
-    sha256: 07d05854b2d2ea95aa03d80b52a710f0f3002ace3f68cf8c387414e99a7750c8
+    sha256: 7c0609185172d5c085dd4429403fa7062ecd67f49b47f3adf1f0ce87f5ba6d57
   - src: references/governance/mechanisms.md
     dest: .claude/references/governance/mechanisms.md
     kind: asset
@@ -1919,7 +1919,7 @@ files:
   - src: references/methods/external-prior-recon.md
     dest: .claude/references/methods/external-prior-recon.md
     kind: asset
-    sha256: 981b78b1fddd105ecceb7a96e36f7b8a4e8d04fc8dcdfe9f3c85283e8a64a5de
+    sha256: ab0d2cb5d87ce36adecbb39d969d70c5f735a52885671164e24066360fa882de
   - src: references/methods/floss-filter.md
     dest: .claude/references/methods/floss-filter.md
     kind: asset
@@ -1935,11 +1935,11 @@ files:
   - src: references/methods/pefile-signature.md
     dest: .claude/references/methods/pefile-signature.md
     kind: asset
-    sha256: 97911bb5efb52aa5cdfec2d68c6233f8643d3b8d1cf28e50fd89b645b467bab0
+    sha256: 0e0552557ff157489f5ad1f684430780c2e2d5dbca5cf31c5f0a4568122747b3
   - src: references/methods/web-re-worker.md
     dest: .claude/references/methods/web-re-worker.md
     kind: asset
-    sha256: b3aa4cf3ea256abdd0e5f81d39752012f7bf1ef0a2f52154574d1d016439c3b3
+    sha256: 04c2d1ef76b50bc328564f36e4de1710bedfe69cb3b4f7dc64fad21bf12db2b0
   - src: references/orchestration/anomaly-baseline.md
     dest: .claude/references/orchestration/anomaly-baseline.md
     kind: asset
@@ -1967,7 +1967,7 @@ files:
   - src: references/orchestration/failure-modes/failure-modes-monitoring.md
     dest: .claude/references/orchestration/failure-modes/failure-modes-monitoring.md
     kind: asset
-    sha256: 1e74f9dcfaeff61a90e649d8daa52930325845869aa17099a254034388c6b122
+    sha256: ad0e932e0b52f30710ba9e817d56f3521037e7fb77982056afdd7b22cb9901e4
   - src: references/orchestration/failure-modes/failure-modes-state.md
     dest: .claude/references/orchestration/failure-modes/failure-modes-state.md
     kind: asset
@@ -1995,7 +1995,7 @@ files:
   - src: references/orchestration/operational-mechanics.md
     dest: .claude/references/orchestration/operational-mechanics.md
     kind: asset
-    sha256: 0aee9330a6264dbb94c3ccbd39af3a2cd1741afa76ac2a4b04a1d3430cc998b8
+    sha256: f2714edecb46f0d6d77f4bed787f4485c011e543cc87b03ffd51a748f627c554
   - src: references/orchestration/redteam-verdict-layer.md
     dest: .claude/references/orchestration/redteam-verdict-layer.md
     kind: asset
@@ -2167,7 +2167,7 @@ files:
   - src: references/re-library/method/process/ida-scripting-overlays.md
     dest: .claude/references/re-library/method/process/ida-scripting-overlays.md
     kind: asset
-    sha256: f7f4e767f4e758a616c12a6dbf373ff14fb27f113ea05f40c261d371af785a4c
+    sha256: d340f09ccfd618900bc21aaab7b4d2553d1e34435f388a6eb9fb413a7c0663db
   - src: references/re-library/method/process/loop-stage-gates.md
     dest: .claude/references/re-library/method/process/loop-stage-gates.md
     kind: asset
@@ -2751,7 +2751,7 @@ files:
   - src: skills/kunglao-agent/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/SKILL.md
     kind: asset
-    sha256: 6065dff3207cf87fe05ad7f2ee2006eee38a9956667aee25a72724cd2471fb45
+    sha256: cebb0dd7d2f896d6db3bd08f92500d26569a0a59c959c3b333a7e00f206e6abd
   - src: skills/kunglao-agent/rules/kunglao-convergence-loop.md
     dest: .claude/skills/kunglao-agent/skills/kunglao-agent/rules/kunglao-convergence-loop.md
     kind: asset
@@ -2767,4 +2767,4 @@ files:
   - src: skills/upgrade/SKILL.md
     dest: .claude/skills/kunglao-agent/skills/upgrade/SKILL.md
     kind: asset
-    sha256: 0fb966e98b2d7836656de0c03a2358558fb94537389dfca1bbc19d06509a6f26
+    sha256: 31dd98b93877b5b582403f240c899b645ae22732ac7cf0851a62c3b341f10d19

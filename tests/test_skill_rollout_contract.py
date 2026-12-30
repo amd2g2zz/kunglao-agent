@@ -25,8 +25,11 @@ SKILL_MAIN = ROOT / "skills" / "kunglao-agent" / "SKILL.md"
 SKILL_ANALYSIS = ROOT / "skills" / "analysis" / "SKILL.md"
 
 #: the cold-start source marker `chain_decision` records when the family
-#: draw falls back to the registered vocabulary (scripts/event_loop.py).
+#: draw falls back to the registered vocabulary (scripts/event_loop.py
+#: `prior_source`). The shipped surface names it in its own prose spelling
+#: ("cold-registry"); either spelling pins the same term.
 COLD_REGISTRY = "cold_registry"
+COLD_REGISTRY_PROSE = "cold-registry"
 
 def check(text_main: str, text_analysis: str) -> list[str]:
     """Chain-vocabulary terms the instruction surface is missing.
@@ -36,9 +39,10 @@ def check(text_main: str, text_analysis: str) -> list[str]:
     names — callers decide what to assert.
     """
     missing: list[str] = []
-    for term in (CHAIN_DECISION_SCHEMA, COLD_REGISTRY):
-        if term not in text_main:
-            missing.append(term)
+    if CHAIN_DECISION_SCHEMA not in text_main:
+        missing.append(CHAIN_DECISION_SCHEMA)
+    if COLD_REGISTRY not in text_main and COLD_REGISTRY_PROSE not in text_main:
+        missing.append(COLD_REGISTRY)
     for member in ACTION_SPACE:
         if not re.search(rf"\b{re.escape(member)}\b", text_main):
             missing.append(member)
