@@ -8,9 +8,12 @@
 #                  + the ruff static-analysis gate (#846)
 #   docs-contract  docs/README/governance contract tests (-m docs)
 #   unit-fast      pure-unit tier (-m "fast and not docs"), xdist -n auto
-#   integration    everything else (-m "not fast"), xdist -n auto — the
-#                  slow tier rides here on EVERY PR (stronger than a
-#                  nightly), so relocation never becomes removal
+#   integration    everything else (-m "not fast") — the slow tier rides
+#                  here on EVERY PR (stronger than a nightly), so
+#                  relocation never becomes removal; the tier is split
+#                  round-robin by module file (devkit/ci_shards.py) and
+#                  fanned out across a runner matrix to cut the single-
+#                  runner wall-clock
 #   Merge gate = all four jobs green; any red blocks (fail-loud, nothing
 #   dropped from the gate chain — the tier census pins the partition).
 #
@@ -30,6 +33,7 @@ concurrency:
   cancel-in-progress: true
 
 on:
+  workflow_dispatch:
   push:
     branches: [ "dev", "master" ]
   pull_request:
@@ -303,21 +307,88 @@ jobs:
         path: .pytest-fast.xml
         if-no-files-found: error
 
-  integration:
+  integration-split:
+    # Tier partition face for the sharded integration leg: collect the
+    # non-fast tier once, deal its module files round-robin, and publish
+    # the shard manifests + the runner matrix. Collection is deterministic
+    # (devkit/ci_shards.py sorts the module list), so every shard job runs
+    # exactly the partition its manifest was written for.
     needs: runner-probe
-    # Hosted-only routing (owner decision 2026-11-18): the env-bound
-    # native module (aarch cross-compiler + exec-permitted fixtures —
-    # proven RED on ubuntu-latest) is DESELECTED for portable-subset
-    # parity; the full-suite slot returns when a self-hosted runner is
-    # registered again.
     runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.shards.outputs.matrix || steps.default-matrix.outputs.matrix }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Ensure git
+      run: |
+        if ! command -v git >/dev/null 2>&1; then
+          sudo apt-get update && sudo apt-get install -y git
+        fi
+        git --version
+
+    - name: Install uv (documented dependency manager)
+      run: |
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    - name: Provision Python 3.11 (uv-managed, host-agnostic)
+      # GitHub-hosted ubuntu images no longer preinstall 3.11; uv
+      # fetches its managed build when absent (self-hosted: a no-op).
+      # Runs AFTER the uv install so both tiers share one path.
+      run: |
+        uv python install 3.11
+        uv run python --version
+
+    - name: Install dependencies (locked)
+      if: needs.runner-probe.outputs.docs_only != 'true'
+      run: uv sync --locked
+
+    - name: Split the integration tier into shard manifests
+      # Runs pytest --collect-only against the tier and writes
+      # tests/.ci-shard-<i>.txt (one module file per line) plus the
+      # matrix JSON the integration-shard job below consumes. The tool
+      # refuses empty shards, so `$(cat manifest)` can never widen a
+      # shard back to the whole tier.
+      if: needs.runner-probe.outputs.docs_only != 'true'
+      id: shards
+      run: |
+        set -eu
+        SUMMARY=$(uv run python devkit/ci_shards.py --shards 3)
+        echo "$SUMMARY"
+        MATRIX=$(SUMMARY="$SUMMARY" uv run python -c 'import json, os; s = json.loads(os.environ["SUMMARY"]); print(json.dumps({"include": [{"shard": i + 1, "count": c} for i, c in enumerate(s["counts"])]}))')
+        echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+
+    - name: Upload shard manifests
+      if: needs.runner-probe.outputs.docs_only != 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ci-shard-manifests-${{ github.sha }}
+        path: tests/.ci-shard-*.txt
+        if-no-files-found: error
+
+    - name: Default matrix (docs-only fast path — shard legs run but skip the suite)
+      if: needs.runner-probe.outputs.docs_only == 'true'
+      id: default-matrix
+      run: echo 'matrix={"include":[{"shard":1},{"shard":2},{"shard":3}]}' >> "$GITHUB_OUTPUT"
+
+  integration-shard:
+    # The matrix face of the integration leg. Each shard runs its module
+    # manifest with the SAME command shape the single-runner leg used
+    # (same marker filter, same native-tier deselect, same measured-set
+    # coverage scope) — only the file set is partitioned. The raw
+    # per-shard coverage data rides its artifact back to the aggregate
+    # job, which combines it for the floor ratchet.
+    needs: [runner-probe, integration-split]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.integration-split.outputs.matrix) }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
-        # Gate 4 (#663) attests the mutation baseline's base_commit is an
-        # ancestor of HEAD; the default depth-1 checkout cannot resolve
-        # that ancestry (the baseline commit is absent from the clone),
-        # so this leg fetches full history.
+        # Same checkout shape as the single-runner leg (full history) —
+        # depth-dependent suite behavior stays identical on the shards.
         fetch-depth: 0
 
     - name: Ensure git
@@ -344,15 +415,23 @@ jobs:
       if: needs.runner-probe.outputs.docs_only != 'true'
       run: uv sync --locked
 
-    - name: Integration + slow tier (xdist parallel)
+    - name: Download shard manifest
+      if: needs.runner-probe.outputs.docs_only != 'true'
+      uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      with:
+        name: ci-shard-manifests-${{ github.sha }}
+        path: tests/
+
+    - name: Integration + slow tier (shard ${{ matrix.shard }}, xdist parallel)
       if: needs.runner-probe.outputs.docs_only != 'true'
       # #463 quality-gate framework, AMENDED by #807: coverage stays
       # observation at the pytest.ini level (no --cov-fail-under anywhere),
       # but the MEASURED SET (scripts/ + hooks/) is now ENFORCED in CI via
-      # the coverage_floor.py steps below — a raise-only ratchet
-      # (coverage-floor.json), never a static threshold. Gate 4 (mutation
-      # validity) remains the primary effectiveness metric; the quality
-      # gates are documented in devkit/docs/quality_gates.md and run via
+      # the coverage_floor.py steps in the aggregate job below — a
+      # raise-only ratchet (coverage-floor.json), never a static
+      # threshold. Gate 4 (mutation validity) remains the primary
+      # effectiveness metric; the quality gates are documented in
+      # devkit/docs/quality_gates.md and run via
       # `uv run python devkit/quality_gates.py` (Gate 2 IS pytest green,
       # but Coverage / Test-Count are observation not KPI).
       run: |
@@ -362,20 +441,135 @@ jobs:
           # toolchains — deselect it there (CircleCI portable-subset parity)
           DESELECT="--deselect tests/test_eval_native_332.py"
         fi
-        uv run python -m pytest -m "not fast" -n auto --dist loadgroup -q \
-          $DESELECT --junitxml=.pytest-result.xml \
+        uv run python -m pytest -m "not fast" $(cat tests/.ci-shard-${{ matrix.shard }}.txt) -n auto --dist loadgroup -q \
+          $DESELECT --junitxml=.pytest-result-shard-${{ matrix.shard }}.xml \
           --cov=scripts --cov=hooks \
-          --cov-report=json:coverage.json \
-          --cov-report=xml --cov-report=term
+          --cov-report=json:coverage-shard-${{ matrix.shard }}.json
 
-    - name: Coverage floor — measured set (#807, amends #564 observation)
+    - name: Stage raw coverage data for the aggregate combine
+      # The aggregate's `coverage combine` takes this shard's pytest-cov
+      # data file as an explicit argument. Visible (non-hidden) name so
+      # artifact upload/download cannot drop it, and the combine glob in
+      # the aggregate cannot come up empty-handed. Fails loud when a
+      # completed suite produced no data file.
+      if: always() && needs.runner-probe.outputs.docs_only != 'true'
+      run: cp .coverage coverage-data-shard-${{ matrix.shard }}
+
+    - name: Upload shard junit
+      if: always() && needs.runner-probe.outputs.docs_only != 'true'
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: pytest-junit-shard-${{ matrix.shard }}-${{ github.sha }}
+        path: .pytest-result-shard-${{ matrix.shard }}.xml
+        if-no-files-found: error
+
+    - name: Upload shard coverage (raw data + json report)
+      if: always() && needs.runner-probe.outputs.docs_only != 'true'
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: coverage-shard-${{ matrix.shard }}-${{ github.sha }}
+        path: |
+          coverage-data-shard-${{ matrix.shard }}
+          coverage-shard-${{ matrix.shard }}.json
+        if-no-files-found: error
+
+  integration:
+    # The aggregate face and the branch-protection check — it keeps the
+    # job id/name `integration` because the required-check pin points at
+    # it. Hosted-only routing and the env-bound native deselect live on
+    # the shard jobs above; this job merges the per-shard junit + coverage
+    # artifacts, runs the coverage floor ratchet and the non-suite
+    # quality gates, and turns any matrix failure RED. `if: always()`
+    # is load-bearing: a SKIPPED aggregate would read as green to branch
+    # protection (skipped required checks pass), so the job must run even
+    # when a shard failed and re-verify the verdict at the matrix step.
+    needs: [runner-probe, integration-split, integration-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # Gate 4 (#663) attests the mutation baseline's base_commit is an
+        # ancestor of HEAD; the default depth-1 checkout cannot resolve
+        # that ancestry (the baseline commit is absent from the clone),
+        # so this job fetches full history. The coverage monotone step
+        # below reads the local origin/<base> ref from the same history.
+        fetch-depth: 0
+
+    - name: Ensure git
+      run: |
+        if ! command -v git >/dev/null 2>&1; then
+          sudo apt-get update && sudo apt-get install -y git
+        fi
+        git --version
+
+    - name: Install uv (documented dependency manager)
+      run: |
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    - name: Provision Python 3.11 (uv-managed, host-agnostic)
+      # GitHub-hosted ubuntu images no longer preinstall 3.11; uv
+      # fetches its managed build when absent (self-hosted: a no-op).
+      # Runs AFTER the uv install so both tiers share one path.
+      run: |
+        uv python install 3.11
+        uv run python --version
+
+    - name: Install dependencies (locked)
+      if: needs.runner-probe.outputs.docs_only != 'true'
+      run: uv sync --locked
+
+    - name: Download shard junit artifacts
+      if: needs.runner-probe.outputs.docs_only != 'true'
+      uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      with:
+        pattern: pytest-junit-shard-*-${{ github.sha }}
+        merge-multiple: true
+        path: .
+
+    - name: Download shard coverage artifacts
+      if: needs.runner-probe.outputs.docs_only != 'true'
+      uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      with:
+        pattern: coverage-shard-*-${{ github.sha }}
+        merge-multiple: true
+        path: .
+
+    - name: Merge shard junit files (the release receipt counts the union)
+      if: needs.runner-probe.outputs.docs_only != 'true'
+      run: |
+        uv run python - <<'PY'
+        import glob
+        import xml.etree.ElementTree as ET
+
+        paths = sorted(glob.glob(".pytest-result-shard-*.xml"))
+        assert paths, "no shard junit artifacts downloaded"
+        merged = ET.Element("testsuites")
+        for path in paths:
+            for suite in ET.parse(path).getroot().iter("testsuite"):
+                merged.append(suite)
+        ET.ElementTree(merged).write(
+            ".pytest-result.xml", encoding="utf-8", xml_declaration=True)
+        print(f"merged {len(paths)} shard junit file(s) into .pytest-result.xml")
+        PY
+
+    - name: Combine shard coverage + measured-set floor (#807, amends #564 observation)
       # The #807 gate: measured-set (scripts/ + hooks/) coverage must meet
       # the raise-only ratchet floor in coverage-floor.json. Failing below
       # floor is red; the fix is REAL tests on the measured set, never
       # bar-lowering (tests/test_coverage_floor_ratchet_807.py pins the
-      # absolute minimum and the raise-only semantics).
+      # absolute minimum and the raise-only semantics). The per-shard raw
+      # data files are combined first, so the ratchet sees the tier's
+      # union rather than any single shard's slice.
       if: needs.runner-probe.outputs.docs_only != 'true'
-      run: uv run python scripts/coverage_floor.py check --coverage-json coverage.json
+      run: |
+        uv run python -m coverage combine coverage-data-shard-*
+        uv run python -m coverage json -o coverage.json
+        uv run python -m coverage xml -o coverage.xml
+        uv run python scripts/coverage_floor.py check --coverage-json coverage.json
 
     - name: Coverage floor ratchet monotone (#807 — floor may only move UP)
       # PRs may not lower the ratchet vs the base branch. fetch-depth: 0
@@ -403,7 +597,7 @@ jobs:
         if-no-files-found: warn
 
     - name: Run quality-gate framework (Gate 1 / 3 / 4 / 8 / 9)
-      # Gate 2 = pytest green (previous step). The other gates:
+      # Gate 2 = pytest green (the shard jobs). The other gates:
       # Gate 1 = contract modules importable; Gate 3 = collect-only clean;
       # Gate 4 = mutmut available; Gate 8 = governance binding (#867 —
       # deprecated live callers / SKILL teaching shape / evals
@@ -423,6 +617,24 @@ jobs:
     - name: Oracle self-check (issue #121)
       run: uv run python scripts/kunglao_eval.py --oracle-selfcheck
 
+    - name: Matrix verdict — the leg is red unless every shard passed
+      # Runs under `if: always()` so the aggregate's own conclusion (and
+      # the pinned `integration` check) reflects the matrix: success only
+      # when the split and every shard job succeeded. A failing,
+      # cancelled, or skipped need lands here as a loud red, never as a
+      # silently-skipped check.
+      if: always()
+      run: |
+        set -eu
+        SPLIT="${{ needs.integration-split.result }}"
+        SHARD="${{ needs.integration-shard.result }}"
+        echo "integration-split: ${SPLIT}"
+        echo "integration-shard: ${SHARD}"
+        if [ "${SPLIT}" != "success" ] || [ "${SHARD}" != "success" ]; then
+          echo "::error::integration matrix verdict failed (integration-split=${SPLIT}, integration-shard=${SHARD})"
+          exit 1
+        fi
+
     - name: Generate release receipt (docs-only fast path — suite intentionally skipped)
       # The docs-only fast path skipped the suite above, so no junit exists;
       # the receipt then records the intentional skip explicitly
@@ -432,11 +644,12 @@ jobs:
       run: uv run python scripts/release_receipt.py --tests-not-run-fast-path --out release-receipt.json
 
     - name: Generate release receipt
-      # The receipt counts the integration+slow junit (this leg). The fast
-      # and docs legs upload their junit artifacts alongside it, so the
-      # union is auditable from the three artifacts. This branch REQUIRES
-      # the junit: whenever the suite was supposed to run, a missing or
-      # crashed suite keeps the job red — no fast-path fallback here.
+      # The receipt counts the merged shard junit (the whole integration
+      # tier). The fast and docs legs upload their junit artifacts
+      # alongside it, so the union is auditable from the artifacts. This
+      # branch REQUIRES the junit: whenever the suite was supposed to
+      # run, a missing or crashed suite keeps the job red — no fast-path
+      # fallback here.
       if: needs.runner-probe.outputs.docs_only != 'true'
       run: uv run python scripts/release_receipt.py --pytest-junit .pytest-result.xml --out release-receipt.json
 
