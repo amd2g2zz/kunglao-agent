@@ -452,17 +452,14 @@ def family_vocabulary(workspace: Path) -> dict:
     except ImportError as exc:
         why = f"{type(exc).__name__}: {exc}"
         warn("convergence_health.family_vocabulary", why)
-        return {"method_family_health": {"unavailable": why},
-                "method_family_triage": {"unavailable": why}}
+        return {"method_family_health": {"unavailable": why}}
     try:
-        return {"method_family_health": mf.family_health(workspace),
-                "method_family_triage": mf.triage(workspace)}
+        return {"method_family_health": mf.family_health(workspace)}
     except (mf.RegistryError, ImportError, RuntimeError, OSError, ValueError,
             KeyError, TypeError, AttributeError) as exc:
         why = f"{type(exc).__name__}: {exc}"
         warn("convergence_health.family_vocabulary", why)
-        return {"method_family_health": {"unavailable": why},
-                "method_family_triage": {"unavailable": why}}
+        return {"method_family_health": {"unavailable": why}}
 
 
 REMEDY_ADMIT_ACTION = "stalled_remedy_admitted"
@@ -598,7 +595,6 @@ def _human(r: dict) -> str:
                      "(re-hook-only dispatch REJECTED; carry "
                      "`rotation-experiment: rotation-characterization`)")
     fam = r.get("method_family_health") or {}
-    tri = r.get("method_family_triage") or {}
     if fam.get("unavailable"):
         lines.append(f"family vocabulary: unavailable ({fam['unavailable']})")
     elif fam:
@@ -607,12 +603,6 @@ def _human(r: dict) -> str:
             f"family vocabulary: {fam.get('attributed_rows', 0)} attributed "
             f"row(s); never-fills {len(fam.get('never_fills') or [])}; "
             f"domination {dom}")
-    cands = tri.get("promotion_candidates") or []
-    if cands:
-        top = cands[0]
-        lines.append(
-            f"family promotion candidate(s): {len(cands)} — top "
-            f"other({top.get('detail')}) x{top.get('count')}")
     ch = r.get("churn") or {}
     if ch.get("facts_delta"):
         lines.append(f"facts grown:   +{ch['facts_delta']} (open D{ch.get('open_delta', 0):+d})")

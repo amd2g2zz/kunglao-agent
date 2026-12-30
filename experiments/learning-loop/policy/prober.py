@@ -204,7 +204,7 @@ def _append_probe_rows(ws, plan: dict, probe_family: str, r: int,
     """The three-row landing: action trace (kind=probe, the comparison
     in params), result trace (the comparison in summary, r_t pending —
     a probe never prices its own evidence), and the fold-admitted
-    observation (source=probe, credit_kind=step)."""
+    outcome observation (source=probe, kindless)."""
     leader = str(plan["leader"]["family"])
     action = Action(
         kind=ActionKind.PROBE,
@@ -234,7 +234,6 @@ def _append_probe_rows(ws, plan: dict, probe_family: str, r: int,
         source="probe",
         arm_key_col=q_cells.arm_key(probe_family, _RECIPE_SEGMENT,
                                     _VERIF_SEGMENT, 0),
-        credit_kind="step",
         reason=f"potential-comparison rank={r}/{arms}",
         ts=ts)
     return {"action": action_row, "result": result_row, "obs": obs_row}

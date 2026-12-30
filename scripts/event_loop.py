@@ -1876,9 +1876,8 @@ def chain_decision(ws: Path | str, state: LoopState,
     from rlvr import q_cells
     from rlvr import dispatch_selection
     from rlvr.strategy_store import PosteriorStrategyStore
-    # the decision reads the SAME cell the learning bank keys: the
-    # task-open frozen anchor, never a fresh state snapshot hash
-    state_fp = q_cells.task_open_signature(ws)
+    # the decision keys the SAME cell the learning bank keys
+    state_fp = q_cells.scenario_signature(ws)
     receipt = PosteriorStrategyStore(Path(ws)).method_sample(
         state_fp, seed=seed)
     if receipt is None:

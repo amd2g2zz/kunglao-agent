@@ -122,12 +122,12 @@ def _calibration_rows(ws: Path) -> list[dict]:
 
 
 def _cell(ws: Path, gamma=1.0):
-    """The dispatch-opened cell's counts on the MICRO feed (signed step
-    credit + its terminal calibration rows)."""
+    """The dispatch-opened cell's counts on the SINGLE posterior fold
+    (outcome rows only — the terminal calibration rows are audit-only)."""
     disp = next(r for r in qc.JSONLQStore(ws).observations()
                 if r.get("source") == "dispatch")
-    view = qc.micro_fold(qc.JSONLQStore(ws), gamma=gamma)
-    return view.cells[(disp["signature_hash"], disp["arm_key"])]
+    view = qc.fold(qc.JSONLQStore(ws), gamma=gamma)
+    return view.cells.get((disp["signature_hash"], disp["arm_key"]))
 
 
 # ---------------------------------------------- 1. banked at the stop --
@@ -187,10 +187,17 @@ def test_claim_terminal_calibration_corrects_cumulative_micro_beta(tmp_path):
         ws, [{"dispatch_id": "C-73", "round": 1}], [cited], [])
     assert res["banked"] == ["C-73"]
     calibration = _calibration_rows(ws)
-    assert calibration, "the over-credit must be clawed back"
+    assert calibration, "the terminal still writes its residual row"
     cell = _cell(ws)
-    assert cell.success == pytest.approx(max(endpoint, 0.0), abs=1e-6)
-    assert cell.failure == pytest.approx(max(-endpoint, 0.0), abs=1e-6)
+    # the residual is audit-only: the fold carries exactly the OUTCOME
+    # rows' images, never the clawback
+    from rlvr.q_cells import _outcome_row, _reward_image  # noqa: PLC0415
+    admitted = [r for r in qc.JSONLQStore(ws).observations()
+                if _outcome_row(r)]
+    images = [_reward_image(float(r["credit"])) for r in admitted]
+    assert cell.success == pytest.approx(sum(images), abs=1e-6)
+    assert cell.failure == pytest.approx(
+        sum(1.0 - i for i in images), abs=1e-6)
 
 
 def test_backward_compatible_settlement_without_step_credit(tmp_path):
@@ -214,8 +221,10 @@ def test_backward_compatible_settlement_without_step_credit(tmp_path):
     assert "credit_kind" not in rows[0], "legacy settlement row shape"
     assert rows[0]["credit"] == pytest.approx(1.0)
     cell = _cell(ws)
-    assert cell is None or (cell.success == 0.0 and cell.failure == 0.0), (
-        "no signed step row -> no micro mass and no calibration")
+    # the kindless settled row IS an outcome row: its image (2/3, 1/3)
+    # banks; no step rows -> no calibration row
+    assert cell.success == pytest.approx(2.0 / 3.0)
+    assert cell.failure == pytest.approx(1.0 / 3.0)
 
 
 def test_terminal_endpoint_is_independent_of_step_count(tmp_path):
@@ -260,6 +269,9 @@ def test_terminal_endpoint_is_independent_of_step_count(tmp_path):
 
     a, b = _cell(ws), _cell(ws2)
     assert a is not None and b is not None
+    # path/destination on the outcome face: both twins' provisional
+    # steps bank nothing (score 0.0), so each lands on the SAME kindless
+    # settlement row's image — the destination is path-independent
     assert a.success == pytest.approx(b.success)
     assert a.failure == pytest.approx(b.failure)
 
@@ -297,13 +309,17 @@ def test_calibration_never_claws_back_band_valued_steps(tmp_path):
     scalar.settle_round_credit(
         ws, [{"dispatch_id": "C-81", "round": 1}], [cited], [])
     cell = _cell(ws)
-    # the calibration moves the cumulative onto the terminal endpoint
-    # (the settled verification record) — never claws back phantom mass
-    assert cell.success == pytest.approx(
-        step_credit_module.signed_claim_credit(
-            ws, "C-81", step_credit_module.settled_evidence(ws, "C-81")),
-        abs=1e-6)
-    assert cell.failure == pytest.approx(0.0, abs=1e-6)
+    # the calibration row is audit-only: the fold carries exactly the
+    # OUTCOME rows' images (the signed step row + the no-step settle
+    # row), never the terminal residual
+    from rlvr.q_cells import _outcome_row, _reward_image  # noqa: PLC0415
+    admitted = [r for r in qc.JSONLQStore(ws).observations()
+                if _outcome_row(r)]
+    images = [_reward_image(float(r["credit"])) for r in admitted]
+    assert cell.success == pytest.approx(sum(images), abs=1e-6)
+    assert cell.failure == pytest.approx(
+        sum(1.0 - i for i in images), abs=1e-6)
+    assert _calibration_rows(ws), "the terminal residual still lands"
 
 
 # ------------------------------- 4. evidence-quality weighted (non-uniform) --

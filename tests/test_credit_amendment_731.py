@@ -130,10 +130,10 @@ def _cell_at(ws: Path, sig: str, gamma=1.0):
 
 # ---------- 1. the fold: verbatim signed mass -------------------------------
 
-def test_amendment_row_folds_verbatim(tmp_path):
-    """A signed amendment row applies Δsuccess/Δfailure verbatim —
-    outside the band, the tiebreak, and the [0,1] clamp: a clawback
-    from 0.8 to 0.2 lands the cell on (0.2, 0.8)."""
+def test_amendment_row_is_audit_only(tmp_path):
+    """A signed amendment row is bookkeeping on the posterior face: the
+    fold banks NOTHING from it (the amendment's operand is the
+    banked_mass read, never the fold)."""
     ws = _ws(tmp_path)
     qc.append_observation(ws, "sig", FAM, 0.8, source="settlement", arm_key_col=AK,
                           claim="C-1", dispatch_id="C-1")
@@ -142,13 +142,15 @@ def test_amendment_row_folds_verbatim(tmp_path):
                           failure_delta=0.6, claim="C-1",
                           dispatch_id="C-1")
     cell = _cell(ws).cells[("sig", AK)]
-    assert cell.success == pytest.approx(0.2)
-    assert cell.failure == pytest.approx(0.8)
+    # the settled outcome row banks its image p = (0.8+1)/3 = 0.6
+    assert cell.success == pytest.approx(0.6)
+    assert cell.failure == pytest.approx(0.4)
 
 
 def test_amendment_excluded_from_gamma_ema(tmp_path):
-    """The γ schedule never observes a signed row — a clawback must not
-    drag the schedule's adaptive state off its declared range."""
+    """The γ schedule never sees a bookkeeping row — a clawback is not
+    even a stream position on the posterior face (its row is refused by
+    the admission predicate)."""
     ws = _ws(tmp_path)
     qc.append_observation(ws, "sig", FAM, 0.6, source="settlement", arm_key_col=AK,
                           claim="C-1", dispatch_id="C-1")
@@ -159,29 +161,32 @@ def test_amendment_excluded_from_gamma_ema(tmp_path):
                           dispatch_id="C-1")
     sched = _RecordingSchedule()
     _cell(ws, gamma=sched)
-    assert sched.observed == [0.6]
+    # the outcome row's image p = (0.6+1)/3 is the ONLY observation
+    assert sched.observed == [(0.6 + 1.0) / 3.0]
 
 
-def test_amendment_admitted_to_posterior(tmp_path):
-    """Unlike issue 705 verification rows, a correction is outcome data: it
-    moves the posterior while the verification row beside it stays
-    inert (that is the whole point of the correction)."""
+def test_amendment_and_verification_stay_inert(tmp_path):
+    """A correction and a verification row are both audit-only on the
+    posterior face: neither moves the fold (the correction's operand is
+    the banked_mass read; the ledger row is its durable record)."""
     ws = _ws(tmp_path)
-    qc.append_observation(ws, "sig", FAM, 0.8, source="settlement", arm_key_col=AK,
-                          claim="C-1", dispatch_id="C-1")
     qc.append_observation(ws, "sig", FAM, 0.8, source="settlement", arm_key_col=AK,
                           credit_kind="verification", claim="C-1",
                           dispatch_id="C-1")
-    before = _cell_at(ws, "sig")
-    assert before.success == pytest.approx(0.8)   # verification inert
+    # the verification row alone creates no cell: refused outright
+    assert [k for k in _cell(ws).cells if k[0] == "sig"] == []
     qc.append_observation(ws, "sig", FAM, -0.3,
                           source="credit-amendment", arm_key_col=AK,
                           credit_kind=qc.CREDIT_KIND_CREDIT_AMENDMENT,
                           failure_delta=0.3, claim="C-1",
                           dispatch_id="C-1")
-    after = _cell_at(ws, "sig")
-    assert after.success == pytest.approx(before.success - 0.3)
-    assert after.failure == pytest.approx(before.failure + 0.3)
+    assert [k for k in _cell(ws).cells if k[0] == "sig"] == []
+    # the outcome row beside them banks its image
+    qc.append_observation(ws, "sig", FAM, 0.8, source="settlement", arm_key_col=AK,
+                          claim="C-1", dispatch_id="C-1")
+    cell = _cell_at(ws, "sig")
+    assert cell.success == pytest.approx(0.6)
+    assert cell.failure == pytest.approx(0.4)
 
 
 # ---------- 2. the append boundary takes the signed credit ------------------
@@ -227,8 +232,10 @@ def test_amend_settlement_moves_mass_once(tmp_path):
     assert rows[0]["source"] == "credit-amendment"
     assert rows[0]["reason"] == "ledger-amendment"
     cell = _cell_at(ws, rows[0]["signature_hash"])
-    assert cell.success == pytest.approx(0.8)
-    assert cell.failure == pytest.approx(0.2)
+    # the fold carries the settled 0.2 row's image (0.4, 0.6); the
+    # amendment row itself banks nothing
+    assert cell.success == pytest.approx(0.4)
+    assert cell.failure == pytest.approx(0.6)
 
 
 def test_amend_settlement_idempotent(tmp_path):
@@ -285,8 +292,10 @@ def test_banked_mass_skips_verification_rows(tmp_path):
     assert out["appended"] is True
     row = _amendment_rows(ws)[0]
     cell = _cell_at(ws, row["signature_hash"])
-    assert cell.success == pytest.approx(0.8)
-    assert cell.failure == pytest.approx(0.2)
+    # the amendment is audit-only: the fold keeps the settled row's
+    # image (0.4, 0.6)
+    assert cell.success == pytest.approx(0.4)
+    assert cell.failure == pytest.approx(0.6)
 
 
 def test_amend_is_the_honest_gap_when_nothing_banked(tmp_path):
@@ -311,16 +320,15 @@ def test_amend_identity_fallback_through_the_banked_row(tmp_path):
     row = _amendment_rows(ws)[0]
     assert row["signature_hash"] == "sig-banked"
     cell = _cell(ws).cells[("sig-banked", AK)]
-    assert cell.success == pytest.approx(0.9)
-    assert cell.failure == pytest.approx(0.1)
+    # the settled 0.5 row's image (0.5, 0.5); the amendment banks nothing
+    assert cell.success == pytest.approx(0.5)
+    assert cell.failure == pytest.approx(0.5)
 
 
-def test_amend_accounts_step_mass(tmp_path):
-    """The operand is the fold's full mass view: step rows + settlement
-    rows. A corrected target lands the CUMULATIVE mass on the target —
-    the issue 712 endpoint contract, now correction-safe. (The fixture rides
-    the production residual path — a raw observe_settlement beside
-    steps would be the unphysical state the bank never writes.)"""
+def test_amend_ladder_leg_banks_no_posterior_mass(tmp_path):
+    """The ladder leg (dense step rows + its terminal residual) is
+    bookkeeping: the fold banks NOTHING from it. The amendment's
+    operand read (banked_mass) is the correction face, not the fold."""
     from rlvr import scalar as scalar_mod
 
     ws = _ws(tmp_path)
@@ -329,15 +337,16 @@ def test_amend_accounts_step_mass(tmp_path):
     d_s, d_f = scalar_mod._calibration_delta(
         0.7, 0.3, 1, band_ceil=qc.OBSERVATION_BAND_CEIL)
     qc.observe_step_calibration(ws, "C-1", d_s, failure_delta=d_f)
-    assert _cell_at(ws, _rows(ws)[1]["signature_hash"]).success \
-        == pytest.approx(0.7)
-    # cumulative is already 0.7; amend to 0.9 → one Δ of +0.2
+    sig = _rows(ws)[1]["signature_hash"]
+    assert _cell_at(ws, sig).success == pytest.approx(0.0)
+    assert _cell_at(ws, sig).failure == pytest.approx(0.0)
+    # the amend row still lands (its own operand read works) and banks
+    # nothing on the fold
     out = qc.amend_settlement(ws, "C-1", 0.9, reason="r")
     assert out["appended"] is True
-    row = _amendment_rows(ws)[0]
-    cell = _cell_at(ws, row["signature_hash"])
-    assert cell.success == pytest.approx(0.9)
-    assert cell.failure == pytest.approx(0.1)
+    assert _amendment_rows(ws)[0]["signature_hash"] == sig
+    assert _cell_at(ws, sig).success == pytest.approx(0.0)
+    assert _cell_at(ws, sig).failure == pytest.approx(0.0)
 
 
 # ---------- 4. banked_mass mirrors the fold ---------------------------------

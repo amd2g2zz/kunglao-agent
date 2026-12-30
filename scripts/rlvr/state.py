@@ -563,6 +563,50 @@ def snapshot(ws) -> dict:
     }
 
 
+SCENARIO_SCHEMA = "scenario-sig/1"
+
+
+def scenario_snapshot(ws) -> dict:
+    """The learning-key scenario document: the coarse facets only —
+    sorted probe tokens, active obstacle kinds (the closed
+    rlvr.obstacles KINDS enum), the fact-count bucket and the
+    declared-unknown flag. NO exact counters (fv/cp/ch/bg/ph): the
+    learning key must MOVE within a task as the scenario changes, but
+    must not re-key on every step's exact counts."""
+    kinds = str((obstacle_face(ws) or {}).get("kinds") or "")
+    kinds_out = tuple(sorted(part.split("=", 1)[0]
+                             for part in kinds.split("|") if part))
+    return {
+        "schema": SCENARIO_SCHEMA,
+        "probe": {"tokens": sorted(probe_face(ws))},
+        "obstacles": {"kinds": kinds_out},
+        "facts": {"bucket": fact_bucket(fact_face(ws)["count"])},
+        "belief": {"declared_unknown": _belief_declared_unknown(ws)},
+    }
+
+
+def scenario_str(snap: dict) -> str:
+    """The canonical scenario string (order-stable, '-' absent)."""
+    tokens = (snap.get("probe") or {}).get("tokens") or []
+    kinds = (snap.get("obstacles") or {}).get("kinds") or ()
+    belief = snap.get("belief") or {}
+    return (f"{SCENARIO_SCHEMA}"
+            f"|pf={','.join(str(t) for t in sorted(tokens)) or '-'}"
+            f"|ob={','.join(str(k) for k in sorted(kinds)) or '-'}"
+            f"|fc={(snap.get('facts') or {}).get('bucket', 0)}"
+            f"|bf={'u' if belief.get('declared_unknown') else '-'}")
+
+
+def scenario_signature(ws) -> str:
+    """THE learning-key scenario signature: sha256[:12] of
+    ``scenario_snapshot`` — read and write faces key the posterior at
+    this ONE function (the read/write contract: the dispatch write side
+    and the learner draw resolve the same key from the same workspace
+    state)."""
+    return hashlib.sha256(
+        scenario_str(scenario_snapshot(ws)).encode("utf-8")).hexdigest()[:12]
+
+
 def signature_str(snap: dict) -> str:
     """The canonical signature string — the issue-386 Q-table key form.
     Order-stable; '-' marks an absent dim; ob= is the attributed

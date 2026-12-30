@@ -71,7 +71,7 @@ def _ws(tmp_path: Path, *, claims=("C-002", "C-003", "C-004")) -> Path:
 
 
 def _anchor(ws: Path) -> str:
-    return qc.task_open_signature(ws)
+    return qc.scenario_signature(ws)
 
 
 def _settle(ws: Path, claim: str, reward: float,
@@ -209,7 +209,14 @@ class TestBeliefDraw:
     def test_reference_ratio_does_not_force_selection(self, tmp_path):
         ws = _ws(tmp_path, claims=("C-002", "C-003"))
         for _ in range(6):
-            _settle(ws, "C-002", 0.9)
+            # C-002: repeated rail-top successes (image p = 1.0 each);
+            # C-003: repeated failures — the context mean sits BETWEEN
+            # the two arms, so the tried winner's mean outruns the
+            # loser's both raw and shrunk (the reference ranking shows
+            # the track record; the belief width still explores)
+            _settle(ws, "C-002", 2.0)
+        _settle(ws, "C-003", -1.0)
+        _settle(ws, "C-003", -1.0)
         anchor = _anchor(ws)
         wins = sum(1 for seed in range(64)
                    if ds.select_claims(ws, anchor, FAM,

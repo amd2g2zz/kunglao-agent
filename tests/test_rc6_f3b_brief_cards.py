@@ -269,34 +269,41 @@ def _seed_signature(ws: Path) -> int:
 def test_k15_legacy_rows_do_not_move_the_decision_seed(tmp_path):
     ws = _seed_ws(tmp_path)
     base = _seed_signature(ws)
-    # ladder solve row, dense step row, ladder residual, judge bonus
-    assert qc.observe_settlement(ws, "C-001", 0.9)["appended"]
+    # dense ladder step row, ladder residual, judge bonus: bookkeeping
+    # rows are audit-only — the single fold banks NONE of them
     assert qc.observe_step_credit(ws, "C-001", 0.4)["appended"]
     assert qc.observe_step_calibration(
         ws, "C-001", 0.1, failure_delta=0.1)["appended"]
-    assert qc.observe_judge_bonus(ws, "C-001", 0.2)["appended"]
-    # legacy writers' rows are audit-only on both learning faces
-    assert qc.selection_fold(qc.JSONLQStore(ws), gamma=1.0).cells == {}
-    micro = qc.micro_fold(qc.JSONLQStore(ws), gamma=1.0)
+    bookkeeping = qc.fold(qc.JSONLQStore(ws), gamma=1.0)
     assert all(c.success == 0.0 and c.failure == 0.0
-               for c in micro.cells.values()), micro.cells
-    # signed step credit moves the micro face but never the seed
-    assert qc.observe_signed_step_credit(ws, "C-001", -0.6)["appended"]
-    assert qc.micro_fold(qc.JSONLQStore(ws), gamma=1.0).cells
-    assert _seed_signature(ws) == base
-
-
-def test_k15_a1_rows_move_the_decision_seed(tmp_path):
-    ws = _seed_ws(tmp_path)
-    base = _seed_signature(ws)
+               for c in bookkeeping.cells.values()), bookkeeping.cells
+    # the a1 macro outcome row moves the seed; the bookkeeping rows
+    # above did not
     out = qc.observe_reward(
         ws, "C-001",
         {"completion": 1.0, "milestone_progress": 0.0,
          "cost_term": 0.0, "r": 0.8},
         rubric_version=1)
     assert out["appended"], out
-    assert qc.selection_fold(qc.JSONLQStore(ws), gamma=1.0).cells
+    learned = qc.fold(qc.JSONLQStore(ws), gamma=1.0)
+    assert any(c.success + c.failure > 0.0 for c in learned.cells.values())
     assert _seed_signature(ws) != base
+
+
+def test_k15_bookkeeping_rows_stay_audit_only(tmp_path):
+    ws = _seed_ws(tmp_path)
+    base = _seed_signature(ws)
+    assert qc.observe_settlement(ws, "C-001", 0.9)["appended"]
+    # the plain settled row IS an outcome row (it moves the seed); the
+    # signed step feed stays an outcome-kind feed, the residual/dense
+    # ladder rows are the audit-only bookkeeping
+    assert any(c.success + c.failure > 0.0
+               for c in qc.fold(qc.JSONLQStore(ws), gamma=1.0).cells.values())
+    seed_after = _seed_signature(ws)
+    assert seed_after != base
+    assert qc.observe_step_calibration(
+        ws, "C-001", -0.1, failure_delta=0.1)["appended"]
+    assert _seed_signature(ws) == seed_after
 
 
 def test_k15_audit_faces_still_render(tmp_path):

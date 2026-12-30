@@ -13,23 +13,24 @@ ROOT = Path(__file__).resolve().parents[1]
 A, B = 'static-decompile', 'dynamic-trace'
 # design.md, the calibration record: each configuration's observed A count,
 # the expected count and the tolerance the protocol fixed beforehand.
-# Re-recorded for the sampled-argmax law (2026-12-28): the prior enters the
-# sampling Beta as one pseudo-observation at its normalised mean
-# (alpha + p, beta + 1 - p), the draw is argmax(theta . multiplier).
+# Re-recorded for the sampled-argmax law: the prior enters the sampling
+# Beta as one pseudo-observation at its normalised mean (alpha + p,
+# beta + 1 - p), the draw is argmax(theta . multiplier), and the
+# posterior banks the image p = (r+1)/3 of each settled reward.
 RECORDED = {
     'asymmetric': (3892, 3895.68, 118.33),
-    'history': (2654, 2608.86, 142.29),
+    'history': (3227, 3351.58, 133.96),
     'excluded': (5000, 5000.0, 1.0),
-    'downweighted': (0, 0.49, 3.80),
+    'downweighted': (3, 7.11, 11.66),
 }
 # the same selection laws integrated over their posterior draws. This is the
 # comparison target: a property of the law, so it stays put when a receipt's
 # own weights move.
 LAW_TARGET = {
     'asymmetric': 3895.678,
-    'history': 2608.859,
+    'history': 3351.579,
     'excluded': 5000.0,
-    'downweighted': 0.489,
+    'downweighted': 7.109,
 }
 
 
@@ -178,7 +179,7 @@ def test_credited_history_moves_the_posterior_on_a_host_with_an_armed_learning_s
                 'credit_kind': q_cells.CREDIT_KIND_SIGNED_STEP}
                for i in range(4)]
     law = {A: ((1.0 + 0.9, 1.0 + 0.1), 1.0),
-           B: ((13.0 / 3 + 0.1, 5.0 / 3 + 0.9), 1.0)}
+           B: ((31.0 / 9 + 0.1, 23.0 / 9 + 0.9), 1.0)}
 
     # Act
     row = exp.measure_selection('history', {A: 0.9, B: 0.1}, history, None, law)

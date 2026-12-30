@@ -64,6 +64,24 @@ RETIRED_WORDS = (
     "_accepted_tool_input",
     "_inject_strategy",
     "_bank_l1_rollout_return",
+    # the fold unification (one posterior): the two-face folds, their
+    # shared engine and the a1-row gate are single-fold faces now
+    "selection_fold",
+    "selection_fold_rows",
+    "micro_fold",
+    "_fold_face",
+    "_is_a1_row",
+    "observe_judge_bonus",
+    # the quarantine faces (open vocabulary): the other(...) escape and
+    # its triage route are grammar-gated arms now
+    "append_quarantine_row",
+    "parse_other_detail",
+    "_refuse_other_escape",
+    # the relative-advantage transform (one update rule)
+    "KUNGLAO_RELATIVE_ADVANTAGE",
+    # the learning key is the scenario signature: the frozen task-open
+    # anchor face is gone from every production read/write
+    "task_open_signature",
 )
 
 _SCAN_DIRS = ("scripts", "hooks")

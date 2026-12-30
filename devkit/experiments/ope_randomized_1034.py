@@ -195,17 +195,19 @@ def sampler_calibration() -> list[dict]:
     } for i in range(4)]
     # The law of each configuration, stated by hand - never read off a
     # receipt. A family without settled credit has a cell posterior of
-    # Beta(1,1); four credited B settlements and no failure enter B's
-    # shrunk family anchor with mean (1+4)/(2+4) at weight min(8, 4), so
-    # B's cell posterior is Beta(13/3, 5/3). The prior is one
-    # pseudo-observation at the normalised prior mean (PRIOR_STRENGTH=1,
-    # authority 0 here): the sampling Beta adds p to alpha and 1-p to
-    # beta. The multiplier is the death multiplier (1.0 unless dead).
+    # Beta(1,1); four credited B settlements and no failure bank the
+    # image p = (1+1)/3 = 2/3 each, so B's shrunk family anchor holds
+    # mass (8/3, 4/3) with mean (1+8/3)/(2+4) = 11/18 at weight
+    # min(8, 4): B's cell posterior is Beta(31/9, 23/9). The prior is
+    # one pseudo-observation at the normalised prior mean
+    # (PRIOR_STRENGTH=1, authority 0 here): the sampling Beta adds p to
+    # alpha and 1-p to beta. The multiplier is the death multiplier
+    # (1.0 unless dead).
     prior = {A: 0.9, B: 0.1}
     dead_a = {A: {'dead': True, 'weight_multiplier': 0.1}}
     law_a = ((1.0 + 0.9, 1.0 + 0.1), 1.0)
     law_b = ((1.0 + 0.1, 1.0 + 0.9), 1.0)
-    hist_b = ((13.0 / 3 + 0.1, 5.0 / 3 + 0.9), 1.0)
+    hist_b = ((31.0 / 9 + 0.1, 23.0 / 9 + 0.9), 1.0)
     cases = [
         ('asymmetric', prior, [], None, {A: law_a, B: law_b}),
         ('history', prior, history, None, {A: law_a, B: hist_b}),

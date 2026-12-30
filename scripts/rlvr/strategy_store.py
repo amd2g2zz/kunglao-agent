@@ -1275,11 +1275,10 @@ def reconcile_declaration(ws, declared: str | None,
     dims) keys the draw at the SAME 4/5-dim address the dispatch bank
     writes — without it the draw reads the bare-family cell the fold
     never banks and the propensity describes an address nobody wrote.
-    The signature is the task-open frozen anchor (the SAME freeze face
-    the write side uses), never a fresh snapshot hash: the learner
-    read and the bank must address one cell. ``seed`` pins the draw
-    explicitly (same seed + same state = the same reconciliation view;
-    otherwise the continuous decision stream advances).
+    The signature is the scenario learning key (the SAME face the
+    write side keys dispatch rows with), never a snapshot hash: the
+    learner read and the bank address one cell. ``seed`` pins the draw
+    (same seed + state = the same view; else the stream advances).
     """
     gap = {"sampled_family": None, "propensity": None,
            "prior_source": None, "deviates": False,
@@ -1293,7 +1292,7 @@ def reconcile_declaration(ws, declared: str | None,
     try:
         evidence_mode = _support_material_present(ws)
         store = PosteriorStrategyStore(ws)
-        fp = q_cells.task_open_signature(ws)
+        fp = q_cells.scenario_signature(ws)
         kwargs = {"arm_context": arm_context}
         if seed is not None:
             kwargs["seed"] = seed

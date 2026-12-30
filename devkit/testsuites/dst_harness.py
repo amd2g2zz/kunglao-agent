@@ -110,7 +110,7 @@ class OpRunner:
         if not dispatch_selection.dispatchable_claims(self.h.ws):
             self.h.vars[as_name] = ""
             return {"sampled": "", "sampler": "dts"}
-        anchor = q_cells.task_open_signature(self.h.ws)
+        anchor = q_cells.scenario_signature(self.h.ws)
         family = str(spec.get("family") or faults.get("family")
                      or "static_recovery")
         receipt = dispatch_selection.select_claims(

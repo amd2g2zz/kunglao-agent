@@ -566,22 +566,23 @@ def test_chain_decision_persisted_before_the_dispatch_step(tmp_path):
     assert doc["decision_id"].startswith("cd-")
     assert doc["consumed_by"] is None
     from rlvr import q_cells
-    assert doc["signature"] == q_cells.task_open_signature(ws)
+    assert doc["signature"] == q_cells.scenario_signature(ws)
 
 
-def test_chain_decision_draws_at_the_task_open_signature(tmp_path, monkeypatch):
-    """The decision samples at the task-open frozen anchor — the cell the
-    learning bank keys — never a fresh state snapshot hash."""
+def test_chain_decision_draws_at_the_scenario_signature(tmp_path, monkeypatch):
+    """The decision samples at the scenario learning key — the ONE cell
+    address the dispatch write side keys — never a fresh full-snapshot
+    hash (exact counters would re-key every step)."""
     ws = _decision_ws(tmp_path)
-    from rlvr import key_freeze
     from rlvr import state as ssig
-    anchor = key_freeze.task_signature(ws)
-    assert anchor
-    # drift the state AFTER the task opened: a fresh snapshot hash moves,
-    # the frozen anchor does not
+    # drift first, then read the key: the scenario face is LIVE (a fact
+    # landing moves the fact bucket and re-keys the next decision) —
+    # and it is COARSE: it differs from the full snapshot hash, whose
+    # exact counters would re-key every step
     (ws / "facts").mkdir(exist_ok=True)
     (ws / "facts" / "F001.md").write_text("# F001\nstatus: DRAFT\n",
                                           encoding="utf-8")
+    anchor = ssig.scenario_signature(ws)
     fresh = ssig.signature_hash(ssig.snapshot(ws))
     assert fresh != anchor
     seen: dict = {}

@@ -60,30 +60,31 @@ METHOD_SAMPLE_GOLDEN = json.loads('''
       "p_llm": 0.3333333333333333,
       "sampling_alpha": 1.3333333333333333,
       "sampling_beta": 1.6666666666666667,
-      "selection_probability": 0.370188,
-      "theta": 0.193159,
-      "weight": 0.19315893634994005
+      "selection_probability": 0.357358,
+      "theta": 0.446582,
+      "weight": 0.44658233559294436
     },
     "static-decompile": {
-      "alpha": 1.4457142857142857,
-      "beta": 1.3542857142857143,
+      "alpha": 1.6,
+      "beta": 1.4,
       "credit_authority": 0.0,
       "p_llm": 0.6666666666666666,
-      "sampling_alpha": 2.1123809523809522,
-      "sampling_beta": 1.6876190476190476,
-      "selection_probability": 0.629812,
-      "theta": 0.894373,
-      "weight": 0.8943728001258261
+      "sampling_alpha": 2.2666666666666666,
+      "sampling_beta": 1.7333333333333334,
+      "selection_probability": 0.642642,
+      "theta": 0.716233,
+      "weight": 0.71623253801229
     }
   },
   "family": "static-decompile",
-  "gamma": 0.906,
+  "gamma": 0.902,
   "prior_source": "llm_prior",
   "probability_source": "unknown",
   "schema": "q-cell-sample/1",
   "signature_hash": "aaaaaaaaaaaa"
 }
 ''')
+
 
 RECONCILE_GOLDEN = json.loads('''
 {
@@ -107,30 +108,30 @@ RECONCILE_GOLDEN = json.loads('''
       "p_llm": 0.3333333333333333,
       "sampling_alpha": 1.3333333333333333,
       "sampling_beta": 1.6666666666666667,
-      "selection_probability": 0.370188,
-      "theta": 0.193159,
-      "weight": 0.19315893634994005
+      "selection_probability": 0.380372,
+      "theta": 0.446582,
+      "weight": 0.44658233559294436
     },
     "static-decompile": {
-      "alpha": 1.4457142857142857,
-      "beta": 1.3542857142857143,
+      "alpha": 1.5166666666666666,
+      "beta": 1.4833333333333334,
       "credit_authority": 0.0,
       "p_llm": 0.6666666666666666,
-      "sampling_alpha": 2.1123809523809522,
-      "sampling_beta": 1.6876190476190476,
-      "selection_probability": 0.629812,
-      "theta": 0.894373,
-      "weight": 0.8943728001258261
+      "sampling_alpha": 2.183333333333333,
+      "sampling_beta": 1.8166666666666669,
+      "selection_probability": 0.619628,
+      "theta": 0.696646,
+      "weight": 0.6966462546518433
     }
   },
-  "conditional_sampler_weight": 0.629812,
+  "conditional_sampler_weight": 0.619628,
   "deviates": false,
   "method_source": "sampled-adoption",
   "prior_source": "llm_prior",
   "probability_source": "selection_law_exact",
-  "propensity": 0.629812,
+  "propensity": 0.619628,
   "round_lead": null,
-  "sampled_conditional_weight": 0.629812,
+  "sampled_conditional_weight": 0.619628,
   "sampled_family": "static-decompile",
   "sampled_propensity": null,
   "supported": true
@@ -160,12 +161,20 @@ def _build_case(root: Path, *, learned: bool) -> Path:
     assert priors.seed_intake_prior(
         ws, families=["static-decompile", "dynamic-trace"])
     if learned:
+        # the proposal face (dispatch rows) and the outcome face
+        # (settled credit) are separate rows under the split model
         assert q_cells.append_observation(
-            ws, "aaaaaaaaaaaa", "static-decompile", 0.8,
+            ws, "aaaaaaaaaaaa", "static-decompile", None,
             source="dispatch", claim="C-first", dispatch_id="dispatch-1",
             arm_key_col=q_cells.arm_key(
                 "static-decompile", "facts_snapshot", "none", 1),
-            credit_kind=q_cells.CREDIT_KIND_SIGNED_STEP,
+        )["appended"]
+        assert q_cells.append_observation(
+            ws, "aaaaaaaaaaaa", "static-decompile", 0.8,
+            source="settlement", claim="C-first", dispatch_id="dispatch-1",
+            arm_key_col=q_cells.arm_key(
+                "static-decompile", "facts_snapshot", "none", 1),
+            credit_kind=q_cells.CREDIT_KIND_STEP_REWARD,
         )["appended"]
     return ws
 
@@ -179,7 +188,7 @@ def learned_ws(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 # ------------------------------------------------------ default identity
 
-def test_default_method_sample_matches_pre_change_golden(learned_ws: Path,
+def test_default_method_sample_matches_current_golden(learned_ws: Path,
                                                          monkeypatch):
     monkeypatch.delenv("KUNGLAO_SCHEDULER", raising=False)
     receipt = strategy_store.PosteriorStrategyStore(
@@ -187,7 +196,7 @@ def test_default_method_sample_matches_pre_change_golden(learned_ws: Path,
     assert receipt == METHOD_SAMPLE_GOLDEN
 
 
-def test_default_reconcile_matches_pre_change_golden(learned_ws: Path,
+def test_default_reconcile_matches_current_golden(learned_ws: Path,
                                                      monkeypatch):
     monkeypatch.delenv("KUNGLAO_SCHEDULER", raising=False)
     view = strategy_store.reconcile_declaration(learned_ws, None)

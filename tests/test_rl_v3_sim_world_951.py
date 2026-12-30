@@ -138,7 +138,10 @@ def test_racing_collapse_rule_exact_bounds():
     dead_post = W.DirectionPosterior()
     for _ in range(W.STRETCH):
         dead_post.bank(W.DEAD, 0.0)
-    alpha, beta = 1.0, 1.0 + W.STRETCH
+    # every zero-credit step banks the image p = 1/3: the cell is
+    # Beta(1 + s/3, 1 + 2s/3) over s banked steps
+    s = float(W.STRETCH)
+    alpha, beta = 1.0 + s / 3.0, 1.0 + 2.0 * s / 3.0
     expected_lower = (alpha / (alpha + beta)
                       - (alpha * beta / ((alpha + beta) ** 2
                                          * (alpha + beta + 1.0))) ** 0.5)

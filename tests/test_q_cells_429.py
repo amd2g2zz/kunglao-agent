@@ -45,17 +45,17 @@ N_DRAWS = 9000
 
 def _row(sig: str, fam: str, credit, ts="2026-09-29T00:00:00Z",
          source="settlement", claim=None) -> dict:
-    # #804 de-compat: fixtures are REGENERATED at the keyed shape — the
-    # fold banks arm_key-carrying rows only (an unkeyed row is the loud
-    # Fold.unkeyed gap); the deterministic key derives from the family.
-    # Signed micro credit: a zero outcome is strong NEGATIVE evidence
-    # (-1.0); the default fold clamps it to the same failure mass the
-    # pre-signed fixture produced (the arithmetic pins stay exact).
-    signed = -1.0 if credit == 0.0 else credit
+    # the single observation model: one row = one step reward, and the
+    # fixtures sit at the RAIL EDGES so the exact-mass pins keep their
+    # arithmetic — a rail-top reward banks the image p = 1.0 (mass
+    # (1, 0)), a rail-floor failure the image p = 0.0 (mass (0, 1)),
+    # a mid-rail value maps through p = (r+1)/3 verbatim.
+    rail = {-1.0: -1.0, 0.0: -1.0, 0.5: 0.5, 1.0: 2.0, 2.0: 2.0}
+    value = rail[float(credit)]
     return {"schema": q_cells.OBS_SCHEMA, "ts": ts, "source": source,
             "signature_hash": sig, "method_family": fam,
-            "claim": claim, "agent": None, "credit": signed,
-            "credit_kind": q_cells.CREDIT_KIND_SIGNED_STEP,
+            "claim": claim, "agent": None, "credit": value,
+            "credit_kind": q_cells.CREDIT_KIND_STEP_REWARD,
             "arm_key": f"{fam}|facts_snapshot|none|0"}
 
 
@@ -142,7 +142,7 @@ def test_reindex_forms_cells_from_replayed_history(tmp_path):
     b_cell = cells[("bbbb0000bbbb", "static-symbolic")]
     assert b_cell["pending"] == 1
     assert b_cell["credit_observations"] == 0
-    sig_c = ssig.signature_hash(ssig.snapshot(ws_c))
+    sig_c = q_cells.scenario_signature(ws_c)
     c_cell = cells[(sig_c, "arm-kdf")]
     assert c_cell["pending"] == 1
     assert report["signature_approximated_cells"] == 1
@@ -253,7 +253,7 @@ def _target_probs(prior, store, sig="5e5e5e5e5e5e", gamma=None):
     pseudo-counts at the normalised prior mean) enters the selection
     probability integral, which is the property of the law (same code
     path as the sampler's receipt)."""
-    fold = q_cells.micro_fold(store, gamma=gamma)
+    fold = q_cells.fold(store, gamma=gamma)
     total = sum(prior.values())
     params = {}
     for fam, p in prior.items():
@@ -299,8 +299,9 @@ def test_gamma_read_face_discounts_old_evidence():
     assert h1.success == pytest.approx(2.0)
     assert h5.success == pytest.approx(0.375)   # 0.5^3 + 0.5^2
     assert i5.success == pytest.approx(1.5)     # 0.5^1 + 0.5^0
-    # raw rows are NEVER rewritten: same store re-folded at gamma=1 unchanged
-    assert store.observations()[0]["credit"] == 1.0
+    # raw rows are NEVER rewritten: the stored reward stays the
+    # measured rail value (read-side decay, no history rewrite)
+    assert store.observations()[0]["credit"] == 2.0
     # the discount shifts the sampling target toward recent evidence
     prior = {"fam-h": 0.5, "fam-i": 0.5}
     t1 = _target_probs(prior, store, gamma=1.0)
@@ -503,7 +504,7 @@ def test_record_dispatch_observation_v1_envelope(tmp_path):
         claim="C-12", agent="kunglao-worker")
     assert out["appended"] is True
     assert out["family"] == "static-symbolic"
-    assert out["signature_hash"] == ssig.signature_hash(ssig.snapshot(ws))
+    assert out["signature_hash"] == q_cells.scenario_signature(ws)
     rows = q_cells.JSONLQStore(ws).observations()
     assert len(rows) == 1
     row = rows[0]
@@ -559,8 +560,11 @@ def test_observe_clamps_credit_into_the_unit_interval(tmp_path):
     fold = q_cells.fold(q_cells.JSONLQStore(ws), gamma=1.0)
     cell = fold.cells[("abcdabcdabcd",
                        "static-symbolic|facts_snapshot|none|0")]
-    assert cell.success == pytest.approx(1.5)
-    assert cell.failure == pytest.approx(1.5)
+    # images p = 2/3, 1/3, 1/2 under the one update rule (weights 1.0)
+    assert cell.success == pytest.approx(
+        2.0 / 3.0 + 1.0 / 3.0 + 1.0 / 2.0)
+    assert cell.failure == pytest.approx(
+        1.0 / 3.0 + 2.0 / 3.0 + 1.0 / 2.0)
 
 
 def test_dispatch_pending_and_settlement_credit_share_the_fold(tmp_path):
@@ -570,20 +574,18 @@ def test_dispatch_pending_and_settlement_credit_share_the_fold(tmp_path):
     q_cells.record_dispatch_observation(
         ws, V1_PROMPT,
         envelope_meta={"method_family": "static-symbolic"}, claim="C-12")
-    sig = ssig.signature_hash(ssig.snapshot(ws))
+    sig = q_cells.scenario_signature(ws)
     q_cells.observe(ws, sig, "static-symbolic", 1.0,
                     arm_key="static-symbolic|facts_snapshot|none|0")
     fold = q_cells.fold(q_cells.JSONLQStore(ws))
-    # #545 keyed consumption: BOTH rows bank at the dispatch's 4-dim
-    # arm_key. #804 de-compat: the former bare-family fallback for
-    # key-less rows is retired — an unkeyed row is the loud gap
-    # (Fold.unkeyed), never family mass.
+    # BOTH rows bank at the dispatch's 4-dim arm_key; an unkeyed row is
+    # the loud gap (Fold.unkeyed), never family mass.
     pend = sum(c.n_pending for k, c in fold.cells.items()
                if k[0] == sig and q_cells.family_of_action(k[1])
                == "static-symbolic")
     s, _f = fold.family_mass("static-symbolic")
     assert pend == 1
-    assert s == pytest.approx(1.0)
+    assert s == pytest.approx(2.0 / 3.0)
     assert fold.unkeyed == 0
 
 
@@ -604,8 +606,7 @@ def test_dispatch_lifecycle_records_q_cell_observation(tmp_path):
     rows = q_cells.JSONLQStore(ws).observations()
     assert len(rows) == 1
     assert rows[0]["method_family"] == "static-symbolic"
-    assert rows[0]["signature_hash"] == ssig.signature_hash(
-        ssig.snapshot(ws))
+    assert rows[0]["signature_hash"] == q_cells.scenario_signature(ws)
     assert rows[0]["claim"] == "C-12"
 
 
@@ -686,7 +687,7 @@ class TestSettlementFeed462:
             ws, V1_PROMPT,
             envelope_meta={"method_family": "static-symbolic"},
             claim="tr-m1-d1")
-        sig = ssig.signature_hash(ssig.snapshot(ws))
+        sig = q_cells.scenario_signature(ws)
         res = ss.settle_round_credit(
             ws, [{"dispatch_id": "tr-m1-d1", "round": 1}],
             [self._cited("F1", "tr-m1-d1")], [],
@@ -799,7 +800,6 @@ class TestSettlementFeed462:
             ws, V1_PROMPT,
             envelope_meta={"method_family": "static-symbolic"},
             claim="tr-m1-d1")
-        sig = ssig.signature_hash(ssig.snapshot(ws))
         waste = [{"dispatch_id": "tr-m1-d1"}]  # one attributed waste
         ss.settle_round_credit(
             ws, [{"dispatch_id": "tr-m1-d1", "round": 1}],
@@ -811,8 +811,9 @@ class TestSettlementFeed462:
         assert len(banked) == 1
         assert banked[0]["credit"] == 0.0
         fold = q_cells.fold(q_cells.JSONLQStore(ws))
+        # the zero-credit boundary row banks the image p = 1/3
         assert fold.family_mass("static-symbolic")[1] \
-            == pytest.approx(1.0)
+            == pytest.approx(2.0 / 3.0)
 
     def test_bank_keys_the_cross_task_store_row_once(self, tmp_path):
         """The bank result's arm_key/fingerprint key the cross-task store

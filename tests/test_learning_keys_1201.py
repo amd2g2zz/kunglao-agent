@@ -159,7 +159,7 @@ def test_family_cost_prior_reaches_settled_median(tmp_path):
     _status(ws, tokens=3000, seconds=6)
     _record(ws, claim="C-2", did=DID_B)
     assert q_cells.observe_settlement(ws, DID_B, 0.0).get("appended")
-    anchor = q_cells.task_open_signature(ws)
+    anchor = q_cells.scenario_signature(ws)
     prior = dispatch_selection.family_cost_prior(ws, anchor, FAM)
     low = round(1000 / 10_000 + 2 / 3_600, 6)
     high = round(3000 / 10_000 + 6 / 3_600, 6)
@@ -248,7 +248,7 @@ def test_selection_and_bank_share_the_recipe_key_space(tmp_path):
     assert q_cells.family_of_action(row["arm_key"]) == FAM
     mass = dispatch_selection.claim_cell_mass(
         q_cells.JSONLQStore(ws).observations(),
-        q_cells.task_open_signature(ws), FAM)
+        q_cells.scenario_signature(ws), FAM)
     # the relative advantage banks the credit's deviation from the
     # neutral 0.5 (Beta(1,1) prior mean) — a single 1.0 settle banks 0.5
     assert mass["success"] >= 0.5

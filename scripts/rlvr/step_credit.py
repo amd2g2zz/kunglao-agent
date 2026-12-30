@@ -227,7 +227,7 @@ def weighted_step_credit(items, *, context_class=None,
 # THE micro feed: the step score is a SIGNED sigmoid in (-1, 1)
 # (evidence quality x verification gate x reproduction - the cost term),
 # so positive and negative evidence price the arm posterior separately
-# (q_cells.micro_fold: alpha += max(c, 0), beta += max(-c, 0)).
+# (the q_cells fold banks the signed step outcome under the one rule).
 
 #: the tanh's evidence steepness (documented policy constant)
 SIGNED_GAIN = 2.0

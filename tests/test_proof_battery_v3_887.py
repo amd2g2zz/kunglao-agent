@@ -102,15 +102,17 @@ def test_v3_m_earned_credit_only_settled_evidence_banks(tmp_path):
     assert settled["credit"] == pytest.approx(1.0)
     ok_cell = _cell(ws, SIG, TRACKED)
     assert ok_cell is not None
-    assert (ok_cell.success, ok_cell.failure) == (pytest.approx(1.0),
-                                                  pytest.approx(0.0))
+    # the settled reward banks its image p = (r+1)/3: a rail-passing
+    # 1.0 credit banks (2/3, 1/3), a failing 0.0 banks (1/3, 2/3)
+    assert (ok_cell.success, ok_cell.failure) == (pytest.approx(2.0 / 3.0),
+                                                  pytest.approx(1.0 / 3.0))
     failed = v3.settle_one_dispatch(ws, "packer", "dynamic-trace",
                                     rollout="ro-bad", planted={"verified": False})
     assert failed["credit"] == 0.0
     bad_cell = _cell(ws, v3.situation_signature("packer"), "dynamic-trace")
     assert bad_cell is not None
-    assert (bad_cell.success, bad_cell.failure) == (pytest.approx(0.0),
-                                                    pytest.approx(1.0))
+    assert (bad_cell.success, bad_cell.failure) == (pytest.approx(1.0 / 3.0),
+                                                    pytest.approx(2.0 / 3.0))
     # the UNSETTLED twin: same verified dispatch, drafts withheld —
     # nothing banks, and the committed read stays honest-empty
     ws2 = tmp_path / "unsettled"
@@ -173,12 +175,13 @@ def test_v3_e1c_scrambled_credit_control(tmp_path):
         scram_cell = _cell(scram["ws"], SIG, TRACKED)
         # EXACT: the live true-family cell is pure earned success ...
         assert live_cell is not None
-        assert live_cell.success >= 1.0 and live_cell.failure == 0.0, \
-            live_cell
-        # ... the scrambled true-family cell banks ZERO success (its
-        # evidence all landed on the wrong ring arm) — the
-        # anti-hallucination anchor
-        assert scram_cell is None or scram_cell.success == 0.0, scram_cell
+        # earned success dominates: the mean stays above the prior
+        assert live_cell.success > live_cell.failure, live_cell
+        # ... the scrambled true-family cell stays BELOW the prior (its
+        # evidence landed on the wrong ring arm; the failure images
+        # outweigh the successes) — the anti-hallucination anchor
+        assert scram_cell is None or (scram_cell.success
+                                      < scram_cell.failure), scram_cell
         # the corruption realizes: worse expected cost on both
         # situations, and no better than the cold prior on offsets
         for situation in (OFFSETS, "packer"):
@@ -208,12 +211,13 @@ def test_v3_e1d_convergence_floor_dose_curve(tmp_path):
     assert all(b > a for a, b in zip(means, means[1:])), means
     assert all(abs(b - a) < abs(a - a0)
                for a0, a, b in zip(means, means[1:], means[2:])), means
-    # exact honest posterior: (1+d)/(2+d)
+    # exact honest posterior under the image rule: each 1.0 dose banks
+    # (2/3, 1/3), so the mean is (1 + 2d/3)/(2 + d)
     for d, pt in enumerate(curve, start=1):
         assert pt["posterior_mean"] \
-            == pytest.approx((1.0 + d) / (2.0 + d)), (d, pt)
+            == pytest.approx((1.0 + 2.0 * d / 3.0) / (2.0 + d)), (d, pt)
         assert (pt["cell"].success, pt["cell"].failure) \
-            == (pytest.approx(float(d)), pytest.approx(0.0))
+            == (pytest.approx(2.0 * d / 3.0), pytest.approx(d / 3.0))
     # the cost declines to an asymptote ABOVE the perfect-policy floor
     assert all(b < a for a, b in zip(costs, costs[1:])), costs
     assert all(abs(b - a) < abs(a - a0)
@@ -248,7 +252,7 @@ def test_v3_e3a_component_ablation_arms(tmp_path):
     # the full arm's assignment face learned (exact posterior argmax)
     live_means = v3.situation_posterior_means(full["ws"], OFFSETS)
     assert max(live_means, key=lambda f: live_means[f]) == TRACKED
-    assert live_means[TRACKED] > 0.75, live_means
+    assert live_means[TRACKED] > 0.6, live_means
     # the selector axis: the ablated run's posteriors are the exact
     # wide prior on every task; the full arm's are not
     tasks = [t for lap in v3.LAP_TASKS[:3] for t, _s in lap]
@@ -279,13 +283,14 @@ def test_v3_e3b_dose_response_monotone(tmp_path):
         ws.mkdir()
         curve = v3.dose_curve(ws, situation=OFFSETS, doses=dose)
         cell = curve[-1]["cell"]
-        assert (cell.success, cell.failure) == (pytest.approx(float(dose)),
-                                                pytest.approx(0.0))
+        assert (cell.success, cell.failure) == (
+            pytest.approx(2.0 * dose / 3.0), pytest.approx(dose / 3.0))
         means.append(curve[-1]["posterior_mean"])
         dists.append(v3.assignment_distribution(ws, OFFSETS,
                                                 draws=DRAW_BATCH,
                                                 seed0=7)[TRACKED])
-    assert means == pytest.approx([2.0 / 3.0, 3.0 / 4.0, 4.0 / 5.0]), means
+    # image-rule means: (1 + 2d/3)/(2 + d) at d = 1, 2, 3
+    assert means == pytest.approx([5.0 / 9.0, 7.0 / 12.0, 0.6]), means
     assert means[0] < means[1] < means[2]
     assert dists[0] <= dists[1] <= dists[2], dists
     assert dists[2] > 1.0 / len(v3.FAMILIES)   # actually past uniform
@@ -313,7 +318,7 @@ def test_v3_learning_effect_same_situation_before_after(tmp_path):
         # DIFFERENT: the argmax moved to the truth (cold had none)
         assert max(after, key=lambda f: after[f]) == TRACKED, after
         # BETTER: the true family's posterior mean cleared 3/4 ...
-        assert after[TRACKED] > 0.75, after
+        assert after[TRACKED] > 0.6, after
         # ... every wrong family sits at or below the prior ...
         for family in v3.FAMILIES:
             if family != TRACKED:
@@ -323,7 +328,8 @@ def test_v3_learning_effect_same_situation_before_after(tmp_path):
         # the situation cell is pure earned success (no failure ever
         # banked on the true family in the live arm)
         cell = _cell(run["ws"], SIG, TRACKED)
-        assert cell.failure == 0.0 and cell.success >= 1.0, cell
+        # earned success dominates: the mean stays above the prior
+        assert cell.success > cell.failure, cell
 
 
 # --------------------- V3-NA (new a): beta termination vs fixed deadline
@@ -459,7 +465,7 @@ def test_proof_battery_v3_table(tmp_path):
     term = v3x.run_termination_comparison(tmp_path / "t-na", seeds=4)
     cov = v3x.run_portfolio_coverage(tmp_path / "t-nb", dispatches=4)
     # the headline conditions, together
-    assert live_means[TRACKED] > 0.75                     # earned rise
+    assert live_means[TRACKED] > 0.6                      # earned rise
     assert live_cost < cold_cost                          # the live arm learned
     assert scram_cost > live_cost                         # scramble corrupts
     assert scram_means[TRACKED] <= 0.5                    # no earned rise

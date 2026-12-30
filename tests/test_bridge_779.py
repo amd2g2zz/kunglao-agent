@@ -130,8 +130,14 @@ def test_bridge_admits_claim_credit_when_pool_starved(tmp_path):
     assert len(steps) == 1, "exactly one bridged admission"
     assert steps[0]["credit"] == pytest.approx(credit)
     assert steps[0]["method_family"] == FAM
+    # the bridged row rides the ladder leg (kind "step") — bookkeeping
+    # on the posterior face. The fold's mass is the a1 macro row's
+    # image (the settled outcome), nothing from the ladder leg
     s, f = _family_mass(ws, FAM)
-    assert (s, f) == (pytest.approx(credit), pytest.approx(1.0 - credit))
+    from rlvr.q_cells import _reward_image  # noqa: PLC0415 — the rule
+    a1 = next(r for r in _qcell_rows(ws) if r.get("source") == "a1")
+    image = _reward_image(float(a1["credit"]))
+    assert (s, f) == (pytest.approx(image), pytest.approx(1.0 - image))
     assert out.get("pool_bridged") == 1
 
 
@@ -179,8 +185,15 @@ def test_bridge_skips_when_terminal_mass_already_banked(tmp_path):
              and str(r.get("claim") or "") == "C-1"]
     assert steps == [], "no bridged row on a matched terminal bank"
     s, f = _family_mass(ws, FAM)
-    assert (s, f) == (pytest.approx(credit), pytest.approx(1.0 - credit)), \
-        "the pool moved EXACTLY once"
+    # the settle pass banked TWO outcome rows (the kindless solve row +
+    # the a1 macro row) and ZERO ladder rows — the fold carries exactly
+    # two unit observations (γ-discounted split, never more, never less)
+    from rlvr.q_cells import _outcome_row  # noqa: PLC0415 — the rule
+    admitted = [r for r in _qcell_rows(ws) if _outcome_row(r)]
+    assert len(admitted) == 2
+    # exactly two γ-discounted unit observations (never three: no
+    # bridged ladder row stacked on the matched terminal bank)
+    assert 1.0 < s + f <= 2.0 + 1e-9, "the pool moved EXACTLY once"
     assert out.get("pool_bridged") == 0
 
 

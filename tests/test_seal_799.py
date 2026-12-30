@@ -69,10 +69,11 @@ def test_worker_proven_alone_is_not_step_credit_1(armed, ws, capsys):
     rows = [r for r in cl.read(ws, "experience", schema_prefix="q-cell-obs")
             if r.get("credit_kind") == "step"]
     assert rows and rows[-1]["credit"] == pytest.approx(0.3)
-    # the fold sees (0.3, 0.7) mass — never (1.0, 0.0)
+    # the dense ladder row is bookkeeping on the posterior face: the
+    # fold banks nothing from it (never (1.0, 0.0), never (0.3, 0.7))
     view = qc.fold(qc.JSONLQStore(ws), gamma=1.0)
-    assert view.family_mass("graph") == (pytest.approx(0.3),
-                                         pytest.approx(0.7))
+    assert view.family_mass("graph") == (pytest.approx(0.0),
+                                         pytest.approx(0.0))
     # the calibration operand matches what actually banked
     assert qc.step_credit_totals(ws, "C-3") == (pytest.approx(0.3), 1)
     assert "seal" in capsys.readouterr().err   # the cap is loud
@@ -124,8 +125,10 @@ def test_unsealed_qcell_row_refused_and_bytes_unchanged(armed, ws, capsys):
     assert with_forged != before
 
     view = qc.fold(qc.JSONLQStore(ws), gamma=1.0)
-    assert view.family_mass("graph") == (pytest.approx(1.0),
-                                         pytest.approx(0.0))
+    # only the SEALED row folded (its image (2/3, 1/3)); the forged
+    # unsealed row banked nothing
+    assert view.family_mass("graph") == (pytest.approx(2.0 / 3.0),
+                                         pytest.approx(1.0 / 3.0))
     assert exp.read_bytes() == with_forged   # refusal writes NOTHING
     assert "seal" in capsys.readouterr().err
 

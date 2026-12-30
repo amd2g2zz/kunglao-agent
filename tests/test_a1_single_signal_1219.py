@@ -112,7 +112,7 @@ def _dispatch_row(ws: Path, claim: str = "C-001") -> dict:
 
 def _cell(ws: Path, claim: str = "C-001"):
     disp = _dispatch_row(ws, claim)
-    fold = qc.selection_fold(qc.JSONLQStore(ws), gamma=1.0)
+    fold = qc.fold(qc.JSONLQStore(ws), gamma=1.0)
     return fold.cells.get((disp["signature_hash"], disp["arm_key"]))
 
 
@@ -201,8 +201,9 @@ def test_one_stop_banks_one_a1_row_across_the_two_settle_legs(tmp_path):
     # the fold banks ABSOLUTE (#1241: the advantage is a ds
     # consumption-face derivation, not a banking transform) — one
     # episode banks 1.0, never 2.0 across the two legs
-    assert cell.success == pytest.approx(1.0), (
-        "one episode must bank 1.0, never 2.0 across the two legs")
+    assert cell.success == pytest.approx(2.0 / 3.0), (
+        "one episode banks its image mass once, never twice across the "
+        "two legs")
 
 
 def test_round_credit_pass_runs_the_a1_leg(tmp_path, monkeypatch):
@@ -260,20 +261,26 @@ def test_wire_row_stamps_the_rubric_version(tmp_path):
 
 # ------------------------------------------- 2. the selection feed (macro)
 
-def test_selection_fold_accepts_a1_rows_only(tmp_path):
+def test_single_fold_banks_outcome_rows_only(tmp_path):
+    """The ONE posterior fold banks the settled outcome rows under the
+    one update rule; bookkeeping rows (residuals, dense ladder steps)
+    bank nothing."""
     ws = _ws(tmp_path)
     _verification(ws, "C-001")
     _dispatch(ws, "C-001")
-    # a settled ladder row banks NO selection mass
-    assert qc.observe_settlement(ws, "C-001", 0.0)["appended"]
-    fold = qc.selection_fold(qc.JSONLQStore(ws), gamma=1.0)
-    assert fold.cells == {}
-    # the A1 reward row is the only selection feed
+    # a dense ladder step row is bookkeeping — no mass
+    assert qc.observe_step_credit(ws, "C-001", 0.0)["appended"]
+    fold = qc.fold(qc.JSONLQStore(ws), gamma=1.0)
+    assert all(c.success == 0.0 and c.failure == 0.0
+               for c in fold.cells.values())
+    # the settled outcome rows bank: the ladder row at its image, the
+    # A1 reward row at its own
+    assert qc.observe_settlement(ws, "C-001", 1.0)["appended"]
     rs.settle_claim_reward(ws, "C-001", status="PROVEN")
     cell = _cell(ws)
     assert cell is not None
-    assert cell.success == pytest.approx(1.0)
-    assert cell.failure == pytest.approx(0.0)
+    assert cell.success == pytest.approx(2.0 / 3.0 + 2.0 / 3.0)
+    assert cell.failure == pytest.approx(1.0 / 3.0 + 1.0 / 3.0)
 
 
 def test_farming_facts_without_reward_leaves_selection_mass_flat(tmp_path):
@@ -290,11 +297,14 @@ def test_farming_facts_without_reward_leaves_selection_mass_flat(tmp_path):
     assert out["reward"]["completion"] == 0.0
     assert out["reward"]["fact_mass"] == 3
     cell = _cell(ws)
-    assert cell is None or (cell.success == 0.0 and cell.failure == 0.0)
+    # the r = 0 reward banks the image p = 1/3: failure mass strictly
+    # above success — facts alone can never lift the mean above 1/2
+    assert cell is not None and cell.success < cell.failure
     selection = dispatch_selection.select_claims(
-        ws, qc.task_open_signature(ws), FAM, seed=1)
+        ws, qc.scenario_signature(ws), FAM, seed=1)
     cand = selection["candidates"]["C-001"]["cell"]
-    assert cand["success"] == 0.0 and cand["failure"] == 0.0
+    assert cand["success"] == pytest.approx(1.0 / 3.0)
+    assert cand["failure"] == pytest.approx(2.0 / 3.0)
     prior = selection["candidates"]["C-001"]["prior"]
     assert prior["evidence_factor"] == 1.0, (
         "a non-positive macro reward neutralizes the fact-count evidence "
@@ -304,24 +314,26 @@ def test_farming_facts_without_reward_leaves_selection_mass_flat(tmp_path):
 
 # -------------------------------------------- 3. the micro feed (signed)
 
-def test_micro_fold_banks_signed_step_credit_only(tmp_path):
+def test_single_fold_banks_outcome_kinds_under_one_rule(tmp_path):
     ws = _ws(tmp_path)
     _dispatch(ws, "C-001")
     disp = _dispatch_row(ws)
     anchor, ak = disp["signature_hash"], disp["arm_key"]
-    # a scalar ladder row is audit-only on the micro face
+    # a dense ladder step row is bookkeeping — the fold banks nothing
     qc.append_observation(ws, anchor, FAM, 1.0, source="settlement",
-                          claim="C-001", arm_key_col=ak)
-    pre = qc.micro_fold(qc.JSONLQStore(ws), gamma=1.0)
+                          claim="C-001", arm_key_col=ak,
+                          credit_kind=qc.CREDIT_KIND_STEP)
+    pre = qc.fold(qc.JSONLQStore(ws), gamma=1.0)
     assert all(c.success == 0.0 and c.failure == 0.0
                for c in pre.cells.values()), (
-        "a ladder row banks no micro mass (pending dispatch rows only)")
-    # signed step evidence banks max(c, 0) / max(-c, 0)
+        "a dense ladder row banks no posterior mass")
+    # the outcome kinds bank their p = (r+1)/3 images: 0.6 -> 8/15,
+    # -0.4 -> 0.2
     assert qc.observe_signed_step_credit(ws, "C-001", 0.6)["appended"]
     assert qc.observe_signed_step_credit(ws, "C-001", -0.4)["appended"]
-    cell = qc.micro_fold(qc.JSONLQStore(ws), gamma=1.0).cells[(anchor, ak)]
-    assert cell.success == pytest.approx(0.6)
-    assert cell.failure == pytest.approx(0.4)
+    cell = qc.fold(qc.JSONLQStore(ws), gamma=1.0).cells[(anchor, ak)]
+    assert cell.success == pytest.approx(8.0 / 15.0 + 0.2)
+    assert cell.failure == pytest.approx(7.0 / 15.0 + 0.8)
 
 
 def test_micro_calibration_claws_back_over_credit(tmp_path):
@@ -346,11 +358,18 @@ def test_micro_calibration_claws_back_over_credit(tmp_path):
     scalar_mod.settle_round_credit(
         ws, [{"dispatch_id": "C-001", "round": 1}], [cited], [])
     disp = _dispatch_row(ws)
-    cell = qc.micro_fold(qc.JSONLQStore(ws), gamma=1.0).cells[
+    cal = [r for r in qc.JSONLQStore(ws).observations()
+           if r.get("credit_kind") == qc.CREDIT_KIND_MICRO_CALIBRATION]
+    assert cal, "the terminal still writes its signed calibration row"
+    cell = qc.fold(qc.JSONLQStore(ws), gamma=1.0).cells[
         (disp["signature_hash"], disp["arm_key"])]
-    # endpoint (signed ~ -0.96) < banked positive 1.2 -> success fell
-    assert cell.success < 1.2
-    assert cell.failure > 0.0
+    # the residual row is audit-only; the fold carries the OUTCOME
+    # images: two signed steps (8/15 each) + the no-step settle row's
+    # terminal image (the ladder banked the endpoint 0.0 -> p = 1/3)
+    assert cell.success == pytest.approx(
+        2.0 * 8.0 / 15.0 + 1.0 / 3.0)
+    assert cell.failure == pytest.approx(
+        2.0 * 7.0 / 15.0 + 2.0 / 3.0)
 
 
 def test_refuted_terminal_micro_calibration_cannot_top_up(tmp_path):
@@ -380,33 +399,34 @@ def test_refuted_terminal_micro_calibration_cannot_top_up(tmp_path):
     assert cal and float(cal[0]["credit"]) <= 0.0, (
         "the calibration must be a clawback, never a top-up")
     disp = _dispatch_row(ws)
-    cell = qc.micro_fold(qc.JSONLQStore(ws), gamma=1.0).cells[
+    cell = qc.fold(qc.JSONLQStore(ws), gamma=1.0).cells[
         (disp["signature_hash"], disp["arm_key"])]
-    assert cell.success == pytest.approx(0.0, abs=1e-6), (
-        "the failed chain ends with no positive micro mass")
+    # the outcome rows bank their images (0.9 -> 1.9/3); the
+    # calibration stays audit-only — never a top-up, never a clawback
+    assert cell.success == pytest.approx(1.9 / 3.0)
+    assert cell.failure == pytest.approx(1.1 / 3.0)
 
 
-def test_legacy_ladder_residual_never_moves_the_micro_fold(tmp_path):
-    """The audit-only judge bonus / ladder residual (the legacy
-    step_calibration kind) is refused by the micro fold — only signed
-    step evidence and its dedicated micro calibration feed the
-    arm-grain posterior."""
+def test_ladder_leg_banks_zero_posterior_mass(tmp_path):
+    """The legacy ladder leg (dense step rows + its terminal residual)
+    is bookkeeping: neither feeds the single posterior."""
     from rlvr import scalar as scalar_mod
     ws = _ws(tmp_path)
     _dispatch(ws, "C-001")
-    assert qc.observe_judge_bonus(ws, "C-001", 0.5)["appended"]
+    assert qc.observe_step_credit(ws, "C-001", 0.5)["appended"]
     cited = {"id": "F401", "creator": "C-001", "status": "PROVEN",
              "verify_status": "passes", "cited_by_deliverable": True,
              "verified_deliverable_use": True}
     scalar_mod.settle_round_credit(
         ws, [{"dispatch_id": "C-001", "round": 1}], [cited], [])
-    legacy = [r for r in qc.JSONLQStore(ws).observations()
-              if r.get("credit_kind") == qc.CREDIT_KIND_STEP_CALIBRATION]
-    assert legacy, "the ladder still writes its own audit residual"
-    fold = qc.micro_fold(qc.JSONLQStore(ws), gamma=1.0)
-    assert all(c.success == 0.0 and c.failure == 0.0
-               for c in fold.cells.values()), (
-        "the judge-bonus/ladder residual must not move the micro posterior")
+    residual = [r for r in qc.JSONLQStore(ws).observations()
+                if r.get("credit_kind") == qc.CREDIT_KIND_STEP_CALIBRATION]
+    assert residual, "the ladder still writes its own audit residual"
+    disp = _dispatch_row(ws)
+    fold = qc.fold(qc.JSONLQStore(ws), gamma=1.0)
+    cell = fold.cells.get((disp["signature_hash"], disp["arm_key"]))
+    assert cell is None or (cell.success == 0.0 and cell.failure == 0.0), (
+        "the ladder leg (steps + residual) banks no posterior mass")
 
 
 def test_blind_settlement_path_claws_back_micro_over_credit(tmp_path,
@@ -463,9 +483,9 @@ def test_claim_selection_reports_the_ecpo_calibration(tmp_path):
     _dispatch(ws, "C-001")
     rs.settle_claim_reward(ws, "C-001", status="PROVEN")
     rec = dispatch_selection.select_claims(
-        ws, qc.task_open_signature(ws), FAM, seed=3)
+        ws, qc.scenario_signature(ws), FAM, seed=3)
     cand = rec["candidates"]["C-001"]
-    assert cand["cell"]["success"] == pytest.approx(1.0)
+    assert cand["cell"]["success"] == pytest.approx(2.0 / 3.0)
     expected_ctx = ecpo.shrink_mean((1.0 - ecpo.A1_BAND_MIN)
                                     / (ecpo.A1_BAND_MAX
                                        - ecpo.A1_BAND_MIN),

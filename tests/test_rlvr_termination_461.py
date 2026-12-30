@@ -169,7 +169,9 @@ class TestPosteriorForm:
         directions)."""
         _record_deaths(tmp_path, "detection_trigger", FAM, 2)
         assert _cells(term.report(tmp_path))[("detection_trigger", FAM)]["dead"] is True
-        _settle(tmp_path, FAM, 1.0)
+        # rail-top reward: the image p = 1.0 banks the same success
+        # mass the goldens were minted on (the determinism wall holds)
+        _settle(tmp_path, FAM, 2.0)
         c = _cells(term.report(tmp_path))[("detection_trigger", FAM)]
         _assert_hex("revived alpha", c["alpha"], (1.0 + 2).hex())
         _assert_hex("revived beta", c["beta"], (1.0 + 1.0).hex())

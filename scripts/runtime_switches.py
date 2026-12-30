@@ -184,11 +184,6 @@ _ENTRIES: tuple[tuple, ...] = (
      "scripts/event_loop.py",
      "A14 worker-status silence tolerance (minutes) before the reap"
      "-window probe flags a worker"),
-    ("KUNGLAO_RELATIVE_ADVANTAGE", "bool", True, "protection", "operator",
-     "scripts/rlvr/dispatch_selection.py",
-     "claim_cell_mass prices the claim's rows as deviations from the "
-     "claim's own mean (>= 3 rows) - credit as a relative advantage "
-     "(#1241)"),
     ("KUNGLAO_CREDIT_AUTHORITY_K", "int", 25, "protection", "operator",
      "scripts/rlvr/q_cells.py",
      "settled rounds below which the LLM prior dominates the family "

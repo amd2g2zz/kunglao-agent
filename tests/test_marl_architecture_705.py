@@ -98,7 +98,9 @@ def test_5dim_read_never_forces_family_mass_into_local():
     5-dim local read."""
     ak5 = qc.arm_key(FAM, "facts_snapshot", "none", 1, "analyst")
     ak4 = qc.arm_key(FAM, "facts_snapshot", "none", 1, None)
-    rows = [_settle_row(SIG, ak4, 1.0) for _ in range(3)]
+    # rail-top rewards: the image p = 1.0 banks the (1, 0) mass the
+    # exact pins were minted on
+    rows = [_settle_row(SIG, ak4, 2.0) for _ in range(3)]
     view = _fold(rows)
 
     a, b = qc.cell_posterior(view, SIG, FAM, arm_key=ak5)
@@ -192,8 +194,8 @@ def test_verification_rows_are_invisible_to_the_fold():
     n_pending — they are neither evidence nor pending mass."""
     sig = "bbbb0000bbbb"
     ak = qc.arm_key(FAM, "facts_snapshot", "none", 1)
-    solve = _settle_row(sig, ak, 1.0)
-    verify = dict(_settle_row(sig, ak, 1.0), credit_kind="verification")
+    solve = _settle_row(sig, ak, 2.0)         # image p = 1.0 -> mass (1, 0)
+    verify = dict(_settle_row(sig, ak, 2.0), credit_kind="verification")
     view = _fold([solve, verify])
     cell = view.cells[(sig, ak)]
     assert cell.success == 1.0                # one admissible row only

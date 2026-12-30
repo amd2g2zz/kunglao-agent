@@ -157,7 +157,12 @@ NATIVE_SCHEMAS: dict[str, tuple[str, ...]] = {
                   # saturation signal (the growth loop's mint-claim
                   # trigger) — registered so a dead writer reads 0,
                   # never absent
-                  "judge-bonus-grading/1", "judge-bonus-saturated/1"),
+                  "judge-bonus-grading/1", "judge-bonus-saturated/1",
+                  # the policy's decision receipt (the full selection
+                  # record per sampled draw: decision_id + seed + code
+                  # version + per-candidate posteriors) — the settlement
+                  # join key face; a dead writer reads 0, never absent
+                  "policy-decision-receipt/1"),
     # issue-1004 R2c: the posterior store's three populations (the
     # cross-task bank rows, the ws-local credit series, the DTS rows —
     # one stamp), the negative-knowledge rows, and the mined feature

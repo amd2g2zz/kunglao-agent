@@ -71,7 +71,7 @@ def _ws(tmp_path: Path, *, claims=("C-002", "C-003", "C-004",
 
 
 def _anchor(ws: Path) -> str:
-    return qc.task_open_signature(ws)
+    return qc.scenario_signature(ws)
 
 
 def _settle(ws: Path, claim: str, reward: float,

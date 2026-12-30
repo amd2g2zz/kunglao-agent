@@ -44,7 +44,7 @@ The reward faces are the REAL production faces driven unmodified:
     PASS_CREDIT) on a passing conjunctive gate), with LADDER_SPAN
     DERIVED from step_credit's table (never a mirrored number);
   - the credit lands in the REAL trajectory ledger
-    (rlvr.q_cells.append_observation, credit_kind="step" — admissible
+    (rlvr.q_cells.append_observation, kindless outcome rows — admissible
     dense observations) and the direction posterior reads the REAL
     fold (gamma=1.0 constant schedule, exact masses).
 The mock is confined to the ENVIRONMENT (arm dynamics) — never the
@@ -323,13 +323,14 @@ class DirectionPosterior:
 
     def bank(self, arm: str, credit: float) -> None:
         """Bank ONE appended row's mass into the arm's cell — the exact
-        arithmetic the gamma=1.0 fold applies to the row (success +=
-        credit, failure += 1 - credit; the append boundary already
-        clamped the credit, and no world credit lands in the (0,
-        OBSERVATION_BAND_CEIL] information band)."""
+        arithmetic the gamma=1.0 fold applies to the row (the one
+        update rule: p = (credit+1)/3, success += p, failure += 1 - p;
+        no world credit lands in the (0, OBSERVATION_BAND_CEIL]
+        information band)."""
+        image = min(1.0, max(0.0, (credit + 1.0) / 3.0))
         cell = self._mass[arm]
-        cell[0] += credit
-        cell[1] += 1.0 - credit
+        cell[0] += image
+        cell[1] += 1.0 - image
 
     def alpha_beta(self, arm: str) -> tuple[float, float]:
         """The arm's honest Beta posterior — the wide Beta(1,1) prior
@@ -461,7 +462,7 @@ def run_rollout(ws, ctx: dict, *, rid: str, seed: str, mech: Mechanisms,
             row = q_cells.append_observation(
                 ws, SIG, arm, credit, source="settlement", claim=rid,
                 dispatch_id=f"{rid}-s{steps:03d}",
-                arm_key_col=arm_key(arm), credit_kind="step",
+                arm_key_col=arm_key(arm),
                 reason=STEP_REASON, ts=clock.tick())
             banked = float(row["row"]["credit"])
             post.bank(arm, banked)
