@@ -1435,7 +1435,7 @@ files:
   - src: scripts/rlvr/dispatch_selection.py
     dest: .claude/scripts/rlvr/dispatch_selection.py
     kind: scaffold
-    sha256: b35315eaaf90facae64c9c340b1952fbb428de351e8de44147c9e2fbdca935b5
+    sha256: 9bb6e1987172f863f97ff4873448472f5ac95e82be9591482187c8c976bc5075
   - src: scripts/rlvr/disposition.py
     dest: .claude/scripts/rlvr/disposition.py
     kind: scaffold
@@ -1595,7 +1595,7 @@ files:
   - src: scripts/rlvr/policy_compare.py
     dest: .claude/scripts/rlvr/policy_compare.py
     kind: scaffold
-    sha256: 7cc4b9acf7a9ab53d04ebafa325dacc8a2f2143f2d752a44886e6c32549b8d38
+    sha256: 4bdc4a23bb88476b84d60c482bcaf698e80017f26754f4ae8341572a68af6d25
   - src: scripts/rlvr/pool_indexer.py
     dest: .claude/scripts/rlvr/pool_indexer.py
     kind: scaffold
@@ -1635,7 +1635,7 @@ files:
   - src: scripts/rlvr/q_cells.py
     dest: .claude/scripts/rlvr/q_cells.py
     kind: scaffold
-    sha256: 56dfc9cbe6e1d76ff9399a9bb331bb337eb796b1c75c6a5cda630600fe6ba404
+    sha256: 2418570d3136cb6f6f18f51c13bab996fc31a071818cdbc6b8cbaa3a0837cacd
   - src: scripts/rlvr/recall_ledger.py
     dest: .claude/scripts/rlvr/recall_ledger.py
     kind: scaffold
@@ -1655,7 +1655,7 @@ files:
   - src: scripts/rlvr/reward_signal.py
     dest: .claude/scripts/rlvr/reward_signal.py
     kind: scaffold
-    sha256: 6bfa83f1d0aa6c7b99907b590c932acb8b2e9e195e75774b3565abc4251ace34
+    sha256: 23d4e5a2a1dabe83b99e34712fb0fe9b870b1657d4378c54c224bbd34cc33476
   - src: scripts/rlvr/rollout_chain.py
     dest: .claude/scripts/rlvr/rollout_chain.py
     kind: scaffold
@@ -1767,7 +1767,7 @@ files:
   - src: scripts/rlvr/strategy_store.py
     dest: .claude/scripts/rlvr/strategy_store.py
     kind: scaffold
-    sha256: 2d3c5ec13f2af16d4a2237015584a7ec359da9ef3c80d961d42045e338c8a06e
+    sha256: db67237b2257f88478788f5308ce1e2e08b3d55a57d7c550051581183ef0e292
   - src: scripts/rlvr/terminal_delivery.py
     dest: .claude/scripts/rlvr/terminal_delivery.py
     kind: scaffold
@@ -1811,7 +1811,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: 6ca10430959474d8be78a5b82b54ccc625bc7a0bff44dbcfe6941bac8df7c136
+    sha256: d26393f443a4a11e8bd05484807153b38cc1a9c10aedf7cb573d77f00ce2e31c
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold

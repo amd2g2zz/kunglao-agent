@@ -5,7 +5,12 @@ AXIOM A1 (#806 axis, owner-approved): the learning signal is
 
     R = W_COMPLETION * task_completion
       + W_MILESTONE * milestone_progress
-      - cost_term
+      - cost_term * (1 - clip(return, 0, 1))
+
+The cost term is quadrant-gated (the cost-quadrant ruling): cost never
+drags a full return (cheap or expensive, a solved task scores full);
+the low-return quadrant pays the normalized cost (expensive-and-empty
+is negative; cheap-and-empty is near zero).
 
 Per-fact credit RETIRES from the learning signal — it survives only as
 the existing step-credit / scalar-settlement faces, called read-only.
@@ -48,6 +53,12 @@ COST_TOKENS_NORM = 10_000.0   # the settlement cost_t convention (tokens/1e4)
 COST_SECONDS_NORM = 3_600.0   # ... and seconds/3600
 PATHOLOGY_EPSILON = 1e-9
 
+#: terminal claim statuses whose outcome is a completed task: PROVEN /
+#: VERIFIED plus the verified negative finding (NEGATIVE — the rule-out
+#: class step_credit and scalar price as success). The trust spine
+#: still gates the evidence (resolve_verification).
+COMPLETED_STATUSES = frozenset({"PROVEN", "VERIFIED", "NEGATIVE"})
+
 
 def cost_term(tokens: float, seconds: float) -> float:
     """The normalized cost in [0, 1]: the settlement bookkeeping's own
@@ -69,8 +80,10 @@ def compute_reward(completion: float, milestone_progress: float,
                    rubric: dict | None = None) -> float:
     """THE learning signal (A1). Completion and milestone progress are
     trust-derived (see task_completion / milestone_progress); cost is
-    the normalized episode cost. NO fact-credit parameter exists —
-    per-fact credit is structurally out of the learning signal.
+    the normalized episode cost, quadrant-gated: a full return is never
+    dragged by cost, a low return pays the cost in proportion to its
+    headroom (the cost-quadrant ruling). NO fact-credit parameter exists
+    — per-fact credit is structurally out of the learning signal.
 
     ``rubric`` (the versioned reward rubric) overrides the documented
     weights and cost norms; absent keeps the base constants."""
@@ -79,10 +92,11 @@ def compute_reward(completion: float, milestone_progress: float,
     w_milestone = float(rub.get("w_milestone", W_MILESTONE))
     tokens_norm = float(rub.get("cost_tokens_norm", COST_TOKENS_NORM))
     seconds_norm = float(rub.get("cost_seconds_norm", COST_SECONDS_NORM))
-    return (w_completion * float(completion)
-            + w_milestone * float(milestone_progress)
-            - _cost_term_norm(cost_tokens, cost_seconds,
-                              tokens_norm, seconds_norm))
+    ret = (w_completion * float(completion)
+           + w_milestone * float(milestone_progress))
+    gate = 1.0 - min(max(ret, 0.0), 1.0)
+    return ret - _cost_term_norm(cost_tokens, cost_seconds,
+                                 tokens_norm, seconds_norm) * gate
 
 
 def _resolves(ws: Path, claim: str, ref: str) -> bool:
@@ -220,7 +234,7 @@ def _settle_block(ws, claim: str, status: str, cost_t, version: int,
         milestones = list(episode_doc.get("milestones") or [])
     else:
         resolved = _resolved_status(ws, claim, status)
-        completed = resolved in ("PROVEN", "VERIFIED")
+        completed = resolved in COMPLETED_STATUSES
         outcome_doc = {"status": "completed" if completed else "failed",
                        "evidence_ref": ""}
         milestones = []
@@ -301,7 +315,7 @@ def _episode_doc(ws, claim: str, status: str, kind: str,
         features = []
     ts = utc_now_z()
     resolved = _resolved_status(ws, claim, status)
-    completed = resolved in ("PROVEN", "VERIFIED")
+    completed = resolved in COMPLETED_STATUSES
     cost = (float(cost_t) if isinstance(cost_t, (int, float))
             and not isinstance(cost_t, bool) else 0.0)
     cost = max(0.0, cost)
@@ -374,9 +388,9 @@ def settle_claim_reward(ws, claim, *, dispatch_id=None, status="",
     """THE production A1 settlement leg: compute one settled claim's
     episode reward from the production sources — the pool episode's
     trust-gated outcome/milestones when the episode exists, else the
-    settled claim status (completed only for PROVEN/VERIFIED, resolved
-    through the unchanged trust spine) — and bank it as the ``a1``
-    reward row through ``q_cells.observe_reward``.
+    settled claim status (completed for COMPLETED_STATUSES — PROVEN /
+    VERIFIED / NEGATIVE — resolved through the unchanged trust spine) —
+    and bank it as the ``a1`` reward row through ``q_cells.observe_reward``.
 
     The cost term is the settlement's own normalized ``cost_t``
     (tokens/1e4 + seconds/3600, the settlement_feed convention), read

@@ -184,9 +184,10 @@ def _step_fail(ws: Path, claim: str, rounds: int, family: str = FAM_A) -> None:
 def test_authority_discounts_a_failed_family_as_it_ramps(tmp_path,
                                                           monkeypatch):
     """The deterministic displacement pin: the SAME 45-failure record
-    under authority OFF banks prior·theta (the prior holds the failed
-    family up); under authority ON the weight is the credit theta alone
-    — the failing family is discounted harder as authority ramps, and
+    under authority OFF draws from the cell posterior plus prior
+    pseudo-counts (the prior holds the failed family up); under
+    authority ON the sampling Beta is the credit posterior alone —
+    the failing family is discounted harder as authority ramps, and
     the receipt reports the ramp (0 below K, 1 above K+M)."""
     ws = _ws(tmp_path)
     k = runtime_switches.get_int("KUNGLAO_CREDIT_AUTHORITY_K")
@@ -203,12 +204,17 @@ def test_authority_discounts_a_failed_family_as_it_ramps(tmp_path,
 
     assert off["candidates"][FAM_A]["credit_authority"] == 0.0
     assert on["candidates"][FAM_A]["credit_authority"] == 1.0
-    # under authority the prior's discount is GONE: the failing family's
-    # weight IS its credit theta (the prior held it at 0.6*theta)
-    theta = on["candidates"][FAM_A]["theta"]
-    assert on["candidates"][FAM_A]["weight"] == pytest.approx(theta)
-    assert off["candidates"][FAM_A]["weight"] == pytest.approx(
-        0.6 * theta, rel=1e-3)
+    # under authority the prior's pseudo-counts are GONE: the sampling
+    # Beta IS the credit posterior; without authority the prior adds
+    # PRIOR_STRENGTH at the normalised prior mean (0.6 / 0.4)
+    on_c = on["candidates"][FAM_A]
+    off_c = off["candidates"][FAM_A]
+    assert on_c["sampling_alpha"] == pytest.approx(on_c["alpha"])
+    assert on_c["sampling_beta"] == pytest.approx(on_c["beta"])
+    assert off_c["sampling_alpha"] == pytest.approx(
+        off_c["alpha"] + qc.PRIOR_STRENGTH * 0.6)
+    assert off_c["sampling_beta"] == pytest.approx(
+        off_c["beta"] + qc.PRIOR_STRENGTH * 0.4)
 
 
 # ------------------------------------------- 3. cross-run restore

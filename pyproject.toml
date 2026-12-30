@@ -324,7 +324,11 @@ e2e_only = ["devkit/quality_gates.py",
             "hooks/worker_budget_sinks.py",
             "scripts/arms_policy.py",
             "scripts/slot_monitor.py",
-            "tools/auxiliary/capture_golden.py"]
+            "tools/auxiliary/capture_golden.py",
+            "scripts/rlvr/policy_compare.py",
+            "scripts/rlvr/reward_signal.py",
+            "devkit/experiments/ope_randomized_1034.py",
+            "scripts/rlvr/rubric.py"]
 pytest_add_cli_args_test_selection = ["tests/test_env_governance_1274.py",
                                       "tests/test_runtime_switches_985.py",
                                       "tests/test_premise_gate_340.py",

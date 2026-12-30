@@ -312,10 +312,11 @@ class TestSamplerFloor:
         cand = r["candidates"][FAM]
         assert cand["death"]["dead"] is True
         assert cand["death"]["weight_multiplier"] == term.ARM_FLOOR
-        # floored weight = p_llm * theta * floor — NONZERO (the PARK
-        # posture: still samplable, revivable)
+        # floored score = theta * floor — NONZERO (the PARK posture:
+        # still samplable, revivable); the prior is a Beta prior, never
+        # a multiplicative weight
         assert cand["weight"] > 0.0
-        expect = self._prior()[FAM] * cand["theta"] * term.ARM_FLOOR
+        expect = cand["theta"] * term.ARM_FLOOR
         assert abs(cand["weight"] - expect) <= 1e-6
         # the alive competitor carries no death block
         assert "death" not in r["candidates"][FAM2]

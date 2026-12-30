@@ -23,7 +23,7 @@ WHAT axis, and it obeys the same law the L1 planner states:
 The cell is the CLAIM's own cell: the γ-discounted masses the A1
 selection fold (``q_cells.selection_fold``) banks for this claim's
 settled reward rows at the (task-open anchor, family) address. The feed
-is the macro reward (completion + verified milestones - cost) only —
+is the macro reward (completion + verified milestones − quadrant-gated cost) —
 scalar ladder and judge rows are audit-only here. A claim with no rows
 there reads the wide Beta(1,1) — optimism under uncertainty, which is
 exactly the exploration the flat register-order pick destroyed.

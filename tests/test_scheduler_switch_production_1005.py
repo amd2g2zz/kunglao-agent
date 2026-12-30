@@ -58,16 +58,22 @@ METHOD_SAMPLE_GOLDEN = json.loads('''
       "beta": 1.0,
       "credit_authority": 0.0,
       "p_llm": 0.3333333333333333,
-      "theta": 0.128976,
-      "weight": 0.04299209944873958
+      "sampling_alpha": 1.3333333333333333,
+      "sampling_beta": 1.6666666666666667,
+      "selection_probability": 0.370188,
+      "theta": 0.193159,
+      "weight": 0.19315893634994005
     },
     "static-decompile": {
       "alpha": 1.4457142857142857,
       "beta": 1.3542857142857143,
       "credit_authority": 0.0,
       "p_llm": 0.6666666666666666,
-      "theta": 0.446473,
-      "weight": 0.29764867056745153
+      "sampling_alpha": 2.1123809523809522,
+      "sampling_beta": 1.6876190476190476,
+      "selection_probability": 0.629812,
+      "theta": 0.894373,
+      "weight": 0.8943728001258261
     }
   },
   "family": "static-decompile",
@@ -99,26 +105,32 @@ RECONCILE_GOLDEN = json.loads('''
       "beta": 1.0,
       "credit_authority": 0.0,
       "p_llm": 0.3333333333333333,
-      "theta": 0.128976,
-      "weight": 0.04299209944873958
+      "sampling_alpha": 1.3333333333333333,
+      "sampling_beta": 1.6666666666666667,
+      "selection_probability": 0.370188,
+      "theta": 0.193159,
+      "weight": 0.19315893634994005
     },
     "static-decompile": {
       "alpha": 1.4457142857142857,
       "beta": 1.3542857142857143,
       "credit_authority": 0.0,
       "p_llm": 0.6666666666666666,
-      "theta": 0.446473,
-      "weight": 0.29764867056745153
+      "sampling_alpha": 2.1123809523809522,
+      "sampling_beta": 1.6876190476190476,
+      "selection_probability": 0.629812,
+      "theta": 0.894373,
+      "weight": 0.8943728001258261
     }
   },
-  "conditional_sampler_weight": 0.8737905053270749,
+  "conditional_sampler_weight": 0.629812,
   "deviates": false,
   "method_source": "sampled-adoption",
   "prior_source": "llm_prior",
   "probability_source": "selection_law_exact",
-  "propensity": 0.8737905053270749,
+  "propensity": 0.629812,
   "round_lead": null,
-  "sampled_conditional_weight": 0.8737905053270749,
+  "sampled_conditional_weight": 0.629812,
   "sampled_family": "static-decompile",
   "sampled_propensity": null,
   "supported": true
@@ -206,7 +218,7 @@ def test_uniform_sample_flattens_prior_and_drops_learned_cells(
         assert (cand["alpha"], cand["beta"]) == (1.0, 1.0), family
         # equal-weight candidates: the flat 1.0 prior
         assert cand["p_llm"] == 1.0, family
-        # the flat law: weight = p_llm * theta, no learned extras
+        # the flat law: score = theta (flat prior, no learned extras)
         assert cand["weight"] == pytest.approx(cand["theta"], abs=1e-4), family
         # learned provenance withheld: no history/case weight tags
         assert not any(tag.endswith("_weight")

@@ -15,8 +15,9 @@ propensity p_i, realized reward r_i):
     V̂_SNIPS(π) = Σ_i w_i·r_i / Σ_i w_i,   w_i = π(a_i | s_i) / p_i
 
 π is read from the SAME evidence the behavior policy left: the envelope's
-per-candidate weights give π_thompson — the proportional selection law's
-weights on the draw that was made, a probability conditional on that
+per-candidate selection probabilities — the sampled-argmax law's exact
+P(win) per candidate; legacy proportional receipts fall back to their
+weight share — give π_thompson, a probability conditional on that
 draw's posterior sample, never a marginal over fresh draws; the greedy
 arm of ε-greedy takes the envelope's argmax; uniform is 1/K. Rows
 without a propensity (pre-fix logs) are skipped and counted — never
@@ -193,8 +194,7 @@ def _audit_envelopes(ws: Path) -> list[dict]:
         out.append({
             "claim": claim, "dispatch_id": did, "coherent": coherent,
             "family": fam,
-            "weights": {str(k): v.get("weight") if isinstance(v, dict) else None
-                        for k, v in cands.items()},
+            "weights": _envelope_weights(cands),
             "propensity": env.get("propensity"),
             "probability_source": env.get("probability_source"),
             "information_set": env.get("information_set"),
@@ -203,6 +203,19 @@ def _audit_envelopes(ws: Path) -> list[dict]:
             "family_override": env.get("family_override") or env.get("method_source") == "override",
         })
     return out
+
+
+def _envelope_weights(cands: dict) -> dict:
+    """Candidate probabilities off an envelope: the exact
+    selection_probability values when every candidate carries one, else
+    the weight field (weight-share receipts)."""
+    by_prob = bool(cands) and all(
+        isinstance(v, dict) and v.get("selection_probability") is not None
+        for v in cands.values())
+    return {
+        str(k): (v.get("selection_probability") if by_prob
+                 else v.get("weight") if isinstance(v, dict) else None)
+        for k, v in cands.items()}
 
 
 def _text_id(value) -> str:
@@ -270,9 +283,10 @@ def _attribution_conflict(
 
 def _pi(policy: str, family: str, weights: dict[str, float]) -> float:
     """π(a | s) under each comparison policy, read off the SAME envelope
-    the behavior policy left: its candidate weights are the proportional
-    selection law's weights on the draw that was made — conditional on
-    that draw's posterior sample, not a marginal over fresh draws."""
+    the behavior policy left: its candidate probabilities are the
+    sampled-argmax law's selection probabilities on the draw that was
+    made (older receipts: their weight share) — conditional on that
+    draw's posterior sample, not a marginal over fresh draws."""
     if not weights:
         return 0.0
     if policy == "uniform":
