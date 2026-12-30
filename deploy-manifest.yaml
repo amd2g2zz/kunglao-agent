@@ -232,6 +232,10 @@ files:
     dest: .claude/scripts/bench_redteam.py
     kind: scaffold
     sha256: 84c000ec46506808b275b87653226d8e8dba4bea25ffefae0d6572b353788d7c
+  - src: scripts/bench_repeat_miss.py
+    dest: .claude/scripts/bench_repeat_miss.py
+    kind: scaffold
+    sha256: b6a9c8bb81a1555f454ccf89b04fa736fdfdcf9b8002ca915bb11e3142d2d0b6
   - src: scripts/bench_runner.py
     dest: .claude/scripts/bench_runner.py
     kind: scaffold
@@ -2443,7 +2447,7 @@ files:
   - src: tools/_INDEX.ext.yaml
     dest: .claude/tools/_INDEX.ext.yaml
     kind: asset
-    sha256: c22b3d33c7c5fcc8f769e87f77ffd68ca3280ddde6d0f0f9aad880094cc039a9
+    sha256: 159eca777e4c1d069a3f072779a14ba70470a41262857d6087c065c6850a8806
   - src: tools/_INDEX.md
     dest: .claude/tools/_INDEX.md
     kind: asset
