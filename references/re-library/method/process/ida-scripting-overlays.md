@@ -73,7 +73,7 @@ That fails two different ways depending on the layer, and the fix differs:
 Fix shape: guard BOTH channels — `try/except` for the stock face and a
 `is None` check for wrapper faces — and read the `MERR_*` code before
 deciding the next move. Two codes change the plan rather than the loop:
-`MERR_LICENSE` (no decompiler license — switch lanes, do not retry) and
+`MERR_LICENSE` (no decompiler license — switch lanes, never retry the same lane) and
 oversize-function errors (split the range or accept partial coverage and
 record the gap).
 

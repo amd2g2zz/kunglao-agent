@@ -23,7 +23,7 @@ files:
   hooks/worker_budget.py: 7
   hooks/worker_budget_core.py: 47
   hooks/worker_budget_gates.py: 123
-  hooks/worker_budget_sinks.py: 116
+  hooks/worker_budget_sinks.py: 115
   hooks/worker_pulse.py: 18
   hooks/workguard_gate.py: 2
   hooks/write_guard.py: 38
@@ -111,7 +111,6 @@ files:
   scripts/eval_crypto.py: 4
   scripts/eval_dataset.py: 16
   scripts/eval_loop_runner.py: 79
-  scripts/eval_matrix_report.py: 4
   scripts/eval_misdirection.py: 1
   scripts/eval_native_sources.py: 1
   scripts/eval_native_targets.py: 6
@@ -123,7 +122,7 @@ files:
   scripts/eval_tf_shadow.py: 2
   scripts/eval_toolflex.py: 6
   scripts/event_loop.py: 8
-  scripts/event_taxonomy.py: 174
+  scripts/event_taxonomy.py: 172
   scripts/evidence_certify.py: 10
   scripts/evidence_dag.py: 1
   scripts/exogenous.py: 7
@@ -270,7 +269,7 @@ files:
   scripts/rlvr/state.py: 24
   scripts/rlvr/step_credit.py: 5
   scripts/rlvr/step_ledger.py: 11
-  scripts/rlvr/strategy_store.py: 25
+  scripts/rlvr/strategy_store.py: 24
   scripts/rlvr/termination.py: 1
   scripts/rlvr/triples.py: 15
   scripts/rlvr/winrate.py: 14

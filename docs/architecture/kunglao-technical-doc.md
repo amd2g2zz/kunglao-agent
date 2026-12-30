@@ -35,7 +35,7 @@ flowchart TD
     ST[state 签名]
     PO[posteriors + q_cells Beta DTS]
     SS[strategy_store 家族池 采样]
-    LP[l1_planner 准入]
+    LP[准入策略]
     BL[belief]
     SG[step_grain 步结算]
     CR[crystallize 结晶]
@@ -99,7 +99,7 @@ sequenceDiagram
   participant DG as dispatch_gate
   participant RI as recall_inject
   participant W as worker 子代理
-  O->>WB: Task payload kunglao_dispatch envelope v1
+  O->>WB: Task payload kunglao_dispatch v1
   WB->>WB: parse_dispatch 得 tier tools cid
   WB->>WB: check_step_settled 前步未结算即拒
   WB->>WB: 预算闸 锚点 check_tier_consistency eta 单调写
@@ -145,7 +145,7 @@ flowchart TD
   C --> D[step_grain.settle_step]
   D --> D1[belief.record_belief 写 belief.jsonl]
   D --> D2[step_credit 交叉验证 1.0 未验证 0.3 反驳 0.0 Admiralty 加权]
-  D --> E[settle_round_credit.run tick 面]
+  D --> E[round-credit settlement feed tick 面]
   E --> F{oracle cases 武装}
   F -->|是| G[record_case_settlements PQCategorical green_up red_up]
   F -->|否| H[WARN posteriors never move]
@@ -164,46 +164,39 @@ REJECT 时：`undo_dispatch_anchor`（#623 撤锚行）→ `reopen_claim_no_work
 
 ### 4.1 `rlvr/strategy_store.py`（家族池 + 采样出口）
 
-- 落盘：`store_root()` 解析在 workspace 内（默认 `<ws>/runs/posterior`，唯一根解析器；`KUNGLAO_POSTERIOR_STORE` 覆盖仅在指向 workspace 内部时生效，workspace 外的覆盖被大声拒绝——跨项目学习已关，学习 store 一律 workspace-local）；issue-1004 R2c 起全部 knowledge IO 落 family 文件 `store_root()/knowledge-store.jsonl`（consolidated append 的 flock 是唯一写守卫；预移动的 `posterior-store.jsonl` 与 ws 级 `runs/posterior-store.jsonl` 是 compat window 的 legacy 读面）。workspace 身份 = `workspace_id_of()`（resolved 路径的 sha256 前 12 hex，同名不同父的 workspace 不再混同）。
-- `append_store_row(...)` → posterior-store/1 行：workspace_id / arm_key=method_family / feature_key=feature_key_of(ws) / fingerprint / status / credit 0..1 截断 / #705 agent_type+claim+credit_kind / #689 outcome_class（infra 行不进 warm pools）。
+- 落盘：`store_root()` 解析在 workspace 内（默认 `<ws>/runs/posterior`，唯一根解析器；`KUNGLAO_POSTERIOR_STORE` 覆盖仅在指向 workspace 内部时生效，workspace 外的覆盖被大声拒绝——跨项目学习已关，学习 store 一律 workspace-local）；issue-1004 R2c 起全部 knowledge IO 落 `store_root()` 下的 family knowledge store（consolidated append 的 flock 是唯一写守卫；预移动的 `posterior-store.jsonl` 与 ws 级 `runs/posterior-store.jsonl` 是 compat window 的 legacy 读面）。workspace 身份 = `workspace_id_of()`（resolved 路径的 sha256 前 12 hex，同名不同父的 workspace 不再混同）。
+- `append_store_row(...)` → posterior-store/1 行：workspace_id / arm_key=method_family / ws 特征键 / fingerprint / status / credit 0..1 截断 / #705 agent_type+claim+credit_kind / #689 outcome_class（infra 行不进 warm pools）。
 - `method_sample(fp)` receipt 真实形状：  
-  `{"schema":"q-cell-sample/1","signature_hash":"aea12f53…","family":"static-decompile","gamma":0.9,"candidates":{"static-decompile":{"p_llm":1.0,"alpha":1.67,"beta":1.33,"theta":0.857,"weight":0.857}},"prior_source":"history"}`  
+  `{"schema":"q-cell-sample/1","signature_hash":"aea12f53…","family":"static-decompile","gamma":0.9,"candidates":{"static-decompile":{"p_llm":1.0,"alpha":1.67,"beta":1.33,"theta":0.857,"weight":0.857}}}（receipt 另附先验溯源标签 ∈ history/llm_prior/none）`  
   三源先验链：`proposal_prior_labeled()`（measured history → intake llm-prior → cross-task store；label ∈ history/llm_prior/none）→ `_store_prior` 兜底；None = 诚实冷隙，永不造家族。
-- `reconcile_declaration(ws, declared)` samples once per dispatch. The executor projects its own draw into the same record with `method_decision`. `method_lead` remains an advisory planning read.
+- `reconcile_declaration(ws, declared)` samples once per dispatch. The executor projects its own draw into the same record with `method_decision`.
 - When the declaration is absent, an eligible sampled method can be adopted. A different explicit choice is recorded as a deviation, subject to the same authorization checks.
 
-### 4.2 `rlvr/l1_planner.py`（准入策略）
-
-- `ACTION_KINDS = ("dispatch","park","split","verify","reuse","distill")`；`DISTILL_COST=1.5`（词表成员非触发规则）。
-- `plan_for_claim(ws, claim, *, dispatch_cost, store=None, rng=None, knowledge=None, state_signature=None, gamma=None, fold_view=None)`：候选 ratio=value/cost 降序；`_admit` 贪心预算准入 1..k（park cost-0 地板；NaN/±inf/负/bool 边界拒）。
-- receipt：`{admitted:["dispatch/C-001",…], chosen:{key,…}}` → W3 的 plan-receipts.jsonl 数据源。
-- `advisory_factors(ws, actions, rng)`：knowledge-solved claim 的 dispatch share 乘法降权——priority_ratio 排序面唯一生产调用点。
-
-### 4.3 `rlvr/posteriors.py` + `q_cells.py`（DTS 内核）
+### 4.2 `rlvr/posteriors.py` + `q_cells.py`（DTS 内核）
 
 - `PosteriorView.sample(rng) = [rng.betavariate(alpha,beta) …]`（每格一抽，宽度即探索）；`fold(ws, schedule)` γ 折叠读（原始行不改写）；`THETA_FLOOR=0.1` 败臂地板（可复活不删除）。
 - `q_cells.arm_key`：4 段 + #705 可选 agent_type 第 5 段（falsy → 字节回退 4 段确定性墙）；`SHRINK_CAP` 知识转移收缩上限（法则 12）。
 
-### 4.4 `rlvr/belief.py`
+### 4.3 `rlvr/belief.py
 
 - `belief/1` 行（真实实例）：`{"schema":"belief/1","ts":"…Z","claim":"C-009","step_ref":"8e2e8cbe…","open_status":"PROVEN","declared_unknown":[]}`；`declared_unknown` 非空 → state 签名 `bf=u` 维。
 
-### 4.5 `rlvr/crystallize.py`
+### 4.4 `rlvr/crystallize.py
 
 - 失败步 → 类级负样本 `(signature_class, agent_type, method_family)`；认证成功步 → 方法广播（"never the answer"）；`revoke_claim` 派生存储原子重写；结算笼 fail-open。
 
-### 4.6 `hooks/worker_budget_sinks.py`
+### 4.5 `hooks/worker_budget_sinks.py`
 
 - `pre_check` 腿序（§3.2）；`_method_family_gate`（#432 咽喉 + #773 W2）；`_sample_reconciliation`/`_emit_sample_deviation`；ALLOW 尾 `_dispatch_lifecycle(method_family=mf_value)`。
 - `_reject` 单点 → `gate-telemetry.jsonl`（fail-open，ledger 不可写不改判）。
 
-### 4.7 `hooks/dispatch_gate.py`
+### 4.6 `hooks/dispatch_gate.py`
 
 - 牙齿：`_must_stop_dispatch` → `_top1_enforcement`（rank≥2 无 `agent-reasoning:` REJECT）→ `_capability_guard` → MCP 前缀门 → plan-author。
 - ALLOW 尾：`_log_strategy_dispatch`（#496 行）→ `_write_plan_receipt`（W3）→ `_record_dispatch_intent` → signals → anchor → flip。
 - REJECT 三重回滚：`undo_dispatch_anchor`（#623）→ `reopen_claim_no_worker`（#624）→ `cancel_step_open`（#690）。
 
-### 4.8 `devkit/`
+### 4.7 `devkit/`
 
 GATES 1-10 + `liveness_gate`（`--ledger`/`--smoke`）+ `escape_rate` + `verification_gate` + `deferral_guard` + `invariants/registry.json` + `spec_coverage`。提交链 review-gate（HMAC mint，stale 即拦）。
 
@@ -213,9 +206,8 @@ GATES 1-10 + `liveness_gate`（`--ledger`/`--smoke`）+ `escape_rate` + `verific
 | --------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `runs/belief.jsonl`               | belief/1          | `{schema, ts, claim:"C-009", step_ref:"8e2e…", seen:[{id,status}], declared_unknown:[], open_status:"PROVEN"}`                                                   |
 | `runs/plan-receipts.jsonl`        | plan-receipt/1    | `{schema, ts, claim:"C-001", admitted:["dispatch/C-001"], chosen:"dispatch/C-001"}`                                                                              |
-| `runs/strategy-log.jsonl`         | strategy-log/1 (telemetry family since R2b; historical rows unstamped) | `{schema, ts, event:"dispatch", strategy, declared, claim, attempts_at_snapshot [, sampled_family, propensity, source:"gate"]}`                               |
-| `knowledge-store.jsonl`（workspace-local store root `<ws>/runs/posterior/`；`runs/posterior-store.jsonl`/`posterior-store.jsonl` 为 R2c 前 legacy 读面） | posterior-store/1 | `{schema, ts, workspace_id, arm_key, method_family, feature_key, fingerprint, status, credit 0..1, censoring, outcome_class [, agent_type, claim, credit_kind]}` |
-| `runs/method-family-log.jsonl`    | usage 行           | `{cid, method_family, row_agent, tier, tools, propensity, sampled_family, prior_source}`                                                                         |
+| `runs/strategy-log.jsonl`         | strategy-log/1 (telemetry family since R2b; historical rows unstamped) | `{schema, ts, event:"dispatch", strategy, declared, claim, attempts_at_snapshot [, sampled family, propensity, source:"gate"]}`                               |
+| family knowledge store（workspace-local store root `<ws>/runs/posterior/`；`runs/posterior-store.jsonl`/`posterior-store.jsonl` 为 R2c 前 legacy 读面） | posterior-store/1 | `{schema, ts, workspace_id, arm_key, method_family, ws feature key, fingerprint, status, credit 0..1, censoring, outcome_class [, agent_type, claim, credit_kind]}` |
 | `runs/kunglao-*.jsonl`            | kunglao-event/1   | `{ts, action∈EMIT_ACTIONS ~150 词, actor, arm, channel, claim, detail, exit, tick, epoch, trace_id}`                                                              |
 | `runs/gate-telemetry.jsonl`       | —                 | 每 worker_budget REJECT 一行                                                                                                                                        |
 | `runs/upgrade-snapshot.<ts>.json` | —                 | `_framework_snapshot`（CLAUDE.md/settings/hook_state 的 sha）                                                                                                       |
@@ -233,14 +225,14 @@ flowchart TD
     D --> E{_method_family_gate}
     E -->|未声明+有料| F[REJECT 携带采样家族]
     F --> G[重试声明 family]
-    G --> H[l1_planner.plan_for_claim 准入]
+    G --> H[准入检查]
     E -->|已声明| H
     H --> I[plan-receipts admitted]
     I --> J[worker 证据生产]
   end
   subgraph 学习
     J --> K[step_grain.settle belief + 步信用]
-    K --> L[settle_round_credit 武装案例结算]
+    K --> L[round-credit settlement 武装案例结算]
     L --> M[q_cells Beta 更新 gamma 折叠 SHRINK cap]
     K --> N[crystallize 负知识 广播]
     M -.->|后验驱动下次抽样| D
@@ -346,7 +338,7 @@ flowchart TD
   end
   subgraph as-built 现状
     direction TB
-    B1[anchor 快照 存在 1403] --> B2[孤儿修剪 仅迁移项 809 非通用阶段] --> B3[deploy_workspace_copy 存在 753] --> B4[配置 部分合并无统一步] --> B5[selfcheck 缺失 upgrade 路径未跑 597] --> B6[reload 仅提示 2307] --> B7[回滚 存在 1500]
+    B1[anchor 快照 存在 1403] --> B2[孤儿修剪 仅迁移项 809 非通用阶段] --> B3[升级部署副本 存在 753] --> B4[配置 部分合并无统一步] --> B5[selfcheck 缺失 upgrade 路径未跑 597] --> B6[reload 仅提示 2307] --> B7[回滚 存在 1500]
   end
   S1 -.->|对齐| B1
   S2 -.->|4.5/7| B2
@@ -382,13 +374,13 @@ flowchart TD
 | `cost_input_capture.py` | cost_input_capture.py — PostToolUse 成本输入捕获 (#873)。 | resolve_ws(), extract_amount(), process_event(), main() | 0/0 |
 | `dispatch_gate.py` | dispatch_gate.py - narrow PreToolUse enforcement for failure-blocked claims (v1.9.7). | main() | 0/11 |
 | `env_check_gate.py` | env_check_gate.py - PreToolUse hard-REJECT while the AGENT_TEAMS flag is TRUTHY (#233/#276). | evaluate(), main() | 0/3 |
-| `evidence_pin_guard.py` | evidence_pin_guard.py — freeze checker-consumed evidence. | resolve_workspace(), evaluate(), main() | 0/0 |
+| `evidence_pin_guard.py` | evidence_pin_guard.py — freeze checker-consumed evidence. | evaluate(), main() | 0/0 |
 | `heartbeat_touch.py ⚠同名双胞（import 边按名共享）: scripts/heartbeat_touch.py` | v1.9.36 — heartbeat touch hook (root-cause fix for the "the whole thing is a heartbeat BUG" user report, 原文 Chinese). | main() | 0/0 |
 | `lib_kunglao.py` | lib_kunglao.py — kunglao-agent shared library (Phase 2 E2.4). | envelope_v2_defaults(), check_mcp_prefix(), parse_dispatch_json(), parse_dispatch(), resolve_dispatch_agent() | 1/2 |
 | `orchestrator_tool_guard.py` | orchestrator_tool_guard.py — PreToolUse/Bash + MCP host-channel guard. | evaluate(), main() | 0/0 |
 | `recall_inject.py` | recall_inject.py - PreToolUse runtime knowledge recall injection (#268). | queries_for_redteam(), queries_for_features(), recall_files(), recall_files_batch(), evaluate() | 1/6 |
 | `round_closure.py` | hooks/round_closure.py — SubagentStop wiring (event-wakeup topology, | process_event(), main_with_payload(), main() | 0/7 |
-| `rt_read_barrier.py` | rt_read_barrier.py — blind-act blindness (red-team + settler), MECHANICALLY enforced. | resolve_workspace(), arm_session(), blind_act_class(), evaluate(), main_face_user_prompt() | 0/0 |
+| `rt_read_barrier.py` | rt_read_barrier.py — blind-act blindness (red-team + settler), MECHANICALLY enforced. | arm_session(), blind_act_class(), evaluate(), main_face_user_prompt() | 0/0 |
 | `session_start.py` | hooks/session_start.py — SessionStart hook entry. | session_start(), main_with_payload(), main() | 0/2 |
 | `state_anchor.py` | state_anchor.py - per-turn mechanical state re-anchor (v1.9.#44, L1 PREVENT). | build_anchor(), build_anchor_payload(), process_event(), main() | 0/5 |
 | `step_record_capture.py` | step_record_capture.py — PostToolUse 影子步账捕获（经验底座设计）。 | resolve_ws(), main() | 0/0 |
@@ -400,7 +392,7 @@ flowchart TD
 | `worker_budget_sinks.py` | worker_budget_sinks — Pre+Post ToolUse entry points (pre_check / post_check / main). | check_heartbeat_alive(), check_env_fresh(), check_env_premise(), pre_check(), post_check() | 1/22 |
 | `worker_pulse.py` | worker_pulse.py - convergence pulse injected after every worker completion (v1.9.8). | main() | 0/6 |
 | `workguard_gate.py` | hooks/workguard_gate.py — Stop-hook shim for the WORKGUARD (issue 434). | process_event(), main() | 0/1 |
-| `write_guard.py` | write_guard.py — PreToolUse Edit/Write gate on the four contract carriers (#532). | status_first_block(), resolve_workspace(), carrier_of(), looks_like_carrier(), post_image() | 0/3 |
+| `write_guard.py` | write_guard.py — PreToolUse Edit/Write gate on the four contract carriers (#532). | status_first_block(), carrier_of(), looks_like_carrier(), post_image() | 0/3 |
 
 #### scripts/rlvr/（39 个 RLVR 核心模块）
 
@@ -408,7 +400,6 @@ flowchart TD
 |---|---|---|---|
 | `rlvr/__init__.py` | rlvr — the RLVR package surface. | — | 0/0 |
 | `rlvr/belief.py` | belief.py — the POMDP b: per-claim observation ingestion. | record_belief(), read_rows(), read_belief(), belief_face(), declared_unknown_present() | 4/2 |
-| `rlvr/censored_review.py` | rlvr/censored_review.py — the censored-outcome fairness review | find_transition_files(), read_ledger(), review(), main() | 1/1 |
 | `rlvr/compose.py` | compose.py — the strategy compose single-point (kernel W2-T3, issue 431). | MintGateError, SegmentError, StrategyStore, IdentityStore, load_store() | 3/5 |
 | `rlvr/consolidated_ledger.py` | rlvr/consolidated_ledger.py — the 4-file ledger consolidation core (#721). | family_path(), migration_source_path(), append(), read(), liveness() | 6/5 |
 | `rlvr/constants_ref.py` | rlvr.constants_ref — the reference hash constant tables (entropy | reference_words(), classify() | 1/2 |
@@ -416,23 +407,19 @@ flowchart TD
 | `rlvr/expansion.py` | rlvr/expansion.py — the discovery-layer operator (issue #546, WS4 / | loop_stalled(), trigger(), novelty(), score(), admit() | 1/5 |
 | `rlvr/feature_prior.py` | feature_prior.py — #460 Part B: the feature-conditioned prior. | enabled(), default_table_path(), load_table(), table_rows(), probe_feature_tokens() | 7/4 |
 | `rlvr/hypotheses.py` | rlvr.hypotheses — layer-scoped hypotheses + counterexample refinement | Refinement, Hypothesis, refine_on_mismatch(), mint_hypothesis(), layer_death_cells() | 1/1 |
-| `rlvr/incremental_reward.py` | rlvr/incremental_reward.py — potential-based per-act reward + the | potential(), incremental_reward(), verify_credit(), record_launch(), append_transition() | 11/18 |
+| `rlvr/incremental_reward.py` | rlvr/incremental_reward.py — potential-based per-act reward + the | potential(), incremental_reward(), verify_credit(), record_launch() | 11/18 |
 | `rlvr/invariants.py` | rlvr.invariants — the invariant-pruning operator (entropy reduction). | check_candidate(), prune(), invariants_from_lengths() | 1/1 |
-| `rlvr/l1_planner.py` | rlvr/l1_planner.py — the L1 planner: WHAT / WHEN / WHO. | knowledge_query(), Candidate, candidate(), plan(), plan_for_claim() | 4/4 |
-| `rlvr/l1_value.py` | rlvr/l1_value.py — the L1 value function + the rollout return. | L1Store, InMemoryStore, JSONLStore, default_store(), has_observations() | 3/3 |
 | `rlvr/ledger.py` | rlvr/ledger.py — THE unified rollout ledger (U1). | register_kind(), kinds(), row_schema_lint(), read(), fold() | 10/4 |
 | `rlvr/liveness.py` | rlvr/liveness.py — heartbeat continuity core (#754 E2 + #830 faces). | append_tick(), heartbeat_log_path(), append_tick_log(), reset_continuity_baseline(), newest_sidecar_ts() | 1/0 |
 | `rlvr/marl.py` | marl.py — the MARL knowledge-transfer protocol (#705). | neg_store_path(), signature_class(), read_negatives(), record_negative(), negative_pools() | 3/2 |
 | `rlvr/meta_arms.py` | meta_arms.py — the #524 P0 learning structure: 12 families -> 3 meta-arms, | meta_of(), hierarchical_prior(), env_fingerprint() | 4/5 |
 | `rlvr/obstacles.py` | obstacles.py — the obstacle/1 attribution registry (issue 461 | validate_obstacle(), record(), read(), retract(), sweep_stale_obstacles() | 4/8 |
-| `rlvr/policy_compare.py` | rlvr/policy_compare.py — the offline policy comparison (issue #539 PR-2). | snips(), compare(), main() | 1/2 |
 | `rlvr/posteriors.py ⚠同名双胞（import 边按名共享）: scripts/posteriors.py` | posteriors.py — the DTS posterior store (Discounted Thompson Sampling, | OutcomeAdaptiveGamma, gamma_constant(), default_schedule(), row_schema_lint(), read() | 12/30 |
 | `rlvr/prediction_ledger.py` | rlvr/prediction_ledger.py — the prediction ledger. | is_trivial(), is_scaffold_aimed(), base_rate(), log_lift(), read_ledger() | 2/3 |
 | `rlvr/priors.py` | rlvr/priors.py — on-demand cross-workspace prior (issue 137, v0.1.6 | compute_priors(), heuristic_family_scores(), seed_intake_prior(), read_intake_prior(), intake_prior_lead() | 4/2 |
 | `rlvr/q_cells.py` | q_cells.py — the #429 §4 action-value layer: Q cells + DTS call site 2. | GammaSchedule, QCellStore, InMemoryStore, JSONLQStore, default_store() | 13/24 |
 | `rlvr/recipe_arms.py` | recipe_arms.py — issue #695: tool-chain recipe arms (the learned | RecipeArm, arm_ids_for(), declared_recipe(), arm_fold(), arm_weights() | 2/1 |
-| `rlvr/refutation_fold.py` | rlvr/refutation_fold.py — the refutation fold (deterministic). | multiplier_of(), tier(), zero_face(), fold(), cadence_multiplier() | 4/2 |
-| `rlvr/reward.py` | rlvr/reward.py — the ONE deterministic settlement engine (U2/U3). | repo_rules_path(), load_rules(), classify(), settle_workspace(), polarity_of() | 3/0 |
+| `rlvr/reward.py` | rlvr/reward.py — the ONE deterministic settlement engine (U2/U3). | repo_rules_path(), load_rules(), classify(), polarity_of() | 3/0 |
 | `rlvr/scalar.py` | rlvr/scalar.py — two-level settlement + 3-tuple extraction (issue 379). | outcome_dim(), difficulty_dim(), evidence_dim(), cost_dim(), extract_dimensions() | 3/4 |
 | `rlvr/settlement_scorer.py` | rlvr/settlement_scorer.py — the BLIND settlement entry (issue-687). | excluded_face(), settler_input(), check_blind_input(), record_settler_cost(), settle_blind() | 1/0 |
 | `rlvr/source_reliability.py` | rlvr/source_reliability.py — the learned source-reliability Betas. | store_path(), evidence_labels(), source_class_of(), has_source_labels(), record_outcome() | 2/1 |
@@ -440,7 +427,7 @@ flowchart TD
 | `rlvr/step_credit.py` | rlvr/step_credit.py — step-level ladder credit (#712): dense reward | classify_verification(), reliability_weight(), item_credit(), step_credit(), weighted_step_credit() | 2/2 |
 | `rlvr/step_grain.py` | rlvr/step_grain.py — the settlement grain (#690): step := one | step_id_for(), aggregate_session_steps(), pending_step(), barrier_verdict(), record_attributed_waste() | 5/10 |
 | `rlvr/step_ledger.py` | rlvr/step_ledger.py — the shadow experience substrate (the online | sha_of(), build_step_row(), record_step(), read_steps(), build_step_grain_row() | 3/3 |
-| `rlvr/strategy_store.py` | strategy_store.py — the REAL compose store adapter (kernel W2-T4 seam, | store_root(), store_path(), workspace_id_of(), holdout_unit_ids(), feature_key_of() | 10/18 |
+| `rlvr/strategy_store.py` | strategy_store.py — the REAL compose store adapter (kernel W2-T4 seam, | store_root(), store_path(), workspace_id_of(), holdout_unit_ids() | 10/18 |
 | `rlvr/termination.py` | termination.py — the option-death estimator (issue 461 Phase 2: | report(), verdicts(), option_dead(), main() | 4/4 |
 | `rlvr/triples.py` | rlvr/triples.py — (s, a, r) triple extraction to | extract(), read_csv(), q_report() | 1/0 |
 | `rlvr/verification_debt.py` | rlvr/verification_debt.py — the verification-debt face (deterministic). | zero_face(), debt() | 4/2 |
@@ -525,8 +512,8 @@ flowchart TD
 | `deploy_shim.py` | deploy_shim.py — device-side deployment + one-off shim records (#477 ③). | deploy(), make_shim(), main() | 0/2 |
 | `deployed_refresh.py` | deployed_refresh.py — #783 T3/T4 framework-copy refresh + orphan guard. | refresh(), item() | 1/3 |
 | `detector_liveness.py` | detector_liveness.py — #127 detector utilization evidence: eval/fire | liveness_report(), dormant_warn(), main() | 2/3 |
-| `difficulty_calibration.py` | difficulty_calibration.py — #15 sample difficulty calibration (easy/medium/hard/max). | CalibrationMountError, features_from_evidence(), calibrate(), resolve_evidence_dir(), calibrate_workspace() | 4/3 |
-| `difficulty_thresholds.py` | difficulty_thresholds.py — #16 difficulty-gated success thresholds. | get_thresholds(), thresholds_for_workspace(), count_verifications(), guidance_line(), main() | 3/1 |
+| `difficulty_calibration.py` | difficulty_calibration.py — #15 sample difficulty calibration (easy/medium/hard/max). | CalibrationMountError, features_from_evidence(), calibrate(), resolve_evidence_dir() | 4/3 |
+| `difficulty_thresholds.py` | difficulty_thresholds.py — #16 difficulty-gated success thresholds. | get_thresholds(), count_verifications(), guidance_line(), main() | 3/1 |
 | `digest_build.py` | digest_build.py — mechanical digest generation (issue #3, design-spec §3.6). | build_sec_g(), build_sec_h(), build_digest(), write_digest() | 3/8 |
 | `dispatch_context.py` | dispatch_context.py — issue #527 派单 context 块机械化. | build_dispatch_context(), validate_context_shape(), apply_dispatch_context(), dispatch_inject(), verifier_dispatch_view() | 2/5 |
 | `distill_spine.py` | distill_spine.py — the ONE distillation T-pass + source-trust gate | SpineOrderError, content_hash(), validate_product(), de_case(), promote_form() | 0/2 |
@@ -541,7 +528,7 @@ flowchart TD
 | `error_response.py` | error_response.py — 动作错误强制响应分类(issue #448,机械优先层)。 | ErrorClass, Response, Classification, classify_vmrun(), classify_init_exit() | 1/4 |
 | `eval_chain.py` | eval_chain.py — the multi-layer decryption-chain tier (issue #370, eval-v1.4). | ChainMintRefusal, arx_permute(), kdf_runtime(), drbg_block(), stream_xor() | 5/2 |
 | `eval_chain_grader.py` | eval_chain_grader.py — the dense per-layer grader (#370). | Refusal, SkipOp, load_unit(), grade(), main() | 0/1 |
-| `eval_chain_mint.py` | eval_chain_mint.py — mint + anti-shortcut audit + self-check (#370). | stage_cfg(), build_layers(), shortcut_audit(), reference_evidence_docs(), reference_workspace() | 0/1 |
+| `eval_chain_mint.py` | eval_chain_mint.py — mint + anti-shortcut audit + self-check (#370). | stage_cfg(), build_layers(), shortcut_audit(), reference_evidence_docs() | 0/1 |
 | `eval_chain_render.py` | eval_chain_render.py — language renderers for the chain tier (#370). | junk_markers(), render_js_payload(), render_py_payload() | 2/0 |
 | `eval_chain_targets.py` | eval_chain_targets.py — committed-artifact faces for the chain tier (#370). | peel_artifact(), payload_bytes(), render_js_target(), render_py_target(), blob_doc() | 1/1 |
 | `eval_checker.py` | eval_checker.py — mechanical checker (the eval-dataset card). | Refusal, load_unit(), static_face(), Skip, replay_face() | 1/4 |
@@ -550,7 +537,7 @@ flowchart TD
 | `eval_crypto.py` | eval_crypto.py — the mod-crypto core (#332 addition A). | mutated_sbox(), mutated_rcon(), mutated_h(), mutated_k(), mod_sha256() | 1/1 |
 | `eval_dataset.py` | eval_dataset.py — evaluation-dataset core (the eval-dataset card) (schema contract + validator). | eval_root(), filter_distiller_sources(), iter_task_dirs(), resolve_task_dir(), load_task() | 8/12 |
 | `eval_loop_runner.py` | eval_loop_runner.py — the loop arm runner (issue #334). | derive_family_probe_shapes(), default_plugin_dir(), build_claude_argv(), build_cc_default_argv(), launch_session() | 0/9 |
-| `eval_matrix_report.py` | eval_matrix_report.py — the capability-matrix readout face | newest_results_doc(), read_transitions(), milestones(), build_report(), print_report() | 1/4 |
+| `eval_matrix_report.py` | eval_matrix_report.py — the capability-matrix readout face | newest_results_doc(), milestones(), build_report(), print_report() | 1/4 |
 | `eval_matrix_runner.py` | eval_matrix_runner.py — the WS5 seven-arm capability matrix harness (B2 multi-sample + B3 uniform-scheduler arms included). | ConfigError, load_config(), config_store_mode(), config_units(), config_arms() | 0/3 |
 | `eval_misdirection.py` | eval_misdirection.py — the adversarial-misdirection tier (eval-v1.2). | DeceptionSmokeError, derive_cfg(), direct_out(), rotated_key(), rotated_out() | 1/3 |
 | `eval_native_sources.py` | eval_native_sources.py — #332 native target SOURCE renderers + flattener. | c_mod_sha_core(), c_anti_debug(), render_arm_c(), render_go_win(), render_payload_c() | 1/1 |
@@ -561,7 +548,7 @@ flowchart TD
 | `eval_tf_graders.py` | eval_tf_graders.py — the TF F1-F4 graders (#356). | load_manifest(), role_of(), extract_transcript(), extract_ledger(), score() | 0/1 |
 | `eval_tf_shadow.py` | eval_tf_shadow.py — the PATH-shadow blocking mechanism (#356). | build_shadow(), prepend_path(), which_in_env(), invoke_via_path(), verify_shadow() | 1/2 |
 | `eval_toolflex.py` | eval_toolflex.py — the TF eval family (tool-combination flexibility). | MintRefusal, tool_usage(), derive_tf_cfg(), mix_stage(), expand_stage() | 0/1 |
-| `event_taxonomy.py` | event_taxonomy.py — 25-class event taxonomy for kunglao event sources (#309, merged #287). | classify_event(), classify_worker_status(), classify_claim_status(), classify_workspace(), statusline_json() | 0/45 |
+| `event_taxonomy.py` | event_taxonomy.py — 25-class event taxonomy for kunglao event sources (#309, merged #287). | classify_event(), classify_worker_status(), classify_claim_status(), statusline_json() | 0/45 |
 | `evidence_dag.py` | evidence_dag.py — the evidence DAG view (artifact -> fact -> claim -> | build(), unreachable(), render_text(), main() | 0/1 |
 | `evidence_pin.py` | evidence_pin.py — sha-pin policy for checker-consumed evidence. | sha256_file(), normalize_rel(), load_store(), pins_of(), pin() | 0/1 |
 | `exogenous.py` | exogenous.py — exogenous-failure classification for settlement (#421). | state_at(), classify_exogenous(), wake_condition() | 1/0 |
@@ -569,7 +556,7 @@ flowchart TD
 | `external_kicker.py` | external_kicker.py — OS-level dead-session recovery for kunglao-agent (#39). | session_is_dead(), ensure_project_hooks(), write_settings_atomic(), acquire_kick_lock(), release_kick_lock() | 2/11 |
 | `fact_contradiction_gate.py` | fact_contradiction_gate — same-topic PROVEN contradiction detection (#47). | scan_conflicts(), check_proven_contradiction(), main() | 4/2 |
 | `fact_status_sync.py` | fact_status_sync.py — the promotion write-back face. | promote_citing_facts() | 1/1 |
-| `failure_analysis_gate.py` | failure_analysis_gate.py - force method reasoning after a failed attempt (v2.0.0). | linked_fail_settlements(), check_claim(), scan_workspace(), record_analysis(), aggregate_lessons() | 9/12 |
+| `failure_analysis_gate.py` | failure_analysis_gate.py - force method reasoning after a failed attempt (v2.0.0). | linked_fail_settlements(), check_claim(), record_analysis(), aggregate_lessons() | 9/12 |
 | `feature_mining.py` | feature_mining.py — #460 Part A: historical-run feature-table mining. | signature_hash(), validate_row(), mine_run(), mine(), main() | 1/4 |
 | `feedback.py` | feedback.py — subagent feedback inbox + triage + stale detection (#241). | read_inbox(), classify(), enqueue(), dispose(), check_stale() | 0/1 |
 | `fix_guard.py` | fix_guard.py — issue 304 (satellite D4): fix-as-guard. | is_fix_settlement(), normalize_guard(), resolve_guard(), evaluate_guard(), fire_detail() | 2/1 |
@@ -595,7 +582,7 @@ flowchart TD
 | `infeasible_signal.py` | infeasible_signal.py — P3 doomed-trajectory early-stop signal (#823 A4). | evaluate() | 1/3 |
 | `init_channel_default.py` | init_channel_default.py — init-time channel resolution (#727). | ChannelDecision, report_block(), resolve_init_channel(), emit_channel_decision(), resolve_and_emit() | 3/3 |
 | `init_state.py` | init_state.py — single source of truth for kunglao init-completeness (#304). | write_init_marker(), read_project_type(), init_complete(), is_init_complete() | 9/6 |
-| `install_reference.py` | install_reference.py — multi-install reference hygiene (#752). | find_refs(), ref_names(), ref_count(), stale_spans(), scan_workspace() | 2/1 |
+| `install_reference.py` | install_reference.py — multi-install reference hygiene (#752). | find_refs(), ref_names(), ref_count(), stale_spans() | 2/1 |
 | `install_unidbg.py` | install_unidbg.py — the registered operator face of the unidbg plan. | main() | 0/0 |
 | `instrument_menu.py` | instrument_menu.py — issue #243: tool-first as a standing, repeated, | emit_event(), toolbox_entries(), available_system_clis(), declared_deps(), domain_for_claim() | 3/2 |
 | `intake_battery.py` | intake_battery.py — #460 intake probe battery (the instrument face). | run_battery(), main() | 1/1 |
@@ -606,15 +593,15 @@ flowchart TD
 | `kunglao-decide.py` | kunglao-decide.py — M1 DECIDE standalone CLI (design-spec §6.7.5 L568, module-design.md M1.3-M1.5). | selfcheck(), decide(), main() | 0/0 |
 | `kunglao-digest.py` | kunglao-digest — digest mechanical-generation CLI (thin wrapper, issue #5; module: digest_build.py). | — | 0/0 |
 | `kunglao-eval.py` | kunglao-eval — eval harness CLI (thin wrapper; module: kunglao_eval.py). | — | 0/0 |
-| `kunglao-init.py` | kunglao-init — workspace initialization + re-init protection (phase 3.5, E-init.1-4). | warn(), write_workspace_manifest(), archive_previous_init_report(), write_init_report(), init_workspace_git() | 0/0 |
+| `kunglao-init.py` | kunglao-init — workspace initialization + re-init protection (phase 3.5, E-init.1-4). | warn(), archive_previous_init_report(), write_init_report() | 0/0 |
 | `kunglao-monitor.py` | kunglao-monitor — M5 MONITOR standalone CLI (phase 5, E5.3). | detect_drift(), heartbeat_check(), loop_reconcile(), help_watch(), stuck_watch() | 0/0 |
 | `kunglao-record.py` | kunglao-record — M4 RECORD standalone CLI entry (phase 5, E5.1). | — | 0/0 |
 | `kunglao-status.py` | kunglao-status — standalone CLI entry (#287 observability). | — | 0/0 |
 | `kunglao-verify.py` | kunglao-verify — M3 VERIFY standalone CLI entry (phase 5, E5.1). | — | 0/0 |
 | `kunglao.py` | kunglao.py — kunglao-agent unified entry point (Phase 3 E3.1). | cmd_decide(), cmd_tick(), cmd_verify(), cmd_record(), cmd_health() | 0/2 |
 | `kunglao_eval.py` | kunglao_eval.py — eval harness module (issue #4, plan §7, design-spec §6.7.6). | run_arm(), inject_fault(), oracle_selfcheck(), code_digest(), env_digest() | 2/2 |
-| `kunglao_export.py` | scripts/kunglao_export.py — workspace export tool (#540, D5) | classify(), build_manifest(), export_workspace(), verify_manifest() | 0/1 |
-| `kunglao_log.py` | kunglao_log — structured JSONL event log (#287 observability). | set_warn_workspace(), warn(), log_path(), current_trace(), current_tick() | 191/66 |
+| `kunglao_export.py` | scripts/kunglao_export.py — workspace export tool (#540, D5) | classify(), build_manifest(), verify_manifest() | 0/1 |
+| `kunglao_log.py` | kunglao_log — structured JSONL event log (#287 observability). | warn(), log_path(), current_trace(), current_tick() | 191/66 |
 | `kunglao_record.py` | kunglao_record — M4 RECORD implementation module (phase 5, E5.1). | event_id_of(), ledger_path(), read_events(), record_event(), claim_migrator() | 2/15 |
 | `kunglao_resume.py` | kunglao_resume.py — crash/reboot breakpoint recovery brief (issue #466). | build_brief(), render_text(), main() | 1/6 |
 | `kunglao_status.py` | kunglao-status — disk-rendered TUI status panel (#287 observability). | render_status(), main() | 1/2 |
@@ -635,7 +622,7 @@ flowchart TD
 | `mcp_repair.py` | mcp_repair.py — MCP liveness probe + bounded self-repair (owner ruling 2026-10-10). | declared_servers(), mcp_handshake(), repair_server(), main() | 1/0 |
 | `mechanism_scheduler.py` | mechanism_scheduler.py — #878 mechanism registry + single-host tick scheduler. | load_registry(), validate_registry(), read_new_events(), is_parked(), next_eligible_for() | 2/7 |
 | `method_families.py` | method_families.py — the #432 method-family vocabulary owner. | RegistryError, load_registry(), registered_tokens(), load_discovered(), declared_value() | 8/6 |
-| `migrate_facts.py` | migrate_facts.py — migrate old-format kunglao facts to the aligned schema (#336). | render_frontmatter(), migrate_fact(), rewrite_notes(), regenerate_index(), migrate_workspace() | 0/2 |
+| `migrate_facts.py` | migrate_facts.py — migrate old-format kunglao facts to the aligned schema (#336). | render_frontmatter(), migrate_fact(), rewrite_notes(), regenerate_index() | 0/2 |
 | `mission_ledger.py` | mission_ledger.py — #823-P1 主线欠账表 + V_m。 | init(), load(), update(), mark_blocked(), claim_credit() | 8/12 |
 | `mission_stall.py` | mission_stall.py — #634 主线停滞指纹 + PARK 合法化语义。 | stall_mission(), park_violations(), revive() | 2/3 |
 | `normalize_trace.py` | normalize_trace — dynamic VERIFY trace normalization (DESIGN §12). | normalize(), main() | 0/1 |
@@ -700,7 +687,6 @@ flowchart TD
 | `scheduling_selection.py` | scheduling_selection.py — the wake sampler's math, pure and IO-free. | f_entropy(), adapt_k(), gumbel_topk(), pl_terms(), pl_propensity() | 1/1 |
 | `script_harvest.py` | script_harvest.py — the workspace script-harvest engine (issue #477). | sweep_scripts(), load_docs(), classify_script(), normalize_name(), resolve_sample() | 1/2 |
 | `settle_by_need.py` | Evidence settles by NEED (piece 3 of the reproduction-oracle card). | settle_attempt() | 0/2 |
-| `settle_round_credit.py` | settle_round_credit.py - #634: the LIVE round-credit settlement feed. | terminal_claims(), armed_case_ids(), reconcile_case_settlements(), record_case_settlements(), amend_case_settlements() | 1/9 |
 | `shell_defaults.py` | shell_defaults.py — reusable CLI: idempotent management of shell environment default lines (#276). | is_truthy(), target_line(), comment_line(), extract_value(), read_lines() | 1/0 |
 | `signals_stream.py` | signals_stream.py — the append-only outcome-signal stream | append(), landed_signal_ids(), append_once(), read(), count_rows() | 5/3 |
 | `silent_except_lint.py` | silent_except_lint.py — silent-swallow ratchet gate for scripts/ and hooks/. | scan_counts(), load_baseline(), compare(), emit_baseline(), build_report() | 0/3 |
@@ -716,9 +702,9 @@ flowchart TD
 | `tc_journal.py` | tc_journal.py — per-dispatch tool-call journal (issue 396, v0.1.6 | record_call(), record_calls(), read(), from_kunglao_log(), harvest_from_log() | 1/4 |
 | `template_gen.py` | template_gen.py — deterministic script-template generator (issue #278). | header(), main() | 0/0 |
 | `template_render.py` | template_render.py — shared {{param}} template rendering primitives (#362). | TemplateRenderError, render(), leftover_placeholders(), render_strict() | 2/5 |
-| `template_version.py` | template_version.py — workspace template version stamp (#536). | read_skill_version(), stamp_line(), stamp_workspace(), read_workspace_version(), verify_stamps() | 13/27 |
+| `template_version.py` | template_version.py — workspace template version stamp (#536). | read_skill_version(), stamp_line(), verify_stamps() | 13/27 |
 | `terminal_settlement.py` | terminal_settlement.py — terminal credit assignment, the arc-close credit | build_enabling_chain(), latest_terminal_row(), terminal_chain_claims(), write_terminal_settlement() | 2/2 |
-| `think_seat.py` | think_seat.py — the tick's THINK seat (#759 H1/H3; semantic source #711). | dispatchable_count(), progress_digest(), update_stall_state(), facts_index_tail(), open_hypothesis_rows() | 2/2 |
+| `think_seat.py` | think_seat.py — the tick's THINK seat (#759 H1/H3; semantic source #711). | dispatchable_count(), progress_digest(), update_stall_state(), open_hypothesis_rows() | 2/2 |
 | `tier_rules.py` | tier_rules.py — mechanical tier assignment from claim features (#241). | tier_for_claim() | 1/2 |
 | `timeline_face.py` | timeline_face.py — the structured progress projection (runs/timeline.jsonl) | read_rows(), fact_index_by_claim(), project(), render_plan(), plan_is_rendered() | 2/3 |
 | `tool_error_policy.py` | tool_error_policy.py — same-tool consecutive-error hysteresis (issue #309). | evaluate_streak(), apply_policy() | 2/2 |
@@ -737,7 +723,6 @@ flowchart TD
 | `verification_ladder.py` | verification_ladder.py — the three-tier verification ladder's mechanical | t1_state(), note_write(), pending_writes(), t1_due(), fire_t1() | 3/2 |
 | `verifier_identity.py` | verifier_identity.py — #825 verifier machine-identity extraction + anchor. | session_tag(), extract_from_md(), extract_from_json(), anchors_for(), anchor() | 2/0 |
 | `verify_backlog_face.py` | verify_backlog_face.py — the #342 verify-backlog report face. | face() | 1/1 |
-| `verify_status_watch.py` | verify_status_watch.py — disk-vs-event-stream reconciliation for verify stamps (#718 P3). | scan_stamps(), reconcile(), main() | 0/1 |
 | `wait_dispose.py` | wait_dispose.py — the settle→dispose transition (issue #244). | claim_redteam_diff(), waiting_workers_for_claim(), write_settle_signal(), dispose_waiting_pool() | 1/0 |
 | `winrate_curve.py` | winrate_curve.py — the #420 Phase-2 adapter (CLI + HTML rendering). | render_html(), main() | 1/1 |
 | `wire_up_settings.py` | wire_up_settings.py - THE hook registry. | registration_shape_issues(), hook_deployment_targets(), derive_hook_subset() | 6/14 |
@@ -819,7 +804,7 @@ flowchart TD
 | `runs/.hooks-selfcheck.json` | `scripts/statusline_snapshot.py` |
 | `runs/.init-report.json` | `scripts/kunglao_upgrade.py` |
 | `runs/.ladder-t1.json` | `scripts/verification_ladder.py` |
-| `runs/.retry-counter.yaml` | `hooks/worker_budget_core.py` |
+| retry-counter 状态文件（runs/ 下隐藏 YAML） | `hooks/worker_budget_core.py` |
 | `runs/.rotation-induction.json` | `hooks/worker_budget_gates.py` |
 | `runs/.settlement.lock` | `scripts/rlvr/consolidated_ledger.py` |
 | `runs/.status-first.json` | `hooks/write_guard.py` |
@@ -838,20 +823,17 @@ flowchart TD
 | `runs/distill-budget.json` | `scripts/online_distill.py` |
 | `runs/distill-trigger.json` | `scripts/online_distill.py`, `scripts/query_formulation.py` |
 | `runs/distill-trust.json` | `scripts/distill_spine.py` |
-| `runs/env-state.json` | `hooks/worker_budget_core.py`, `scripts/rlvr/obstacles.py` |
-| `runs/evidence-credit.jsonl` | `scripts/rlvr/consolidated_ledger.py`, `scripts/rlvr/step_ledger.py` |
+| env-state 状态文件（runs/） | `hooks/worker_budget_core.py`, `scripts/rlvr/obstacles.py` |
 | `runs/experience.jsonl` | `scripts/rlvr/consolidated_ledger.py`, `scripts/rlvr/settlement_scorer.py` |
 | `runs/feature-probe.json` | `hooks/worker_budget_gates.py` |
 | `runs/feature-table.jsonl` | `scripts/rlvr/consolidated_ledger.py` |
-| `runs/gate-rejections.jsonl` | `hooks/dispatch_gate.py` |
+| REJECT 遥测账本（runs/ 下 JSONL） | `hooks/dispatch_gate.py` |
 | `runs/gate-telemetry.jsonl` | `scripts/guardian_kpi.py` |
 | `runs/harvest-playbook.json` | `scripts/e2e/checkpoints.py`, `scripts/script_harvest.py` |
 | `runs/infeasible-ladder-*.yaml` | `scripts/infeasible_proposal.py` |
 | `runs/infeasible-state.json` | `scripts/infeasible_proposal.py`, `scripts/infeasible_signal.py` |
 | `runs/interventions.jsonl` | `scripts/rlvr/consolidated_ledger.py` |
-| `runs/l1-value-log.jsonl` | `scripts/rlvr/l1_value.py` |
 | `runs/llm-prior.json` | `scripts/rlvr/priors.py` |
-| `runs/method-family-log.jsonl` | `scripts/method_families.py`, `scripts/rlvr/q_cells.py`, `scripts/rlvr/settlement_scorer.py` |
 | `runs/method-family-quarantine.jsonl` | `scripts/method_families.py` |
 | `runs/mission_ledger.yaml` | `scripts/mission_ledger.py`, `scripts/summary_discriminator.py` |
 | `runs/notes-due.yaml` | `scripts/rollup.py` |
@@ -860,24 +842,21 @@ flowchart TD
 | `runs/plan-repair-state.json` | `scripts/plan_drift_detector.py` |
 | `runs/plan-stages.yaml` | `scripts/plan_stages.py` |
 | `runs/planning-actions.jsonl` | `scripts/planning_actions.py` |
-| `runs/posterior-store.jsonl` | legacy（R2c 前写面；live = workspace-local store root `knowledge-store.jsonl`） |
+| `runs/posterior-store.jsonl` | legacy（R2c 前写面；live = workspace-local store root 下的 family knowledge store） |
 | `runs/posteriors.yaml` | `scripts/posteriors_case.py` |
 | `runs/predictions.jsonl` | `scripts/rlvr/consolidated_ledger.py` |
-| `runs/q-cell-log.jsonl` | `scripts/rlvr/consolidated_ledger.py`, `scripts/rlvr/q_cells.py`, `scripts/rlvr/settlement_scorer.py` |
 | `runs/roi-intents.jsonl` | `hooks/dispatch_gate.py`, `scripts/roi_settlement.py` |
 | `runs/roi-settlements.jsonl` | `scripts/roi_settlement.py` |
 | `runs/rollout-ledger.jsonl` | `scripts/rlvr/consolidated_ledger.py`, `scripts/rlvr/ledger.py` |
 | `runs/settlement.jsonl` | `scripts/rlvr/consolidated_ledger.py` |
 | `runs/signals.jsonl` | `scripts/action_space.py`, `scripts/signals_stream.py` |
 | `runs/situation-stream.jsonl` | `scripts/rlvr/consolidated_ledger.py` |
-| `runs/step-ledger.jsonl` | `scripts/rlvr/consolidated_ledger.py`, `scripts/rlvr/step_ledger.py` |
 | `runs/strategy-log.jsonl` | `scripts/rlvr/consolidated_ledger.py` |
 | `runs/t2-queue.json` | `scripts/verification_ladder.py` |
 | `runs/tc-journal.jsonl` | `scripts/tc_journal.py` |
 | `runs/telemetry.jsonl` | `scripts/rlvr/consolidated_ledger.py`, `hooks/dispatch_gate.py`, `scripts/rlvr/prediction_ledger.py`, `scripts/rlvr/state.py`, `scripts/rlvr/step_ledger.py` |
 | `runs/think-state.json` | `scripts/think_seat.py` |
 | `runs/tool-errors.json` | `hooks/worker_budget_core.py` |
-| `runs/transitions.jsonl` | `scripts/rlvr/consolidated_ledger.py` |
 | `runs/value-priors.yaml` | `scripts/rho_checkpoint.py` |
 | `runs/value-weights.yaml` | `scripts/priority_ratio.py` |
 | `runs/zero-output-fingerprint.json` | `scripts/zero_output_fingerprint.py` |
@@ -941,9 +920,9 @@ Worker_budget battery runs BEFORE dispatch_gate on the same PreToolUse:Agent eve
 2. SubagentStop face: hooks/round_closure.py:117 `process_event` → 164 `_kernel_faces`:
    - 217-227 settle FIRST (`step_grain.pending_step` + `settle_step`, outcome via `_worker_outcome`)
    - 230-235 compose (`rlvr.compose`) → 240-250 rl_digest → 252-259 T2 queue round_close+drain → 261-275 online-distill triggers
-3. scripts/rlvr/step_grain.py:248 `settle_step`: pending 257 → aggregate 259 → step-record/2 row 268-279 → `append_transition` 281-286 → wall_s overrun → attributed-waste 296-304 → #712 step credit bank 307-330 → #686 crystallize cage 332-345 → #760 belief row 347-356 → receipt.
-4. Tick face: scripts/mechanisms.yaml:261 `credit_settle` → scripts/settle_round_credit.py:576 `run`: armed count + zero-armed WARN 590-598 (678 T5) → `_round_credit_pass` 601 → `record_case_settlements` 610 (fresh) → `amend_case_settlements` 611 (late-arm) → `reconcile_case_settlements` 614 (pair flip + revoke) → cases_armed 640 → tier amendment 643.
-5. Arming: scripts/settle_round_credit.py:63 `CASE_ARMING_FIELDS` (channel/hypothesis_ref/update_map/expected/mutations); 106 `_arming_field_present` delegates `expected` to `oracle_runner.expected_shape_error` (scripts/oracle_runner.py:312, the #733 ONE shape law); scripts/arm_oracle_cases.py:48/82 compiler+arm; init tail wiring scripts/kunglao-init.py:3150-3160.
+3. scripts/rlvr/step_grain.py:248 `settle_step`: pending 257 → aggregate 259 → step-record/2 row 268-279 → transition 追加 281-286 → wall_s overrun → attributed-waste 296-304 → #712 step credit bank 307-330 → #686 crystallize cage 332-345 → #760 belief row 347-356 → receipt.
+4. Tick face: scripts/mechanisms.yaml:261 `credit_settle` → the round-credit settlement face:576 `run`: armed count + zero-armed WARN 590-598 (678 T5) → the per-pass loop 601 → `record_case_settlements` 610 (fresh) → `amend_case_settlements` 611 (late-arm) → `reconcile_case_settlements` 614 (pair flip + revoke) → cases_armed 640 → tier amendment 643.
+5. Arming: the round-credit settlement face:63 `CASE_ARMING_FIELDS` (channel/hypothesis_ref/update_map/expected/mutations); 106 `_arming_field_present` delegates `expected` to `oracle_runner.expected_shape_error` (scripts/oracle_runner.py:312, the #733 ONE shape law); scripts/arm_oracle_cases.py:48/82 compiler+arm; init tail wiring scripts/kunglao-init.py:3150-3160.
 6. Blind settler: scripts/rlvr/settlement_scorer.py:161 `settler_input` whitelist, 215 `check_blind_input`, 273 `settle_blind` (scalar validator stack + `extra_resolvable` seam + cost booking 259), case-folded exclusions 104-127; hooks/rt_read_barrier.py:101 `SETTLER_AGENT_MARKERS` + deny faces 438-469; agents/kunglao-settler.md.
 
 #### Findings
@@ -954,9 +933,9 @@ Worker_budget battery runs BEFORE dispatch_gate on the same PreToolUse:Agent eve
 | 2.2 | [MATCH] flow=2; spec 690 ② requires "SubagentStop is the settlement point … runs FIRST in the closure kernel (settle -> update -> decide)"; code hooks/round_closure.py:217-227 runs settle before compose/digest/t2/distill. |
 | 2.3 | [MATCH] flow=2; spec 690 ③ requires the sync barrier as "the FIRST pre_check battery gate" with "a pending step older than STEP_SETTLE_TTL_MINUTES admits with ONE warn"; code worker_budget_sinks.py:965 ('stepsettled' first) + step_grain.py:186-216 (TTL fail-open at 200-208). |
 | 2.4 | [MATCH] flow=2; spec 690 ④ requires wall_s priced at settle into attributed-waste, retries bounding dispatch, dispatch_count accruing independently; code step_grain.py:296-304, worker_budget_sinks.py:985, 1249-1271 (`_open_step` → `bump_dispatch_count`). |
-| 2.5 | [MATCH] flow=2; spec issue-686 ①-⑤: crystallize on settled steps (negative on fail / broadcast on completed+credit+certified / honest gaps write nothing), provenance kwargs, atomic `revoke_claim`, fail-open cage after the credit face, amendment hook revokes on pair flip; code crystallize.py:94-156, 119-122, 159-228, step_grain.py:332-345, settle_round_credit.py:258-265 + 273-348. |
-| 2.6 | [MATCH] flow=2; spec issue-678 T5 requires "armed_case_ids counts cases carrying all five arming fields; every pass reports cases_armed and WARNS when zero"; code settle_round_credit.py:63, 106-151, 590-598, 640. |
-| 2.7 | [MATCH] flow=2; spec issue-733 requires "ONE shape law — `oracle_runner.expected_shape_error` … `_arming_field_present`'s `expected` branch is the same predicate"; code settle_round_credit.py:110-113 delegates to oracle_runner.py:312. |
+| 2.5 | [MATCH] flow=2; spec issue-686 ①-⑤: crystallize on settled steps (negative on fail / broadcast on completed+credit+certified / honest gaps write nothing), provenance kwargs, atomic `revoke_claim`, fail-open cage after the credit face, amendment hook revokes on pair flip; code crystallize.py:94-156, 119-122, 159-228, step_grain.py:332-345, the round-credit settlement face:258-265 + 273-348. |
+| 2.6 | [MATCH] flow=2; spec issue-678 T5 requires "armed_case_ids counts cases carrying all five arming fields; every pass reports cases_armed and WARNS when zero"; code the round-credit settlement face:63, 106-151, 590-598, 640. |
+| 2.7 | [MATCH] flow=2; spec issue-733 requires "ONE shape law — `oracle_runner.expected_shape_error` … `_arming_field_present`'s `expected` branch is the same predicate"; code the round-credit settlement face:110-113 delegates to oracle_runner.py:312. |
 | 2.8 | [MATCH] flow=2; spec issue-687 ①-③: whitelist builder that refuses producer narrative and policy-learning faces, `check_blind_input` re-scan at settlement, deterministic scalar stack reuse with `extra_resolvable`, settler cost through `action_type="settle"`, settler family riding rt_read_barrier deny faces; code settlement_scorer.py:84-127 (case-folded), 161, 215, 273-312, 259-270, rt_read_barrier.py:101, 438-469, agents/kunglao-settler.md. |
 | 2.9 | [GAP] flow=2; code scripts/rlvr/settlement_scorer.py:273 `settle_blind` has ZERO production callers (grep: only the module and tests); `settle_step` settles WITHOUT the blind entry. Spec issue-687 "Out of scope: Production wiring / timing … rides the step-grain card" — but 690's settle_step never wires it, and no later card does. Impact: production settlement is not blind; the escrow/blind posture is latent code. |
 | 2.10 | [GAP] flow=2; code hooks/completion_gate.py:397-606 (second-stop sanction, NOTES_DUE/NOTES_FAKE/SUMMARY_FAKE, #717 fail-closed oracle) — none of the five spec dirs listed for this flow (686/678/733/690/687) covers the Stop face (its own cards 681/762/826/#717 are outside the given spec set). |
@@ -978,7 +957,7 @@ The hook and the end-to-end executor use the same decision record. See the [disp
 The following transfer and planner references and the findings table document the earlier architecture audit. The sampled-method rejection and side usage ledger in audit findings 3.1 and 3.4 describe the implementation before amendment 7. See [the amendment history](acceptance-spec-amendments.md) and the current specification linked above.
 
 4. Transfer: settle-time crystallize (flow 2) → marl.py:91 `signature_class`, 138-169 `record_negative(signature_class, agent_type, method_family)`, 172 `negative_pools`, 218 broadcast; q_cells.py:775 arm_context `agent_type` (5th arm dim); SHRINK_CAP q_cells.py:168.
-5. Belief + planner: belief.py:55 `record_belief` (runs/belief.jsonl) at settle; state.py:497/529 `bf=` declared-unknown dim in the signature; l1_value.py:107 `ACTION_KINDS = (dispatch, park, split, verify, reuse, distill)`; l1_planner.py:296 `candidate()` boundary wall, 341 `_admit` (one-or-more budget-bounded), 377 `plan` (DTS argmax value/cost), 457 `plan_for_claim` (dispatch/park/reuse); consumed live at dispatch by dispatch_gate.py:946-973 `_write_plan_receipt` (plan-receipt/1: admitted list + chosen key).
+5. Belief + planner: belief.py:55 `record_belief` (runs/belief.jsonl) at settle; state.py:497/529 `bf=` declared-unknown dim in the signature; admission rides `reconcile_declaration`'s authorization checks (strategy_store); consumed live at dispatch by dispatch_gate.py:946-973 `_write_plan_receipt` (plan-receipt/1: admitted list + chosen key).
 6. Plan-author anchor: worker_budget_sinks.py:1150 `stamp_dispatch_anchor` arms the plan gate for the NEXT dispatch (#57 gate 3).
 
 #### Findings
@@ -987,14 +966,14 @@ The following transfer and planner references and the findings table document th
 |---|---|---|
 | 3.1 | [MATCH] flow=3; spec openspec/changes/issue-691-rl-output-path/proposal.md T2 requires per-dispatch reconciliation with additive usage-row fields and a `sample_deviation` recorded event; code worker_budget_sinks.py:744-800, method_families.py:303-322, event_taxonomy.py:303. |
 | 3.2 | [MATCH] flow=3; spec 691 T3 requires `proposal_prior_labeled()` (source ∈ history \| llm_prior \| none) and `method_sample(fp)` with ONE draw behind both faces; code strategy_store.py:341-419. |
-| 3.3 | [MATCH] flow=3; spec 691 T4 requires `record_case_settlements` to move the linked CasePosterior in runs/posteriors.yaml; code settle_round_credit.py:438-476. |
+| 3.3 | [MATCH] flow=3; spec 691 T4 requires `record_case_settlements` to move the linked CasePosterior in runs/posteriors.yaml; code the round-credit settlement face:438-476. |
 | 3.4 | [MISMATCH] flow=3; spec 691 says a deviation is "recorded, NEVER rejected (fail-open + warn; vocabulary validation stays the gate's only REJECT face)" and Non-goals: "No enforcement of sampler-chosen dispatches — the reconciliation is telemetry"; code worker_budget_sinks.py:856-877 instead REJECTs the UNDECLARED case when the sampler has material ("#773 W2: the sampler is the EXIT for the UNDECLARED case — silence is not an override … supersedes the 2026-10-14 'never rejects' amendment … (owner directive 2026-10-18)"). Impact: a new REJECT face the spec explicitly rules out; the 691 proposal/tasks were never amended (owner directive lives only in the code comment). **Superseded post-audit**: the record-only slice removed both sampler REJECT faces — the undeclared case adopts the draw as its declaration, deviations always pass and are recorded, and the remaining `methodfamily` rejects are the vocabulary/constraint contract faces (see `acceptance-spec-amendments.md` amendment 7); the mismatch against 691's non-goal is closed. |
 | 3.5 | [MATCH] flow=3; spec openspec/changes/issue-705-marl-architecture/proposal.md ①②③ requires the 5th `agent_type` arm dim, class-level negatives/broadcast in `scripts/rlvr/marl.py`, and solve/verification credit decomposition; code q_cells.py:775, marl.py:91-247, q_cells.py:1165-1260 (`credit_kind`, `beta_updated`). |
 | 3.6 | [GAP] flow=3; code scalar.py:807/850 call `observe_settlement` without `credit_kind` — no production caller ever marks verification credit; the 705 ③ decomposition is seam-only. |
-| 3.7 | [GAP] flow=3; code l1_value.py:107 (distill in the closed vocabulary, priced DISTILL_COST 1.5 at l1_planner.py:99), belief.py:55 + state.py:529 (`bf=` dim), l1_planner.py:341 `_admit` (one-or-more, budget-bounded) — the "issue 760 component b / A / pi" faces (PRs #761/#762/#763) have NO openspec change in-repo; the only archived 760 (openspec/archive/issue-760-dispatch-tools) covers the different tools-rack face. |
+| 3.7 | [GAP] flow=3; code the "issue 760 component b / A / pi" admission faces (PRs #761/#762/#763) had NO openspec change in-repo; the L1 admission faces they covered were later retired with the L1 planner, so the gap closed by retirement; the only archived 760 (openspec/archive/issue-760-dispatch-tools) covers the different tools-rack face. |
 | 3.8 | [MATCH] flow=3; spec openspec/archive/issue-760-dispatch-tools/proposal.md I1 requires tools= ⊆ frontmatter allowedTools + §1c write floor, REJECT with fix guidance, unknown agent → legacy path; code dispatch_gate.py:1290 `_tools_rack_gate`, wired pre-activation at 1892/1875. |
 | 3.9 | [GAP] flow=3; code dispatch_gate.py:946-973 — plan() consumed live at the ALLOW tail (receipt admitted/chosen) is documented only in scripts/README.md + review-gate evidence; no spec dir for #773 W3. |
-| 3.10 | [MATCH] flow=3; spec issue-691 "ONE draw implementation behind both faces … can never disagree"; code strategy_store.py:341-355 `method_lead` delegates to `method_sample`. |
+| 3.10 | [MATCH] flow=3; spec issue-691 "ONE draw implementation behind both faces … can never disagree"; code strategy_store.py `method_sample` is the one draw behind both faces (the hook's sample and the executor's `method_decision` projection). |
 
 **Historical verdict for flow 3** — the audit identified the undeclared rejection and gaps in the #760 and #773 specifications. Amendment 7 superseded the rejection. The current dispatch contract is linked above.
 
@@ -1006,14 +985,14 @@ The following transfer and planner references and the findings table document th
 
 scripts/kunglao_upgrade.py `upgrade()` (2043): statusline report 2050 → origin/target + plan 2052-2072 → already-current identity path 2074-2151 (deployed refresh behind the #753 B1 gate parity 2100-2121, identity events 2089-2098) → sweep 2154 → anchor backfill 2158 → RC_OK fast exit 2173-2179 → dry-run plan 2181-2199 → pre-migration snapshot 2204-2213 (`_snapshot_pre_migration` 1403, skip → `_refuse_no_snapshot` RC 6 at 1484-1499) → anchor backfill real 2215-2225 → pre digest 2227 → framework snapshot 2231-2235 → migration items 2240-2252 (exception → `_rollback_failed` + RC_INCOMPLETE 7) → statusline heal 2255-2262 → post digest + iron rule 2264-2281 (violations → rollback + RC_IRON_RULE 4) → guarded finish 2285-2318 (stamp → summary event → `_success_commit` → sweep → `/reload-plugins` hint; any raise → rollback + RC 7).
 
-Support: `_emit_event` 1110 (structured B2 events), `ensure_pre_upgrade_anchor` 1355, `_refuse_dirty` 1285 (RC 6), `_post_state_commit` 1301, `_rollback_failed` 1500, iron-rule digest `_is_exempt` 955 / `_filtered_log_lines` 980 / `_iron_violations` 1055, `migrate_to_0_1_6` 809 (deployed refresh + ORPHAN PRUNE), MIGRATIONS registry 850, `deploy_workspace_copy` scripts/hook_activation.py:753-833 (manifest copy + dep_surface_gate refuse + `write_carrier`), deploy_manifest.py:183 `manifest_digest` (single source), 285 `deploy_drift`, ws_layout.py:90 `resolve_strict` (#739 dash refusal).
+Support: `_emit_event` 1110 (structured B2 events), `ensure_pre_upgrade_anchor` 1355, `_refuse_dirty` 1285 (RC 6), `_post_state_commit` 1301, `_rollback_failed` 1500, iron-rule digest `_is_exempt` 955 / `_filtered_log_lines` 980 / `_iron_violations` 1055, `migrate_to_0_1_6` 809 (deployed refresh + ORPHAN PRUNE), MIGRATIONS registry 850, the hook-activation copy deploy face scripts/hook_activation.py:753-833 (manifest copy + dep_surface_gate refuse + `write_carrier`), deploy_manifest.py:183 `manifest_digest` (single source), 285 `deploy_drift`, ws_layout.py:90 `resolve_strict` (#739 dash refusal).
 
 #### Findings
 
 | # | Verdict | Evidence |
 |---|---|---|
 | 4.1 | [MATCH] flow=4; spec openspec/archive/issue-753-upgrade-safety/proposal.md B1 requires "workspace 无 .git → 先 init + 一次 pre-migration commit"; code kunglao_upgrade.py:1355-1373 + 1465-1482 (bootstrap anchor commit, #739 identity posture). |
-| 4.2 | [MISMATCH] flow=4; spec 753 B1 says "workspace 有 .git 且 dirty（`git status --porcelain` 非空）→ 新 `RC_DIRTY_WORKSPACE=6` 拒绝 … 未提交不升"; code kunglao_upgrade.py:1414-1426 instead COMMITS the dirty state as the snapshot on the main migration path — "the old RC 6 refusal on the migration path is gone: the snapshot commit IS the rollback point … committing beats refusing" (`_snapshot_pre_migration_inner` 1430-1482; dirty commit face 1459-1477). RC 6 now fires only when no snapshot is takeable (1484-1499) and on the early-exit refresh path (2100-2105). Impact: the spec's headline refusal semantic ("未提交不升") no longer holds where it was written to hold. |
+| 4.2 | [MISMATCH] flow=4; spec 753 B1 says "workspace 有 .git 且 dirty（`git status --porcelain` 非空）→ 新的 dirty-workspace RC 6 拒绝 … 未提交不升"; code kunglao_upgrade.py:1414-1426 instead COMMITS the dirty state as the snapshot on the main migration path — "the old RC 6 refusal on the migration path is gone: the snapshot commit IS the rollback point … committing beats refusing" (`_snapshot_pre_migration_inner` 1430-1482; dirty commit face 1459-1477). RC 6 now fires only when no snapshot is takeable (1484-1499) and on the early-exit refresh path (2100-2105). Impact: the spec's headline refusal semantic ("未提交不升") no longer holds where it was written to hold. |
 | 4.3 | [MATCH] flow=4; spec 753 B2 requires structured `[event] name=… status=…` stderr events covering gate-dirty/git-anchor/migration-start/item/iron-rule/stamp/summary/git-snapshot; code `_emit_event` 1110 with all named faces emitted (e.g. 1288, 1368, 2239, 2250, 2276, 2291, 2296, 2145). |
 | 4.4 | [MATCH] flow=4; spec 753 B3 (reload-plugins hint) + B4 (RC_INCOMPLETE=7, never a silent RC_OK); code 2307-2309 and 2285-2320. |
 | 4.5 | [MISMATCH] flow=4; spec 753 铁律 says "七个用户数据目录对账语义逐字节保持: rc=4 判定不动"; code kunglao_upgrade.py:1055-1085 `_iron_violations` (#764) instead treats kunglao event logs APPEND-TOLERANT — "the pre-side filtered lines must be an order-preserving prefix of the post-side filtered lines, so appends … pass while a rewritten, reordered, or deleted protected line still trips" (plus `_filtered_log_lines` 980-999 dropping actor=kunglao_upgrade/renew rows). Impact: rc=4 is no longer byte-for-byte; no in-repo spec dir for #764 records the refinement (753 text left stale). |
@@ -1029,7 +1008,7 @@ Support: `_emit_event` 1110 (structured B2 events), `ensure_pre_upgrade_anchor` 
 
 #### As-built chain (ordered)
 
-scripts/kunglao-init.py: `run()` 3195 → refuse_version_mismatch/path_shape 981/1016 → detect_sample/align_target 1046/1607 → `_anchor_intake` 1431 (oracle_anchors interview; pending decisions 1352) → `initialize()` 3023: `seed_claims` register 827 (scaffold at 3047) → `scaffold_mcp` 3089 → `deploy_env` 3111 (#478) → `deploy_hooks` 2544 → `hook_activation.deploy_workspace_copy` 2569 + `hook_deploy_rc` 2498 (self-check mismatch FAILs init, #445) → `write_task_oracle_skeleton` 3135-3144 (#473, goal_verbatim prefill) → `arm_oracle_cases` 3150-3160 (#773 W1, fail-open WARN) → #412 exit message 3165 → `init_workspace_git` 446 at run() 3799 (#739) → `emit_activation_handoff` 2899.
+scripts/kunglao-init.py: `run()` 3195 → refuse_version_mismatch/path_shape 981/1016 → detect_sample/align_target 1046/1607 → `_anchor_intake` 1431 (oracle_anchors interview; pending decisions 1352) → `initialize()` 3023: `seed_claims` register 827 (scaffold at 3047) → `scaffold_mcp` 3089 → `deploy_env` 3111 (#478) → `deploy_hooks` 2544 → `hook_activation` 部署副本 2569 + `hook_deploy_rc` 2498 (self-check mismatch FAILs init, #445) → `write_task_oracle_skeleton` 3135-3144 (#473, goal_verbatim prefill) → `arm_oracle_cases` 3150-3160 (#773 W1, fail-open WARN) → #412 exit message 3165 → git 快照 446 at run() 3799 (#739) → `emit_activation_handoff` 2899.
 
 #### Findings
 
@@ -1039,8 +1018,8 @@ scripts/kunglao-init.py: `run()` 3195 → refuse_version_mismatch/path_shape 981
 | 5.2 | [MATCH] flow=5; contract #412 (memory/test-anchored: "init seeds = structural facts only, no family/verdict"; test tests/test_init_no_analysis.py) — code kunglao-init.py:827-894: "Init performs NO analysis — family/verdict/attribution/capability guesses are forbidden here (issue #412)"; seeds carry identity/type/hash titles only. |
 | 5.3 | [GAP] flow=5; contract #412 has no openspec doc in-repo (only the code docstring + tests/test_init_no_analysis.py guard). Note: seeds are stamped `status: PROVEN` with evidence "init-verified by construction" (issue-212 ruling, docstring 845-851) — a lifecycle closure of the structural facts, not an analysis verdict; no written spec reconciles the two rulings. |
 | 5.4 | [GAP] flow=5; issue #191: no spec found anywhere in-repo (openspec/changes, openspec/archive, docs) for the anchor-intake flow; the operative contract lives in oracle_anchors + tests/test_init_anchor_intake_203.py and code kunglao-init.py:1431-1477. |
-| 5.5 | [MATCH] flow=5; arming contract (settle_round_credit.CASE_ARMING_FIELDS) — scripts/arm_oracle_cases.py:67-78 writes all five fields with `expected` in the runner list shape (73-75), idempotent (93-95), refuses blank anchors (84-87); wired at the kunglao-init tail fail-open (kunglao-init.py:3150-3160), documented at scripts/README.md:251. |
-| 5.6 | [MATCH] flow=5; init deploys via the #783 manifest (deploy_hooks → deploy_workspace_copy, kunglao-init.py:2569) and FAILS on hook self-check mismatch (#445, 2498-2510); git snapshot at the tail per #739 (446, run 3799). |
+| 5.5 | [MATCH] flow=5; arming contract (CASE_ARMING_FIELDS in the round-credit settlement face) — scripts/arm_oracle_cases.py:67-78 writes all five fields with `expected` in the runner list shape (73-75), idempotent (93-95), refuses blank anchors (84-87); wired at the kunglao-init tail fail-open (kunglao-init.py:3150-3160), documented at scripts/README.md:251. |
+| 5.6 | [MATCH] flow=5; init deploys via the #783 manifest (deploy_hooks → hook-activation copy deploy, kunglao-init.py:2569) and FAILS on hook self-check mismatch (#445, 2498-2510); git snapshot at the tail per #739 (446, run 3799). |
 
 **Verdict flow 5: 对齐** — code matches the 473/412/arming contracts; the gaps are missing spec DOCUMENTS (191, 412), not behavior.
 

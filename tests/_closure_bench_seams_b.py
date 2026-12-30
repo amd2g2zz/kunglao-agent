@@ -134,6 +134,15 @@ class SeamAssertionMixinB(SeamAssertionBase):
             if not claim:
                 self._result("A21", False, "no pending decision")
                 return
+            # stage ONE compose card for the decided family: the brief
+            # rides the cards block (the signal-binding injection is
+            # retired — the envelope's declared family steers instead)
+            from rlvr import compose as _compose
+            _compose.save_card(b.ws, _compose.mint_card(
+                kind="success_recipe", scope_fingerprint="a21face8",
+                method_family=family, text="methodology-only card text",
+                backing_refs=["runs/round-strategy.json"],
+                minted_tick=0, minted_settlements=0))
             payload = b._envelope(claim, family, 1)
             admit = self._seam_admit(b, payload)
             updated = admit.get("updated_input") or {}
@@ -145,12 +154,10 @@ class SeamAssertionMixinB(SeamAssertionBase):
                 end = prompt.index("```", start)
                 try:
                     block = json.loads(prompt[start:end])
-                    sig = block.get("signal_binding") or {}
                     brief_ok = (
                         block.get("claim_id") == claim
-                        and sig.get("schema") == "prompt-binding/1"
-                        and str((sig.get("prompt_fields") or {}).get(
-                            "family") or "") == family)
+                        and bool((block.get("worker_cards") or {})
+                                 .get("cards")))
                 except ValueError:
                     block = {}
             doc_p = b.ws / "runs" / ".chain-decisions" / f"pending-{claim}.json"
@@ -354,22 +361,6 @@ class SeamAssertionMixinB(SeamAssertionBase):
             payload = self._seam_plan_payload(b, pend, 1)
             admit = self._seam_admit(b, payload)
             accepted = admit.get("updated_input") or payload["tool_input"]
-            prompt_u = str((accepted or {}).get("prompt") or "")
-            brief_block = {}
-            if "KUNGLAO_DISPATCH_CONTEXT" in prompt_u \
-                    and "```json" in prompt_u:
-                start = prompt_u.index("```json") + len("```json")
-                end = prompt_u.index("```", start)
-                try:
-                    brief_block = json.loads(prompt_u[start:end])
-                except ValueError:
-                    brief_block = {}
-            fields = ((brief_block.get("signal_binding") or {})
-                      .get("prompt_fields") or {})
-            brief_has = (
-                brief_block.get("claim_id") == claim
-                and fields.get("skill_arm") == use_arm
-                and float(fields.get("skill_arm_propensity") or 0.0) > 0.0)
             store.record_outcome(b.ws, skill, claim=claim,
                                  verdict=store.OUTCOME_PENDING)
             res_ok = b._scripted_executor(claim, family, "success", 1,
@@ -390,7 +381,6 @@ class SeamAssertionMixinB(SeamAssertionBase):
                 arm_doc.get("arm") == use_arm
                 and 0.0 < float(arm_doc.get("propensity") or 0.0) <= 1.0
                 and env.get("skill_arm") == use_arm
-                and brief_has
                 and admit.get("wb_rc") == 0
                 and admit.get("dg_rc") == 0
                 and (res_ok.get("transition") or {}).get("to") == "PROVEN"
@@ -472,14 +462,13 @@ class SeamAssertionMixinB(SeamAssertionBase):
                  f"banked no mass" if passed else
                  f"skill-arm seam failed: draw_ok={draw_ok} "
                  f"demote_ok={demote_ok} unrepro_ok={unrepro_ok} "
-                 f"arm={arm_doc.get('arm')!r} brief={brief_has} "
+                 f"arm={arm_doc.get('arm')!r} "
                  f"attributed={attributed_ok} counts={counts_ok} "
                  f"signed_rows={len(signed_rows)} active={active} "
                  f"staged={staged} tombs={tombs} fail_counts={fail_counts} "
                  f"receipt={ {k: receipt.get(k) for k in ('step_credit', 'credit_banked')} }"),
                 seed=seed, skill_arm=arm_doc.get("arm"),
                 skill_propensity=arm_doc.get("propensity"),
-                brief_has_skill=brief_has,
                 success_counts=counts_ok,
                 signed_step_rows=len(signed_rows),
                 demote={"active": active, "staged": staged,

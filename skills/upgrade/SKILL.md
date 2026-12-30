@@ -37,7 +37,7 @@ the workspace back byte-identical to the snapshot:
    deleted outright; the snapshot is the safety net, so there is no backup
    step (`git` restores anything the scan got wrong).
 3. **Deploy the new files** — the full deployment manifest is copied into
-   the workspace (`deploy_workspace_copy`; fail-loud on an unreadable
+   the workspace (the deployment-copy face; fail-loud on an unreadable
    manifest or an env-import gap).
 4. **Update config** — the version migration items run (hooks rewire,
    ledgers, stamps, frame merge) plus the stamp tail.

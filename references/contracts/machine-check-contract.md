@@ -65,7 +65,7 @@ exception disabled (fail closed).
 ## Reproduction currency
 
 For a reproduction-flavored question (`verification_method: reproduction` /
-`replay-evidence`, or a question carrying `reproduction: true`), the
+replay evidence, or a question carrying `reproduction: true`), the
 accepted deliverable is a **runnable generator plus a behavioral replay
 result**:
 

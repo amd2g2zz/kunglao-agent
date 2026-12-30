@@ -59,7 +59,7 @@ the anchor, it never invents one.
   to hold; write what the artifacts show, the lock is mechanical.
 - **Oracle fail**: the trajectory credit caps at the TRACE rail top
   (0.05); with rerun-reproducible evidence it floors at the TRACE
-  canonical 0.01 (refuted-with-replay-evidence is a low positive).
+  canonical 0.01 (refuted with replay evidence is a low positive).
 - **Sha drift**: an artifact whose bytes do not hash to the input doc's
   sha256 is NOT a 0.0 ruling — it is `status: blocked | artifacts: none
   | note: sha drift`. Ruling on bytes you never saw fabricates credit.

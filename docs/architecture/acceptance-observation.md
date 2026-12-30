@@ -54,7 +54,7 @@ Scope of this document: the T1 observation PR (branch `feat/779-observation`). E
 | 2 | `scripts/rlvr/step_grain.py:85` — `aggregate_session_steps`; `settle_step` (`agent_id` param); `step_id_for` | aggregation = whole session bucket | agent-scoped aggregation; parent bucket excludes agent rows; ids deterministic in (session, agent, ordinal) |
 | 3 | `hooks/round_closure.py:239` — settle face | `settle_step(ws, session_id, outcome)` | `settle_step(ws, session_id, outcome, agent_id=…)` |
 | 4 | `hooks/round_closure.py:251` — NEW kernel face | — | `policy_state.run_face(ws)` in its own fail-open cage |
-| 5 | `hooks/dispatch_gate.py:967` — `_write_plan_receipt` | row = `{schema, ts, claim, admitted, chosen}` | row += `state_signature` + `candidates` (per-key `{action_kind, cost, ratio, theta, alpha, beta}`); legacy keys untouched |
+| 5 | `hooks/dispatch_gate.py:967` — `_write_plan_receipt` | row = `{schema, ts, claim, admitted, chosen}` | row += `state_signature` + `candidates` (per-key `{action kind, cost, ratio, theta, alpha, beta}`); legacy keys untouched |
 | 6 | `scripts/statusline_snapshot.py:1104` (`_policy_face`) + `:1307` (`"policy"` snapshot field) | — | snapshot carries the policy display face (None = hidden) |
 | 7 | `devkit/liveness_fingerprints.json:29` | 5 fingerprints | 6 (`policy-state-fresh`) |
 

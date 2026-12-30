@@ -132,7 +132,7 @@ def convergence_matrix(open_count, partial_count, free_slots, blocked_count) -> 
 def priority_ratio(claims: list[Claim], deps: DepGraph, evidence: EvidenceView) -> list[Action]:
     """比值键排序【修订 2026-08-06 算法定稿】: score = [0.45·L + 0.30·D + 0.25·N] / cost
     L = leverage = |下游 OPEN claim| / |下游最大| (claim_deps 反边); claim 有 terminal fact → L=0
-    D = discriminator = 结构字段: 活 competitor_group=1.0 / answers_question=0.5 / else=0.2
+    D = discriminator = 结构字段: 活 competitor group=1.0 / answers_question=0.5 / else=0.2
     N = novelty = 1 − min(1, 该证据区已产 fact 数 / k); k=EXPLORE_BASE
     cost = TIER_COST[tier] = {T1:1, T2:3, T3:10}
     纯机械零 LLM; 同分(ε)取 cost 小者; 权重起点值待回放标定"""

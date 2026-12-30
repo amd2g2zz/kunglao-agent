@@ -30,10 +30,10 @@ The owner's validated thesis places every memory-adjacent concern on one ladder;
 | Layer | Contract | Home | Status |
 |---|---|---|---|
 | L1 structured evidence & hypothesis | every number traceable to raw evidence | fact contract (`scripts/lint_facts.py`, `templates/fact-frontmatter.md`); per-fact uncertainty + next-probe fields (#584, `scripts/hypothesis_view.py`) | landed |
-| L2 reproducible event logs & checkpoints | replay from the event stream, never hand-written | `runs/` audit, `transitions.jsonl`, timeline v2 (#586: `scripts/timeline_face.py`, `scripts/progress_timeline.py`), dual DAG (`scripts/evidence_dag.py`), promotion write-back (`scripts/fact_status_sync.py`) | landed |
+| L2 reproducible event logs & checkpoints | replay from the event stream, never hand-written | `runs/` audit, timeline v2 (#586: `scripts/timeline_face.py`, `scripts/progress_timeline.py`), dual DAG (`scripts/evidence_dag.py`), promotion write-back (`scripts/fact_status_sync.py`) | landed |
 | **L3 transferable procedural memory** | method-family posteriors keyed by feature signature, shared across workspaces and deployments | the keyed fold — §2 of this card | **this card** |
 | **L4 retrieval / consolidation / promotion / forgetting** | provenance preservation is the hard constraint; forgetting is bounded (PARK downweight, never delete) | the reconcile pipeline — §3, the gates — §5 | **this card** |
-| L5 RLVR policy on top | the policy **schedules** experiments, retrieval, and verification; it **never writes hypothesis content** | `hooks/lib_kunglao.py` ACTION_TYPES (dispatch / verify / recall-history / distill-online / distill-hybrid / replan / rollback / stop / expand), CONTEXT_RECIPES (`facts_anti_hints` among them), `scripts/action_space.py` (18 actions) | existing action faces |
+| L5 RLVR policy on top | the policy **schedules** experiments, retrieval, and verification; it **never writes hypothesis content** | `hooks/lib_kunglao.py` ACTION_TYPES (dispatch / verify / recall-history / distill-online / distill-hybrid / replan / rollback / stop / expand), context recipes (facts-anti-hints among them), `scripts/action_space.py` (18 actions) | existing action faces |
 
 **Why the red line is load-bearing.** L5's granularity ruling — scheduling is the policy's, content is the frozen LLM's within acts — means the memory system's writes must be mechanically derivable from settled evidence (transitions, verify credits, oracle outcomes) or gated distillations (§3), never a policy-side "belief edit". A policy that could write hypothesis content would be a critic by another name, and critics are ruled out (closeout-plan §4: no critic / value estimator / actor at this data scale). Every write face below is therefore either a settlement hook (as today, the e2e settlement path in `scripts/e2e/checkpoints.py`) or the gated bridge read of prose (§3) — there is no third path and this card adds none.
 
@@ -43,15 +43,15 @@ The owner's validated thesis places every memory-adjacent concern on one ladder;
 
 ### 2.1 What exists today
 
-The cross-task posterior store (#545, WS2) is `scripts/rlvr/strategy_store.py`: append-only `posterior-store/1` JSONL, keyed `(method_family, arm_key, feature_key, fingerprint)`, rooted at the workspace-local store root `<ws>/runs/posterior/` since #1004 (the deployment-local `scripts/rlvr/patterns/` root and any outside-workspace `KUNGLAO_POSTERIOR_STORE` override are refused). Its guard set is already the right one:
+The cross-task posterior store (#545, WS2) is `scripts/rlvr/strategy_store.py`: append-only `posterior-store/1` JSONL, keyed `(method_family, arm_key, feature key, fingerprint)`, rooted at the workspace-local store root `<ws>/runs/posterior/` since #1004 (the deployment-local `scripts/rlvr/patterns/` root and any outside-workspace `KUNGLAO_POSTERIOR_STORE` override are refused). Its guard set is already the right one:
 
-- **Feature-keyed, never identity-keyed** (#518 rule): `feature_key_of()` = SHA-256 over the sorted mined feature tokens (`scripts/rlvr/feature_prior.py`, #460-B), fail-open to the inert `"none"`.
+- **Feature-keyed, never identity-keyed** (#518 rule): the feature-key digest = SHA-256 over the sorted mined feature tokens (`scripts/rlvr/feature_prior.py`, #460-B), fail-open to the inert `"none"`.
 - **Holdout firewall**: `append_row()` refuses any row whose serialized form carries a holdout unit id from `eval/v1/split.yaml` (read-only — the never-write wall), and `scripts/eval_split_lint.py` re-checks the file as the second gate.
 - **Read admission**: `warm_pools()` contributes other workspaces' settled rows as LAMBDA-tempered anchor mass (`meta_arms.LAMBDA = 0.25`, power-prior) through `q_cells.cell_posterior(warm_pool=...)` — never a local-cell write; `load_rows(ws)` is leave-one-out (a workspace never warm-starts from its own rows).
 
 ### 2.2 Why promote at all
 
-The store is **deployment-local**: it lives inside one repo checkout, so its hard-won method-family experience does not survive a clone, a worktree rotation, a VM redeploy, or the multi-machine reality of the public-canonical repo. The refutation fold (#582, `scripts/rlvr/refutation_fold.py`) already demonstrates the value of the cross-engagement read — a second workspace with the same feature signature inherits the raised verification density — but its substrate is trapped in the same deployment. (The lessons library once made the cross-engagement lifetime real: `scripts/failure_analysis_gate.py` read a global, cross-sample lessons dir at `~/.claude/skills/kunglao-agent/references/lessons/` — #1004 workspace-localized or removed that face, and with it the strongest argument this card made.)
+The store is **deployment-local**: it lives inside one repo checkout, so its hard-won method-family experience does not survive a clone, a worktree rotation, a VM redeploy, or the multi-machine reality of the public-canonical repo. The refutation fold (#582) already demonstrated the value of the cross-engagement read — a second workspace with the same feature signature inherits the raised verification density — but its substrate is trapped in the same deployment. (The lessons library once made the cross-engagement lifetime real: `scripts/failure_analysis_gate.py` read a global, cross-sample lessons dir at `~/.claude/skills/kunglao-agent/references/lessons/` — #1004 workspace-localized or removed that face, and with it the strongest argument this card made.)
 
 ### 2.3 The promotion mechanics
 
@@ -65,7 +65,7 @@ Within one engagement, the DTS discount (`scripts/rlvr/posteriors.py` — γ dec
 
 The design adds exactly one mechanism: an **engagement-age multiplier applied in the fold** at read time. Each store row already carries `ts`; the fold computes the age of the row's engagement relative to now and discounts its mass by a bounded schedule with one new policy constant (the half-life, D3). Properties:
 
-- **Fold-only, never rewrite** — the house pattern (`posteriors.py` γ discipline, `refutation_fold.py` FOLD_GAMMA decay guard, `prediction_ledger.py` expired-flips-on-read). Raw rows are untouched; a fresh engagement of the same signature re-derives full authority by contributing new rows.
+- **Fold-only, never rewrite** — the house pattern (`posteriors.py` γ discipline, the fold's bounded decay guard, `prediction_ledger.py` expired-flips-on-read). Raw rows are untouched; a fresh engagement of the same signature re-derives full authority by contributing new rows.
 - **Evidence-based, not manual** — a stale method loses weight because newer observations exist or because the schedule ages it, never because someone pruned it. The loser stays traceable (§4.3).
 - **Bounded, not zero** — the multiplier floors above 0: aged evidence stays PARK-able prior art for retrieval (the #495 method-ladder's first rung reads lessons regardless of age), it just stops anchoring the sampler at full strength.
 
@@ -73,7 +73,7 @@ The design adds exactly one mechanism: an **engagement-age multiplier applied in
 
 ### 3.1 The honest answer that motivates it
 
-Today the policy runs on its own ledger substrate and does not read Claude-Code-native memory — deliberate, because RL needs keyed tables and CC memory is outer-harness prose. But that prose accumulates real method knowledge (case reports, lesson notes, the field-journal family) that the keyed store never sees. The bridge is the one-way converter: **the journal is the SOURCE, the keyed fold is the INDEX.** Retrieval stays feature-keyed (§8 rejects the keyword-index alternative); the prose stays greppable, replayable, and human-auditable.
+Today the policy runs on its own ledger substrate and does not read Claude-Code-native memory — deliberate, because RL needs keyed tables and CC memory is outer-harness prose. But that prose accumulates real method knowledge (case reports, lesson notes, the field-journal family) that the keyed tables never see. The bridge is the one-way converter: **the journal is the SOURCE, the keyed fold is the INDEX.** Retrieval stays feature-keyed (§8 rejects the keyword-index alternative); the prose stays greppable, replayable, and human-auditable.
 
 ### 3.2 The entry contract (field-journal shape, adopted from the owner's reference pack)
 
@@ -93,11 +93,11 @@ A journal entry is a dated, template-contracted markdown document with fixed sec
 journal entries --intake gates (5)--> distill_spine T-pass --> products --> keyed fold
  (prose, user-level)   quality bar     de_case -> promote_form   priors /     warm_pools,
                        gates decide    -> tag -> verify -> dedup  anti-hints   feature_pool,
-                       unattended      (#478, the ONE pass)                    anti_hints recipe
+                       unattended      (#478, the ONE pass)                    anti-hints recipe
 ```
 
 - **Through the ONE spine** (`scripts/distill_spine.py`, #478): `de_case` strips case-specifics (the axiom enforced as a stage, not a hope), `tag` adds feature tokens via the #460-B projection, `verify` checks against the evidence rows, `dedup` folds near-duplicates. Stage order is fixed (`SpineOrderError`); a product that skips a stage is a contract violation. Landing goes through the ONE landing face (the #474 tier-1 path) — the bridge mints no second landing.
-- **Products are two, both existing consumers**: (a) **feature-keyed priors** — Beta-style mass onto family pools, entering the sampler through the exact faces cross-task mass uses today (`warm_pools` anchor, `feature_pool` similarity-discounted — `scripts/rlvr/q_cells.py`); (b) **anti-hint entries** — string-list rows for the `facts_anti_hints` context recipe (`scripts/rlvr/compose.py` validates `dispatch.anti_hints` as a string list today). Both are *reads* by the policy, never prompt writes — the L5 red line holds at the bridge's exit.
+- **Products are two, both existing consumers**: (a) **feature-keyed priors** — Beta-style mass onto family pools, entering the sampler through the exact faces cross-task mass uses today (`warm_pools` anchor, `feature_pool` similarity-discounted — `scripts/rlvr/q_cells.py`); (b) **anti-hint entries** — string-list rows for the facts-anti-hints context recipe (`scripts/rlvr/compose.py` validates `dispatch.anti_hints` as a string list today). Both are *reads* by the policy, never prompt writes — the L5 red line holds at the bridge's exit.
 - **Frequency restraint** (owner ruling): the bridge fires inside the existing `distill-online` / `distill-hybrid` action faces' budget ledger (`scripts/online_distill.py` — per-run act caps, hop caps, flock-guarded workspace-lifetime counters). No new cadence, no background sweep. If nothing triggers a distillation act, the journal waits.
 - **Unattended and quality-gated** — a deliberate divergence from the reference pack's human-in-the-loop promotion (§8.3): the distillation axioms plus the intake gates decide; the owner audits via the audit lines (§4.3) after the fact.
 
@@ -163,7 +163,7 @@ Each decision lists the recommendation, the tradeoff, and what breaks if chosen 
 
 ### D2 — Read/write admission gates
 
-**Recommendation**: the unchanged guard set, re-pointed: holdout filter precedes append + `eval_split_lint` as the second gate (now over the user-level file); `load_rows` stays leave-one-out; `warm_pools` stays LAMBDA-tempered anchor-only; **new**: provenance-mandatory write admission — a row without `workspace_id` / `ts` / `feature_key` / `provenance.dispatch_id` is refused (today the fields are filled but not enforced; promotion makes them a gate, because cross-engagement data without provenance is unauditable by construction).
+**Recommendation**: the unchanged guard set, re-pointed: holdout filter precedes append + `eval_split_lint` as the second gate (now over the user-level file); `load_rows` stays leave-one-out; `warm_pools` stays LAMBDA-tempered anchor-only; **new**: provenance-mandatory write admission — a row without `workspace_id` / `ts` / the feature key / `provenance.dispatch_id` is refused (today the fields are filled but not enforced; promotion makes them a gate, because cross-engagement data without provenance is unauditable by construction).
 **Tradeoff**: mandatory provenance refuses otherwise-valid legacy rows — accepted, because the rows are re-derivable from the settlement history and the no-backcompat policy covers the rest.
 **If wrong**: weakening the firewall for convenience re-opens the #518 contamination hole at exactly the moment the store starts crossing machines.
 
@@ -181,6 +181,6 @@ Each decision lists the recommendation, the tradeoff, and what breaks if chosen 
 
 ### D5 — The bridge read-face
 
-**Recommendation**: the distiller reads journal entries from a single user-level journal directory (beside the memory store, same override pattern), validates them through a journal mode of the existing fact lint (the mechanical field contract, §3.2), and emits only the two products — feature-keyed priors and `anti_hints` string rows — through the ONE spine and ONE landing face. The policy reads priors via `warm_pools`/`feature_pool` and anti-hints via the existing `facts_anti_hints` recipe; nothing in the policy or prompt layer learns a new write face.
+**Recommendation**: the distiller reads journal entries from a single user-level journal directory (beside the memory store, same override pattern), validates them through a journal mode of the existing fact lint (the mechanical field contract, §3.2), and emits only the two products — feature-keyed priors and anti-hint string rows — through the ONE spine and ONE landing face. The policy reads priors via `warm_pools`/`feature_pool` and anti-hints via the existing facts-anti-hints recipe; nothing in the policy or prompt layer learns a new write face.
 **Tradeoff**: funneling through the spine means the bridge inherits the spine's conservatism (case-specific stripping can thin genuinely useful entries); the alternative — a bespoke bridge pipeline — forks the T-pass and violates the #478 one-spine ruling for no measured gain.
 **If wrong**: any second landing face or any policy-side write path breaks the L5 red line and re-creates the critic-by-another-name hazard named in §1.

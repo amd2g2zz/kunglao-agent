@@ -49,7 +49,7 @@ PROVEN-promotion time in `scripts/kunglao_record.py::claim_migrator`
 
 ### Environmental negative-evidence downgrade (#56; generalizes #48)
 
-**Incident (F040, a2b5e25c, 2026-08-11).** A `dynamic_re` BP that got 0
+**Incident (F040, a2b5e25c, 2026-08-11).** A dynamic-RE BP that got 0
 hits was inferred as "HandleCommand NOT on the inject path" and used to
 "correct" the F034/F035 two-tier dispatch model. The provenance self-reported
 an environment fault (debuggee PID 6500 WSS reconnect goroutine stalled,

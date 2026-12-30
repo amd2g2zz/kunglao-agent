@@ -8,7 +8,7 @@
 | 信号 | 值域 | 生产面 | 消费面 |
 |---|---|---|---|
 | 步信用 step_credit | {1.0 交叉验证, 0.3 provisional 未验证, 0.0 反驳}，Admiralty 字母加权 | step_grain.settle_step → step_credit | q_cells.observe_step_credit（Beta 更新） |
-| 案例结算 | PQCategorical green_up/red_up ±1（符号约定：delta_h_bits 为带符号信息增益） | settle_round_credit.record_case_settlements | 案例后验 |
+| 案例结算 | PQCategorical green_up/red_up ±1（符号约定：delta_h_bits 为带符号信息增益） | round-credit settlement 的 record_case_settlements | 案例后验 |
 | 修正 | credit_amendment / case-amendment/1（原始行字节不动） | amend_settlement / amend_case_settlements | 折叠读面 |
 
 ### 1.1 每观察质量契约（多源折叠的公平性）

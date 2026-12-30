@@ -40,7 +40,7 @@ primary_questions:           # 必答 — 收敛硬条件 C0
     need: protocol_description
   - id: q3
     q: "样本家族归属?"
-    need: model_selection        # 归因/模型类——Phase 0.7 展开成 K 个互斥竞争 claim
+    need: model selection        # 归因/模型类——Phase 0.7 展开成 K 个互斥竞争 claim
     candidates: [vidar, wingo, gsb, loader_stub]
 
 scope:                       # claim 是否进队列
@@ -50,7 +50,7 @@ scope:                       # claim 是否进队列
 constraints:                 # worker 不可破,§11 hook 强制
   vm_detonation: forbidden        # 未授权 → 需 VM 的 claim 直接 deferred
   time_budget_minutes: 120
-  dynamic_re: allowed
+  dynamic-RE: allowed
 
 depth: standard              # triage | standard | deep
 
@@ -123,7 +123,7 @@ kunglao 是逆向工程 agent;下列**核心 RE 能力**对任意 RE 问题(固�
 | **0.6 task_spec 摄入** | `task_spec.yaml` 在 → 读;**缺 → pre-loop 交互摄入**(问 primary_questions / scope / constraints / depth / success_criteria,写盘)。**iteration 1 之前,允许问**——这不是中途问。读完后算 `deadline_ts = now + time_budget_minutes`,写 `analysis_state.txt`(供 §11 hook (d) 时间检查) |
 | **0.7 冷启动 artifact 发现 + schema 迁移** | 扫现有 `evidence/*.json` / `cti-*.json` / 已有 `facts/`,记录可用(只读)。**若 claim-register.yaml 是 pre-v1.5 schema**(refute_paths/evidence 而非 boundary_type/source/promotion_attempts)→ 迁移到 v1.5+ schema,或标 `requires_migration` 暂停进 loop |
 | **0.8 pre-flight 检查** | 样本类型 DIE 可判?目录有适用工具?约束兼容(如 vm=forbidden 但只 VM 适用 → flag)?无适用 → meta-deferred,不进 loop |
-| **0.9 claim 种子** | task_spec.primary_questions → PRIMARY claims(`answers_question` 标 q_id)。**`need: model_selection` 的问题**展开成 K 个竞争 claim(C-NNa/b/c,共享 `competitor_group: <q_id>`,互斥);CTI → background claims |
+| **0.9 claim 种子** | task_spec.primary_questions → PRIMARY claims(`answers_question` 标 q_id)。**`need: model selection` 的问题**展开成 K 个竞争 claim(C-NNa/b/c,共享 `competitor group: <q_id>`,互斥);CTI → background claims |
 | **0.10 进 loop** | O0-O5 可判,首轮开始 |
 
 ## 8. 循环语义:开环 / 闭环 / 阻断
@@ -137,9 +137,9 @@ kunglao 是逆向工程 agent;下列**核心 RE 能力**对任意 RE 问题(固�
 - **O5** 软收敛未触发(见 C7)
 
 ### 闭环(收敛,交付 fact base,全机器可验)
-- **C0** task_spec 每个 `primary_question` 都有一条 **note**(`verify_status=passes` + frontmatter `answers_question: <q_id>`),该 note cites ≥1 fact 且 cited fact `status ∈ {PROVEN, VERIFIED, NEGATIVE, REFUTED, DEFERRED}`(terminal)。即——问题可由正向 fact(PROVEN)、**证伪性 fact**(NEGATIVE/REFUTED,如"不是 Vidar"/"无 C2")、或已知缺口(DEFERRED)回答。**note 持 verify_status(fact 无此字段),避免 schema 矛盾;terminal 含 NEGATIVE/REFUTED/DEFERRED,避免不可答问题死锁**。机械执行: `convergence_check.py::_note_layer_gaps`(e2f2432) — 注: 实装按 `note.claim_id → claim.answers_question` 链, 与文本"note 直接带 answers_question"有偏差, 见顶部 NOTE。
-- **C0a (v1.8.1 强化 — PROVEN 不打折)**: 对 `need: model_selection` / `need: yes_no` / `need: protocol_description` 这类**正向归因型**问题(q1/q3/q4),cited fact 必须是 **`status=PROVEN`**(不是 NEGATIVE/REFUTED/DEFERRED)。**`status=PROVEN` 且 `confidence_band=PROVEN-INITIAL` 不闭合 C0a** —— PROVEN-INITIAL 仅是 annotation band(信号初见、窗口受限、需要 ≥2 独立 tier 来源才能升 PROVEN-FULL)。设计目的:防止单 VM 短窗口"PROVEN"打标 → 主循环误判收敛 → 提前开环。**PROVEN-FULL 升级路径(唯一合法硬路径,任意 RE 问题通用)**:`≥2 独立 tier 来源(静态 + 动态双源)`。**malware 子集描述性增强(不参与全局 PROVEN-FULL 判定)**:`≥5 分钟多 VM 起爆 + 完整 IO 链(网络/文件/注册表 ≥1 类有 payload)` 只是 malware 行为观察的描述性增强示例 —— 它是 malware 子集场景的证据丰富度信号,不是通用 RE 的判定维度,也**不替代双源**:仅有 VM 起爆 + IO 链、缺第二独立 tier 来源时,仍不闭合 PROVEN-FULL。**C0a 不阻塞 exclusion 型问题**(q 答"不是 X"——NEGATIVE/REFUTED 即可)
-- **C0b** 对 `need: model_selection` 的问题(q 的 K 个竞争 claim,共享 `competitor_group`):K 中 ≥1 达 terminal **且其余 ∈ {REFUTED, DEFERRED}**(淘汰或悬置)→ 该问题被回答。证据天然淘汰劣势(§9 rule 4(b) refutation 沿 `competitor_group` 传播)。最优:1 个 PROVEN + 其余 REFUTED;可接受:1 个 PROVEN + 其余 DEFERRED(弱淘汰)**——PROVEN 的那一个仍受 C0a 约束(PROVEN-FULL,不是 PROVEN-INITIAL)**
+- **C0** task_spec 每个 `primary_question` 都有一条 **note**(`verify status=passes` + frontmatter `answers_question: <q_id>`),该 note cites ≥1 fact 且 cited fact `status ∈ {PROVEN, VERIFIED, NEGATIVE, REFUTED, DEFERRED}`(terminal)。即——问题可由正向 fact(PROVEN)、**证伪性 fact**(NEGATIVE/REFUTED,如"不是 Vidar"/"无 C2")、或已知缺口(DEFERRED)回答。**note 持 verify status(fact 无此字段),避免 schema 矛盾;terminal 含 NEGATIVE/REFUTED/DEFERRED,避免不可答问题死锁**。机械执行: `convergence_check.py::_note_layer_gaps`(e2f2432) — 注: 实装按 `note.claim_id → claim.answers_question` 链, 与文本"note 直接带 answers_question"有偏差, 见顶部 NOTE。
+- **C0a (v1.8.1 强化 — PROVEN 不打折)**: 对 `need: model selection` / `need: yes_no` / `need: protocol_description` 这类**正向归因型**问题(q1/q3/q4),cited fact 必须是 **`status=PROVEN`**(不是 NEGATIVE/REFUTED/DEFERRED)。**`status=PROVEN` 且 `confidence_band=PROVEN-INITIAL` 不闭合 C0a** —— PROVEN-INITIAL 仅是 annotation band(信号初见、窗口受限、需要 ≥2 独立 tier 来源才能升 PROVEN-FULL)。设计目的:防止单 VM 短窗口"PROVEN"打标 → 主循环误判收敛 → 提前开环。**PROVEN-FULL 升级路径(唯一合法硬路径,任意 RE 问题通用)**:`≥2 独立 tier 来源(静态 + 动态双源)`。**malware 子集描述性增强(不参与全局 PROVEN-FULL 判定)**:`≥5 分钟多 VM 起爆 + 完整 IO 链(网络/文件/注册表 ≥1 类有 payload)` 只是 malware 行为观察的描述性增强示例 —— 它是 malware 子集场景的证据丰富度信号,不是通用 RE 的判定维度,也**不替代双源**:仅有 VM 起爆 + IO 链、缺第二独立 tier 来源时,仍不闭合 PROVEN-FULL。**C0a 不阻塞 exclusion 型问题**(q 答"不是 X"——NEGATIVE/REFUTED 即可)
+- **C0b** 对 `need: model selection` 的问题(q 的 K 个竞争 claim,共享 `competitor group`):K 中 ≥1 达 terminal **且其余 ∈ {REFUTED, DEFERRED}**(淘汰或悬置)→ 该问题被回答。证据天然淘汰劣势(§9 rule 4(b) refutation 沿 `competitor group` 传播)。最优:1 个 PROVEN + 其余 REFUTED;可接受:1 个 PROVEN + 其余 DEFERRED(弱淘汰)**——PROVEN 的那一个仍受 C0a 约束(PROVEN-FULL,不是 PROVEN-INITIAL)**
 - **C1** `claim-register.yaml` 每个 claim 有 `boundary_type`
 - **C2** 每个 open boundary 有非空 `promotion_gate` AND `promotion_attempts ≥ 1`
 - **C3** 每个 fact `status ∈ {PROVEN, VERIFIED, NEGATIVE, REFUTED, DEFERRED}`(terminal 五类)
@@ -182,7 +182,7 @@ RE 是搜索问题(状态 = fact base,算子 = worker,目标 = C0-C7)。选定 *
 - pass 间 = 自然 re-plan 时机(§9 rule 4,cheap 发现重排后续优先级)
 
 ### 竞争假设(v1.7)嵌在贪心内
-`need: model_selection` 的 K 互斥 claim 是贪心的内部策略(高信息量节点优先),非第三搜索算法。
+`need: model selection` 的 K 互斥 claim 是贪心的内部策略(高信息量节点优先),非第三搜索算法。
 
 ### 8.6 动态 RE worker 工具优先级(v1.8.1)
 
@@ -210,7 +210,7 @@ Tier-3 动态 RE worker(VM 起爆/Frida)的目标是**在原始 artifact 上观�
 5. **禁止"等用户决定"** (v1.8.1 自打脸补丁,in-session 2026-07-28):orchestrator pause 不带选项 1/2/3、dispatch description 不带 self-cap、env 失败时先读 skill cookbook 自己修、note 写盘后**必须** spawn verifier subagent (per `~/.claude/skills/learned/orchestrator-proactive-loop.md`)。in-session 三个反模式:
    - "x96dbg.exe not installed → 选项 A/B/C 给用户选" → 错;读 qiling-framework `references/installation.md` 自己下
    - "iter 2.2 单 worker 跑完才派 iter 2.3" → 错;独立 claim 并行 dispatch (≤3 cap)
-   - "note-024 写完不跑 verify-note.py" → 错;每个 note 写盘后**强制** verifier subagent + `verify_status: passes` 才能 cite 进 hr-report
+   - "note-024 写完不跑 verify-note.py" → 错;每个 note 写盘后**强制** verifier subagent + `verify status: passes` 才能 cite 进 hr-report
 
 ## 10. 用户反馈(双层怀疑)
 
@@ -309,15 +309,15 @@ re-plan:`global_plan.txt` → `global_plan_vN.txt`(快照)+ `global_plan_diff_vN
 ## 附录 A:schema(对齐 malware-veri-notes 实际)
 
 - **boundary_type 九类**:`confirmed`/`capability_not_executed`/`link_not_closed`/`source_derived`/`numeric`/`observation`/`coordinate`/`pure_negative`/`contradiction`。**open = {capability_not_executed, link_not_closed, observation, source_derived, numeric}**(对齐 lint `OPEN_BOUNDARY_TYPES`)
-- **fact.status**:lint `VALID_STATUS`={PROVEN, INFERRED, NEGATIVE, REFUTED, OPEN, DEFERRED, VERIFIED}。**terminal = {PROVEN, VERIFIED, NEGATIVE, REFUTED, DEFERRED}**。fact 不用 verify_status
+- **fact.status**:lint `VALID_STATUS`={PROVEN, INFERRED, NEGATIVE, REFUTED, OPEN, DEFERRED, VERIFIED}。**terminal = {PROVEN, VERIFIED, NEGATIVE, REFUTED, DEFERRED}**。fact 不用 verify status
 - **note.type**:lint 接受={note, refutation, negative, deferred, caveat, supersede-update, open-question}(**不含 finding**)。composite 用 {note, supersede-update, refutation} + facts_used≥2
-- **note.verify_status**:{pending, passes, partial, fails, stale}
+- **note.verify status**:{pending, passes, partial, fails, stale}
 - **task_spec.yaml**:见 §2
-- **claim.source**:{cti | static_re | dynamic_re | user_feedback | synthesis} — 标 claim 来源,影响处理(用户反馈走 §10 双层怀疑)
-- **note `answers_question`**(主)+ fact `answers_question`(辅):值 = task_spec.primary_questions[].id。C0 据此判定 primary 是否被回答(**C0 要求 note verify_status=passes + cites ≥1 terminal fact**)
+- **claim.source**:{cti | static_re | dynamic-RE | user_feedback | synthesis} — 标 claim 来源,影响处理(用户反馈走 §10 双层怀疑)
+- **note `answers_question`**(主)+ fact `answers_question`(辅):值 = task_spec.primary_questions[].id。C0 据此判定 primary 是否被回答(**C0 要求 note verify status=passes + cites ≥1 terminal fact**)
 - **promotion_attempts**:claim-register 字段,int,§11 hook 读
 - **evidence_tier_attempted**:claim-register 字段,int(0/1/2/3),§8.5 tier 门控用,§11 hook (e) 读
-- **claim_deps.yaml**:邻接表 `C-NN → [C-MM,...]`。**+ `competitor_group`**:`competitor_group: <q_id>` 标互斥竞争组(同组 K 个 claim,证据淘汰劣势,C0b 判定该组是否回答了 q)
+- **claim_deps.yaml**:邻接表 `C-NN → [C-MM,...]`。**+ `competitor group`**:`competitor group: <q_id>` 标互斥竞争组(同组 K 个 claim,证据淘汰劣势,C0b 判定该组是否回答了 q)
 - **facts/_INDEX.md**:`F0NN | status | claim_id | 一行结论`
 - **known-gap fact**:`status=DEFERRED` + `deferred_reason` + `promotion_attempts=3`
 - **meta-deferred note**:`type=deferred` + `deferred_until`
@@ -353,7 +353,7 @@ PE/ELF/Mach-O/shellcode → 全可用。dump → volatility。pcap → deferred_
 
 | # | 修 | 条 |
 |---|---|---|
-| 1 | **C0a 加 PROVEN 不打折约束**:正向归因型问题(q1/q3/q4, model_selection/yes_no/protocol_description)cited fact 必须 `status=PROVEN` 且 `confidence_band=PROVEN-FULL`(或无 band)。`PROVEN-INITIAL`(单 VM 短窗口 annotation band)不闭合 C0a。设计目的:防止单 VM 短窗口 "PROVEN" 打标 → 主循环误判收敛 → 提前开环(in-session 案例:iter 2.2 把 C-202 PROVEN-INITIAL 当 C0 满足,用户当场拒绝: "我们说好的闭环了？怎么就这么快开环了？") | §8 C0a |
+| 1 | **C0a 加 PROVEN 不打折约束**:正向归因型问题(q1/q3/q4, model selection/yes_no/protocol_description)cited fact 必须 `status=PROVEN` 且 `confidence_band=PROVEN-FULL`(或无 band)。`PROVEN-INITIAL`(单 VM 短窗口 annotation band)不闭合 C0a。设计目的:防止单 VM 短窗口 "PROVEN" 打标 → 主循环误判收敛 → 提前开环(in-session 案例:iter 2.2 把 C-202 PROVEN-INITIAL 当 C0 满足,用户当场拒绝: "我们说好的闭环了？怎么就这么快开环了？") | §8 C0a |
 | 2 | **hook `check_no_self_cap` 闸**:worker_budget.py 加 `_SELF_CAP_RE` + `detect_self_cap` + `check_no_self_cap` 闸。task_spec.time_budget_minutes=0 时拒绝任何 dispatch 含自加时间上限(in-session 案例:iter 2.2 sub-agent 在 dispatch 里加 "30 s" cap,违反用户 "无预算直到开环" 约定) | §11 |
 | 3 | **§9 rule 5 "禁止等用户决定"** + learned skill `orchestrator-proactive-loop.md`:orchestrator pause 不带选项 1/2/3、env 失败先读 skill cookbook 自己修、note 写盘后**强制** spawn verifier subagent。in-session 三个反模式自打脸:(a) "x96dbg 未装 → 让用户装" 错;读 qiling-framework installation.md 自己装;(b) 单 worker 串行跑 iter 2.2 才跑 iter 2.3 错;独立 claim 并行 dispatch;(c) note-024 写完不跑 verify-note.py 错;每个 note 强制 verifier 字节级 reproduce | §9 rule 5 + `~/.claude/skills/learned/orchestrator-proactive-loop.md` |
 
@@ -365,12 +365,12 @@ PE/ELF/Mach-O/shellcode → 全可用。dump → volatility。pcap → deferred_
 ### v1.6 → v1.7(1 条 — beam search 替代)
 | # | 修 | 条 |
 |---|---|---|
-| 1 | 显式竞争假设模式:`need: model_selection` 问题 → Phase 0.7 展开成 K 互斥竞争 claim(共享 `competitor_group`)+ C0b(K 中 ≥1 terminal 且其余 REFUTED/DEFERRED → 问题回答)。替代 full beam search,用 claim 层竞争拿模型并行收益,不引入多世界 fact base | §2, §7 0.7, §8 C0b, 附录 A |
+| 1 | 显式竞争假设模式:`need: model selection` 问题 → Phase 0.7 展开成 K 互斥竞争 claim(共享 `competitor group`)+ C0b(K 中 ≥1 terminal 且其余 REFUTED/DEFERRED → 问题回答)。替代 full beam search,用 claim 层竞争拿模型并行收益,不引入多世界 fact base | §2, §7 0.7, §8 C0b, 附录 A |
 
 ### v1.5 → v1.6(6 条 — Santa R4 接缝缺口)
 | # | 修 | 条 |
 |---|---|---|
-| 1 | C0 改为 note 持 verify_status + cites terminal fact(含 NEGATIVE/REFUTED/DEFERRED)——解 schema 矛盾(fact 无 verify_status)+ 不可答问题死锁 | §8 C0, 附录 A |
+| 1 | C0 改为 note 持 verify status + cites terminal fact(含 NEGATIVE/REFUTED/DEFERRED)——解 schema 矛盾(fact 无 verify status)+ 不可答问题死锁 | §8 C0, 附录 A |
 | 2 | claim-register.yaml 入 cold-restart(8 文件)——用户反馈跨 session 不丢 + C1/C2 可验 | §5, §13 |
 | 3 | task_spec 变更检测:task_spec_snapshot.yaml 比对 + re-plan 触发细则 | §15 |
 | 4 | time_budget 强制:Phase 0 写 deadline_ts,§11 PreToolUse (d) 检查 | §7 0.4, §11 |

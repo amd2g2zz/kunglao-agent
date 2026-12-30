@@ -357,7 +357,7 @@ flowchart LR
 
 循环的执行单元是 **rollout 链**，不是裸派遣。`decide_chain` 先落计划
 —— claim、方法族、`prior_chains`、决策 id，在 task-open 冻结锚上抽取
-—— 写入 `runs/.chain-decisions/pending-<claim>.json`（schema
+—— 写入 `runs/` chain-decision pending store `pending-<claim>.json`（schema
 `chain-decision-pending/1`），**之后**才派任何 worker；pending 决策在
 claim 离开可派遣集、更新的决策取代它、或其链闭合时过期。循环的动作
 空间是 `run_chain / probe / reanchor / env_repair / wait`
@@ -391,7 +391,7 @@ A/B（开 skills 对比关 skills）结果在噪声以内，已按阴性结果�
 （`scripts/rlvr/consolidated_ledger.py`）：`runs/experience.jsonl`
 （发生了什么）、`runs/settlement.jsonl`（如何收口）、
 `runs/telemetry.jsonl`（观测到什么）、
-`runs/posterior/knowledge-store.jsonl`（已知什么）。兼容窗口已退役
+`runs/posterior/` knowledge store（已知什么）。兼容窗口已退役
 —— `read()` 只返回单一合并文件的行；仅存的 legacy 面是 retire CLI
 （`scripts/consolidate_ledgers.py --retire-legacy`）：把历史行追加进
 家族文件、核对行数与原生戳、然后删除 legacy rel 及其锁 —— 永不归档。
@@ -602,7 +602,7 @@ MCP 服务）而不是重试。
 **怎么看循环学到了什么？**
 `uv run python scripts/winrate_curve.py <ws>` 看趋势；
 `runs/round-strategy.json` 看当前生效策略（方法引导/反提示/预算）；
-`runs/posterior/knowledge-store.jsonl` 看原始后验行；
+`runs/posterior/` knowledge store 看原始后验行；
 `runs/experience.jsonl` 看学习流（逐臂的派遣与结算行）。
 
 **崩溃后怎么恢复？**

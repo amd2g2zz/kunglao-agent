@@ -41,16 +41,30 @@ def _ws(tmp_path: Path, name: str, *, facts: int = 1,
         transitions: list[dict] | None = None,
         audit: list[dict] | None = None) -> Path:
     """A synthetic analysis workspace the report reads ledgers from."""
+    from rlvr import q_cells as _qc
     ws = tmp_path / name
     (ws / "facts").mkdir(parents=True)
     for i in range(facts):
         (ws / "facts" / f"F{i:03d}-evidence.md").write_text(
             "fact\n", encoding="utf-8")
     if transitions is not None:
-        lines = "".join(json.dumps(r) + "\n" for r in transitions)
         (ws / "runs").mkdir()
-        (ws / "runs" / "experience.jsonl").write_text(
-            lines, encoding="utf-8")
+        for row in transitions:
+            if not isinstance(row, dict):
+                continue
+            r_incr = row.get("r_incr")
+            if r_incr is None:
+                _qc.append_observation(ws, "abcdabcdabcd",
+                                       "static-decompile", None,
+                                       source="dispatch",
+                                       action_type=row.get("action_type"))
+            else:
+                _qc.append_observation(ws, "abcdabcdabcd",
+                                       "static-decompile", r_incr,
+                                       source="settlement",
+                                       recipe_id="t",
+                                       recipe_source="sampled",
+                                       recipe_propensity=row.get("propensity"))
     if audit is not None:
         lines = "".join(json.dumps(r) + "\n" for r in audit)
         (ws / "runs").mkdir(exist_ok=True)
@@ -122,7 +136,7 @@ class TestDocReadFaces:
     def test_transitions_read_through_the_consolidated_face(
             self, tmp_path) -> None:
         ws = _ws(tmp_path, "ws", transitions=[
-            _transition("dispatch", 0.5, 0.25),
+            _transition("dispatch"),
             "dirty line",
             _transition("verify"),
         ])
@@ -164,6 +178,8 @@ class TestCollectMatrix:
             self, tmp_path) -> None:
         out = tmp_path / "run"
         ws = _ws(tmp_path, "ws-a", transitions=[
+            _transition("dispatch"),
+            _transition("act"),
             _transition("dispatch", 0.5, 0.5),
             _transition("act", -0.25, None),
         ], audit=[{"action": "dispatch_launch", "ts": 1}])
@@ -357,6 +373,7 @@ class TestMilestones:
             _transition("verify", 0.5),
         ], audit=[
             {"action": "dispatch_launch"},
+            {"action": "oracle_verdict"},
             {"action": "convergence_decision"},
         ])
         (ws / "task_spec.yaml").write_text("primary_questions: []\n",
@@ -372,11 +389,6 @@ class TestMilestones:
         ws = tmp_path / "bare"
         ws.mkdir()
         assert not any(mr._ws_stage_evidence(ws).values())
-
-    def test_redteam_transitions_evidence_verification(
-            self, tmp_path) -> None:
-        ws = _ws(tmp_path, "ws", transitions=[_transition("redteam")])
-        assert mr._ws_stage_evidence(ws)["verification"] is True
 
     def test_prefix_depth_refuses_gap_inflation(self) -> None:
         # evidence past a gap never inflates depth (the Reveree reading)

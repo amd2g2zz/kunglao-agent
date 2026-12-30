@@ -2,8 +2,8 @@
   "schema": "mutation-baseline/1",
   "tool": "mutmut",
   "tool_version": "3.7.0",
-  "recorded_at": "2026-12-29T20:46:57Z",
-  "base_commit": "67479f1570aed786fa3d5a00d2caab239c2dc46e",
+  "recorded_at": "2026-12-30T06:08:48Z",
+  "base_commit": "07fdd6ad1e6af2bb4bcc87b8c2ca36cde5ddc58e",
   "scope": {
     "source_paths": [
       "scripts",
@@ -60,6 +60,7 @@
       "scripts/wire_up_settings.py",
       "scripts/decide_face.py",
       "scripts/e2e/checkpoints.py",
+      "scripts/e2e/runtime.py",
       "scripts/rlvr/__init__.py",
       "scripts/rlvr/q_cells.py",
       "scripts/rlvr/strategy_store.py",
@@ -74,12 +75,40 @@
       "scripts/rlvr/step_credit.py",
       "scripts/rlvr/reward_signal.py",
       "devkit/experiments/ope_randomized_1034.py",
-      "scripts/rlvr/rubric.py"
+      "scripts/rlvr/rubric.py",
+      "hooks/dispatch_gate.py",
+      "hooks/round_closure.py",
+      "hooks/worker_budget_gates.py",
+      "hooks/worker_budget_sinks.py",
+      "scripts/arms_policy.py",
+      "scripts/broad_except_lint.py",
+      "scripts/convergence_check.py",
+      "scripts/dispatch_context.py",
+      "scripts/eval_loop_runner.py",
+      "scripts/eval_matrix_report.py",
+      "scripts/event_taxonomy.py",
+      "scripts/intelligent_scheduling.py",
+      "scripts/mock_round_harness.py",
+      "scripts/rl_digest.py",
+      "scripts/status_narration.py",
+      "scripts/rlvr/commit_semantics.py",
+      "scripts/rlvr/compose.py",
+      "scripts/rlvr/consolidated_ledger.py",
+      "scripts/rlvr/crystallize.py",
+      "scripts/rlvr/dashboard.py",
+      "scripts/rlvr/expansion.py",
+      "scripts/rlvr/feature_prior.py",
+      "scripts/rlvr/launch_stash.py",
+      "scripts/rlvr/meta_context.py",
+      "scripts/rlvr/playbook.py",
+      "scripts/rlvr/pricing.py",
+      "scripts/rlvr/scalar.py",
+      "scripts/rlvr/strategic_action.py"
     ]
   },
   "totals": {
-    "killed": 6911,
-    "survived": 2175,
+    "killed": 6948,
+    "survived": 2122,
     "timeout": 0,
     "suspicious": 0,
     "skipped": 0,
@@ -87,7 +116,7 @@
     "type_check_error": 0,
     "interrupted": 0,
     "not_checked": 0,
-    "total": 9757
+    "total": 9741
   },
-  "score": 0.7083
+  "score": 0.7133
 }

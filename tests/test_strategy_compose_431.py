@@ -345,7 +345,7 @@ def test_load_store_returns_the_posterior_store(tmp_path):
     assert isinstance(store, PosteriorStrategyStore)
     # cold workspace, no q-cell log: the seam's documented fallback face
     # (None cell count -> compose falls back to the settled-ledger total)
-    assert store.method_lead("abcdabcdabcd") is None
+    assert store.method_sample("abcdabcdabcd") is None
     assert store.decayed_weight("task/whatever") == 1.0
     assert store.cell_count("abcdabcdabcd") is None
 
@@ -390,7 +390,7 @@ def test_posterior_store_method_lead_and_cells_follow_evidence(tmp_path):
     store = compose.load_store(ws)
     assert store.cell_count(fp) == 2
     # the only proposal channel face: the sample degenerates to it
-    assert store.method_lead(fp) == "static-decompile"
+    assert store.method_sample(fp)["family"] == "static-decompile"
     # another state carries no cell mass of its own (state-conditioned)
     assert store.cell_count("ffffffffffff") == 0
 
@@ -427,7 +427,7 @@ def test_prior_channel_counts_proposals_never_outcomes(tmp_path):
     store = compose.load_store(ws)
     prior = store._proposal_prior()
     assert prior == {"static-decompile": 1.0}
-    assert store.method_lead(fp) == "static-decompile"
+    assert store.method_sample(fp)["family"] == "static-decompile"
 
 
 def test_prior_channel_intersects_the_registered_vocabulary(tmp_path):
@@ -448,7 +448,7 @@ def test_prior_channel_intersects_the_registered_vocabulary(tmp_path):
     prior = store._proposal_prior()
     assert prior == {"static-decompile": 1.0}, \
         "retired tokens never ride the production prior"
-    assert store.method_lead(fp) == "static-decompile"
+    assert store.method_sample(fp)["family"] == "static-decompile"
 
 
 # --------------------------------------------- the consumer seam (462 W2)
@@ -515,18 +515,18 @@ def _store_row(ws_id, family, arm_key=None, credit=0.9):
             "provenance": {"dispatch_id": f"C-{family}"}}
 
 
-def test_method_lead_falls_back_to_the_cross_task_store(tmp_path,
-                                                        monkeypatch):
-    """A workspace with no proposal of its own still draws: the cross-task
-    store's families carry the candidate set, so the live store write is
-    read back through the one sampler instead of dead-ending on empty
-    material."""
+def test_cross_task_store_carries_the_candidate_set(tmp_path,
+                                                    monkeypatch):
+    """A workspace with no proposal of its own still has a candidate
+    set: the cross-task store's families carry it, so the live store
+    write is read back through the one sampler instead of dead-ending
+    on empty material."""
     ws = _ws(tmp_path)  # no q-cell rows, no settled rows: no proposals
     _store_root(tmp_path, monkeypatch,
                 [_store_row("other-ws", "static-decompile")], ws)
     store = compose.load_store(ws)
     assert store._proposal_prior() == {}, "no local proposal channel"
-    assert store.method_lead("abcdabcdabcd") == "static-decompile"
+    assert store.method_sample("abcdabcdabcd")["family"] == "static-decompile"
 
 
 def test_store_fallback_filters_unregistered_and_refutation_rows(
@@ -540,7 +540,7 @@ def test_store_fallback_filters_unregistered_and_refutation_rows(
         _store_row("other-ws", "verify", arm_key="refutation"),
     ], ws)
     store = compose.load_store(ws)
-    assert store.method_lead("abcdabcdabcd") is None, \
+    assert store.method_sample("abcdabcdabcd") is None, \
         "no registered method-arm candidate exists in the store"
 
 

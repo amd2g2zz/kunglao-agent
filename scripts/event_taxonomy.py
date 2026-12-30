@@ -236,7 +236,6 @@ EMIT_ACTIONS = [
     "family_refuted",      # issue 252 family ledger sync: all arms settled negative
     "family_superseded",   # issue 252 family ledger sync: competing hypothesis superseded
     "family_sync_failed",  # issue 252 guarded sync failure WARN (claim_migrator post-settlement face)
-    "gate_sample_failed",  # #773 W2: the gate's sampler draw hiccuped (fail-open cold gap)
     "gate_warn",  # #801 Face 2: a format/self_health-class gate rejection DEMOTED to WARN (no block)
     "git_anchor_skipped",  # #753 pre-migration rollback anchor untakeable (git missing/failed) — kunglao_upgrade
     "git_snapshot_skipped",  # #739 WARN faces — kunglao_upgrade (snapshot untakeable: git missing/failed) + kunglao-init (workspace snapshot skip)
@@ -344,7 +343,6 @@ EMIT_ACTIONS = [
     "route_abstained",    # the tool-chain router's abstention face: no rule fired for the lane/state — the agent self-disposes (detail carries lane + reason; the abstention IS the learning corpus)
     "rt_read_blocked",    # rt_read_barrier: maker-face read refused for a red-team act
     "runtime_value_rotation",  # #341 same-slot value-join induction: >=2 distinct value_fingerprints under one (claim, subject_slot)
-    "sample_deviation",   # #691 the declaration-vs-sampler deviation record: declared family != the gate's own draw (recorded decision, never a reject; reason rides detail)
     "script_harvested",   # #477 per-script classification (landed/archived)
     "settlement_ruled",   # the blind settlement scorer: one row per ruling (verdict tier + the deterministic rails in detail; refusal_rail names the stopping rail)
     "siblings_minted",    # issue 293 target_ladder strategy-sibling fan-out mint face

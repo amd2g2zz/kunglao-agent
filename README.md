@@ -400,7 +400,7 @@ flowchart LR
 The loop's unit of execution is a **rollout chain**, not a bare dispatch.
 `decide_chain` persists the plan first — claim, method family,
 `prior_chains`, decision id, drawn at the task-open frozen anchor — into
-`runs/.chain-decisions/pending-<claim>.json` (schema
+`runs/` chain-decision pending store `pending-<claim>.json` (schema
 `chain-decision-pending/1`) **before** any worker runs; the pending
 decision expires when its claim leaves the dispatchable set, a newer
 decision supersedes it, or its chain closes. The loop's action space is
@@ -440,7 +440,7 @@ negative result.
 Every reported number reads from one consolidated ledger family
 (`scripts/rlvr/consolidated_ledger.py`): `runs/experience.jsonl` (what
 happened), `runs/settlement.jsonl` (how it closed), `runs/telemetry.jsonl`
-(what was observed), `runs/posterior/knowledge-store.jsonl` (what is
+(what was observed), `runs/posterior/` knowledge store (what is
 known). The compatibility window is gone — `read()` returns exactly one
 consolidated file's rows; the one remaining legacy face is the retire CLI
 (`scripts/consolidate_ledgers.py --retire-legacy`): append the historical
@@ -679,7 +679,7 @@ port, MCP server) rather than retrying.
 **How do I see what the loop has learned?**
 `uv run python scripts/winrate_curve.py <ws>` for the trend;
 `runs/round-strategy.json` for the current strategy in force (method
-lead, anti-hints, budget); `runs/posterior/knowledge-store.jsonl` for
+lead, anti-hints, budget); `runs/posterior/` knowledge store for
 the raw posterior rows; `runs/experience.jsonl` for the learning feed
 (per-arm dispatch and settlement rows).
 

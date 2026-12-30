@@ -42,7 +42,7 @@ failure, never silent quality loss):
 
 Routing mechanism (P1): the R2 distillation dispatch runs as a SEPARATE
 session with the high tier selected via the session's model env
-(`ANTHROPIC_DEFAULT_*_MODEL` override) — the dispatch envelope stays
+(`ANTHROPIC_DEFAULT_*_MODEL` override) — the envelope stays
 unchanged; per-dispatch `model_hint` in envelope v2 is the P2
 generalization. R2 must never inherit the R1 session (grading the same
 context that produced the raw cards breaks the independence the grading

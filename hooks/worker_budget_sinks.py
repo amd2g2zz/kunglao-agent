@@ -1148,12 +1148,10 @@ def _method_family_gate(paths: dict, prompt: str, cid: str | None,
     if pending and _consume_pending_chain_decision(
             paths.get('workspace'), cid, dispatch_id):
         view['decision_consumed_by'] = str(dispatch_id)
-    # A deviation from the draw is a recorded decision, never a gate:
-    # the reconciliation view rides the usage row below and the
-    # sample_deviation event carries the dispatch's own reason when it
-    # declared one; other(...) keeps its validation and quarantine route.
+    # the reconciliation view rides the usage row below; other(...)
+    # keeps its validation and quarantine route.
     # #804 usage merge (R3): the side usage-ledger write is CLOSED — the
-    # #691 reconciliation view rides the dispatch observation row (the
+    # reconciliation view rides the dispatch observation row (the
     # ALLOW tail's lifecycle record), never a parallel ledger.
     mf_other = _mf432.parse_other_detail(mf_value)
     if mf_other is not None:

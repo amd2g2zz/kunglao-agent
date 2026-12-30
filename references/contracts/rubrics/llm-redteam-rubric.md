@@ -93,7 +93,7 @@ Ambiguity in the EVIDENCE => decide with the vocabulary above; an honest
 UNVERIFIED-WITH-GAP beats a guessed CONFIRMED every time. Ambiguity in
 COST or AUTHORITY — an attack needing a T3/VM session, a broken
 challenge-chain ledger, a forged or wrong-key adversarial summary =>
-stop and escalate to the orchestrator (name it in GAPs; do not retry a
+stop and escalate to the orchestrator (name it in GAPs; never re-attempt a
 broken chain, do not spend the VM without the orchestrator's call).
 
 ## Delivery (progressive disclosure)

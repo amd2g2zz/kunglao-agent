@@ -166,7 +166,7 @@ rule Themida_Packer {
 // ... ASPack / MPRESS / PECompact / PELock / WinUPack
 ```
 
-**Fallback heuristic (no YARA):** If die.json detected_packer is null but `.text` entropy > 7.0 AND multiple sections have `status: "packed"`, flag as "unknown packer (high-entropy suspicious sections)".
+**Fallback heuristic (no YARA):** If die.json's detected packer is null but `.text` entropy > 7.0 AND multiple sections have `status: "packed"`, flag as "unknown packer (high-entropy suspicious sections)".
 
 **Output schema** (`packer-scan.json`):
 ```json

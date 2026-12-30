@@ -142,7 +142,8 @@ def test_below_nmin_seeded_compose_is_deterministic(tmp_path):
 
 
 def test_warm_path_lead_still_comes_from_the_store(tmp_path):
-    """Warm history reweights intake without deleting alternatives."""
+    """Warm history reweights intake without deleting alternatives;
+    compose itself never draws — the lead is the declared family."""
     ws = _ws(tmp_path)
     _seed(ws)
     _ok_row(ws, "task/ok-1", "static-decompile")
@@ -151,10 +152,10 @@ def test_warm_path_lead_still_comes_from_the_store(tmp_path):
     obj = compose.compose(ws, tick=1, store=store)
     fp = sigmod.signature_hash(sigmod.snapshot(ws))
     from rlvr import dts_stream
-    assert dts_stream.DecisionStream(ws).load()["decisions"] == 1, \
-        "warm path did not draw through the store's sampler"
-    assert obj["dispatch"]["method_lead"] in set(FAMILIES)
-    assert store.method_lead(fp) in set(FAMILIES)
+    assert dts_stream.DecisionStream(ws).load()["decisions"] == 0, \
+        "compose must not draw behind the policy's back"
+    assert obj["dispatch"]["method_lead"] is None, \
+        "the warm path renders the silence contract — no compose-side lead"
     receipt = store.method_sample(fp)
     assert set(receipt["candidates"]) == set(FAMILIES)
     assert receipt["candidates"][LEAD_FAMILY]["weight"] > 0

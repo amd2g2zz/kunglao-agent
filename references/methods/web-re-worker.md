@@ -237,7 +237,7 @@ layout)`. Yes/no/misleading is about whether the injected/recalled
 references HELPED this claim; misleading = the knowledge pointed the wrong
 way (that signal feeds reference demotion suggestions).
 
-Trace echo: when the dispatch envelope carries `trace_id`
+Trace echo: when the dispatch's envelope carries `trace_id`
 (`tr-<mission>-<seq>`), copy it into EVERY worker-status line
 (`| trace: <trace_id>`) and into the frontmatter of each fact you write
 (`trace_id: <trace_id>`) — the same channel as `claim_id`. This is what
@@ -398,7 +398,7 @@ name, carrying request, expected fact path), ask via
 `runs/worker-status-web-re-<task>.md` (one line) and stop — do not guess.
 
 Env-drift awareness: the env-state freshness gate keys on per-capability
-status in `runs/env-state.json` (`vm_reachable` / `mcp_bridge` /
+status in the runs/ env-state snapshot (`vm_reachable` / `mcp_bridge` /
 `jdwp_debug`); a FAILED or STALE capability your dispatch depends on is env
 drift — surface it in worker-status, never improvise around it. Browser-side
 instrumentation (camoufox/CDP) has no registered env capability yet, so a

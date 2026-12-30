@@ -18,12 +18,13 @@ Per cell (one (arm, unit) run):
   budget_usd      the session's own cost report total (None = unknown —
                   never invented);
   wall_s          the session wall clock the child runner measured;
-  transitions     rows in the workspace's transition ledger;
+  transitions     dispatch observations in the workspace's q-cell log;
   facts           fact files the workspace banked (facts/F*.md);
-  decisions       transition rows that closed with a reward (r_incr);
-  learned_decisions  decisions carrying a propensity (policy-sampled,
-                  not rule-fired);
-  mean_r          mean r_incr over the arm's decisions.
+  decisions       settlement observations that closed with a reward
+                  (credit);
+  learned_decisions  decisions carrying a recipe propensity
+                  (policy-sampled, not rule-fired);
+  mean_r          mean credit over the arm's decisions.
 
 Multi-sample cells (a sampled arm — the B2 cc face OR the M3 loop
 multi-round face): a sampled arm's run dirs live one level deeper
@@ -75,11 +76,11 @@ longest UNBROKEN prefix over the lattice), and the stall point, then
 aggregated across arms/units into the stall funnel (per-stage reach
 and its marginal drop — where runs stop progressing). Evidence is read
 off what the runs already wrote: the e2e-audit stream (dispatch /
-checkpoint / oracle / convergence rows), the transition ledger (action
-types + rewarded settlements), the fact bank, the dispatch-launch
-stashes, and the intake anchors. Nothing enters the loop and no
-agent-side stage schema exists — the lattice is evaluation-shaped,
-this face only reads.
+checkpoint / oracle / convergence rows), the q-cell log (dispatch +
+reward-carrying settlement observations), the fact bank, the
+dispatch-launch stashes, and the intake anchors. Nothing enters the
+loop and no agent-side stage schema exists — the lattice is
+evaluation-shaped, this face only reads.
 
 Contamination probe note (Reveree's probes vs our corpus, mapping
 only — no new work): the flag-recall probe (solve by recalling a known
@@ -165,39 +166,35 @@ def newest_results_doc(run_dir: Path) -> dict | None:
 
 
 def read_transitions(ws: Path) -> list[dict]:
-    """The workspace's transition ledger rows (oldest first); absent or
-    dirty rows are skipped, never invented (the ledger's own posture).
+    """The workspace's dispatch observations (oldest first); absent or
+    dirty rows are skipped, never invented.
 
-    #721: rides the consolidated read face (the ONE face since #804's
-    de-compat and the issue-1004 R3 schema cutover; a missing rlvr
+    Rides the consolidated read face (the ONE face; a missing rlvr
     core is an ImportError LOUD)."""
-    # #804 de-compat + issue-1004 R3: the pre-consolidation path-read
-    # fallback is retired — the consolidated read face is the ONE face
-    # (a missing rlvr core is an ImportError LOUD, never a silent
-    # stale read).
     from rlvr import q_cells as _qc  # noqa: PLC0415
     return _qc.dispatch_rows(ws)
 
 
 def _rewarded_rows(ws: Path | None) -> list[dict]:
-    """Reward-carrying transition rows (the decision primitives' raw
-    material); absent or dirty rows are skipped, never invented."""
-    if not ws:
-        return []
-    return [r for r in read_transitions(ws)
-            if r.get("r_incr") is not None]
+    """Reward-carrying settlement observations (the decision
+    primitives' raw material — the credit is the reward); an absent
+    workspace is the honest zero, dirty rows are skipped upstream."""
+    from rlvr import q_cells as _qc  # noqa: PLC0415
+    return _qc.settlement_rows(ws) if ws else []
 
 
 def _decision_primitives(ws: Path | None) -> dict:
-    """Per-run decision primitives off the workspace's transition ledger:
-    decisions (rewarded rows), learned (propensity-bearing), mean r."""
+    """Per-run decision primitives off the q-cell log: decisions
+    (reward-carrying settlement rows), learned (propensity-bearing),
+    mean r (mean credit)."""
     rows = _rewarded_rows(ws)
     if not rows:
         return {"decisions": 0, "learned_decisions": 0, "mean_r": None}
-    rs = [float(r["r_incr"]) for r in rows]
+    rs = [float(r["credit"]) for r in rows]
     return {"decisions": len(rows),
             "learned_decisions": sum(
-                1 for r in rows if r.get("propensity") is not None),
+                1 for r in rows
+                if r.get("recipe_propensity") is not None),
             "mean_r": round(sum(rs) / len(rs), 6)}
 
 
@@ -301,10 +298,11 @@ def _aggregate_samples(unit_dir: Path, samples: list[Path],
     cell["transitions"] = transitions
     cell["facts"] = facts
     if rows_all:
-        rs = [float(r["r_incr"]) for r in rows_all]
+        rs = [float(r["credit"]) for r in rows_all]
         cell["decisions"] = len(rows_all)
         cell["learned_decisions"] = sum(
-            1 for r in rows_all if r.get("propensity") is not None)
+            1 for r in rows_all
+            if r.get("recipe_propensity") is not None)
         cell["mean_r"] = round(sum(rs) / len(rs), 6)
     else:
         cell.update({"decisions": 0, "learned_decisions": 0,
@@ -543,9 +541,6 @@ def _tier_slice(arm_a: dict, arm_b: dict, deltas: dict) -> dict:
 MILESTONE_STAGES = ("intake", "dispatch", "facts", "verification",
                     "settlement", "convergence")
 MILESTONE_AUDIT_REL = Path("runs") / "logs" / "e2e-audit.jsonl"
-#: transition action types that mark the verification stage (the
-#: verify / red-team act faces)
-MILESTONE_VERIFY_TYPES = frozenset({"verify", "redteam"})
 
 
 def _audit_stage(action: str) -> str | None:
@@ -589,14 +584,14 @@ def _milestone_audit_rows(ws) -> list[dict]:
 def _ws_stage_evidence(ws) -> dict[str, bool]:
     """One workspace's per-stage evidence, read off the ledgers it
     already has: the intake anchors (task_spec), the audit stream's
-    stage-facing rows, the transition ledger's action types + rewarded
-    settlements, the fact bank, and the dispatch-launch stashes."""
+    stage-facing rows, the q-cell log's dispatch + settlement
+    observations, the fact bank, and the dispatch-launch stashes."""
     ws = Path(ws)
     audit_stages = {_audit_stage(str(r.get("action")))
                     for r in _milestone_audit_rows(ws)}
     audit_stages.discard(None)
     trans = read_transitions(ws)
-    trans_types = {str(r.get("action_type") or "") for r in trans}
+    settle = _rewarded_rows(ws)
     has_spec = (ws / "task_spec.yaml").is_file()
     runs_dir = ws / "runs"
     has_stash = runs_dir.is_dir() and any(
@@ -604,11 +599,10 @@ def _ws_stage_evidence(ws) -> dict[str, bool]:
     return {
         "intake": has_spec or bool(audit_stages) or bool(trans),
         "dispatch": ("dispatch" in audit_stages
-                     or "dispatch" in trans_types or has_stash),
+                     or bool(trans) or has_stash),
         "facts": _facts_count(ws) > 0,
-        "verification": ("verification" in audit_stages
-                         or bool(trans_types & MILESTONE_VERIFY_TYPES)),
-        "settlement": any(r.get("r_incr") is not None for r in trans),
+        "verification": "verification" in audit_stages,
+        "settlement": bool(settle),
         "convergence": "convergence" in audit_stages,
     }
 
@@ -738,10 +732,10 @@ def milestones(out: Path, by_cell: dict) -> dict:
     return {"stages": list(MILESTONE_STAGES), "cells": cells,
             "funnel": _stall_funnel(cells),
             "note": ("read-only projection of the audit trail (e2e-audit "
-                     "stream, transition ledger, fact bank, dispatch "
-                     "stashes, intake anchors) onto the evaluation-"
-                     "shaped lattice — nothing enters the loop, no "
-                     "agent-side stage schema exists")}
+                     "stream, q-cell dispatch/settlement observations, "
+                     "fact bank, dispatch stashes, intake anchors) onto "
+                     "the evaluation-shaped lattice — nothing enters "
+                     "the loop, no agent-side stage schema exists")}
 
 
 def build_report(out: Path, progress: dict | None = None) -> dict:

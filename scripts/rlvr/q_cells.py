@@ -321,6 +321,19 @@ def dispatch_rows(ws) -> list[dict]:
             and str(r.get("source") or "") == "dispatch"]
 
 
+def settlement_rows(ws) -> list[dict]:
+    """The settlement half of the consolidated observation log — the
+    reward-carrying rows (settlement + credit-amendment source, credit
+    present): trusted rows only, the read face behind the report and
+    decision-primitive projections."""
+    rows = _seal.trusted_rows(JSONLQStore(ws).observations(),
+                              op="q_cells.settlement_rows")
+    return [r for r in rows if isinstance(r, dict)
+            and str(r.get("source") or "") in ("settlement",
+                                               "credit-amendment")
+            and r.get("credit") is not None]
+
+
 def usage_family_map(ws) -> dict[str, str]:
     """Claim id -> the LAST declared family — the settle-side join of
     the learning→decision bridge. #804 usage merge: the former

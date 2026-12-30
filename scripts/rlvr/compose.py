@@ -132,19 +132,14 @@ class StrategyStore(Protocol):
     cell population). Implementations come from the posterior store
     (issue 428)."""
 
-    def method_lead(self, state_fingerprint: str) -> str | None: ...
-
     def decayed_weight(self, row_id: str) -> float: ...
 
     def cell_count(self, state_fingerprint: str) -> int | None: ...
 
 
 class IdentityStore:
-    """The no-store fallback: no learned lead, unit decay weights, and a
-    None cell count (compose falls back to the settled-ledger total)."""
-
-    def method_lead(self, state_fingerprint: str) -> str | None:
-        return None
+    """The no-store fallback: unit decay weights and a None cell count
+    (compose falls back to the settled-ledger total)."""
 
     def decayed_weight(self, row_id: str) -> float:
         return 1.0

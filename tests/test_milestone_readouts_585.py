@@ -47,7 +47,6 @@ for p in (str(ROOT), str(SCRIPTS)):
 
 import eval_matrix_report as mr  # noqa: E402
 from e2e import audit as e2e_audit  # noqa: E402
-from rlvr import consolidated_ledger as _cl  # noqa: E402
 
 
 # ---- fixture builders (synthetic audit trails) ----------------------------
@@ -60,8 +59,24 @@ def _write_audit(ws: Path, rows: list[dict]) -> None:
 
 
 def _write_transitions(ws: Path, rows: list[dict]) -> None:
+    """Seed the q-cell observations the readout face reads (the
+    transition ledger is retired): reward-less rows are dispatch
+    observations, reward-carrying rows are settlement observations."""
+    from rlvr import q_cells
+    fp = "abcdabcdabcd"
     for row in rows:
-        _cl.append(ws, "experience", {**row, "schema": "transition/1"})
+        r_incr = row.get("r_incr")
+        if r_incr is None:
+            q_cells.append_observation(ws, fp, "static-decompile", None,
+                                       source="dispatch",
+                                       claim=row.get("dispatch_id"),
+                                       action_type=row.get("action_type"))
+        else:
+            q_cells.append_observation(ws, fp, "static-decompile",
+                                       r_incr, source="settlement",
+                                       recipe_id="t",
+                                       recipe_source="sampled",
+                                       recipe_propensity=row.get("propensity"))
 
 
 def _write_results(run_dir: Path, unit: str, ws: Path,

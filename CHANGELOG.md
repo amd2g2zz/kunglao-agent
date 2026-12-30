@@ -47,8 +47,8 @@ the main files, re-anchored by the existing suites.
 
 - `phi_tree.py` / `incremental_reward.py` retired (deleted; #861 discipline) (#1219).
 - `reward_signal.settle_claim_reward` is the production A1 settlement leg (#1219),
-  called from both settlement writers (`settlement_wire.py`,
-  `settle_round_credit.py`).
+  called from both settlement writers (`settlement_wire.py`
+  and the round-credit settlement CLI).
 - Settler-gated rubric calibration live (`settlement_scorer (#1219)
   author_rubric_revision`: 3-consecutive-settlements + independent redteam
   corroboration + cooldown + interval bounds).
@@ -373,7 +373,7 @@ ships in the GitHub Release notes.
   drawn by the experience sampler); dispatch is the chain's first step,
   not the decision itself. The Stop gate refuses completion until a
   complete, settled chain exists (terminal + at least one step + a
-  settled `round_credit`, or a censored terminal), and every chain row
+  settled round credit, or a censored terminal), and every chain row
   carries the #799 learning seal so a hand-written row is not evidence.
 - **The consolidated ledger (#1004)**: the settlement, telemetry, and
   knowledge families moved onto the consolidated registry; the #420
@@ -484,7 +484,7 @@ algebra. The known-issues list ships in the GitHub Release notes.
   the `format` and `self_health` classes. Exactly five HARD classes keep
   their teeth — `corruption`, `reward_integrity`, `termination_budget`,
   `evidence`, `execution_surface`. Demoted classes emit a loud WARN plus
-  one `runs/gate-rejections.jsonl` sidecar row and a `gate_warn` ledger
+  one `runs/` gate-rejection sidecar row and a `gate_warn` ledger
   row, then proceed with rc 0; a 24-warn family breaker takes one
   ownership action. This is a deliberate security-posture change, not a
   bugfix: a gate crash must not lock the claim-register, and format
@@ -667,7 +667,7 @@ distinguishes the batches). The post-cut wave folds in:
   output; the V prompt is sibling-free.
 - **The fact-certification gate (#651)**: a terminal fact status is
   honored only when register-backed (every cited claim register-PROVEN);
-  `facts_citing` parses frontmatter with exact citations (the substring
+  the facts-citing face parses frontmatter with exact citations (the substring
   scan is retired); the two-junk-files farming scenario nets zero
   through the real settle path.
 - **The batch-repair card wave 2 (#654)**: the launch-stash schema wall,
@@ -777,7 +777,7 @@ distinguishes the batches). The post-cut wave folds in:
   the write gate (`hooks/write_guard.py` + new `scripts/blocker_lint.py`)
   rejects any new blocker carrying an environment-capability attribution
   ("no root", "unavailable", "not supported", "cannot use", ...) without
-  non-empty differential probe evidence — error text alone is never
+  non-empty discriminating probe evidence — error text alone is never
   sufficient; legacy-shape blockers are rejected on write per the
   no-backcompat ruling (2026-09-01). The premise-probe reconciliation
   gate (`check_env_premise` in `hooks/worker_budget_sinks.py`, the
@@ -785,7 +785,7 @@ distinguishes the batches). The post-cut wave folds in:
   line) and schedules a one-shot on-demand capability re-probe (the #474
   `toolchain.py --capability` channel) whenever a dispatch-needed
   capability (`_env_caps_needed` vocabulary) shows liveness PASS in
-  `runs/env-state.json` while an active blocker claims it unavailable —
+  the `runs/` env-state snapshot while an active blocker claims it unavailable —
   emitting the new registered event `env_premise_contradiction` and
   letting the dispatch proceed (the probe wins, the premise loses).
   The `premise_expiry` mechanism (new `scripts/premise_gate.py`,
@@ -951,7 +951,7 @@ settlement ΔH, plan-repair verification, and the progress timeline.
   dynamic-registration counterexample that contradicts it — with
   settle-time coverage checks over open epistemic claims.
 - **Hypothesis-claim bridge (#252)**: seeded arms mint as claims under
-  `competitor_group: hyp-<H-id>`; the hypothesis store is demoted to a
+  `competitor group: hyp-<H-id>`; the hypothesis store is demoted to a
   family ledger that syncs from claim settlement (no second claim
   register); a lint guard rejects any path that writes `hypotheses/`
   without minting claims.
@@ -967,9 +967,9 @@ settlement ΔH, plan-repair verification, and the progress timeline.
   the decomposition operator (mechanical flatline-breaking claim minting)
   through a remedy-exemption dispatch channel; the full
   healthy→STALLED→exempt-dispatch→mint→recovery cycle is pinned by tests.
-- **Oracle method-selection split (#248)**: reproduction and replay-evidence
+- **Oracle method-selection split (#248)**: reproduction and replay evidence
   admissions are separate verdicts; generation-language intake pins
-  `verification_method: reproduction`; replay-evidence questions reroute to
+  `verification_method: reproduction`; replay evidence questions reroute to
   input-contract claims.
 - **Event schema mandatory fields (#255)**: the `AUTO_NULL_FIELDS` envelope
   fields (duration_ms, arm, epoch, hypothesis_ref, matched_rule) are
@@ -1146,7 +1146,7 @@ around mapping-driven generation and four-leg gates.
 
 - **Task intake asks and anchors (#191)**: init now elicits the analysis goal
   (`goal_verbatim`, verbatim), a checkable success criterion and the
-  verification method (reproduction / replay-evidence / static / manual) as
+  verification method (reproduction / replay evidence / static / manual) as
   first-class task_spec fields. Analysis entry and resume refuse (rc=7) while
   any anchor is missing; upgrade backfills via structured interview. Existing
   workspaces are no longer silently guessed into a loop.
@@ -1285,9 +1285,9 @@ around mapping-driven generation and four-leg gates.
   missing shared libraries now WARN at free-time init with the real cause,
   instead of PASSing on `which` and failing at paid-time dispatch.
 - **Workspace resolution single source (#865)**: the three hooks-side
-  `_resolve_workspace` copies (dispatch_gate / env_check_gate /
+  resolve-workspace helper copies (dispatch_gate / env_check_gate /
   recall_inject) delegate to one manifest-aware helper — the two copies that
-  hardcoded `malware-analysis-workspace` no longer bypass env-manifest
+  hardcoded malware-analysis workspace name no longer bypass env-manifest
   layout overrides.
 ## [0.1.3] - 2026-08-25
 
@@ -1405,7 +1405,7 @@ around mapping-driven generation and four-leg gates.
   mechanical detection.
 - monitor wiring (#620 Gap C): heartbeat_tick runs the orphan monitor every
   tick (#88 advisory frozen — rc never weighs).
-- top-1 REJECT ledger (#603): runs/gate-rejections.jsonl + kunglao_resume
+- top-1 REJECT ledger (#603): runs/ gate-rejection sidecar + kunglao_resume
   consumer; retry-counter firewall pinned (REJECT never trips the #604 breaker).
 - init marker robustness (#625): .kunglao-init.json is the PRIMARY
   completeness truth (survives YAML rewrites); YAML comment = legacy fallback.
@@ -1537,7 +1537,7 @@ around mapping-driven generation and four-leg gates.
   intent, RED6 CLI JSON verdict label).
 - apkid pre-scan at android intake (#669): `scripts/apkid_scanner.py`
   (NEW) - T1-second YARA-based fingerprint scan before jadx dispatch.
-  Wraps `apkid scan --json <apk>`, writes `evidence/apkid.json` with the
+  Wraps `apkid scan --json <apk>`, writes `evidence/` APKiD JSON with the
   schema `{tool, version, target, scanned_at, findings,
   summary{packer,compiler,obfuscator,anti_vm,anti_debug,total},
   status, reason}`. Fail-open on every layer: missing binary ->
@@ -1548,7 +1548,7 @@ around mapping-driven generation and four-leg gates.
   have to search for tool addresses" feedback). `scripts/hypothesis_seeder.py`
   gains `seed_apkid_candidates(ws)`: the "system optimum" wire per
   the user's directive - apkid output feeds the EXISTING hypothesis
-  pipeline (pq-family competitor_groups get `apkid:<category>:<rule>`
+  pipeline (pq-family competitor groups get `apkid:<category>:<rule>`
   candidates appended when their PQ id/question matches packer /
   compiler / obfuscator / anti-debug / anti-vm tokens), not a parallel
   pipe. Idempotent, fail-open. `scripts/kunglao_init.py` android flow
@@ -1732,7 +1732,7 @@ around mapping-driven generation and four-leg gates.
 ### Added (hypothesis persistence + restart re-hydration, #528)
 
 - `scripts/hypothesis_store.py` — the hypothesis layer carrier over
-  `hypotheses/` (`H-*.md`: id / claim_id / competitor_group / candidates /
+  `hypotheses/` (`H-*.md`: id / claim_id / competitor group / candidates /
   status): parse + strict state machine open -> refuted (requires
   `refuting_fact_id`) | superseded (requires `superseded_by`), terminal
   states never reopen, `open -> open` idempotent for cold-start rehydrate;
@@ -1756,7 +1756,7 @@ around mapping-driven generation and four-leg gates.
 - `scripts/notes_writer.py` — notes/ result-layer writer with the
   supersedes-chain contract: a same-claim correction MUST declare
   `supersedes: <prior-id>`, the prior note is never modified, a
-  correction is always written `verify_status: pending` (never inherits
+  correction is always written verify-status: pending (never inherits
   the old stamp), and a pointer at a nonexistent note is rejected
 - write_guard (#532 note leg) gains Leg 3: the note post-image is
   adjudicated against the chain contract on every Write/Edit — a
@@ -1769,8 +1769,8 @@ around mapping-driven generation and four-leg gates.
 
 ### Added (environment drift detection + bounded repair L1, #475)
 
-- env-state single source of truth: `runs/env-state.json`
-  (`per_capability: {status, last_probe_ts, detail}, written_by, ts`),
+- env-state single source of truth: the `runs/` env-state snapshot
+  (`per capability: {status, last_probe_ts, detail}, written_by, ts`),
   written by `scripts/env_state_probe.py` — liveness-subset probes only
   (TCP/adb-forward/port reachability; capability trials never run on the
   periodic path, #474 contract)

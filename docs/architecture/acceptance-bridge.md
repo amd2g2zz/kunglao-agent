@@ -45,7 +45,7 @@ matter:
 gains the `case` source: `runs/posteriors.yaml` case Betas join
 families via the update_map (green_up ∪ red_up hypothesis ids →
 hypothesis claim_id → usage-row family) and fold SHRINK-capped success
-mass, labeled `prior_source: "case"` — chain order history →
+mass, labeled with the case prior source — chain order history →
 llm_prior → case → (cross-task store fallback).
 
 **Acceptance command.**
@@ -61,10 +61,9 @@ a red-dominated case folds zero upward weight
 (`test_case_prior_red_case_teaches_nothing_upward`); the SHRINK cap
 bounds the fold (mass-100 and mass-34 cases fold as capped 8.0 masses —
 `test_case_prior_shrink_cap_bounds_the_fold`); the registry wall and
-retired/unmapped cases join nothing; `method_sample`'s receipt labels
-`prior_source: "case"`
+retired/unmapped cases join nothing; `method_sample`'s receipt labels the case prior source
 (`test_method_sample_labels_the_case_source`); `reconcile_declaration`
-produces a non-empty `sampled_family` where it used to be the cold gap
+produces a non-empty sampled family where it used to be the cold gap
 (`test_reconcile_declaration_gains_the_case_draw`).
 
 ### 1.3 Breaker-on-bridge pin
@@ -98,27 +97,27 @@ symbols are the anchors):
 
 | Face | Integration point | Role |
 |---|---|---|
-| settle → bridge | `scripts/settle_round_credit.py:710` (`_bridge_pool_admission(ws, banked)` inside `run()`'s non-frozen branch) | the bridge fires per first-settlement claim, AFTER the round-credit bank and both case-observation legs, ONLY when the signal guard is not frozen (`run():686-696` sets `pool_bridged=0` on the frozen branch) |
+| settle → bridge | the round-credit settlement face (`scripts/` CLI :710, `_bridge_pool_admission(ws, banked)` inside `run()`'s non-frozen branch) | the bridge fires per first-settlement claim, AFTER the round-credit bank and both case-observation legs, ONLY when the signal guard is not frozen (`run():686-696` sets `pool_bridged=0` on the frozen branch) |
 | bridge → pool | `scripts/rlvr/q_cells.py:1462` (`observe_step_credit(..., method_family=)`) → `scripts/rlvr/q_cells.py:1433` (`_bridge_admit`) | matched dispatch → the normal `_bank_matched` face (byte-identical); unmatched + family → the family-keyed fallback admission at the current signature, `credit_kind=step`, `reason: pool-bridge` |
 | family resolve | `scripts/method_families.py:355` (`usage_family_map`) | claim id → LAST declared family from `runs/method-family-log.jsonl` |
-| bridge → series | `scripts/rlvr/strategy_store.py:270` (`append_workspace_credit_row`) | the workspace-local `posterior-store/1` credit row (one builder `_build_store_row` with the cross-task face) |
+| bridge → series | `scripts/rlvr/strategy_store.py:270` (the workspace credit-row appender) | the workspace-local `posterior-store/1` credit row (one builder `_build_store_row` with the cross-task face) |
 | decision ← learning | `scripts/rlvr/strategy_store.py:501` (`proposal_prior_labeled`) + `scripts/rlvr/strategy_store.py:539` (`_case_prior`) | the `case` prior source in `method_sample`'s chain |
-| sampler consumers | `strategy_store.reconcile_declaration` / `method_lead` | Both use the case-fed sampler. The dispatch observation records the accepted method, sampled method, and prior source. |
+| sampler consumers | `strategy_store.reconcile_declaration` | The case-fed sampler drives the single draw. The dispatch observation records the accepted method, sampled method, and prior source. |
 
 Before→after call chain (the starved-claim path):
 
 ```
 BEFORE (the #779 defect):
-  settle_round_credit.run
-    └─ scalar.settle_round_credit → _bank_q_cell_credit
+  round-credit settlement run
+    └─ scalar round-credit settlement → _bank_q_cell_credit
          └─ q_cells.observe_settlement → UNMATCHED (no pending dispatch
             row) → honest gap → the strategy pool starves
   method_sample prior chain: history → llm_prior → (empty) → store
     └─ case posteriors in runs/posteriors.yaml: NO decision consumer
 
 AFTER:
-  settle_round_credit.run
-    ├─ scalar.settle_round_credit → _bank_q_cell_credit → (unchanged)
+  round-credit settlement run
+    ├─ scalar round-credit settlement → _bank_q_cell_credit → (unchanged)
     ├─ signal guard (freeze_if_degenerate) — unchanged gate
     ├─ case-observation legs (fresh / late-arm / reconcile) — unchanged
     └─ _bridge_pool_admission(ws, banked)
@@ -127,7 +126,7 @@ AFTER:
          ├─ q_cells.observe_step_credit(cid, terminal_credit,
          │        method_family=family) → _bank_matched | _bridge_admit
          │        → credit_kind=step row → q-cell pool (the fold's mass)
-         └─ strategy_store.append_workspace_credit_row(...)
+         └─ strategy_store workspace credit-row append(...)
                   → runs/posterior-store.jsonl credit row
                     → signal_guard.recent_credits series
                     → rl-posterior-moved evidence
@@ -137,18 +136,18 @@ AFTER:
               └─ _hypothesis_claims (hypotheses/*.md claim_id)
                    └─ usage_family_map (method-family-log.jsonl)
                         → SHRINK-capped success mass → share prior
-                        → prior_source="case" → the sampler draws
+                        → case prior source → the sampler draws
 ```
 
 ## 3. How the connection works — the boundary's stores and schemas
 
 | Store | Path | Producer (this change) | Consumer |
 |---|---|---|---|
-| q-cell observation log (consolidated experience family) | `<ws>/runs/experience.jsonl` (legacy `runs/q-cell-log.jsonl` rides the compat window) | `q_cells.append_observation` via `_bank_matched` / `_bridge_admit` — `q-cell-obs/1` rows, `credit_kind: "step"`, `reason: "pool-bridge"` on bridged rows | `q_cells.fold` → the sampler's local cells + the history prior's dispatch rows |
+| q-cell observation log (consolidated experience family) | `<ws>/runs/experience.jsonl` (the legacy q-cell-log archive is retired) | `q_cells.append_observation` via `_bank_matched` / `_bridge_admit` — q-cell obs rows, `credit_kind: "step"`, `reason: "pool-bridge"` on bridged rows | `q_cells.fold` → the sampler's local cells + the history prior's dispatch rows |
 | method-family usage log | `<ws>/runs/method-family-log.jsonl` (`method-family-usage/1`) | the dispatch gate's ALLOW tail (pre-existing; the replay test writes through the same producer face) | `usage_family_map` — the settle-side family resolve AND the case-prior join's last hop |
 | case posterior ledger | `<ws>/runs/posteriors.yaml` (`posteriors-schema/1`) | the settle pass's case-observation legs (pre-existing) | `_case_prior` — the decision side's NEW read |
-| workspace credit series | `<ws>/runs/posterior-store.jsonl` (`posterior-store/1`, credit rows) | `append_workspace_credit_row` — credit, `credit_kind`, `method_family`, `provenance.dispatch_id`, holdout-filtered BEFORE append | `rlvr.signal_guard.recent_credits` (the degeneracy series), `devkit/liveness_gate.py` (`rl-posterior-moved`) |
-| cross-task store | workspace-local store root (`<ws>/runs/posterior/knowledge-store.jsonl` — `KUNGLAO_POSTERIOR_STORE` honored only inside the workspace; cross-project learning is off) | `append_store_row` (unchanged) | `warm_pools` / `_store_prior` (unchanged; the eval-arm staging seam) |
+| workspace credit series | `<ws>/runs/posterior-store.jsonl` (`posterior-store/1`, credit rows) | the workspace credit-row appender — credit, `credit_kind`, `method_family`, `provenance.dispatch_id`, filtered for holdout BEFORE append | `rlvr.signal_guard.recent_credits` (the degeneracy series), `devkit/liveness_gate.py` (`rl-posterior-moved`) |
+| cross-task store | workspace-local store root (the `<ws>/runs/posterior/` knowledge store — `KUNGLAO_POSTERIOR_STORE` honored only inside the workspace; cross-project learning is off) | `append_store_row` (unchanged) | `warm_pools` / `_store_prior` (unchanged; the eval-arm staging seam) |
 
 Crossing rules the boundary enforces:
 
@@ -209,9 +208,9 @@ The four metrics the replay pins (measured on the synthetic campaign,
    Beta moved off the Beta(1,1) support (evidence mass > 0) and the
    q-cell family mass summed over the three declared families is > 0
    (the bridged `credit_kind=step` rows are the fold's mass).
-2. **Usage rows have sampled_family non-empty** — written through
+2. **Usage rows have a non-empty sampled family** — written through
    `append_usage_row` with the `reconcile_declaration` view
-   (`prior_source: "case"`).
+   (case prior source).
 3. **rl-posterior-moved green** — `evaluate_fingerprint` passes on the
    bridged store rows.
 4. **rl-sampler-exit green** — `evaluate_fingerprint` passes on the

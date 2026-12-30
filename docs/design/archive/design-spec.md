@@ -139,7 +139,7 @@
    
 2. 对每个可执行 action a(依赖满足 + tier 允许):【修订 2026-08-06 算法定稿】
    L(a) = leverage(a, deps)      # |下游 OPEN claim| / |下游最大| (claim_deps 反边); claim 有 terminal fact → L=0
-   D(a) = discriminator(a)       # 结构字段: 活 competitor_group=1.0 / answers_question=0.5 / else=0.2
+   D(a) = discriminator(a)       # 结构字段: 活 competitor group=1.0 / answers_question=0.5 / else=0.2
    N(a) = novelty(a, evidence)   # 1 − min(1, 该证据区已产 fact 数 / k), k=EXPLORE_BASE
    score(a) = [0.45·L + 0.30·D + 0.25·N] / cost(a)   # 比值键, 纯机械, 零 LLM 调用
    cost(a)  = TIER_COST[tier(a)] # {T1:1, T2:3, T3:10}  [修正 2026-08-06: 原 NEXT_TIER_CHEAP 反向]
@@ -269,7 +269,7 @@ sec_f:  指针表: progress.txt/claim-register/facts 路径(按需读)
 ```
 算法: convergence(workspace)
 CONVERGED 判定: open==0 AND partial==0 AND active_workers==0
-                AND 无 verify_status: pending
+                AND 无 verify status: pending
 违反 → premature-convergence 告警, 强制进入 §6.3 checklist 循环:
   ① verifier 签收全部(kong-redteam 全过)② notes 覆盖 ③ verdict 重评
   ④ 报告写出 ⑤ 动态验证考虑

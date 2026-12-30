@@ -140,7 +140,7 @@ liveness signal. If you're working, write.
 ## Delivery = TaskStop (D1, #88)
 
 A worker that has delivered MUST be stopped by the orchestrator — a
-delivered-but-unstopped background worker holds a slot forever (the actual
+delivered-but-unstopped worker holds a slot forever (the actual
 zombie root cause, independent of agent teams). Delivery confirmation = the
 worker's status file shows a final state (`status: done` / `status: blocked`)
 AND its artifacts (`facts/F<NNN>.md` / `runs/<ts>-<task>.md`) are verified.
