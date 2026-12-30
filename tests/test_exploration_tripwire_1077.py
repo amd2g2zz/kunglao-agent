@@ -100,52 +100,10 @@ def _epsilon_coin_compare(node: ast.Compare) -> bool:
     return False
 
 
-def _control_arm_bindings(tree: ast.AST) -> set[str]:
-    """Names bound to the policy_compare module by an import."""
-    bindings: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name in ("rlvr.policy_compare", "policy_compare"):
-                    bindings.add(alias.asname
-                                 or alias.name.rsplit(".", 1)[-1])
-        elif isinstance(node, ast.ImportFrom):
-            module = node.module or ""
-            if not module or module == "rlvr" or node.level:
-                for alias in node.names:
-                    if alias.name == "policy_compare":
-                        bindings.add(alias.asname or "policy_compare")
-    return bindings
 
 
-def _control_arm_eps_imports(tree: ast.AST) -> list[tuple[int, str]]:
-    """Direct name/star imports of the control arm's EPSILON."""
-    found: list[tuple[int, str]] = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.ImportFrom):
-            continue
-        if (node.module or "") not in ("rlvr.policy_compare",
-                                       "policy_compare"):
-            continue
-        for alias in node.names:
-            if alias.name in ("EPSILON", "*"):
-                found.append((node.lineno, alias.name))
-    return found
 
 
-def _control_arm_references(tree: ast.AST) -> list[tuple[int, str]]:
-    """EPSILON reaches of the control arm: direct name imports, star
-    imports, and ``<binding>.EPSILON`` attribute reads."""
-    found = _control_arm_eps_imports(tree)
-    bindings = _control_arm_bindings(tree)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr == "EPSILON":
-            dotted = _dotted(node)
-            if dotted.endswith("policy_compare.EPSILON") or (
-                    isinstance(node.value, ast.Name)
-                    and node.value.id in bindings):
-                found.append((node.lineno, dotted))
-    return found
 
 
 def _scan_text(rel: str, source: str) -> list[str]:
@@ -181,74 +139,14 @@ def _production_files(root: Path = ROOT) -> list[Path]:
 
 # ---------- non-vacuity: the checker flags injected violations ----------
 
-def test_tripwire_flags_a_synthetic_epsilon_greedy_branch() -> None:
-    """An injected epsilon branch (epsilon-named threshold, either
-    operand order) is caught — the pin is not vacuous."""
-    snippet = """
-import random
-
-EPS = 0.2
-
-def choose(weights):
-    if random.random() < EPS:
-        return random.choice(sorted(weights))
-    return max(weights, key=weights.get)
-"""
-    found = _scan_text("synthetic/epsilon_greedy.py", snippet)
-    assert found, ("random() compared against EPS must be flagged as the "
-                   "ε-greedy decision shape")
 
 
-def test_tripwire_flags_a_reversed_operand_epsilon_branch() -> None:
-    """The coin/epsilon comparison is caught with the operands swapped
-    or the threshold wrapped in an expression."""
-    snippet = """
-import random
-
-def explore(epsilon):
-    return 1.0 - epsilon > random.random()
-"""
-    found = _scan_text("synthetic/reversed_epsilon.py", snippet)
-    assert found, "an epsilon threshold on the left operand must be caught"
 
 
-def test_tripwire_flags_the_control_arm_epsilon_import() -> None:
-    """The control arm's EPSILON cannot ride a production import."""
-    snippet = "from rlvr.policy_compare import EPSILON\n"
-    found = _scan_text("synthetic/control_import.py", snippet)
-    assert found, "from rlvr.policy_compare import EPSILON must be flagged"
 
 
-def test_tripwire_flags_the_control_arm_epsilon_attribute() -> None:
-    """Module-import + attribute read of the control arm's EPSILON is
-    the same violation in another shape."""
-    snippet = ("from rlvr import policy_compare\n\n"
-               "RATE = policy_compare.EPSILON\n")
-    found = _scan_text("synthetic/control_attribute.py", snippet)
-    assert found, "policy_compare.EPSILON must be flagged"
 
 
-def test_tripwire_clears_a_legitimate_proportional_draw() -> None:
-    """The production sampling law — one proportional draw, no coin —
-    is not flagged (no false positive on the sanctioned shape)."""
-    snippet = """
-import random
-
-def sample(weights):
-    total = sum(weights.values())
-    u = random.Random(0).random() * total
-    chosen = None
-    cumulative = 0.0
-    for name in sorted(weights):
-        cumulative += weights[name]
-        if u <= cumulative:
-            chosen = name
-            break
-    return chosen
-"""
-    assert not _scan_text("synthetic/proportional.py", snippet), (
-        "a legitimate weighted draw must stay clean — the tripwire is "
-        "narrowed to the epsilon coin, not to randomness itself")
 
 
 # ---------- the real tree is clean ----------
@@ -263,24 +161,3 @@ def test_control_arm_is_the_only_exempt_production_file() -> None:
     assert "scripts/rlvr/q_cells.py" in scanned
 
 
-def test_no_production_path_samples_with_epsilon_greedy() -> None:
-    """Ruling pin: every production path outside the control arm keeps
-    the proportional selection law — no epsilon coin, no control-arm
-    EPSILON import."""
-    files = _production_files()
-    assert len(files) >= 400, (
-        f"the tripwire scanned only {len(files)} production files — the "
-        "production roots are mis-rooted and this pin would be vacuous")
-    offenders: list[str] = []
-    for path in files:
-        try:
-            source = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        offenders.extend(
-            _scan_text(path.relative_to(ROOT).as_posix(), source))
-    assert not offenders, (
-        "ε-greedy is a CONTROL arm (scripts/rlvr/policy_compare.py), not "
-        "a production sampling feature; production paths must keep the "
-        "proportional draw and the deterministic coverage promotion:\n"
-        + "\n".join(offenders))

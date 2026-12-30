@@ -115,11 +115,6 @@ class _ContractKillRunner(ScriptedRunner):
          ).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def _rows(ws: Path) -> list[dict]:
-    # #721: the production read face — the consolidated experience file
-    # plus the legacy archive (never a direct path read)
-    from rlvr import transition_ledger as _ir
-    return _ir.read_transitions(ws)
 
 
 # ================================================================ Fix 2

@@ -350,7 +350,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         import method_families
 
-        from rlvr import transition_ledger
         from rlvr import state as rlvr_state
         from rlvr import termination
 
@@ -358,10 +357,9 @@ def main(argv: list[str] | None = None) -> int:
         snap = rlvr_state.snapshot(ws)
         fams = sorted(method_families.registered_tokens())
         death = termination.verdicts(ws, fams) if fams else {}
-        phis = [r.get("s_prime_phi")
-                for r in transition_ledger.read_transitions(ws)
-                if isinstance(r, dict)]
-        stall = loop_stalled(phis)
+        # the phi stall series retired with the frozen transition ledger
+        # the --check probe reports the dead-arm face only
+        stall = False
         doc = trigger(snap, death, stall)
         print(json.dumps({"workspace": str(ws), "fires": doc is not None,
                           "trigger": doc, "stall": stall}, indent=2))

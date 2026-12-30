@@ -340,23 +340,6 @@ def _step_settle():
     return step_settle
 
 
-def check_step_settled(paths: dict) -> tuple[bool, str]:
-    """#690 settle->update->decide sync barrier: REJECT while a prior
-    step (dispatch-launch stash) is unsettled — zero dispatches issued
-    against an open step. A stale pending step (SubagentStop never fired)
-    ADMITS via the fail-open line inside barrier_verdict (ONE warn); the
-    gate face itself never crashes the battery."""
-    ws = paths.get('workspace') if isinstance(paths, dict) else None
-    if not ws:
-        return (True, '')
-    try:
-        ok, msg = _step_settle().barrier_verdict(Path(ws))
-    except (ImportError, OSError, ValueError) as exc:  # fail-open, never the verdict
-        warn('gate_error:step_settled', f'{type(exc).__name__}: {exc}')
-        return (True, '')
-    return (ok, msg)
-
-
 def check_branch_budget(paths: dict, claim_id: str | None,
                         budget: dict) -> tuple[bool, str]:
     """#690: branch_budget.retries is the branch ACT budget — once the
@@ -1216,18 +1199,9 @@ def _scan_execution_evidence(ws: Path, cid: str) -> bool:
         if any(str(r.get('claim_ref') or '') == cid
                for r in _sl.read_step_grains(ws)):
             return True
+        return False
     except (ImportError, OSError, ValueError) as exc:  # telemetry, never the verdict
         warn("_execution_evidence", f"step ledger unreadable: {exc}")
-        return False
-    try:
-        from rlvr import transition_ledger as _ir
-        return any(
-            str(r.get('action_type') or 'dispatch') == 'dispatch'
-            and (str(r.get('dispatch_id') or '') == cid
-                 or str(r.get('claim_ref') or '') == cid)
-            for r in _ir.read_transitions(ws))
-    except (ImportError, OSError, ValueError) as exc:  # telemetry, never the verdict
-        warn("_execution_evidence", f"transition ledger unreadable: {exc}")
         return False
 
 

@@ -42,7 +42,6 @@ for p in (SCRIPTS, SCRIPTS.parent / "tests", ROOT / "hooks"):
         sys.path.insert(0, str(p))
 
 from rlvr import launch_stash as ir  # noqa: E402
-from rlvr import transition_ledger as tl  # noqa: E402
 from rlvr import q_cells as qc  # noqa: E402
 from rlvr import step_credit as step_credit_module  # noqa: E402
 from rlvr import step_settle as sg  # noqa: E402
@@ -157,29 +156,6 @@ def test_step_credit_banked_at_subagent_stop(tmp_path):
 
 # ----------------------------------- 2. O(step) — ten steps, ten signals --
 
-def test_ten_step_rollout_produces_ten_signals(tmp_path):
-    """Ten subagent completions produce ten signed signals: the learning
-    signal count is O(steps), never O(claims). Each banked step visibly
-    moves the cell's success mass (gamma=1 read)."""
-    from rlvr import ledger as rl
-    ws = _ws(tmp_path, [{"id": "C-72", "status": "IN_PROGRESS"}])
-    _dispatch(ws, "C-72")
-    successes: list[float] = []
-    for k in range(1, 11):
-        step_now = T0 + timedelta(seconds=10 * k)
-        _launch(ws, "C-72", ts=step_now - timedelta(seconds=5))
-        _fact(ws, f"F72{k}-step", status="PROVEN", verify_status="passes",
-              claim_id="C-72", mtime=step_now - timedelta(seconds=1))
-        sg.settle_step(ws, "sess-b", now=step_now)
-        successes.append(_cell(ws).success)
-
-    assert len(_step_rows(ws)) == 10, (
-        "every stop banks exactly one signed step observation")
-    assert all(b > a for a, b in zip(successes, successes[1:])), successes
-    assert len(tl.read_transitions(ws)) == 0, (
-        "the frozen transition ledger stays empty")
-    # still before claim-terminal — the dense signals are not one signal
-    assert rl.fold(ws, "round_credit/C-72") is None
 
 
 # ------------------------------- 3. claim-terminal residual correction --

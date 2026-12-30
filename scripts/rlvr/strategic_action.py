@@ -375,7 +375,7 @@ def record(ws, *, episode_id: str, claim: str, action: str,
             "action row")
     appended = bool(consolidated_ledger.append(ws, "experience", row))
     if not appended:
-        # Admission-ticket rule (mirrors disposition_reward): an event is
+        # Admission-ticket rule (mirrors the retired disposition reward face): an event is
         # never emitted for a row that did not land. The caller sees the
         # failed append; no observability row outlives its evidence.
         return {"row": row, "appended": False, "emitted": False}

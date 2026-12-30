@@ -50,7 +50,6 @@ for _p in (str(ROOT), str(SCRIPTS)):
 import rlvr.consolidated_ledger as consolidated_ledger  # noqa: E402
 import rlvr.disposition as disposition  # noqa: E402
 import rlvr.strategic_action as strategic_action  # noqa: E402
-import worker_budget_sinks as sinks  # noqa: E402
 
 TS = "2026-11-05T12:00:00Z"
 STAMP = "strategic-action/1"
@@ -461,54 +460,10 @@ class TestReconciliationPrefersTheDeclarationRow:
             strategy_store, "reconcile_declaration",
             lambda ws_, declared_, arm_context=None: dict(cls.RECONCILED_VIEW))
 
-    def test_the_row_is_the_preferred_declared_face(
-            self, tmp_path, monkeypatch) -> None:
-        self._patch_reconcile(monkeypatch)
-        _append_row(tmp_path, route="FIGHT", declared=True,
-                    propensity=0.62)
-        view = sinks._sample_reconciliation(tmp_path, "static-decompile")
-        assert view["declared_route"] == "FIGHT"
-        assert view["declared_propensity"] == 0.62
-        assert view["declared_source"] == STAMP
-        # the method-family reconciliation face rides unchanged
-        assert view["sampled_family"] == "static-decompile"
-        assert view["propensity"] == 0.4
 
-    def test_no_row_keeps_the_fallback_face_byte_identical(
-            self, tmp_path, monkeypatch) -> None:
-        self._patch_reconcile(monkeypatch)
-        view = sinks._sample_reconciliation(tmp_path, "static-decompile")
-        assert "declared_route" not in view
-        assert view["sampled_family"] == "static-decompile"
 
-    def test_undeclared_with_a_row_still_surfaces_the_declaration(
-            self, tmp_path, monkeypatch) -> None:
-        _append_row(tmp_path, route="INVEST", declared=True,
-                    propensity=0.25)
-        view = sinks._sample_reconciliation(tmp_path, None)
-        assert view["declared_route"] == "INVEST"
-        assert view["sampled_family"] is None
 
-    def test_cold_gap_stays_the_honest_all_none_view(
-            self, tmp_path, monkeypatch) -> None:
-        view = sinks._sample_reconciliation(tmp_path, None)
-        assert view == {"sampled_family": None, "propensity": None,
-                        "prior_source": None, "deviates": False,
-                        "sampled_propensity": None, "round_lead": None}
 
-    def test_reader_outage_fails_open_to_the_fallback(
-            self, tmp_path, monkeypatch) -> None:
-        self._patch_reconcile(monkeypatch)
-
-        def _boom(_ws, _claim=None):
-            raise OSError("reader outage")
-
-        monkeypatch.setattr(strategic_action, "latest_declaration", _boom)
-        view = sinks._sample_reconciliation(tmp_path, "static-decompile")
-        assert "declared_route" not in view
-        # fail-open keeps the method-family reconciliation face: only the
-        # strategic declared face degrades (one rate-limited warn)
-        assert view["sampled_family"] == "static-decompile"
 
 
 # ---------- liveness: the registered stamp ----------

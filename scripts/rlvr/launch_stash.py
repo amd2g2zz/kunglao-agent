@@ -25,7 +25,6 @@ from pathlib import Path
 from _common import utc_now_z
 
 from rlvr import learning_seal as _seal
-from rlvr import transition_ledger as _tl
 
 LAUNCH_REL = "runs/dispatch-launch-{claim}.json"
 #: action-type-scoped stashes — a verify/redact act keeps its own stash
@@ -204,43 +203,6 @@ def stash_identity(path: Path) -> tuple[str, str] | None:
     if not claim:
         return None
     return claim, (action_type or "dispatch")
-
-
-def sweep_orphan_launches(ws) -> list[dict]:
-    """The end-of-run sweep over the launch-stash namespace: every
-    ``runs/dispatch-launch-*.json`` with no committed transition row for
-    its (claim, action_type) is an orphan. Emits exactly ONE warn trace
-    when orphans exist; returns the orphan list for the caller. The
-    transition history is read-only, so the sweep never writes."""
-    orphans: list[dict] = []
-    try:
-        ws = Path(ws)
-        runs = ws / "runs"
-        if not runs.is_dir():
-            return orphans
-        settled = {(str(r.get("dispatch_id") or ""),
-                    str(r.get("action_type") or "dispatch"))
-                   for r in _tl.read_transitions(ws)}
-        for path in sorted(runs.glob("dispatch-launch-*.json")):
-            ident = stash_identity(path)
-            if ident is None or ident in settled:
-                continue
-            orphans.append({"claim": ident[0], "action_type": ident[1],
-                            "path": str(path), "ts": _stash_ts(path)})
-        if orphans:
-            from kunglao_log import warn  # noqa: PLC0415
-            listing = ", ".join(f"{o['claim']}/{o['action_type']}"
-                                for o in orphans[:5])
-            more = f" (+{len(orphans) - 5} more)" if len(orphans) > 5 else ""
-            warn("launch_stash.sweep_orphan_launches",
-                 f"{len(orphans)} orphan launch stash(es) with no "
-                 f"transitions row: {listing}{more}")
-    except OSError as exc:
-        from kunglao_log import warn  # noqa: PLC0415
-        warn("launch_stash.sweep_orphan_launches",
-             f"{type(exc).__name__}: {exc}")
-        return []
-    return orphans
 
 
 def _stash_ts(path: Path) -> str:

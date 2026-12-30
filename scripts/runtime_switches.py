@@ -136,10 +136,6 @@ _ENTRIES: tuple[tuple, ...] = (
     ("KUNGLAO_PREDICT_BEFORE_TRY", "bool", False, "learning", "arm",
      "scripts/intake_promise.py",
      "feature-conditioned prior activation; OFF unless an arm declares it"),
-    ("KUNGLAO_META_RETRIEVE_MAX", "int", 3, "learning", "operator",
-     "scripts/rlvr/meta_policy.py", "retrieved case budget"),
-    ("KUNGLAO_META_MIN_UTILITY", "float", 0.0, "learning", "operator",
-     "scripts/rlvr/meta_policy.py", "minimum utility for a retrieved case"),
     ("KUNGLAO_PLAYBOOK", "bool", False, "learning", "operator",
      "scripts/eval_loop_runner.py",
      "eval-only; reader: eval_loop_runner's family-playbook session block "

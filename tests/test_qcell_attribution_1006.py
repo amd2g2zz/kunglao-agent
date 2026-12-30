@@ -33,8 +33,6 @@ if str(SCRIPTS) not in sys.path:
 import pytest
 
 from rlvr import consolidated_ledger as cl
-from rlvr import transition_ledger as ir
-from rlvr import policy_compare as pc
 from rlvr import q_cells
 from rlvr import strategy_store as ss
 
@@ -275,73 +273,8 @@ def test_amendment_is_idempotent_with_a_legacy_incoherent_dispatch(tmp_path):
     assert view.inconsistent == 1
 
 
-def test_policy_compare_excludes_inconsistent_attribution(tmp_path):
-    ws = _ws(tmp_path)
-    (ws / "runs" / "logs").mkdir(parents=True)
-    # #1105: the transition write is frozen — seed the row through the
-    # alive ledger face (the OPE face reads ledger history)
-    from rlvr import consolidated_ledger as _cl
-    _row = {
-        "schema": ir.TRANSITION_SCHEMA, "ts": "2026-01-01T00:00:00Z",
-        "dispatch_id": "C-1", "action_type": "dispatch", "s": "",
-        "a": DISPATCHED, "o": {"status": "SUCCESS", "class": "",
-                               "facts": 0},
-        "s_prime_phi": 0.0, "phi_before": 0.0,
-        "phi_regime": "phi-tree/1", "phi_delta": 0.0,
-        "claim_ref": "C-1", "action_key": DISPATCHED,
-        "r_incr": 0.0, "r_settle": 1.0, "done": False,
-        "propensity": 0.7,
-    }
-    assert _cl.append(ws, "experience", _row)
-    env = {"family": DISPATCHED,
-           "candidates": {DISPATCHED: {"weight": 0.7},
-                          DRAW: {"weight": 0.3}},
-           "propensity": 0.7}
-    (ws / "runs" / "logs" / "e2e-audit.jsonl").write_text(
-        json.dumps({"event": "method_family_recorded", "claim": "C-1",
-                    "detail": json.dumps({"method_family": DISPATCHED,
-                                          "envelope": env})}) + "\n",
-        encoding="utf-8")
-    _raw_row(ws, sampled_family=DRAW)
-    report = pc.compare(ws)
-    assert report["skipped_family_mismatch"] == 1
-    assert report["decisions"] == 0
 
 
-def test_policy_compare_earlier_incoherent_dispatch_is_not_masked(tmp_path):
-    """A re-dispatch appends a second q-cell row; the earlier incoherent
-    dispatch must still refuse the decision for that claim."""
-    ws = _ws(tmp_path)
-    (ws / "runs" / "logs").mkdir(parents=True)
-    # #1105: the transition write is frozen — seed the row through the
-    # alive ledger face (the OPE face reads ledger history)
-    from rlvr import consolidated_ledger as _cl
-    _row = {
-        "schema": ir.TRANSITION_SCHEMA, "ts": "2026-01-01T00:00:00Z",
-        "dispatch_id": "C-1", "action_type": "dispatch", "s": "",
-        "a": DISPATCHED, "o": {"status": "SUCCESS", "class": "",
-                               "facts": 0},
-        "s_prime_phi": 0.0, "phi_before": 0.0,
-        "phi_regime": "phi-tree/1", "phi_delta": 0.0,
-        "claim_ref": "C-1", "action_key": DISPATCHED,
-        "r_incr": 0.0, "r_settle": 1.0, "done": False,
-        "propensity": 0.7,
-    }
-    assert _cl.append(ws, "experience", _row)
-    env = {"family": DISPATCHED,
-           "candidates": {DISPATCHED: {"weight": 0.7},
-                          DRAW: {"weight": 0.3}},
-           "propensity": 0.7}
-    (ws / "runs" / "logs" / "e2e-audit.jsonl").write_text(
-        json.dumps({"event": "method_family_recorded", "claim": "C-1",
-                    "detail": json.dumps({"method_family": DISPATCHED,
-                                          "envelope": env})}) + "\n",
-        encoding="utf-8")
-    _raw_row(ws, sampled_family=DRAW)
-    _raw_row(ws, claim="C-1")   # the later, coherent re-dispatch row
-    report = pc.compare(ws)
-    assert report["skipped_family_mismatch"] == 1
-    assert report["decisions"] == 0
 
 
 def test_reconcile_declaration_carries_round_lead(tmp_path):
@@ -360,26 +293,3 @@ def test_reconcile_declaration_carries_round_lead(tmp_path):
     assert view["round_lead"] == "obfuscation-peeling"
 
 
-def test_deviation_event_records_the_round_lead(tmp_path):
-    hooks = ROOT / "hooks"
-    if str(hooks) not in sys.path:
-        sys.path.insert(0, str(hooks))
-    import worker_budget_sinks as sinks
-
-    ws = _ws(tmp_path)
-    view = {"sampled_family": DRAW, "propensity": 0.4,
-            "prior_source": "history", "deviates": True,
-            "round_lead": "obfuscation-peeling"}
-    sinks._emit_sample_deviation(ws, "C-1", DISPATCHED, view, _prompt())
-    rows = []
-    for p in sorted((ws / "runs" / "logs").glob("kunglao-*.jsonl")):
-        for line in p.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                rows.append(json.loads(line))
-    events = [r for r in rows if r.get("action") == "sample_deviation"]
-    assert len(events) == 1
-    det = events[0]["detail"]
-    det = json.loads(det) if isinstance(det, str) else det
-    assert det["round_lead"] == "obfuscation-peeling"
-    assert det["lead_override"] is True
-    assert det["reason"] == REASON

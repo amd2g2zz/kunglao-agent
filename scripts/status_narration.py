@@ -8,8 +8,8 @@
 四要素（每要素一个 face，absent 形状诚实）：
 
     current    当前 claim + 统一模型投影：episode_phase + commit 菜单
-               （rlvr/meta_policy.PHASE_ACTIONS 只读投影——本面只报菜单，
-               不替 meta-policy 选动作）
+                （commit 菜单：claim 类型决定的只读投影——本面只报菜单，
+                不替 policy 选动作）
     blockers   活跃阻塞（convergence_check._active_blockers 单源）
     next       排队候选（decision_view.next_candidates 单源）+ 下一步
                how（在途 claim 报其 commit 菜单；空线报候选首）
@@ -69,17 +69,14 @@ _DUAL_GATE_DIR = Path("runs") / "dual-gate"
 # ------------------------------------------------------------- face builders
 
 def _face_current(ws: Path) -> dict:
-    from rlvr import meta_policy as mp  # noqa: PLC0415 — lazy（dispatch_context 同形）
     claims = [c for c in read_register_claims(ws)
               if str(c.get("status") or "") in IN_PROGRESS_STATUSES]
     claims.sort(key=lambda c: str(c.get("id") or ""))
     if not claims:
         return dict(ABSENT["current"])
     claim = str(claims[0].get("id") or "")
-    phase = mp.episode_phase(ws, claim)
     return {"claim": claim, "status": str(claims[0].get("status") or ""),
-            "phase": phase,
-            "commit_menu": tuple(mp.PHASE_ACTIONS.get(phase) or ())}
+            "phase": None, "commit_menu": ()}
 
 
 def _face_blockers(ws: Path) -> dict:

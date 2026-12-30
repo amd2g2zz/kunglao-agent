@@ -45,12 +45,11 @@ from pathlib import Path
 from rlvr import attribution as attr
 from rlvr import episode_pool as pool
 from rlvr import episode_schema as es
-from rlvr import meta_policy as mp
 
 #: the blind-re-probe cap (the 9x dead-path shape is RED)
 DEAD_PATH_CAP = 9
 
-ENVELOPE_SCHEMA = mp.ENVELOPE_SCHEMA
+ENVELOPE_SCHEMA = "kunglao-dispatch/1"
 
 
 class CommitError(ValueError):

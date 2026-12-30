@@ -101,7 +101,7 @@ WS_STORE_REL = "runs/posterior"
 #: the verify stream — and are never method proposals).
 #: The fallback candidate channel excludes them by arm key; the
 #: registered-vocabulary intersect is the second wall. The literal
-#: mirrors rlvr.refutation_fold.STORE_ARM (pinned equal by test).
+#: retired with the refutation fold.
 _REFUTATION_ARM = "refutation"
 
 
@@ -389,7 +389,7 @@ def load_rows(ws) -> list[dict]:
     population; the credit series' only reader is
     ``rlvr.signal_guard.recent_credits``, which reads the family
     directly. warm pools, the store prior, the solution-broadcast
-    dedupe, the l1_planner cross-task face, and the refutation fold
+    dedupe, the retired cross-task faces
     therefore keep their composition (a dense per-claim credit
     series is breaker telemetry, never store knowledge)."""
     try:

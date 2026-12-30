@@ -252,16 +252,6 @@ def test_tier_consistency_derives_the_envelope_tier(tmp_path) -> None:
 
 # ---------- the step-settled sync barrier (#690) ----------
 
-def test_step_settled_barrier_faces(tmp_path) -> None:
-    assert wbg.check_step_settled({}) == (True, "")
-    ws = tmp_path / "ws"
-    (ws / "runs").mkdir(parents=True)
-    ok, msg = wbg.check_step_settled({"workspace": str(ws)})
-    assert ok is True            # no open step -> admit
-
-
-# ---------- register IO ----------
-
 def test_register_worker_remove_and_read_roundtrip(tmp_path) -> None:
     reg = _register(tmp_path, [{"id": "C-1", "status": "OPEN"}])
     workers_path = tmp_path / "workers.yaml"

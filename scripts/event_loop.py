@@ -1848,16 +1848,6 @@ def _chain_plan(ws, state_fp: str, claim: str, family: str,
         plan["route_arms"] = route
     if skill_arm is not None:
         plan["skill_arm"] = skill_arm
-    try:
-        from rlvr import signal_binding  # noqa: PLC0415 — lazy
-        plan["prompt_binding"] = signal_binding.binding(ws, claim, family,
-            selection=selection, sampler=receipt, route=route,
-            skill_arm=skill_arm)
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError) as exc:  # the decision still stands
-        import kunglao_log
-        kunglao_log.warn("event_loop.prompt_binding",
-                         f"{claim}: {type(exc).__name__}: {exc}")
     return plan
 
 
@@ -1950,14 +1940,6 @@ def _emit_decision_rows(ws, plan: dict) -> None:
                      action="chain_decision",
                      detail=json.dumps(plan, ensure_ascii=False,
                                        default=str)[:1200])
-    binding = plan.get("prompt_binding") or {}
-    if binding:
-        kunglao_log.emit(Path(ws), actor="event_loop",
-                         action="signal_binding",
-                         claim=str(plan.get("claim") or "") or None,
-                         detail=json.dumps(
-                             binding.get("provenance") or {},
-                             ensure_ascii=False, default=str)[:2400])
 
 
 def _run_chain_plan(ws: Path | str, state: LoopState, plan: dict,

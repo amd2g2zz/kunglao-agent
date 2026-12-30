@@ -32,7 +32,6 @@ SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 import rlvr.settlement_scorer as bss  # noqa: E402
-from rlvr import launch_stash, transition_ledger  # noqa: E402
 from rlvr import ledger as rl  # noqa: E402
 
 RULES_PATH = ROOT / "references" / "contracts" / "reward-rules.yaml"
@@ -156,28 +155,6 @@ def test_settlement_is_idempotent_byte_identical(tmp_path):
 
 # ---------- 3: the grader pays (cost_t) -----------------------------------
 
-def test_settler_cost_enters_cost_t(tmp_path):
-    """#1105 FROZEN: the settler-cost booking WAS the transition-ledger
-    write (ir.append_transition with action_type="settle" — the cost_t
-    arithmetic rode r_incr). The trajectory ledger refuses service now,
-    so the settle succeeds and the receipt carries the honest gap
-    (``settler_cost`` None); the receipt shape is unchanged. The pure
-    cost arithmetic stays pinned through the ALIVE pure face."""
-    ws = _ws(tmp_path)
-    rl.record(ws, kind="task", anchor="C-9",
-              signals=[_sig("oracle_verdict", "oracle_runner", "pass")])
-    # the settle act's launch stash still writes (the mechanical face)
-    assert launch_stash.record_launch(ws, "C-9", "settle-act", phi=0.5,
-                             action_type="settle") is not None
-    res = bss.settle_blind(
-        ws, "task/C-9", _verdict(1.0, "evidence/raw-step.bin"),
-        input_doc=_input(ws),
-        oracle_verdict="pass", has_reproducible_evidence=False,
-        claim="C-9", cost_tokens=20_000.0, cost_seconds=3_600.0)
-    assert res["settled"] is True, res
-    assert res.get("settler_cost") is None, (
-        "the settler-cost booking is FROZEN (#1105) — nothing is booked")
-    assert transition_ledger.read_transitions(ws) == []
 
 
 def test_settler_cost_without_claim_refused_loudly(tmp_path):
@@ -279,31 +256,6 @@ def test_gate_refuses_aliased_and_escaping_paths(tmp_path):
     assert bss.check_blind_input(ok)["ok"] is True
 
 
-def test_settler_cost_cannot_double_bill(tmp_path):
-    """#1105 FROZEN: the booking face never bills at all now — the
-    receipt carries ``settler_cost`` None on EVERY settle (there is no
-    first bill to double). The duplicate-settlement refusal below stays
-    pinned: the second settle is refused and writes nothing."""
-    ws = _ws(tmp_path)
-    rl.record(ws, kind="task", anchor="C-9",
-              signals=[_sig("oracle_verdict", "oracle_runner", "pass")])
-    launch_stash.record_launch(ws, "C-9", "settle-act", phi=0.5,
-                     action_type="settle")
-    args = dict(input_doc=_input(ws), oracle_verdict="pass",
-                has_reproducible_evidence=False, claim="C-9",
-                cost_tokens=1_000.0, now="2026-10-15T00:00:00Z")
-    v = _verdict(1.0, "evidence/raw-step.bin")
-    first = bss.settle_blind(ws, "task/C-9", v, **args)
-    assert first["settled"] is True, first
-    assert first.get("settler_cost") is None, (
-        "the settler-cost booking is FROZEN (#1105) — nothing is booked")
-    # no transition rows land in the consolidated experience file
-    trans = ws / "runs" / "experience.jsonl"
-    bytes_after_first = trans.read_bytes()
-    second = bss.settle_blind(ws, "task/C-9", v, **args)
-    assert second["settled"] is False  # duplicate settlement
-    assert second.get("settler_cost") is None  # nothing is ever billed
-    assert trans.read_bytes() == bytes_after_first
 
 
 # ---------- the ruling is loud (dark-modules observability card) ----------

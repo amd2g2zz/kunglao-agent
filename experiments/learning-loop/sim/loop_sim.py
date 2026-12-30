@@ -431,18 +431,10 @@ _COMMIT_ACTION_BY_KIND = {"task": "deliver",
 
 def _settle_landing_faces(ws):
     """The live settlement faces the sim's landing step chains: pending
-    rollouts (rlvr.reward), the runtime disposition producer, and the
-    disposition choice signal. The production mission orchestrator is
-    frozen; these engine faces are not."""
-    from rlvr import disposition_producer, disposition_reward, reward
+    rollouts (rlvr.reward). The runtime disposition producer/choice
+    signal retired with the dead-island faces (#1301)."""
+    from rlvr import reward
     out = reward.settle_workspace(ws)
-    try:
-        disposition_producer.produce(ws)
-    except Exception as exc:  # noqa: BLE001 — the production face's cage
-        from kunglao_log import warn
-        warn("loop_sim.disposition_producer",
-             f"{type(exc).__name__}: {exc}")
-    disposition_reward.settle_workspace(ws)
     return int(out.get("settled") or 0)
 
 

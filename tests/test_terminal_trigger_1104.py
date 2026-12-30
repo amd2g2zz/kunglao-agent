@@ -244,59 +244,8 @@ class TestOrphanSweepTrigger:
                 "hook_event_name": "SubagentStop",
                 "agent_id": "agent-1104", "agent_type": "kunglao-worker"}
 
-    def test_subagentstop_sweeps_orphan_stashes(self, tmp_path, monkeypatch):
-        """Break-it-again injection: the launch stash is left unconsumed
-        (the SubagentStop never fired in the live session — the 1104
-        measured shape). Every stop self-check scans the namespace and
-        names the orphan LOUDLY; the scan rides the deterministic trigger,
-        not the CONVERGED branch."""
-        import rlvr.launch_stash as ir
-        ws = _ws(tmp_path, [{"id": "C-1", "status": "IN_PROGRESS"}])
-        stash = ws / "runs" / "dispatch-launch-C-1.json"
-        stash.write_text(json.dumps(
-            {"schema": "dispatch-launch/1", "ts": "2026-10-28T10:37:54Z",
-             "claim": "C-1", "a": "probe", "s": "", "phi": 0.0,
-             "action_type": "dispatch", "attempt_id": "a" * 12}),
-            encoding="utf-8")
-        seen: list = []
-        monkeypatch.setattr(ir, "sweep_orphan_launches",
-                            lambda w: seen.append(Path(w)) or [])
-        import round_closure as rc
-        rc.main_with_payload(self._payload(ws))
-        assert seen and seen[0] == ws, "SubagentStop must scan the namespace"
 
-    def test_sweep_failure_never_breaks_the_stop(self, tmp_path, monkeypatch):
-        """The sweep cage: a scan fault is ONE warn — the closure row and
-        rc 0 are untouched (the stop path is never disturbed)."""
-        import rlvr.launch_stash as ir
-        ws = _ws(tmp_path, [{"id": "C-1", "status": "IN_PROGRESS"}])
-        monkeypatch.setattr(ir, "sweep_orphan_launches",
-                            lambda w: (_ for _ in ()).throw(
-                                RuntimeError("sweep boom")))
-        import round_closure as rc
-        rcv = rc.main_with_payload(self._payload(ws))
-        assert rcv == 0
-        closed = [r for r in _log_rows(ws)
-                  if r.get("action") == "lifecycle_completed"]
-        assert closed, "the closure row must still land"
 
-    def test_sweep_names_the_orphan(self, tmp_path):
-        """The scan face: an unconsumed launch stash (no transitions row
-        for its (claim, action_type)) is named as an orphan. The 799
-        fail-closed refusal for legacy unsealed stashes is pinned by the
-        seal tests — the scan never consumes, it only names (loud)."""
-        import rlvr.launch_stash as ir
-        ws = _ws(tmp_path, [{"id": "C-1", "status": "IN_PROGRESS"}])
-        stash = ws / "runs" / "dispatch-launch-C-1.json"
-        stash.write_text(json.dumps(
-            {"schema": "dispatch-launch/1", "ts": "2026-10-28T10:37:54Z",
-             "claim": "C-1", "a": "probe", "s": "", "phi": 0.0,
-             "action_type": "dispatch", "attempt_id": "b" * 12}),
-            encoding="utf-8")
-        orphans = ir.sweep_orphan_launches(ws)
-        assert [(o["claim"], o["action_type"]) for o in orphans] == \
-            [("C-1", "dispatch")]
-        assert stash.is_file(), "the scan never consumes the stash"
 
 
 # ---------------------------------------------------------------------------

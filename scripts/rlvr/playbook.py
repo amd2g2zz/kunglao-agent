@@ -26,7 +26,7 @@ welcome):
   general guidance first. Per-group `support` reports the counts.
 
 Injection goes through the P2 retrieval face
-(`meta_retrieval.assemble` — feature-matched groups, context budget)
+(`dispatch_context` group render — feature-matched groups, context budget)
 and the envelope render. Zero telemetry points (Standard 11).
 """
 from __future__ import annotations

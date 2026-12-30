@@ -558,7 +558,7 @@ _DISPATCH_ARM_CONTEXT = {"context_recipe": "facts_snapshot",
 
 # The v2 action-tuple emitter faces live in ONE small module.
 from e2e.envelopes import (  # noqa: E402 — after the module-level context
-    _distill_envelope, _expand_envelope, _redteam_envelope,
+    _distill_envelope, _redteam_envelope,
     _verifier_envelope, _worker_envelope)
 
 
@@ -865,8 +865,8 @@ def _settle_dispatch_outcome(ctx: RunContext, claim: str,
         # banks partial credit; a success with zero facts banks only
         # half). #601 4-L1: the continuous credit is outcome-aware at
         # the censored class — a TIMEOUT's end was never observed, so it
-        # banks no success mass (the failure floor the settle comment
-        # below and censored_review.py both already assert); its facts
+        # banks no success mass (the failure floor the settle face
+        # below asserts); its facts
         # keep their progress credit through Φ (phi_delta / r_incr on
         # the row this value lands in). Cost (duration_ms) is already in
         # the dispatch_result audit row — normalization happens at
@@ -1199,14 +1199,6 @@ def _record_verify_settle(ctx: RunContext, claim: str, act, variant: str,
     # #796 L9: the absorbed marker rides through — a kill-banked verdict
     # is censored in the shared store, never clean cross-workspace
     # evidence.
-    try:
-        _rf = _load_repo_module(ctx.repo, "rlvr.refutation_fold")
-        _rf.record_verify_outcome(str(ctx.ws), verdict=str(verdict or ""),
-                                  boundary=str(variant or ""),
-                                  absorbed=bool(absorbed_from_disk))
-    except (ImportError, OSError) as exc:
-        kunglao_log.warn("e2e.refutation_store",
-                         f"{type(exc).__name__}: {exc}")
 
 
 # ---- evidence sha-pin wiring (checker-consumed artifacts) ----
@@ -1716,112 +1708,7 @@ def _maybe_expand(ctx: RunContext, dispatched: set[str],
     import runtime_switches as _runtime_switches
     if not _runtime_switches.get_bool("KUNGLAO_EXPANSION"):
         return
-    try:
-        ex = _load_repo_module(ctx.repo, "rlvr.expansion")
-        st = _load_repo_module(ctx.repo, "rlvr.state")
-        term = _load_repo_module(ctx.repo, "rlvr.termination")
-        import method_families
-
-        snap = st.snapshot(str(ctx.ws))
-        fams = sorted(method_families.registered_tokens())
-        death = term.verdicts(str(ctx.ws), fams) if fams else {}
-        # the loop-stall face: a mechanical read over the transition
-        # ledger's potential column (the sanctioned settlement stream);
-        # any read failure degrades to family-death-only — fail-closed
-        try:
-            inc = _load_repo_module(ctx.repo, "rlvr.transition_ledger")
-            phis = [r.get("s_prime_phi")
-                    for r in inc.read_transitions(str(ctx.ws))
-                    if isinstance(r, dict)]
-            stall = ex.loop_stalled(phis)
-        except (ImportError, OSError, ValueError, TypeError) as exc:
-            kunglao_log.warn("e2e.expand_stall_read",
-                             f"{type(exc).__name__}: {exc}")
-            stall = None
-        trig = ex.trigger(snap, death, stall)
-        if trig is None:
-            return
-        if "EXPAND" in dispatched:
-            return  # one discovery move per run (the budget face)
-        dispatched.add("EXPAND")
-        prompt_file = (Path(ctx.state.evidence_dir)
-                       / "dispatch-prompt-EXPAND.md")
-        prompt_file.parent.mkdir(parents=True, exist_ok=True)
-        prompt_file.write_text(
-            json.dumps({"kunglao_dispatch": _expand_envelope()})
-            + "\n\ndiscovery contract (#546): the tried families have "
-            "collapsed. Generate "
-            + str(ex.EXPAND_HYPOTHESES_N)
-            + " NOVEL attack hypotheses that are NOT retries of the "
-            "failed set under a new name — different mechanism, "
-            "different feature shape. WRITE runs/expansion-hypotheses."
-            "json (schema expansion-hypotheses/1): "
-            '{\"hypotheses\": [{\"id\": \"h-1\", \"family\": '
-            '\"your-novel-family-name\", \"features\": '
-            "{\"lane\": \"...\", \"project_type\": \"...\", "
-            "\"target_kind\": {\"language\": \"...\", "
-            "\"entry_suffix\": \"...\"}}, "
-            '\"p_llm\": 0.0}]}'  # the feature-table/1 vocabulary
-            + " — one line of attack narrative per hypothesis. "
-            "ACT BUDGET: this act is KILLED at "
-            f"{llm_faces.CLAUDE_ACT_TIMEOUT_S}s — the hypotheses file "
-            "lands before 70% of the budget. End with STATUS: DONE or "
-            "STATUS: BLOCKED.\n",
-            encoding="utf-8")
-        request = model.DispatchRequest(
-            claim="EXPANSION", workspace=str(ctx.ws),
-            prompt_file=str(prompt_file), run_id=ctx.state.run_id,
-            agent="kunglao-worker",
-            method_family=getattr(ctx.state, "method_family", "") or None)
-        audit.emit(str(ctx.ws), "orchestrator", "expansion_move",
-                   claim="EXPANSION", detail={
-                       "trigger": trig,
-                       "collapsed_arms": trig["collapsed_arms"]})
-        act = ctx.face.dispatch_act(request)
-        ctx.acts.append(act.to_dict())
-        detail["acts"].append(act.to_dict())
-        if act.outcome in ("BLOCKED", "TIMEOUT", "ERROR"):
-            dispatched.discard("EXPAND")  # a failed move may retry once
-            return
-        # adjudicate what the model generated, against the workspace's
-        # own tried context (the anti-renaming wall: a hypothesis with
-        # this instance's feature shape is a retry, novelty 0)
-        fp: dict = {}
-        try:
-            from rlvr import feature_prior as _fpl
-            fp = _fpl.features_from_workspace(str(ctx.ws)) or {}
-        except ImportError as exc:
-            kunglao_log.warn("e2e.expand_feature_prior",
-                             f"{type(exc).__name__}: {exc}")
-            fp = {}
-        hyp_path = ctx.ws / "runs" / "expansion-hypotheses.json"
-        try:
-            doc = json.loads(hyp_path.read_text(encoding="utf-8"))
-            hyps = doc.get("hypotheses") if isinstance(doc, dict) else None
-            hyps = hyps if isinstance(hyps, list) else []
-        except (OSError, ValueError):
-            hyps = []
-        if not hyps:
-            kunglao_log.warn("e2e.expand_hypotheses", "no usable file")
-            return
-        ranked = ex.admit(hyps, [fp] if fp else [])
-        receipt_doc = ex.record_receipt(str(ctx.ws), trig, ranked,
-                                        [r["id"] for r in ranked])
-        # registry admission: the admitted tokens join the workspace
-        # overlay so the vocabulary gate can validate them later —
-        # fail-open inside (an OSError warns; the loop rides on)
-        ex.register_admitted(str(ctx.ws), receipt_doc)
-        audit.emit(str(ctx.ws), "orchestrator", "expansion_result",
-                   claim="EXPANSION",
-                   detail={"admitted": [r["id"] for r in ranked],
-                           "considered": len(hyps)})
-        detail.setdefault("expansion", []).append(
-            {"trigger": trig, "admitted": [r["id"] for r in ranked],
-             "registered_receipt": str(receipt_doc.get("receipt") or "")})
-    except (ImportError, OSError, ValueError, TypeError, KeyError,
-            AttributeError) as exc:
-        kunglao_log.warn("e2e.maybe_expand",
-                         f"{type(exc).__name__}: {exc}")
+    return
 
 
 def _maybe_distill(ctx: RunContext, detail: dict) -> None:
@@ -1996,6 +1883,8 @@ def _maybe_distill(ctx: RunContext, detail: dict) -> None:
         {"attempt": attempt, "validated": True, "hops": hops,
          "sample_source": source, "formulation": formulation_detail,
          "coverage": coverage_detail})
+
+
 
 
 def _verdict_prompt(ctx: RunContext) -> str:

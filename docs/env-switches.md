@@ -14,7 +14,7 @@ and safety direction. Effective values may be steered per run; the
 run actually steers (the active-overrides face). Raw reads outside the
 registry are allowlisted below; anything else fails closed.
 
-Declared switches: 87 (6 host environment facts, 10 raw-read allowlist names).
+Declared switches: 85 (6 host environment facts, 10 raw-read allowlist names).
 
 ## supply — knowledge/context supply faces
 
@@ -52,8 +52,6 @@ silence defaults OFF: an arm that forgets to declare a learning switch would sil
 | Name | Type | Default | Declared | Owner | Semantics |
 |---|---|---|---|---|---|
 | `KUNGLAO_PREDICT_BEFORE_TRY` | bool | `False` | arm | `scripts/intake_promise.py` | feature-conditioned prior activation; OFF unless an arm declares it |
-| `KUNGLAO_META_RETRIEVE_MAX` | int | `3` | operator | `scripts/rlvr/meta_policy.py` | retrieved case budget |
-| `KUNGLAO_META_MIN_UTILITY` | float | `0.0` | operator | `scripts/rlvr/meta_policy.py` | minimum utility for a retrieved case |
 | `KUNGLAO_PLAYBOOK` | bool | `False` | operator | `scripts/eval_loop_runner.py` | eval-only; reader: eval_loop_runner's family-playbook session block (the warm-vs-cold A/B read and write legs); exact 1 enables |
 | `KUNGLAO_SCHEDULER` | str | `` | operator | `scripts/rlvr/strategy_store.py` | flat-scheduler switch; exact uniform flattens the learned prior at the production sampling entry (rlvr strategy_store method_sample/reconcile_declaration) and at the e2e envelope sampler (checkpoints.py scheduler face) |
 

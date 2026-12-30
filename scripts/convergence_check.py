@@ -369,22 +369,13 @@ def _verify_stale_minutes() -> float:
 
 
 def _effective_stale_minutes(workspace: Path) -> float:
-    """The policy threshold under the refutation fold's cadence
-    multiplier: the leaf's rate-derived multiplier (bounded [1, MULT_MAX]
-    by construction) DIVIDES the threshold, so a refutation-heavy
-    signature goes stale sooner — data-driven density, never a new gate
-    and never a clamp. A read outside the multiplier's producible domain
-    (or any leaf failure) fails open to the exact policy threshold."""
-    base = _verify_stale_minutes()
-    try:
-        from rlvr import refutation_fold
-        mult = float(refutation_fold.cadence_multiplier(workspace))
-    except _GATE_INPUT_EXC:
-        return base
-    if mult < 1.0 or mult > refutation_fold.MULT_MAX \
-            or mult != mult or mult == float("inf"):
-        return base  # not a producible multiplier: refuse, don't clamp
-    return base / mult
+    """The policy stale threshold. The refutation-fold cadence
+    multiplier retired with the frozen transition ledger; the
+    policy threshold stands undivided."""
+    # the refutation fold retired with the frozen transition ledger
+    # the cadence multiplier is gone, the policy threshold
+    # stands undivided
+    return _verify_stale_minutes()
 
 
 def _parse_fact_anchor(raw: str) -> datetime | None:
@@ -2544,24 +2535,6 @@ def decide(workspace: Path, *, emit_snapshot: bool = True, stop_token: str = "")
             write_terminal_settlement(workspace)
         except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:  # fail-open per issue-275 WARN policy
             warn("terminal_settlement", f"{type(exc).__name__}: {exc}")
-        # 1-F1: the end-of-run launch-stash orphan sweep — any
-        # runs/dispatch-launch-*.json whose (claim, action_type) never
-        # produced a transitions row leaves ONE warn trace at the
-        # closure (the settle-side silent-None is the read-face twin).
-        # Fail-open; the decide() dict stays untouched (byte-frozen
-        # anchors — the trace IS the artifact).
-        try:
-            from rlvr import launch_stash as _ir_sweep
-            _ir_orphans = _ir_sweep.sweep_orphan_launches(workspace)
-            # issue-1005 S7: the sweep's return value is finally
-            # consumed — every orphan leaves ONE resolution row
-            # (settled or refused with a reason) and, unless refused,
-            # a quarantine move; fail-open, and the decide() dict
-            # stays untouched (byte-frozen anchors)
-            from rlvr import orphan_resolver as _orphan_resolver
-            _orphan_resolver.resolve(workspace, _ir_orphans)
-        except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:  # fail-open per issue-275 WARN policy
-            warn("orphan_launch_sweep", f"{type(exc).__name__}: {exc}")
     # the settler dispatch face: parked blind-settlement inputs the
     # settler has NOT ruled on yet. Conditional key (byte-frozen anchors
     # stay identical when nothing is parked — the conditional-key

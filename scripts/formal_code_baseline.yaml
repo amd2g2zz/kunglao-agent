@@ -5,7 +5,7 @@ files:
   hooks/compact_continuity.py: 4
   hooks/completion_gate.py: 40
   hooks/cost_input_capture.py: 9
-  hooks/dispatch_gate.py: 215
+  hooks/dispatch_gate.py: 189
   hooks/env_check_gate.py: 30
   hooks/gate_policy.py: 11
   hooks/heartbeat_touch.py: 14
@@ -22,8 +22,8 @@ files:
   hooks/violation_capture.py: 4
   hooks/worker_budget.py: 7
   hooks/worker_budget_core.py: 47
-  hooks/worker_budget_gates.py: 124
-  hooks/worker_budget_sinks.py: 120
+  hooks/worker_budget_gates.py: 123
+  hooks/worker_budget_sinks.py: 116
   hooks/worker_pulse.py: 18
   hooks/workguard_gate.py: 2
   hooks/write_guard.py: 38
@@ -63,7 +63,7 @@ files:
   scripts/claim_granularity.py: 12
   scripts/claims_store.py: 21
   scripts/claims_view.py: 43
-  scripts/claudemd_frame.py: 8
+  scripts/claudemd_frame.py: 7
   scripts/completion_gate.py: 26
   scripts/compute_priors.py: 2
   scripts/consolidate_ledgers.py: 1
@@ -86,9 +86,9 @@ files:
   scripts/dispatch_context.py: 22
   scripts/dual_gate.py: 4
   scripts/e2e/audit.py: 10
-  scripts/e2e/checkpoints.py: 100
+  scripts/e2e/checkpoints.py: 98
   scripts/e2e/evidence.py: 1
-  scripts/e2e/llm_faces.py: 16
+  scripts/e2e/llm_faces.py: 15
   scripts/e2e/model.py: 7
   scripts/e2e/runtime.py: 13
   scripts/emit_gate.py: 12
@@ -123,7 +123,7 @@ files:
   scripts/eval_tf_shadow.py: 2
   scripts/eval_toolflex.py: 6
   scripts/event_loop.py: 8
-  scripts/event_taxonomy.py: 175
+  scripts/event_taxonomy.py: 174
   scripts/evidence_certify.py: 10
   scripts/evidence_dag.py: 1
   scripts/exogenous.py: 7
@@ -158,7 +158,7 @@ files:
   scripts/intelligent_scheduling.py: 1
   scripts/jadx_exec.py: 21
   scripts/kunglao-decide.py: 11
-  scripts/kunglao-init.py: 286
+  scripts/kunglao-init.py: 282
   scripts/kunglao-monitor.py: 13
   scripts/kunglao-status.py: 1
   scripts/kunglao.py: 24
@@ -174,7 +174,7 @@ files:
   scripts/lane_spec.py: 2
   scripts/lessons_telemetry.py: 3
   scripts/lint_facts.py: 47
-  scripts/liveness_policy.py: 29
+  scripts/liveness_policy.py: 28
   scripts/local_gate.py: 1
   scripts/log_setup.py: 4
   scripts/loop_holds.py: 1
@@ -205,7 +205,7 @@ files:
   scripts/prediction_hit_rate.py: 3
   scripts/premature_termination_detect.py: 27
   scripts/premise_gate.py: 2
-  scripts/priority_ratio.py: 94
+  scripts/priority_ratio.py: 92
   scripts/progress_report.py: 9
   scripts/progress_timeline.py: 7
   scripts/provider_health.py: 4
@@ -232,7 +232,6 @@ files:
   scripts/rho_verifier.py: 12
   scripts/rlvr/action_params.py: 7
   scripts/rlvr/attribution.py: 4
-  scripts/rlvr/censored_review.py: 4
   scripts/rlvr/commit_semantics.py: 2
   scripts/rlvr/compose.py: 16
   scripts/rlvr/consolidated_ledger.py: 1
@@ -244,32 +243,27 @@ files:
   scripts/rlvr/feature_prior.py: 4
   scripts/rlvr/interruption.py: 8
   scripts/rlvr/key_freeze.py: 2
-  scripts/rlvr/l1_planner.py: 2
   scripts/rlvr/learning_seal.py: 11
   scripts/rlvr/ledger.py: 3
   scripts/rlvr/marl.py: 2
   scripts/rlvr/meta_arms.py: 7
   scripts/rlvr/meta_context.py: 3
-  scripts/rlvr/meta_policy.py: 1
-  scripts/rlvr/meta_retrieval.py: 1
   scripts/rlvr/obstacles.py: 3
   scripts/rlvr/parking.py: 21
   scripts/rlvr/playbook.py: 2
   scripts/rlvr/playbook_distill.py: 1
-  scripts/rlvr/policy_compare.py: 5
   scripts/rlvr/pool_indexer.py: 2
   scripts/rlvr/posteriors.py: 7
   scripts/rlvr/prediction_ledger.py: 6
   scripts/rlvr/priors.py: 18
-  scripts/rlvr/q_cells.py: 139
+  scripts/rlvr/q_cells.py: 136
   scripts/rlvr/recipe_arms.py: 28
-  scripts/rlvr/refutation_fold.py: 1
   scripts/rlvr/reward.py: 10
   scripts/rlvr/reward_signal.py: 2
   scripts/rlvr/rollout_chain.py: 2
   scripts/rlvr/rollout_timer.py: 4
   scripts/rlvr/rollout_timer_host.py: 5
-  scripts/rlvr/scalar.py: 33
+  scripts/rlvr/scalar.py: 28
   scripts/rlvr/settlement_scorer.py: 5
   scripts/rlvr/signal_guard.py: 1
   scripts/rlvr/skill_store.py: 1
@@ -372,5 +366,5 @@ files:
   tools/static/yara-gen.py: 3
   tools/static/yara-scan.py: 3
   tools/tool-search.py: 35
-  tools/validate_index.py: 36
+  tools/validate_index.py: 34
   tools/web/jsvmp_triage.py: 5

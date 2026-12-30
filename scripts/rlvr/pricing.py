@@ -122,7 +122,7 @@ def _register_claims(ws: Path) -> list[dict]:
 def _terminal_statuses() -> set[str]:
     """The terminal set from the ONE source of truth (status_defs); an
     unreadable import degrades to the certified pair (the
-    l1_planner precedent — never a fabricated vocabulary)."""
+    retired planner precedent — never a fabricated vocabulary)."""
     try:
         from status_defs import TERMINAL  # noqa: PLC0415
         return set(TERMINAL)

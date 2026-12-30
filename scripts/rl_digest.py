@@ -516,47 +516,6 @@ def _settle_line(ws: Path, view: dict) -> str | None:
             f" · 学到 {learned} · {_cell_move_text(ws, claim)}")
 
 
-def _judge_bonus_line(ws: Path, claim: str | None) -> str:
-    """The judge-bonus row (WP-R7, the judge capped-bonus contract): the
-    bonus rows banked for the
-    claim join here when the face has landed; until then the row is the
-    explicit pending face (the stub activates when the merge lands)."""
-    kind = "judge_bonus"
-    try:
-        from rlvr import judge_bonus  # noqa: PLC0415 — the stub seam
-        kind = judge_bonus.CREDIT_KIND_JUDGE_BONUS
-    except (ImportError, AttributeError) as exc:
-        warn("rl_digest.judge_bonus_kind",
-             f"the judge capped-bonus face is absent ({exc}) — the row "
-             f"renders the explicit pending face")
-    total = 0.0
-    landed = False
-    try:
-        from rlvr import learning_seal as seal  # noqa: PLC0415
-        from rlvr import q_cells  # noqa: PLC0415 — lazy sibling
-        for row in seal.trusted_rows(
-                q_cells.JSONLQStore(Path(ws)).observations(),
-                op="rl_digest.judge_bonus"):
-            if not isinstance(row, dict) \
-                    or str(row.get("credit_kind") or "") != kind:
-                continue
-            if claim not in (str(row.get("claim") or ""),
-                             str(row.get("dispatch_id") or "")):
-                continue
-            credit = row.get("credit")
-            if isinstance(credit, (int, float)) \
-                    and not isinstance(credit, bool):
-                total += float(credit)
-                landed = True
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError) as exc:  # fail-open display
-        warn("rl_digest.judge_bonus", f"{type(exc).__name__}: {exc}")
-    if not landed:
-        return ("  judge-bonus pending"
-                "（the judge-capped-bonus face has not landed）")
-    return f"  judge-bonus +{_fmt(total)}"
-
-
 def chain_block(ws, *, chain_id: str,
                 now: datetime | None = None) -> list[str]:
     """The narrative block for ONE chain (a pure render, no marker
@@ -633,7 +592,6 @@ def settle_snapshot(ws, chain_id: str | None = None, *,
                    f" → cell {cell_text}")
     else:
         out.append("  ladder — (not settled yet)")
-    out.append(_judge_bonus_line(ws, claim))
     out.append(_tick_summary_line(ws))
     return out[:SNAPSHOT_MAX_LINES]
 

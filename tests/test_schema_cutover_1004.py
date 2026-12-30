@@ -42,8 +42,6 @@ for p in (SCRIPTS, ROOT / "tests", ROOT / "hooks"):
         sys.path.insert(0, str(p))
 
 import rlvr.consolidated_ledger as cl  # noqa: E402
-import rlvr.disposition_measure as disposition_measure  # noqa: E402
-import rlvr.disposition_reward as disposition_reward  # noqa: E402
 
 TS = "2026-11-09T00:00:00Z"
 
@@ -293,35 +291,4 @@ class TestNoLegacyRelLiterals:
 # ------------------------------------------------ 6. the narrowed readers
 
 class TestNarrowedReaders:
-    def test_no_narrowed_reader_names_the_legacy_parameter(self):
-        for rel in ("rlvr/disposition_measure.py",
-                    "rlvr/disposition_reward.py"):
-            src = (SCRIPTS / rel).read_text(encoding="utf-8")
-            assert "include_legacy" not in src, rel
-
-
-    def test_a_legacy_cost_face_never_enters_the_cost_reader(
-            self, tmp_path, monkeypatch):
-        monkeypatch.delenv(cl.STORE_ENV, raising=False)
-        ws = _ws(tmp_path)
-        for rel in ("cost_events.jsonl", "runs/cost_events.jsonl"):
-            _seed(ws / rel, [{"ts": TS, "amount": 9.0,
-                              "source": "legacy"}])
-        assert cl.append(ws, "settlement",
-                         {"schema": "cost-event/1", "ts": TS,
-                          "amount": 2.0, "source": "live"}) is True
-        cost = disposition_measure._cost_workspace(ws)
-        assert cost["amount"] == 2.0
-        assert cost["files"] == ["runs/settlement.jsonl"]
-
-    def test_disposition_signal_dedupe_reads_the_family_only(
-            self, tmp_path, monkeypatch):
-        monkeypatch.delenv(cl.STORE_ENV, raising=False)
-        ws = _ws(tmp_path)
-        signal = {"schema": disposition_reward.SIGNAL_SCHEMA, "ts": TS,
-                  "episode_id": "e1", "claim": "C-1"}
-        assert disposition_reward._existing_signal(ws, signal) is False
-        assert cl.append(ws, "telemetry", signal) is True
-        assert disposition_reward._existing_signal(ws, signal) is True
-
-
+    pass

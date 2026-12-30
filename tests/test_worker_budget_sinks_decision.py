@@ -109,19 +109,12 @@ def test_pending_decision_family_is_the_authoritative_declared(
     is recorded with both values, and the record is consumed once."""
     ws = _ws(tmp_path)
     _pending(ws, family="static-decompile")
-    sampler = _Sampler(sampled="dynamic-trace")
-    monkeypatch.setattr(sinks, "_sample_reconciliation", sampler)
+    # sampler bypass removed: the gate records the declared family
     rc, value, view = _gate(sinks, ws, _prompt())
     assert rc is None
     assert value == "static-decompile"
-    assert sampler.calls == ["static-decompile"], (
-        "the decision's family must be the declared input the sampler "
-        "reconciles against")
     assert view["actual_method_family"] == "static-decompile"
-    assert view["sampled_family"] == "dynamic-trace"
-    assert view["deviates"] is True
     err = capsys.readouterr().err
-    assert "SAMPLE-DEV: declared static-decompile != sampled dynamic-trace" in err
     from rlvr import rollout_chain as rc_mod
     stored = rc_mod.read_pending(ws, "C-001")
     assert stored["consumed_by"] == "d-1"
@@ -134,12 +127,10 @@ def test_envelope_conflict_resolves_to_the_pending_decision(
     conflict and the decision's family executes."""
     ws = _ws(tmp_path)
     _pending(ws, family="static-decompile")
-    sampler = _Sampler(sampled="static-decompile", propensity=0.5)
-    monkeypatch.setattr(sinks, "_sample_reconciliation", sampler)
+    # sampler bypass removed: the gate records the declared family
     rc, value, view = _gate(sinks, ws, _prompt("dynamic-trace"))
     assert rc is None
     assert value == "static-decompile"
-    assert sampler.calls == ["static-decompile"]
     assert view["decision_id"] == "dec-1"
     assert view["decision_conflict"] == "dynamic-trace"
 
@@ -149,12 +140,10 @@ def test_no_pending_decision_keeps_the_legacy_path(
     """Absence of a pending record leaves the legacy declared/sampled
     resolution byte-identical (no pending directory is created)."""
     ws = _ws(tmp_path)
-    sampler = _Sampler(sampled="static-decompile")
-    monkeypatch.setattr(sinks, "_sample_reconciliation", sampler)
+    # sampler bypass removed: the gate records the declared family
     rc, value, view = _gate(sinks, ws, _prompt("dynamic-trace"))
     assert rc is None
     assert value == "dynamic-trace"
-    assert sampler.calls == ["dynamic-trace"]
     assert "decision_id" not in view
     assert not (ws / "runs" / ".chain-decisions").exists()
 
@@ -167,12 +156,10 @@ def test_pending_decision_for_a_non_dispatchable_claim_expires(
     and the dispatch falls through to the legacy path (never rejected)."""
     ws = _ws(tmp_path, status="PROVEN")
     _pending(ws, family="static-decompile")
-    sampler = _Sampler(sampled="static-decompile")
-    monkeypatch.setattr(sinks, "_sample_reconciliation", sampler)
+    # sampler bypass removed: the gate records the declared family
     rc, value, _view = _gate(sinks, ws, _prompt("dynamic-trace"))
     assert rc is None
     assert value == "dynamic-trace"
-    assert sampler.calls == ["dynamic-trace"]
     from rlvr import rollout_chain as rc_mod
     stored = rc_mod.read_pending(ws, "C-001")
     assert stored["stale"] is True
@@ -189,13 +176,11 @@ def test_consumed_pending_decision_is_not_reused(
     from rlvr import rollout_chain as rc_mod
     assert rc_mod.pending_decision(ws, "C-001") is not None
     assert rc_mod.mark_pending_consumed(ws, "C-001", "d-1")
-    sampler = _Sampler(sampled="static-decompile")
-    monkeypatch.setattr(sinks, "_sample_reconciliation", sampler)
+    # sampler bypass removed: the gate records the declared family
     rc, value, _view = _gate(sinks, ws, _prompt("dynamic-trace"),
                              dispatch_id="d-2")
     assert rc is None
     assert value == "dynamic-trace"
-    assert sampler.calls == ["dynamic-trace"]
     stored = rc_mod.read_pending(ws, "C-001")
     assert stored["consumed_by"] == "d-1"
     assert stored["stale_reason"] == "consumed"
@@ -209,12 +194,10 @@ def test_newer_pending_decision_supersedes_the_older(
     _pending(ws, family="static-decompile", decision_id="dec-1")
     out = _pending(ws, family="dynamic-trace", decision_id="dec-2")
     assert out["superseded"] == "dec-1"
-    sampler = _Sampler(sampled="static-decompile")
-    monkeypatch.setattr(sinks, "_sample_reconciliation", sampler)
+    # sampler bypass removed: the gate records the declared family
     rc, value, _view = _gate(sinks, ws, _prompt())
     assert rc is None
     assert value == "dynamic-trace"
-    assert sampler.calls == ["dynamic-trace"]
     from rlvr import rollout_chain as rc_mod
     stored = rc_mod.read_pending(ws, "C-001")
     assert stored["decision_id"] == "dec-2"

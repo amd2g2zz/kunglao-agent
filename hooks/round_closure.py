@@ -484,21 +484,6 @@ def _terminal_bus_faces(ws: Path) -> None:
     stop path. Own function so _kernel_faces stays under the
     complexity budget."""
     # Trigger-bus fix: the orphan launch-stash sweep rides the
-    # DETERMINISTIC trigger — every SubagentStop self-check scans the
-    # namespace. It ran only in convergence_check's CONVERGED branch
-    # before, so a session that died mid-run (the measured shape:
-    # the worker torn down with the session, no SubagentStop, the stash
-    # pending forever) never swept. The settle face above already consumed
-    # the pending step, so what the sweep names is exactly what the settle
-    # could NOT consume (a refused legacy stash, a typed sibling, a
-    # foreign leftover) — read-only, ONE loud warn per orphan batch, the
-    # stash left intact (the seal's fail-closed ruling is untouched).
-    try:
-        with scripts_on_path():
-            from rlvr import launch_stash as _ir1104
-            _ir1104.sweep_orphan_launches(ws)
-    except Exception as exc:  # noqa: BLE001 — the sweep never blocks
-        warn("round_closure_orphan_sweep", f"{type(exc).__name__}: {exc}")
     # orchestrator supplement (R1 same-family gap): the scalar settlement
     # pass rides the DETERMINISTIC stop face — settle_round_credit.run
     # assembles the dispatch set from the terminal claims and settles the
@@ -626,7 +611,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
         still lifts), and a branch_budget.wall_s
         overrun lands in attributed-waste.
         Compose below therefore always reads post-settlement state, and
-        the dispatch-gate barrier (worker_budget_gates.check_step_settled)
+        the dispatch-gate barrier (retired with the frozen transition layer)
         lifts exactly when this face consumed the stash. No pending step
         = a non-worker subagent stop = nothing written, nothing warned.
 

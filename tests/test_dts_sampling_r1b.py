@@ -362,20 +362,6 @@ class TestFrozenMarkerDisposal:
 # -------------------------------------- static pin: no name-keyed seeds
 
 
-def test_five_deterministic_child_seed_sites_are_gone() -> None:
-    """The five per-name deterministic seed derivations are
-    deleted from the learning faces."""
-    sources = {
-        "scripts/rlvr/dispatch_selection.py": ROOT / "scripts/rlvr/dispatch_selection.py",
-        "scripts/rlvr/q_cells.py": ROOT / "scripts/rlvr/q_cells.py",
-        "scripts/rlvr/l1_planner.py": ROOT / "scripts/rlvr/l1_planner.py",
-    }
-    needles = ("dispatch-select/", "qcell/", "qcell-select/",
-               "l1plan/", "l1adv/")
-    for label, path in sources.items():
-        text = path.read_text(encoding="utf-8")
-        for needle in needles:
-            assert needle not in text, f"{label} still carries {needle!r}"
 
 
 # ------------------------------------------- family draw continuity

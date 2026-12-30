@@ -44,7 +44,6 @@ from worker_budget_gates import (
     compare_register_change,  # noqa: F401 — re-exported to worker_budget aggregator
     compare_register_change_proven_gate,
     check_zero_output_circuit,  # #256: A4 thrash breaker in the production battery
-    check_step_settled,  # #690: settle->update->decide sync barrier
     check_branch_budget,  # #690: branch_budget.retries hard constraint
     remove_worker,
     toolfirst_pass_record,  # #880 approval-point pass face + operation label
@@ -121,17 +120,6 @@ REJECT_FIXES: dict[str, dict[str, str]] = {
             'Run uv run --project <skill> <skill>/scripts/failure_analysis_gate.py <ws> <claim> '
             '(answer the 3 questions), record the next method, then re-dispatch '
             '- or mark the claim DEFERRED / supersede it.'
-        ),
-    },
-    'stepsettled': {
-        'additionalContext': (
-            'the #690 sync barrier: a prior step is unsettled - the last '
-            'dispatched worker has not completed (SubagentStop has not '
-            'settled its step). Fix: WAIT for the active worker to stop '
-            '(its SubagentStop settles the step and lifts the barrier), '
-            'then re-dispatch. If the worker is gone (crash/kill) the '
-            'barrier self-admits after the stale TTL '
-            '(liveness_policy.STEP_SETTLE_TTL_MINUTES) with a warn.'
         ),
     },
     'envelope': {
@@ -707,39 +695,6 @@ def _tool_call_key(payload: dict) -> str | None:
     return hashlib.sha256(tool_id.encode()).hexdigest()
 
 
-def _accepted_tool_input(tool_input: dict, view: dict) -> dict:
-    """Put the adopted method on the worker's actual input."""
-    if view.get("method_source") != "sampled-adoption":
-        return tool_input
-    prompt = tool_input["prompt"]
-    start = load_hooks_lib().DISPATCH_JSON_START_RE.search(prompt)
-    if not start:
-        raise ValueError("adopted method requires a dispatch envelope")
-    doc, size = json.JSONDecoder().raw_decode(prompt[start.start():])
-    doc["kunglao_dispatch"]["method_family"] = view["actual_method_family"]
-    return {**tool_input, "prompt": (prompt[:start.start()] +
-            json.dumps(doc, ensure_ascii=False) +
-            prompt[start.start() + size:])}
-
-
-def _method_adopted_input(payload: dict, paths: dict,
-                          view: dict | None) -> dict:
-    """The tool_input after any sampled-adoption rewrite (the pre-K11
-    face). Only a host-correlated call (tool_use_id + workspace) adopts,
-    matching the staging boundary; a rewrite fault is one loud warn."""
-    tool_input = payload.get("tool_input") or {}
-    if _tool_call_key(payload) is None or not paths.get("workspace"):
-        return tool_input
-    if not view or not view.get("actual_method_family") \
-            or view.get("method_source") != "sampled-adoption":
-        return tool_input
-    try:
-        return _accepted_tool_input(tool_input, view)
-    except (ImportError, ValueError, TypeError) as exc:  # missing receipt leaves credit unknown
-        warn("method_family.stage", f"{type(exc).__name__}: {exc}")
-        return tool_input
-
-
 def _envelope_family(prompt: str) -> str | None:
     """The dispatch envelope's declared method family (single parse face)."""
     try:
@@ -788,7 +743,7 @@ def _accept_dispatch_input(payload: dict, paths: dict, *, claim, agent,
     accepted tool_input, stage the execution receipt, and emit the single
     PreToolUse updatedInput on stdout. Returns the deferred_observation
     flag for _dispatch_lifecycle."""
-    accepted = _method_adopted_input(payload, paths, view)
+    accepted = payload.get("tool_input") or {}
     accepted = _apply_worker_brief(accepted, paths, claim, family=family,
                                    dispatch_id=dispatch_id,
                                    verifier_role=verifier_role)
@@ -1072,89 +1027,6 @@ def _arm_context_of(meta) -> dict | None:
     return ctx or None
 
 
-def _sample_reconciliation(ws, declared: str | None,
-                           arm_meta: dict | None = None) -> dict:
-    """#691: what the RL sampler would choose for THIS dispatch — the
-    gate's own draw (rlvr.strategy_store.reconcile_declaration: the same
-    face ``method_lead`` renders, recomputed at dispatch time so nothing
-    the envelope says can move it) plus the declared family's propensity
-    under it. The envelope meta keys the draw at the dispatch's own arm
-    address (the credit-key factory alignment — the propensity the view
-    records belongs to the cell the bank writes). issue-1005 S5: the
-    strategic-action declaration row is the PREFERRED declared face for
-    the strategic route — when the workspace holds a row, the view
-    carries ``declared_route`` / ``declared_propensity`` /
-    ``declared_source`` beside the method-family reconciliation; with no
-    row the view keeps its shape. Fail-open to the all-None gap view: a
-    sampler failure is ONE rate-limited warn (error class only) and the
-    dispatch proceeds — telemetry never turns an ALLOW into anything
-    else."""
-    gap = {"sampled_family": None, "propensity": None,
-           "prior_source": None, "deviates": False,
-           "sampled_propensity": None, "round_lead": None}
-    if not ws:
-        return gap
-    face = _strategic_declared_face(ws)
-    try:
-        from rlvr import strategy_store as _ss691  # noqa: PLC0415 — lazy
-        view = _ss691.reconcile_declaration(ws, declared,
-                                            arm_context=_arm_context_of(
-                                                arm_meta))
-    except (ImportError, OSError, ValueError) as exc:  # telemetry, never the gate
-        warn('method_family.sample_view', f'{type(exc).__name__}: {exc}')
-        view = {**gap, "sample_error": type(exc).__name__}
-    if view.get("sample_error") and _klog is not None:
-        # kunglao_log.emit never raises by contract — no cage needed here.
-        _klog.emit(Path(ws), 'hook:worker_budget', 'gate_sample_failed',
-                   detail=view["sample_error"])
-    return {**view, **face} if face else view
-
-
-def _override_reason(prompt: str) -> str | None:
-    """The recorded-decision reason face: an ``agent-reasoning:`` line is
-    the dispatch's own logged override rationale — the reason rides the
-    ``sample_deviation`` record (a deviation without the line is
-    recorded without a reason, never refused)."""
-    m = re.search(r'agent-reasoning:[ \t]*([^\n]+)', prompt or '',
-                  re.IGNORECASE)
-    if not m:
-        return None
-    return m.group(1).strip()[:200] or None
-
-
-def _emit_sample_deviation(ws, cid, declared, view: dict,
-                           prompt: str) -> None:
-    """#691: the deviation from the sampler's draw is a RECORDED
-    decision, never a new gate (2026-10-14 acceptance amendment:
-    exception paths are decisions with recorded reasons, never a new
-    prefix bypass) — one ``sample_deviation`` event into the unified log
-    carrying the deviation's logged propensity, the sampler view it
-    deviated from, and the dispatch's own recorded reason when it
-    declared one (``agent-reasoning:`` — the prefix that excuses the
-    top-1 claim rank elsewhere never silences this record). Fail-open: a
-    logging failure never blocks the dispatch (one stderr note)."""
-    reason = _override_reason(prompt)
-    lead = view.get('round_lead')
-    detail = json.dumps({
-        'declared': str(declared),
-        'sampled': view.get('sampled_family'),
-        'propensity': view.get('propensity'),
-        'prior_source': view.get('prior_source'),
-        'round_lead': lead,
-        'lead_override': bool(lead) and str(lead) != str(declared),
-        'reason': reason,
-    }, ensure_ascii=False)
-    # kunglao_log.emit never raises by contract — no cage needed here.
-    if ws and _klog is not None:
-        _klog.emit(Path(ws), 'hook:worker_budget', 'sample_deviation',
-                   claim=cid, detail=detail,
-                   trace_id=_declared_trace_id(prompt))
-    print(f'SAMPLE-DEV: declared {declared} != sampled '
-          f'{view.get("sampled_family")} '
-          f'(propensity={view.get("propensity")})',
-          file=sys.stderr, flush=True)
-
-
 def _pending_chain_decision(ws, cid) -> dict | None:
     """The pending chain decision that binds THIS dispatch's family
     (chain-decision-execution-binding D2/D3). None = absent, expired or
@@ -1251,9 +1123,13 @@ def _method_family_gate(paths: dict, prompt: str, cid: str | None,
         ('', None, False) if verifier_role
         else _bind_pending_decision(paths.get('workspace'), cid, declared))
     declared = decision_family or declared
-    view = _sample_reconciliation(paths.get('workspace'), declared,
-                                  arm_meta=mf_meta)
-    mf_value = view.get('actual_method_family') or declared
+    # the policy owns the draw (#1301): the gate records what was
+    # declared - it never samples, reconciles, or rewrites the family
+    view = {"actual_method_family": declared or None,
+            "method_source": "declared" if declared else None,
+            "sampled_family": None, "propensity": None,
+            "prior_source": None, "deviates": False}
+    mf_value = declared
     view = _stamp_pending_view(view, pending, conflict, envelope_declared)
     if not mf_value:
         return (None, None, None)
@@ -1283,9 +1159,6 @@ def _method_family_gate(paths: dict, prompt: str, cid: str | None,
     if mf_other is not None:
         _mf432.append_quarantine_row(paths.get('workspace'), cid,
                                      mf_other, row_agent)
-    if view.get('deviates'):
-        _emit_sample_deviation(paths.get('workspace'), cid, mf_value,
-                               view, prompt)
     return (None, mf_value, view)
 
 
@@ -1455,8 +1328,6 @@ def pre_check(payload: dict, paths: dict) -> int:
         # producer/worker dispatches stay fully covered.
         ('costbreaker', (True, '') if verifier_role
          else check_cost_breaker(paths)),
-        # #690: the settle->update->decide sync barrier (the grain bound).
-        ('stepsettled', check_step_settled(paths)),
         ('workers', check_workers_lt_3(paths)),
         # issue #427: the #604 silent-failure circuit breaker graduates
         # from latent (built, never called by any enforcement path) to

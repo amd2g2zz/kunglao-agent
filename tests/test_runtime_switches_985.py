@@ -449,14 +449,11 @@ def test_recall_arm_declaration_still_ablates(tmp_path, monkeypatch):
 def test_learning_switches_default_off(monkeypatch):
     for name in ARM_DECLARED | {"KUNGLAO_PLAYBOOK"}:
         monkeypatch.delenv(name, raising=False)
-    from rlvr import meta_policy as mp
 
     # the surviving learning switches default OFF; the former component
-    # ablation switches are retired — no meta-policy knob reads them
+    # ablation switches retired with the meta-policy
     assert rs.SWITCHES["KUNGLAO_PREDICT_BEFORE_TRY"].default is False
     assert rs.SWITCHES["KUNGLAO_PLAYBOOK"].default is False
-    assert not (set(mp.knobs())
-                & {"retrieval", "value_table", "attribution", "playbook"})
 
 
 def test_learning_switch_declared_on_is_read(monkeypatch):

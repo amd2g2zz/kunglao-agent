@@ -8,9 +8,6 @@ Each test names the defect it catches:
     mints, cadence) leaves an S-criterion FAIL row;
   - wall-clock leakage into verdicts: a same-seed replay must produce
     byte-identical round-verdict docs;
-  - silent-zero stop faces: an F1-silenced round must leave the launch
-    stash visible AND the dispatch barrier rejecting (ringing), never a
-    quiet zero;
   - silently swallowed ledger faults: an F2 append fault must surface a
     loud bank receipt and reconcile once the fault lifts;
   - pending-masquerading-green: an F3 broken oracle client must route
@@ -116,18 +113,6 @@ class TestSuccessScenario:
 # ------------------------------------------------------------- faults
 
 class TestFaultHooks:
-    def test_f1_silenced_stop_rings_visible_and_rejects(self, unit,
-                                                        tmp_path):
-        """A silent-zero stop face: the silenced round must leave the
-        launch stash visible (pending_step names the claim) AND the
-        dispatch barrier rejecting the next dispatch."""
-        run = mh.run_scenarios(unit, tmp_path / "run", rounds=1,
-                               faults={"f1"})
-        checks = run["rounds"][0]["f1_checks"]
-        assert checks["pending_step"] == "C-001"
-        assert checks["barrier_allowed"] is False
-        assert checks["ringing"] is True
-
     def test_f2_append_fault_is_loud_then_reconciles(self, unit,
                                                      tmp_path):
         """A silently swallowed ledger fault: the bank receipt under the

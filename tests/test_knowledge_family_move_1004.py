@@ -85,7 +85,6 @@ import rlvr.feature_prior as fp  # noqa: E402
 import rlvr.learning_seal as seal  # noqa: E402
 import rlvr.signal_guard as sg  # noqa: E402
 from rlvr import crystallize as crystallize_mod  # noqa: E402
-from rlvr import l1_planner  # noqa: E402
 
 POSTERIOR_STAMP = "posterior-store/1"
 MARL_STAMP = "marl-negative/1"
@@ -698,29 +697,6 @@ class TestPopulationContract:
         assert any(r.get("credit_kind") == "step"
                    for r in _family_rows(ws))
 
-    def test_cross_task_face_cannot_be_certified_by_a_foreign_credit(
-            self, tmp_path, monkeypatch):
-        """A round-credit row (the breaker's ``credit_kind``-marked
-        face) can never satisfy the l1_planner cross-task answer face —
-        only a BANK row carrying the claim (the solution-broadcast
-        population) can; and with cross-project off the face admits
-        only FOREIGN-stamped rows staged in the workspace's own store."""
-        monkeypatch.delenv(STORE_ENV, raising=False)
-        ws = _ws(tmp_path)
-        ss.append_workspace_credit_row(
-            ws, method_family="frida", status="ROUND_CREDIT",
-            credit=0.8, claim="C-9", credit_kind="step")
-        # the credit row rides the workspace's file, stamped with the
-        # workspace's own id — still never certifies
-        assert l1_planner._cross_task_face(ws, "C-9") == []
-        # the broadcast population (bank rows carrying claim) is the
-        # face's designed evidence — a foreign-stamped staged row fires
-        _write_rows(cl.family_path(ws, "knowledge"),
-                    _family_rows(ws)
-                    + [_donor_bank_row(1.0, claim="C-9", family="frida",
-                                       arm_key="frida|facts_snapshot|none|1")])
-        face = l1_planner._cross_task_face(ws, "C-9")
-        assert len(face) == 1 and face[0]["source"] == "cross_task"
 
     def test_bridged_credit_cannot_suppress_the_broadcast(
             self, tmp_path, monkeypatch):

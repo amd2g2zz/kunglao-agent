@@ -24,10 +24,8 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
-import json
 import subprocess
 import sys
-import types
 from pathlib import Path
 
 
@@ -37,7 +35,7 @@ sys.path.insert(0, str(REPO_ROOT / "tests"))  # _top1_ws
 
 import kunglao_log  # noqa: E402
 
-from test_decision_teeth import _event_rows, _top1_ws  # noqa: E402
+from test_decision_teeth import _event_rows  # noqa: E402
 
 
 def _load_kunglao_decide():
@@ -66,139 +64,6 @@ def _kunglao_log_calls(monkeypatch):
 # =========================================================================
 # ① dispatch_gate FAIL_OPEN faces
 # =========================================================================
-
-class TestTop1FailOpenEmit:
-    """#569 faces, FLIPPED fail-closed by the owner ruling 2026-09-28:
-    a scorer/audit ERROR in _top1_enforcement must REJECT (exit 2) with
-    a top1_gate_error trace + a durable gate-rejections ledger row — a
-    gate that cannot see must not wave the dispatch through. The legacy
-    top1_fail_open vocabulary stays registered (scripts/event_taxonomy.py)
-    but is no longer emitted by dispatch_gate."""
-
-    def test_top1_scorer_unavailable_emits(self, tmp_path, monkeypatch):
-        """Face (a): worker_budget cannot be imported (ImportError) — the
-        gate emits top1_gate_error + a ledger row. #801 SUPERSESSION: the
-        gate-error face is self_health — DEMOTED to rc 0 (loud WARN +
-        telemetry), never an rc=2 block."""
-        # Sabotage: hide worker_budget. The hook does
-        #   `sys.path.insert(0, str(SKILL_DIR / "hooks"))` then
-        #   `from worker_budget import check_priority`
-        # so removing it from sys.modules (and blocking re-import) is enough
-        # to force the ImportError branch.
-        monkeypatch.delitem(sys.modules, "worker_budget", raising=False)
-        blocker = types.ModuleType("worker_budget")
-        blocker.__spec__ = None  # signal ImportError on next import
-        monkeypatch.setitem(sys.modules, "worker_budget", blocker)
-
-        ws = _top1_ws(tmp_path)
-        # capture in-process emit so the test does not depend on the jsonl
-        # being flushed at teardown
-        calls = _kunglao_log_calls(monkeypatch)
-
-        import dispatch_gate as dg
-        # fresh import in case the module already cached worker_budget
-        importlib.reload(dg)
-        try:
-            rc = dg._top1_enforcement(ws, "C-2", '{"kunglao_dispatch": {"version": 1, "claim": "C-2", "tier": 1, "tools": ["grep"]}}\n')
-        finally:
-            # restore real worker_budget for subsequent tests in this process
-            monkeypatch.delitem(sys.modules, "worker_budget", raising=False)
-
-        assert rc == 0, (
-            f"#801: self-health face must demote to rc 0; got {rc!r}")
-        rows = [c for c in calls if c["action"] == "top1_gate_error"]
-        assert rows, (
-            f"top1_gate_error must be emitted on scorer-unavailable; "
-            f"got {calls}")
-        assert rows[-1]["claim"] == "C-2", (
-            f"detail must name the rejected claim; got {rows[-1]}")
-        assert rows[-1]["actor"] == "hook:dispatch_gate", (
-            f"actor must identify the source hook; got {rows[-1]}")
-        ledger = ws / "runs" / "gate-rejections.jsonl"
-        ledger_rows = [json.loads(line) for line in
-                       ledger.read_text(encoding="utf-8").splitlines()
-                       if line.strip()]
-        # #801 sidecar shape: face identity in gate+name, self_health class
-        assert ledger_rows and ledger_rows[-1]["gate"] == "dispatch_gate"
-        assert ledger_rows[-1]["name"] == "top1"
-        assert ledger_rows[-1]["gate_class"] == "self_health"
-        assert ledger_rows[-1]["exit_code"] == 0
-        assert "ImportError" in ledger_rows[-1]["msg"]
-
-    def test_top1_audit_crash_emits(self, tmp_path, monkeypatch):
-        """Face (b): worker_budget imports fine but check_priority() raises —
-        gate emits top1_gate_error. #801 SUPERSESSION: self-health face
-        DEMOTED to rc 0 (loud WARN + telemetry, no block)."""
-        import worker_budget as wb  # the real one
-
-        def _boom(*a, **kw):
-            raise RuntimeError("simulated audit crash")
-
-        monkeypatch.setattr(wb, "check_priority", _boom)
-
-        ws = _top1_ws(tmp_path)
-        calls = _kunglao_log_calls(monkeypatch)
-
-        import dispatch_gate as dg
-        # ensure worker_budget is the live reference inside dg
-        importlib.reload(dg)
-        rc = dg._top1_enforcement(ws, "C-3", '{"kunglao_dispatch": {"version": 1, "claim": "C-3", "tier": 1, "tools": ["grep"]}}\n')
-
-        assert rc == 0, (
-            f"#801: self-health face must demote to rc 0; got {rc!r}")
-        rows = [c for c in calls if c["action"] == "top1_gate_error"]
-        assert rows, (
-            f"top1_gate_error must be emitted on audit crash; got {calls}")
-        assert rows[-1]["claim"] == "C-3"
-        # detail must surface the exception class so the post-mortem can
-        # distinguish audit_crash from scorer_unavailable without re-reading
-        # the code
-        detail = rows[-1].get("detail") or ""
-        assert "RuntimeError" in detail, (
-            f"detail must carry the exception class; got {detail!r}")
-
-    def test_top1_fail_open_via_subprocess(self, tmp_path):
-        """Hook-side subprocess shape: sabotage worker_budget with a stub
-        that raises ImportError, run the gate, and assert the #801
-        self-health demotion (rc 0 — loud WARN + telemetry, unblocking)."""
-        root = tmp_path / "r1"
-        ws = _top1_ws(root)
-        # Sabotage the import by hiding worker_budget from sys.modules inside
-        # the subprocess. Run the gate's _top1_enforcement directly via a tiny
-        # driver that does the sabotage in-process; the driver lives in
-        # tmp_path (not scripts/) so the test does not pollute the repo.
-        driver = tmp_path / "_failopen_driver.py"
-        driver.write_text(
-            "import sys, importlib.util\n"
-            f"_dg_spec = importlib.util.spec_from_file_location("
-            f"'dispatch_gate', {str(REPO_ROOT / 'hooks' / 'dispatch_gate.py')!r})\n"
-            "dg = importlib.util.module_from_spec(_dg_spec)\n"
-            "sys.modules['dispatch_gate'] = dg\n"
-            "_dg_spec.loader.exec_module(dg)\n"
-            "sys.modules.pop('worker_budget', None)\n"
-            "import types\n"
-            "blocker = types.ModuleType('worker_budget')\n"
-            "blocker.__spec__ = None\n"
-            "sys.modules['worker_budget'] = blocker\n"
-            "import pathlib\n"
-            f"ws = pathlib.Path({str(ws)!r})\n"
-            "rc = dg._top1_enforcement(ws, 'C-2', 'test prompt')\n"
-            "sys.exit(0 if rc == 0 else 1)  # #801 self-health demotion\n",
-            encoding="utf-8")
-        r = subprocess.run(
-            [sys.executable, str(driver)],
-            capture_output=True, text=True, timeout=60,
-            cwd=str(REPO_ROOT), errors="replace")
-        assert r.returncode == 0, (
-            f"driver must observe the #801 demoted proceed (rc 0); "
-            f"rc={r.returncode} stderr={r.stderr!r}")
-        rows = [e for e in _event_rows(ws)
-                if e.get("action") == "top1_gate_error"]
-        assert rows, (
-            f"subprocess path must leave top1_gate_error in the jsonl; "
-            f"rows={_event_rows(ws)}")
-        assert any(e.get("claim") == "C-2" for e in rows)
-
 
 # =========================================================================
 # ② kunglao-decide FAIL_OPEN face

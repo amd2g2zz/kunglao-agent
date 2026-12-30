@@ -60,15 +60,6 @@ def test_settle_lands_the_step_row_and_consumes_the_stash(tmp_path) -> None:
     assert grain["claim_ref"] == "C-5"
 
 
-def test_transition_ledger_gains_nothing(tmp_path) -> None:
-    ws = _ws(tmp_path)
-    assert launch_stash.record_launch(ws, "C-5", "static-first") is not None
-    _tool_rows(ws, "sess-2", 1)
-    assert step_settle.settle_step(ws, "sess-2", blind=True) is not None
-    from rlvr import transition_ledger
-    assert transition_ledger.read_transitions(ws) == []
-
-
 def test_barrier_closes_when_the_step_settles(tmp_path) -> None:
     ws = _ws(tmp_path)
     assert step_settle.barrier_verdict(ws)[0] is True

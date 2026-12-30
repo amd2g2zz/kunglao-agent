@@ -231,35 +231,29 @@ def test_main_with_payload_body_error_is_loud(tmp_path, monkeypatch,
     assert "[session_start] ERROR: boom" in capsys.readouterr().err
 
 
-def test_main_with_payload_compact_note_strategy_and_record_failures(
+def test_main_with_payload_compact_note_and_record_failures(
         tmp_path, monkeypatch, capsys):
     import compact_continuity
     import kunglao_log
-    import strategy_sections
     ws = _ws(tmp_path)
     warned = []
     monkeypatch.setattr(kunglao_log, "warn",
                         lambda op, reason="", **_k: warned.append((op, reason)))
     monkeypatch.setattr(ss, "always_arm", lambda _p: {"active_hooks": []})
     monkeypatch.setattr(ss, "renew", lambda _p: None)
-    monkeypatch.setattr(strategy_sections, "render",
-                        lambda _ws: "STRATEGY TEXT")
     monkeypatch.setattr(compact_continuity, "consume_stashed_note",
                         lambda _ws: "COMPACT NOTE")
     assert ss.main_with_payload(_payload(ws, source="compact")) == 0
     out = capsys.readouterr().out
     assert "[session_start] always_arm: active=[]" in out
-    assert "last round strategy" in out and "STRATEGY TEXT" in out
     assert "COMPACT NOTE" in out
 
     def bad(*_a, **_k):
         raise ValueError("face broke")
-    monkeypatch.setattr(strategy_sections, "render", bad)
     monkeypatch.setattr(compact_continuity, "consume_stashed_note", bad)
     monkeypatch.setattr(kunglao_log, "emit", bad)
     assert ss.main_with_payload(_payload(ws, source="compact")) == 0
     capsys.readouterr()
     ops = [op for op, _ in warned]
-    assert "session_start_strategy_seam" in ops
     assert "session_start_compact_note" in ops
     assert "session_start_record" in ops
