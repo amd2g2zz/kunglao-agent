@@ -34,7 +34,6 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
@@ -111,64 +110,10 @@ def _scheduled_by_kind(cards: list[dict], kind: str) -> list[dict]:
 
 # ------------------------------------------------------------- shape pin
 
-def test_strategy_object_shape_validates(tmp_path):
-    ws = _ws(tmp_path)
-    _ok_row(ws, "task/ok-1", "method-a")
-    _ok_row(ws, "task/ok-2", "method-a")
-    store = _Store(lead="method-a", cell_count=2)
-    obj = compose.compose(ws, tick=1, store=store)
-
-    assert compose.validate_strategy(obj) == []
-    assert obj["schema"] == "round-strategy/1"
-    assert obj["tick"] == 1
-    assert obj["state_fingerprint"] == sigmod.signature_hash(
-        sigmod.snapshot(ws))
-    # provenance: composed_from is the sorted consumed-row id set
-    assert obj["composed_from"] == ["task/ok-1", "task/ok-2"]
-    # the four issue-429 outlets, exactly
-    assert set(obj["dispatch"]) == {"method_lead", "anti_hints", "budget_hint"}
-    assert set(obj["loop"]) == {"monitor_focus", "ping_policy", "stall_rules"}
-    assert set(obj["hooks"]) == {"cards"}
-    assert obj["amendments"] == []  # mechanical v1: schema reserves the shape
-    assert obj["dispatch"]["method_lead"] == "method-a"
-
-    # determinism: same evidence, later tick -> identical rendered sections
-    obj2 = compose.compose(ws, tick=2, store=store)
-    assert obj2["content_hash"] == obj["content_hash"]
-
-    # the linter rejects corruption (including any constitution-side key)
-    assert compose.validate_strategy(dict(obj, schema="round-strategy/9"))
-    mutilated = json.loads(json.dumps(obj))
-    mutilated["dispatch"].pop("method_lead")
-    assert compose.validate_strategy(mutilated)
-    assert compose.validate_strategy(dict(obj, constitution="leak"))
-    bad_amendment = dict(obj, amendments=[{"param": "x", "value": 1}])
-    assert compose.validate_strategy(bad_amendment)
 
 
 # ------------------------------------------------------ cold-start silence
 
-def test_cold_start_injects_nothing(tmp_path):
-    ws = _ws(tmp_path)
-    obj = compose.compose(ws, tick=1)  # no store: identity fallback, no rows
-    assert obj["dispatch"]["method_lead"] is None
-    assert obj["dispatch"]["anti_hints"] == []
-    assert obj["hooks"]["cards"] == []
-    assert obj["composed_from"] == []
-    assert compose.validate_strategy(obj) == []
-
-    # one settled row is still below the default threshold: whole-object
-    # silence (no lead either — cold start is silence, not noise)
-    _ok_row(ws, "task/solo", "method-a")
-    warm_store = _Store(lead="method-a")
-    obj2 = compose.compose(ws, tick=2, store=warm_store)
-    assert obj2["hooks"]["cards"] == []
-    assert obj2["dispatch"]["method_lead"] is None
-
-    # the store can supply the cell population explicitly
-    obj3 = compose.compose(ws, tick=3, store=_Store(lead="method-a",
-                                                    cell_count=2))
-    assert obj3["dispatch"]["method_lead"] == "method-a"
 
 
 # ------------------------------------------------------------- mint gate
@@ -344,78 +289,10 @@ def test_staleness_rederive_refreshes_and_orphans_fade(tmp_path):
 
 # ---------------------------------------------------------------- dedup
 
-def test_unchanged_content_hash_skips_write(tmp_path):
-    ws = _ws(tmp_path)
-    _ok_row(ws, "task/ok-1", "method-a")
-    _ok_row(ws, "task/ok-2", "method-a")
-    store = _Store(lead="method-a", cell_count=2)
-
-    obj1 = compose.compose(ws, tick=1, store=store)
-    first = compose.write_strategy(ws, obj1)
-    assert first["written"] is True and first["changed"] is True
-
-    obj2 = compose.compose(ws, tick=2, store=store)
-    assert obj2["content_hash"] == obj1["content_hash"]
-    second = compose.write_strategy(ws, obj2)
-    assert second["written"] is False and second["changed"] is False
-    assert second["reason"] == "unchanged"
-
-    ticks = list((ws / "runs" / "round-strategy").glob("tick-*.yaml"))
-    assert len(ticks) == 1
-
-    # changed evidence -> changed hash -> the write lands
-    _dead_row(ws, "task/dead-x", "method-a")
-    store.lead = "method-b"
-    obj3 = compose.compose(ws, tick=3, store=store)
-    assert obj3["content_hash"] != obj1["content_hash"]
-    third = compose.write_strategy(ws, obj3)
-    assert third["written"] is True and third["changed"] is True
 
 
 # ------------------------------------------------- contradiction simulation
 
-def test_contradicting_settlement_changes_next_injection(tmp_path):
-    """The acceptance gold line: injected content CHANGES with evidence.
-
-    A stub store favors method-a while the ledger holds only successes;
-    a contradicting FAIL settlement lands; the next composition leads
-    with the alternative family, injects the dead-path card, and the
-    changed lines cite the new ledger row.
-    """
-    ws = _ws(tmp_path)
-    _ok_row(ws, "task/ok-1", "method-a")
-    _ok_row(ws, "task/ok-2", "method-a")
-    store = _Store(lead="method-a",
-                   weights={"task/ok-1": 1.0, "task/ok-2": 1.0})
-
-    obj1 = compose.compose(ws, tick=1, store=store)
-    assert obj1["dispatch"]["method_lead"] == "method-a"
-    cards1 = set(obj1["hooks"]["cards"])
-    first = compose.write_strategy(ws, obj1)
-    assert first["changed"] is True
-
-    # the contradiction: the favored family just failed on new units
-    # (the curation floor needs three consecutive observations)
-    _dead_row(ws, "task/dead-1", "method-a")
-    _dead_row(ws, "task/dead-2", "method-a")
-    _dead_row(ws, "task/dead-3", "method-a")
-    store.lead = "method-b"
-
-    obj2 = compose.compose(ws, tick=2, store=store)
-    assert obj2["dispatch"]["method_lead"] == "method-b"
-    assert set(obj2["hooks"]["cards"]) != cards1
-    assert "task/dead-1" in obj2["composed_from"]
-
-    # every changed line carries its ledger attribution
-    anti = "\n".join(obj2["dispatch"]["anti_hints"])
-    assert "dead_path" in anti
-    assert "task/dead-1" in anti
-
-    second = compose.write_strategy(ws, obj2)
-    assert second["written"] is True and second["changed"] is True
-
-    # and the whole chain validates against the seam schema
-    assert compose.validate_strategy(obj2) == []
 
 
 # --------------------------------------------------- segment discipline
@@ -455,44 +332,6 @@ def test_constitution_segment_stays_card_free(tmp_path):
 
 # ------------------------------------------------------------- YAML seam
 
-def test_round_strategy_yaml_seam(tmp_path):
-    """The consumer-facing seam: plain YAML both artifact families."""
-    ws = _ws(tmp_path)
-    _ok_row(ws, "task/ok-1", "method-a")
-    _ok_row(ws, "task/ok-2", "method-a")
-    _ok_row(ws, "task/ok-3", "method-a")
-    _dead_row(ws, "task/dead-1", "method-a")
-    _dead_row(ws, "task/dead-2", "method-a")
-    _dead_row(ws, "task/dead-3", "method-a")
-    store = _Store(lead="method-a", cell_count=6)
-
-    obj = compose.compose(ws, tick=1, store=store)
-    out = compose.write_strategy(ws, obj)
-    assert out["written"] is True
-
-    doc = yaml.safe_load(out["path"].read_text(encoding="utf-8"))
-    assert doc["schema"] == "round-strategy/1"
-    assert set(doc) >= {"tick", "state_fingerprint", "composed_from",
-                        "content_hash", "dispatch", "loop", "hooks",
-                        "amendments"}
-    assert doc["dispatch"]["method_lead"] == "method-a"
-
-    cards = compose.load_cards(ws)
-    assert cards, "expected accumulated cards"
-    for card in cards:
-        path = ws / "runs" / "strategy-cards" / f"{card['id']}.yaml"
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-        assert raw["schema"] == "card/1"
-        assert set(raw) >= {"id", "kind", "scope_fingerprint",
-                            "method_family", "text", "backing_refs",
-                            "minted_tick", "evidence_window",
-                            "superseded_by", "content_hash"}
-        assert raw["kind"] in compose.CARD_KINDS
-        assert raw["superseded_by"] is None
-
-    # the read face returns the latest strategy for resume continuity
-    latest = compose.read_strategy(ws)
-    assert latest is not None and latest["content_hash"] == obj["content_hash"]
 
 
 # ------------------------------------------------- store seam: the real face
@@ -506,7 +345,7 @@ def test_load_store_returns_the_posterior_store(tmp_path):
     assert isinstance(store, PosteriorStrategyStore)
     # cold workspace, no q-cell log: the seam's documented fallback face
     # (None cell count -> compose falls back to the settled-ledger total)
-    assert store.method_lead("abcdabcdabcd") is None
+    assert store.method_sample("abcdabcdabcd") is None
     assert store.decayed_weight("task/whatever") == 1.0
     assert store.cell_count("abcdabcdabcd") is None
 
@@ -551,7 +390,7 @@ def test_posterior_store_method_lead_and_cells_follow_evidence(tmp_path):
     store = compose.load_store(ws)
     assert store.cell_count(fp) == 2
     # the only proposal channel face: the sample degenerates to it
-    assert store.method_lead(fp) == "static-decompile"
+    assert store.method_sample(fp)["family"] == "static-decompile"
     # another state carries no cell mass of its own (state-conditioned)
     assert store.cell_count("ffffffffffff") == 0
 
@@ -588,7 +427,7 @@ def test_prior_channel_counts_proposals_never_outcomes(tmp_path):
     store = compose.load_store(ws)
     prior = store._proposal_prior()
     assert prior == {"static-decompile": 1.0}
-    assert store.method_lead(fp) == "static-decompile"
+    assert store.method_sample(fp)["family"] == "static-decompile"
 
 
 def test_prior_channel_intersects_the_registered_vocabulary(tmp_path):
@@ -609,89 +448,15 @@ def test_prior_channel_intersects_the_registered_vocabulary(tmp_path):
     prior = store._proposal_prior()
     assert prior == {"static-decompile": 1.0}, \
         "retired tokens never ride the production prior"
-    assert store.method_lead(fp) == "static-decompile"
+    assert store.method_sample(fp)["family"] == "static-decompile"
 
 
 # --------------------------------------------- the consumer seam (462 W2)
 
-def test_write_strategy_emits_the_sections_seam(tmp_path):
-    """W2 (#462): the producer/consumer seam is ALIGNED — write_strategy
-    emits ``runs/round-strategy.json`` shaped
-    ``{schema, round, sections:[{title, body}]}`` (the shape the live
-    loop-prompt seam reads), derived deterministically from the versioned
-    strategy object. The tick files stay the reconstructable ledger."""
-    ws = _ws(tmp_path)
-    _ok_row(ws, "task/s1", "static-decompile")
-    _ok_row(ws, "task/s2", "static-decompile")
-    # budget telemetry present: the budget line rides the lead section
-    # (advisory context for the lead decision — the warm branch)
-    (ws / "cost_events.jsonl").write_text(
-        json.dumps({"cost_usd": 0.5}) + "\n", encoding="utf-8")
-    obj = compose.compose(ws, tick=1)  # the REAL store (W3) — no stub
-    compose.write_strategy(ws, obj)
-    seam_path = ws / "runs" / "round-strategy.json"
-    seam = json.loads(seam_path.read_text(encoding="utf-8"))
-    assert seam["schema"] == "round-strategy/1"
-    assert seam["round"] == 1
-    assert seam["sections"], "non-empty sections"
-    for sec in seam["sections"]:
-        assert set(sec) == {"title", "body"}
-        assert sec["body"].strip()
-    titles = {s["title"] for s in seam["sections"]}
-    assert "dispatch-lead" in titles
-    # the live loop-prompt seam renders REAL strategy content now
-    import strategy_sections
-    rendered = strategy_sections.render(ws)
-    assert rendered != ""
-    assert "round-strategy" in rendered
-    assert "method lead" in rendered
-    assert "budget:" in rendered
-    assert strategy_sections.pointer(ws) == "runs/round-strategy.json"
 
 
-def test_seam_is_deterministic_and_self_healing(tmp_path):
-    """Same strategy object -> byte-identical seam file (the round field
-    is part of the seam's identity: it names the round the strategy is
-    in force for); a DELETED or CORRUPT (including non-UTF-8 — the W2
-    review MEDIUM-1 case) seam is re-emitted byte-exact by the next
-    write_strategy call, which must never raise on the seam face."""
-    import strategy_sections
-    ws = _ws(tmp_path)
-    _ok_row(ws, "task/s1", "static-decompile")
-    _ok_row(ws, "task/s2", "static-decompile")
-    obj1 = compose.compose(ws, tick=1)
-    compose.write_strategy(ws, obj1)
-    seam_path = ws / "runs" / "round-strategy.json"
-    first = seam_path.read_bytes()
-    compose.write_strategy(ws, obj1)
-    assert seam_path.read_bytes() == first
-    # deleted -> re-emitted
-    seam_path.unlink()
-    compose.write_strategy(ws, obj1)
-    assert seam_path.read_bytes() == first
-    # corrupt (non-UTF-8 bytes) -> repaired, never raised (the tick write
-    # dedups unchanged, but the seam face still heals itself)
-    seam_path.write_bytes(b"\xff\xfe broken \xff")
-    compose.write_strategy(ws, obj1)
-    assert seam_path.read_bytes() == first
-    assert strategy_sections.render(ws) != ""
 
 
-def test_workguard_guidance_renders_the_composed_strategy(tmp_path):
-    """The W2 acceptance integration pin: the WORKGUARD turn-exit
-    guidance (the live loop-prompt dynamic face) renders non-empty
-    strategy sections produced by the REAL compose chain."""
-    import workguard
-    ws = _ws(tmp_path)
-    _ok_row(ws, "task/s1", "static-decompile")
-    _ok_row(ws, "task/s2", "static-decompile")
-    compose.write_strategy(ws, compose.compose(ws, tick=1))
-    result = {"claims": [{"id": "C-1", "why": workguard.WHY_DISPATCHABLE}],
-              "walls": [], "active_workers": []}
-    guidance = workguard.turn_exit_guidance(Path(ws), result)
-    assert "WORKGUARD" in guidance
-    assert "<round-strategy" in guidance
-    assert "method lead" in guidance
 
 
 def test_cold_seam_renders_nothing_cleanly(tmp_path):
@@ -721,39 +486,6 @@ def test_cold_seam_renders_nothing_cleanly(tmp_path):
     assert strategy_sections.render(ws) == ""
 
 
-def test_injection_changes_with_evidence_across_two_runs(tmp_path):
-    """The #429 §9 central clause, mechanically demonstrated through the
-    REAL chain end to end (settled evidence -> card library -> store ->
-    compose -> seam): two decision events with different evidence produce
-    VISIBLY different injected content, every changed line citing its
-    backing ledger row."""
-    import strategy_sections
-    ws = _ws(tmp_path)
-    # run 1: two green rounds of method-a — the injection prefers it
-    _ok_row(ws, "task/r1-a", "static-decompile")
-    _ok_row(ws, "task/r1-b", "static-decompile")
-    obj1 = compose.compose(ws, tick=1)
-    compose.write_strategy(ws, obj1)
-    seam1 = (ws / "runs" / "round-strategy.json").read_text(encoding="utf-8")
-    rendered1 = strategy_sections.render(ws)
-    assert "static-decompile" in rendered1
-    assert "dead path" not in rendered1
-
-    # run 2: the environment contradicted the favored family — method-a
-    # just FAILED on a new unit (a settled red row citing the new unit)
-    _dead_row(ws, "task/r2-dead", "static-decompile")
-    _dead_row(ws, "task/r2-dead-2", "static-decompile")
-    _dead_row(ws, "task/r2-dead-3", "static-decompile")
-    obj2 = compose.compose(ws, tick=2)
-    compose.write_strategy(ws, obj2)
-    seam2 = (ws / "runs" / "round-strategy.json").read_text(encoding="utf-8")
-    rendered2 = strategy_sections.render(ws)
-    # the injected content CHANGED, and the change is attributable
-    assert seam2 != seam1
-    assert "dead path" in rendered2
-    assert "task/r2-dead" in rendered2
-    assert "task/r2-dead" in obj2["composed_from"]
-    assert obj2["hooks"]["cards"] != obj1["hooks"]["cards"]
 
 
 # ------------------------------- the live store seam (candidate fallback)
@@ -783,18 +515,18 @@ def _store_row(ws_id, family, arm_key=None, credit=0.9):
             "provenance": {"dispatch_id": f"C-{family}"}}
 
 
-def test_method_lead_falls_back_to_the_cross_task_store(tmp_path,
-                                                        monkeypatch):
-    """A workspace with no proposal of its own still draws: the cross-task
-    store's families carry the candidate set, so the live store write is
-    read back through the one sampler instead of dead-ending on empty
-    material."""
+def test_cross_task_store_carries_the_candidate_set(tmp_path,
+                                                    monkeypatch):
+    """A workspace with no proposal of its own still has a candidate
+    set: the cross-task store's families carry it, so the live store
+    write is read back through the one sampler instead of dead-ending
+    on empty material."""
     ws = _ws(tmp_path)  # no q-cell rows, no settled rows: no proposals
     _store_root(tmp_path, monkeypatch,
                 [_store_row("other-ws", "static-decompile")], ws)
     store = compose.load_store(ws)
     assert store._proposal_prior() == {}, "no local proposal channel"
-    assert store.method_lead("abcdabcdabcd") == "static-decompile"
+    assert store.method_sample("abcdabcdabcd")["family"] == "static-decompile"
 
 
 def test_store_fallback_filters_unregistered_and_refutation_rows(
@@ -808,32 +540,9 @@ def test_store_fallback_filters_unregistered_and_refutation_rows(
         _store_row("other-ws", "verify", arm_key="refutation"),
     ], ws)
     store = compose.load_store(ws)
-    assert store.method_lead("abcdabcdabcd") is None, \
+    assert store.method_sample("abcdabcdabcd") is None, \
         "no registered method-arm candidate exists in the store"
 
 
-def test_store_arm_constant_matches_the_refutation_fold():
-    """Drift pin: the fallback channel's exclusion key mirrors the
-    refutation fold's store arm — a rename on either side fails here."""
-    from rlvr import refutation_fold
-    from rlvr import strategy_store
-    assert strategy_store._REFUTATION_ARM == refutation_fold.STORE_ARM
 
 
-def test_evidence_gate_reads_the_live_ledger_when_the_cell_is_empty(
-        tmp_path):
-    """The live starvation shape: q-cell rows exist at OTHER signatures
-    (the state moved) while settled rows fill the ledger — the gate must
-    fall back to the ledger evidence base and let the lead sample, not
-    read 0-at-this-signature as total silence."""
-    from rlvr import q_cells
-    ws = _ws(tmp_path)
-    _ok_row(ws, "task/ok-1", "static-decompile")
-    _ok_row(ws, "task/ok-2", "static-decompile")
-    q_cells.append_observation(ws, "deadbeef0000", "static-decompile", 1.0,
-                               source="settlement", claim="C-9")
-    store = compose.load_store(ws)
-    fp = sigmod.signature_hash(sigmod.snapshot(ws))
-    assert store.cell_count(fp) == 0, "no cell at the current signature"
-    obj = compose.compose(ws, tick=1, store=store)
-    assert obj["dispatch"]["method_lead"] == "static-decompile"

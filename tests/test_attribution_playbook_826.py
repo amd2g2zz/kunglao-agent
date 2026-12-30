@@ -29,8 +29,8 @@ with the switches.
 
 Fixtures are synthetic workspaces; pool episodes are seeded through the
 unmodified #824 faces; settlement/verifier semantics are only ever
-CALLED. meta_policy's P2 semantics are preserved (the episode_start
-commit key-set pin rides unchanged; conflicts keep both sides).
+CALLED. The retired meta-policy's P2 semantics rode the envelope face
+that is now removed (#1301); attribution replay stays self-contained.
 """
 from __future__ import annotations
 
@@ -47,8 +47,6 @@ import rlvr.episode_pool as pool  # noqa: E402
 import rlvr.episode_schema as es  # noqa: E402
 from rlvr import attribution as attr  # noqa: E402
 from rlvr import commit_semantics as cs  # noqa: E402
-from rlvr import meta_policy as mp  # noqa: E402
-from rlvr import meta_retrieval as mr  # noqa: E402
 from rlvr import playbook as pb  # noqa: E402
 
 
@@ -380,18 +378,6 @@ class TestPlaybookCompression:
                        if p.is_file())
         assert before == after
 
-    def test_injection_through_the_p2_retrieval_face(self, tmp_path,
-                                                     monkeypatch):
-        _clean_env(monkeypatch)
-        ws = _mk_ws(tmp_path)
-        _seed_ok(ws, "C-S0", ["fam-x"], fragments=["persist worked here"])
-        ctx = mr.assemble(ws, ["fam-x"], phase="episode_start")
-        assert any("persist worked here" in f
-                   for g in ctx["playbook"] for f in g["fragments"])
-
-
-# --------------------------------------------------- 4. the surprise loop
-
 class TestSurpriseLoop:
     def _expectation_pool(self, tmp_path) -> tuple[Path, dict]:
         ws = _mk_ws(tmp_path)
@@ -442,104 +428,6 @@ class TestSurpriseLoop:
         assert block["evidence"]["surprise"] is True
         assert isinstance(block["summary"], str) and block["summary"]
 
-    def test_surprise_rides_the_envelope(self, tmp_path, monkeypatch):
-        _clean_env(monkeypatch)
-        ws, doc = self._expectation_pool(tmp_path)
-        block = mp.envelope_block(ws, "C-WIN", phase="commit_boundary")
-        assert block["commit"]["action"] == "persist" or True
-        reex = block["commit"].get("reexamination")
-        assert reex is not None, "the contradiction must force the re-exam"
-        assert reex["commit"] == "verify"
-
-
-# ------------------------------------------------ 5. envelope + ablations
-
-class TestEnvelopeEnrichment:
-    def test_episode_start_commit_keyset_stays_exact(self, tmp_path,
-                                                     monkeypatch):
-        """The P2 pin: episode_start commits carry exactly the P2 fields
-        (no enrichment keys leak into the select phase)."""
-        _clean_env(monkeypatch)
-        ws = _mk_ws(tmp_path)
-        _seed_ok(ws, "C-9", ["lane-malware"])
-        block = mp.envelope_block(ws, "C-1", phase="episode_start")
-        assert set(block["commit"]) == {"action", "scores", "source"}
-
-    def test_commit_boundary_switch_carries_attribution(
-            self, tmp_path, monkeypatch):
-        _clean_env(monkeypatch)
-        ws = _mk_ws(tmp_path)
-        for i in range(3):
-            _seed_ok(ws, f"C-S{i}", ["lane-a", "cond-a"])
-        # switch's value comes from its own seeded episodes (positive,
-        # paid off): the weight dials are constants now (rc7 s0d) — the
-        # lever is the learning face's own data, never the environment
-        _switch = {"seq": 1, "action": "switch", "class": "static-x",
-                   "summary": "switched to the static lane"}
-        for i in range(3):
-            _seed_ok(ws, f"C-W{i}", ["lane-a", "cond-a"],
-                     commits=[dict(_switch)])
-        _failure(ws, "C-F9", ["lane-a", "cond-a"], "wrong approach")
-        (ws / "task_spec.yaml").write_text("lane: a\n", encoding="utf-8")
-        block = mp.envelope_block(ws, "C-F9", phase="commit_boundary")
-        assert block["commit"]["action"] == "switch"
-        attribution = block["commit"]["attribution"]
-        assert attribution["available"] is True
-        assert attribution["method"] == "hypothesis_wrong"
-        assert len(attribution["ref"]) == 16
-
-    def test_commit_boundary_tune_carries_contract(self, tmp_path,
-                                                   monkeypatch):
-        _clean_env(monkeypatch)
-        ws = _mk_ws(tmp_path)
-        _seed_ok(ws, "C-1", ["lane-a", "cond-a"])
-        # tune's value is positive (one paid-off tuned episode, no tuned
-        # failures): the DATA leans tune — the weight dials are constants
-        # now (rc7 s0d), the lever is the learning face's own episodes
-        tuned = _episode("C-T1", ["lane-a", "cond-a"],
-                         commits=[{"seq": 1, "action": "tune",
-                                   "class": "frida-gadget",
-                                   "param_changes": {"timeout_ms": 5000},
-                                   "summary": "parameterized retry"}])
-        _seed(ws, tuned)
-        block = mp.envelope_block(ws, "C-1", phase="commit_boundary")
-        if block["commit"]["action"] == "tune":
-            tune = block["commit"]["tune"]
-            assert tune["same_class"] is True
-            assert "param_changes|tool_changes" in tune["requires"]
-        else:  # the tune contract only rides a tune commit
-            assert "tune" not in block["commit"]
-
-    def test_dead_path_reading_rides_the_boundary(self, tmp_path,
-                                                  monkeypatch):
-        _clean_env(monkeypatch)
-        ws = _mk_ws(tmp_path)
-        commits = [
-            {"seq": i + 1, "action": "persist", "class": "static-x",
-             "summary": f"re-probe {i + 1}"} for i in range(4)]
-        doc = _episode("C-DP", ["lane-a"], commits=commits,
-                       fragments=[])
-        _seed(ws, doc)
-        block = mp.envelope_block(ws, "C-DP", phase="commit_boundary")
-        dead = block["commit"]["dead_path"]
-        assert dead["class"] == "static-x"
-        assert dead["attempts"] == 4
-        assert dead["over_cap"] is False
-
-    def test_enrichment_fail_open(self, tmp_path, monkeypatch):
-        _clean_env(monkeypatch)
-        ws = _mk_ws(tmp_path)
-        _seed_ok(ws, "C-1", ["fam-x"])
-        block = {"schema": mp.ENVELOPE_SCHEMA, "claim": "C-1",
-                 "phase": "commit_boundary",
-                 "commit": {"action": "switch", "scores": {}, "source": "x"},
-                 "features": [], "context": {}}
-        out = cs.enrich_block(ws, "C-1", block)
-        assert out["commit"]["action"] == "switch"  # untouched on error path
-
-
-# --------------------------------------------------- registration faces
-
 class TestRegistration:
     def test_rlvr_facade_exposes_the_three_modules(self):
         import rlvr  # noqa: PLC0415
@@ -560,29 +448,3 @@ class TestRegistration:
 
 # --------------------------------------------- P2 semantics preserved
 
-class TestP2SemanticsPreserved:
-    def test_bandit_grep_pin_still_holds(self):
-        src = (ROOT / "scripts" / "rlvr" / "meta_policy.py").read_text(
-            encoding="utf-8")
-        if "__mutmut" in src:
-            return  # mutation sandbox: generated wrappers inject the
-            # symbol — grep pins are real-tree-only (mutation physics)
-        start = src.index("def cold_start_prior")
-        nxt = src.find("\ndef ", start + 1)
-        span = src[start: nxt if nxt != -1 else len(src)]
-        assert "q_cells" in span
-        assert src.count("q_cells") == span.count("q_cells")
-
-    def test_phase_menu_unchanged(self):
-        assert mp.PHASE_ACTIONS["episode_start"] == ("select",)
-        assert set(mp.PHASE_ACTIONS["commit_boundary"]) == \
-            {"persist", "tune", "switch"}
-
-    def test_p1_playbook_view_face_untouched(self, tmp_path):
-        import rlvr.pool_indexer as indexer  # noqa: PLC0415
-        ws = _mk_ws(tmp_path)
-        _pass_verification(ws, "C-1")
-        pool.write_episode(ws, _episode("C-1", ["fam-x"]))
-        view = indexer.playbook_view(ws)
-        assert any("re-sign the apk before the gadget inject" in f
-                   for g in view for f in g["fragments"])

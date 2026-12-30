@@ -62,7 +62,6 @@ scripts/rlvr/
 │                        #   + fold/read γ decay + pseudo-count priors
 │                        #   + γ schedules
 ├── liveness.py          # heartbeat continuity — evaluate_tick_continuity core
-├── orphan_resolver.py   # issue-1005 S7 the orphan launch-sweep resolver —
 │                        #   consumes sweep_orphan_launches' return at the
 │                        #   close path: one orphan-resolution/1 telemetry row
 │                        #   (stash path + sha256 cited) + a quarantine move to
@@ -254,18 +253,6 @@ never an obstacle claim.
 | `main()` | `rlvr.termination` (CLI `report` subcommand — offline diagnostic; live faces are library calls consumed by the sampler hosts) |
 | `_death_multiplier()` | `rlvr.q_cells` (the sampler-side duck-typed verdict application: weight x multiplier, additive receipt block, malformed -> 1.0 fail-open; the sampler never imports the termination/obstacles faces — the import wall) |
 
-### l1_cells + l1_planner — the L1 layer (the orchestration learner)
-
-| face | home |
-|------|------|
-| `record_observation()` | `rlvr.l1_cells` (the `l1-value-obs/1` append face — the fold's history input; library/eval seeding surface) |
-| `fold()`, `ValueFold`, `ValueCounts`, `cell_posterior()`, `sample_value()` | `rlvr.l1_cells` (the (state_signature, action_kind) Beta cells + the q_cells DTS machinery mirrored; the #428 adaptive schedule imported) |
-| `value_table()`, `main()` | `rlvr.l1_cells` (CLI `--table` — the offline cell table; the live faces are library calls) |
-| `candidate()`, `Candidate`, `plan()`, `plan_for_claim()` | `rlvr.l1_planner` (the policy: one DTS draw per candidate, argmax value/cost — park is the 0-ratio baseline; reuse joins on solved knowledge; no trigger rules exist) |
-| `knowledge_query()` | `rlvr.l1_planner` (register / facts index / cross-task store, each fail-open; `answer_strength` = the answer faces only — lifecycle is not an answer) |
-| `advisory_factors()` | `rlvr.l1_planner` (the rank path's additive consumption: {} while the value store is empty — byte identity — else the dispatch share per claim) |
-| `ACTION_KINDS`, `VALUE_SCALE`, `REUSE_COST`, `PARK_COST` | `rlvr.l1_planner` / `rlvr.l1_cells` (the closed action vocabulary + documented policy constants — never runtime-tuned) |
-
 ### liveness — from `scripts/heartbeat.py` (continuity core) + `scripts/liveness_policy.py` (constants)
 
 | current face | final home |
@@ -354,7 +341,6 @@ the one-line pointer (name — the docstring's opening line):
   copied into the dispatch envelope; `authorized_target()` is the ONE scope
   decision (no globs, fail closed on an absent/malformed block), and the
   classifier's OUT_OF_SCOPE gate reads it.
-- `censored_review` — rlvr/censored_review.py — the censored-outcome fairness review
 - `consolidated_ledger` — rlvr/consolidated_ledger.py — the 4-file ledger consolidation core (#721).
 - `distill_dgate` — rlvr/distill_dgate.py — the D-gate three-question note lint (issue #365).
 - `distill_rollout` — rlvr/distill_rollout.py — the distill-rollout/1 settlement rows + reward bands + strategy priors (issue #365).
@@ -368,7 +354,6 @@ the one-line pointer (name — the docstring's opening line):
 - `expansion` — rlvr/expansion.py — the discovery-layer operator (issue #546, WS4 /
 - `hypotheses` — rlvr.hypotheses — layer-scoped hypotheses + counterexample refinement
 - `launch_stash` — rlvr/launch_stash.py — the mechanical dispatch-launch stash: the single-token path wall, `record_launch` (attempt id + seal), `current_dispatch_id`, and the end-of-run orphan sweep (reads the frozen transition history read-only).
-- `transition_ledger` — rlvr/transition_ledger.py — the frozen transition-history read face: sealed `transition/1` rows from the consolidated experience file, plus the verdict->credit mapping (`verify_credit`). No writer.
 - `invariants` — rlvr.invariants — the invariant-pruning operator (entropy reduction).
 - `interruption` — rlvr/interruption.py — the interruption classifier (#955 link 1):
   terminal / censored_env / agent_death, mechanical over session returncode +
@@ -383,7 +368,6 @@ the one-line pointer (name — the docstring's opening line):
   unified TELEMETRY ledger, and emits the registered
   `disposition_recorded` event. Re-writing the identical row is idempotent;
   a divergent rewrite is refused.
-- `disposition_reward` — rlvr/disposition_reward.py — the disposition reward
   face (#986): classification evidence normalization (an authorized refusal is
   SURRENDER, out-of-scope is OUT_OF_SCOPE, CENSORED_ENV needs BOTH session-bound
   and corroborated wall legs, a timeout is FAILED), the consumer mapping
@@ -395,7 +379,6 @@ the one-line pointer (name — the docstring's opening line):
   `settle_workspace`) through the unified TELEMETRY ledger plus the registered
   `disposition_signal` event. The mission-terminal settlement that hosted
   this face was retired with the frozen trajectory-credit layer.
-- `disposition_measure` — rlvr/disposition_measure.py — the read-only
   measurement face over the disposition rows + telemetry mirror: the declared
   denominator table (capability = SOLVED + SURRENDER, censoring rate over all
   valid rows, exhausted -> `capability-gap/1` carrying the route-ledger ref,
@@ -405,7 +388,6 @@ the one-line pointer (name — the docstring's opening line):
   sources exist (explicit None + coverage otherwise), and `learning_claim`
   refusing single-episode verdicts in favour of pre/post or ablation deltas
   with uncertainty.
-- `disposition_producer` — rlvr/disposition_producer.py — THE runtime writer
   the algebra shipped without (#988): one evidence-gated row per TERMINAL
   claim at the mission boundary, assembled from faces the workspace already
   carries (authorization block, the canonical verification surface resolved
@@ -424,12 +406,10 @@ the one-line pointer (name — the docstring's opening line):
 - `meta_arms` — meta_arms.py — the #524 P0 learning structure: 12 families -> 3 meta-arms,
 - `ecpo` — ecpo.py — the ECPO-style sampler calibration: low-n Beta arms shrink to their
   context mean; a noisy anchor falls back to the macro (A1) reward mean.
-- `policy_compare` — rlvr/policy_compare.py — the offline policy comparison (issue #539 PR-2).
 - `prediction_ledger` — rlvr/prediction_ledger.py — the prediction ledger.
 - `reward_signal` — rlvr/reward_signal.py — the A1 learning signal `R = completion + milestone progress − cost` + the production settle leg (issue #824).
 - `rubric` — rubric.py — the VERSIONED reward rubric + the settler-gated calibration rail
   (3-consecutive settlements + redteam/settlement corroboration, cooldown, append-only).
-- `signal_binding` — signal_binding.py — the signal -> prompt binding (macro A1 / signed
   micro credit -> family playbook, read targets, prohibitions, plan change).
 - `rollout_timer` — rlvr/rollout_timer.py — the per-rollout learned deadline
   timer: `arm` computes `budget = clamp(base x coeff, 15m, 480m)` from the
@@ -458,7 +438,6 @@ the one-line pointer (name — the docstring's opening line):
   a missing, malformed or non-reproducible ledger can never claim
   ATTEMPTED_EXHAUSTED.
 - `recipe_arms` — recipe_arms.py — issue #695: tool-chain recipe arms (the learned
-- `refutation_fold` — rlvr/refutation_fold.py — the refutation fold (deterministic).
 - `settlement_scorer` — rlvr/settlement_scorer.py — the BLIND settlement entry (issue-687).
 - `signal_arrival` — rlvr/signal_arrival.py — the READ-ONLY signal-arrival report (issue-1005, slice N0): seven counts of how far a learning signal travelled, each a number or `no data` with the reason; standard library only, writes nothing.
 - `source_reliability` — rlvr/source_reliability.py — the learned source-reliability Betas.
@@ -563,8 +542,8 @@ Why it cannot move into `_common`: the block must run while `scripts/`
 is still unreachable from `sys.path` — importing the leaf to learn the
 path is the very problem it solves. It is therefore a DOCUMENTED,
 per-file pattern, not a consolidated helper: the `code` line is
-identical in every carrier (expansion, obstacles, policy_compare,
-censored_review, termination, q_cells); only the explanatory comment
+identical in every carrier (expansion, obstacles, retired-ope,
+retired-review, termination, q_cells); only the explanatory comment
 varies. Every face module that grows a direct CLI face copies the guard
 ahead of the first sibling import. Under pytest and under `import rlvr`
 the block is inert (`__package__` is `"rlvr"`), and `scripts/` arrives

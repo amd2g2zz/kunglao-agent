@@ -927,12 +927,7 @@ def settle_round_credit(ws, dispatches: list[dict], artifacts: list[dict],
             # NOTHING — the marker is the record.
             if route is None and not (
                     existing and existing.get("settlement") is not None):
-                bank = _bank_q_cell_credit(ws, row, producer_of, artifacts)
-                # the companion legs follow the bank: a dispatch whose
-                # bank was skipped (a foreign face owns the mass) keeps
-                # its rollout-return leg with the face that banked it
-                if bank is not None:
-                    _bank_l1_rollout_return(ws, row, bank)
+                _bank_q_cell_credit(ws, row, producer_of, artifacts)
                 banked.append(str(row["dispatch_id"]))
         elif res.get("reason") not in ("duplicate: already settled",):
             warn("settle_round_credit", f"{rid}: {res.get('reason')}")
@@ -1112,7 +1107,7 @@ def _reconcile_q_cell_bank(ws, row: dict,
     """The bank tracks the LEDGER, not the first write. Two faces
     behind one guard: a bank that never landed (no settlement-source
     rows) gets the full first bank via the q-cell faces DIRECTLY —
-    never ``_bank_q_cell_credit``, whose strategy-store and L1 legs
+    never ``_bank_q_cell_credit``, whose strategy-store leg
     must not double-write; a banked dispatch whose ledger value moved
     gets ONE signed ``credit_amendment`` row. Fail-open telemetry: a
     reconcile failure is one rate-limited WARN, never a settlement
@@ -1287,26 +1282,6 @@ def _bank_q_cell_credit(ws, row: dict,
             TypeError, AttributeError) as exc:  # telemetry, never settlement
         warn("q_cell_bank", f"{type(exc).__name__}: {exc}")
         return None
-
-
-def _bank_l1_rollout_return(ws, row: dict, bank: dict | None) -> None:
-    """#718: at the claim-terminal first settlement, compute and store
-    the rollout return (the retired L1 recording face — the discounted SUM of the
-    claim's transition rewards plus the terminal ladder credit, #716
-    semantics). The dispatch-time state signature rides the L2 bank
-    result (the matched dispatch row's recorded state — the state the
-    action was chosen in); no signature is the honest gap (no row, ONE
-    warn inside the callee). Fail-open: the L1 leg is telemetry — a
-    broken value store never breaks settlement, and the row's ladder
-    credit is unchanged by anything this face does.
-
-    CUT (#1105, owner ruling 2026-11-28): the rollout-return recording
-    is part of the trajectory-credit layer and is FROZEN — the
-    the retired rollout-return recording call is removed (no rollout
-    return is banked from settlement ever again). The face stays a
-    no-op so the first-settlement tick shape (and the repair
-    no-refire pin, tests/test_credit_amendment_731) is unchanged."""
-    return
 
 
 def _bank_strategy_store_row(ws, row: dict, bank: dict) -> None:

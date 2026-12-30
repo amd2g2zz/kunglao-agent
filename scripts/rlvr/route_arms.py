@@ -28,7 +28,7 @@ fold — the settlement's arm key carries the context recipe dim, and the
 tool recipe stays on its own ``recipe_id`` column.
 
 Cold start = priors with gravity: the old forced tuple
-(facts_snapshot / none) and the signal_binding macro-reward escalation
+(facts_snapshot / none) and the retired macro-reward escalation
 rule (``r <= 0`` -> replay_probe) are the PRIORS, not a permanent
 override. Every arm stays floored at THETA_FLOOR (floored, never
 deleted — revivable on new evidence), and the sampling weight is
@@ -74,7 +74,7 @@ CONTEXT_RECIPE_PRIORS: dict[str, float] = {
 }
 VERIFICATION_PRIORS: dict[str, float] = {"none": 0.6,
                                          "replay_probe": 0.4}
-#: the old signal_binding escalation rule as a prior (macro reward
+#: the retired escalation rule as a prior (macro reward
 #: r <= 0 biases the draw toward a replay probe, never forces it)
 VERIFICATION_ESCALATED_PRIORS: dict[str, float] = {"none": 0.2,
                                                    "replay_probe": 0.8}

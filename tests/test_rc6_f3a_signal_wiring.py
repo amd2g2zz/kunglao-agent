@@ -46,7 +46,6 @@ from rlvr import q_cells as qc  # noqa: E402
 from rlvr import reward_signal as rs  # noqa: E402
 from rlvr import rubric  # noqa: E402
 from rlvr import scalar  # noqa: E402
-from rlvr import signal_binding  # noqa: E402
 from rlvr import step_ledger  # noqa: E402
 
 FAM = "static-decompile"
@@ -522,29 +521,6 @@ def test_k19_latest_reward_row_reads_sealed_rows_only(
     assert latest.get("credit") == pytest.approx(0.1)
 
 
-def test_k19_micro_family_mass_is_anchor_scoped(tmp_path):
-    ws = _ws(tmp_path)
-    _dispatch(ws, "C-001")
-    assert qc.observe_signed_step_credit(ws, "C-001", -0.7)["appended"]
-    anchor = qc.task_open_signature(ws)
-    other = "000000000000" if anchor != "000000000000" else "111111111111"
-    ak = qc.arm_key(FAM, "facts_snapshot", "none", 0)
-    out = qc.append_observation(
-        ws, other, FAM, -0.9, source="settlement", claim="C-002",
-        dispatch_id="C-002", arm_key_col=ak,
-        credit_kind=qc.CREDIT_KIND_SIGNED_STEP)
-    assert out["appended"]
-    fold = qc.micro_fold(qc.default_store(ws))
-    anchor_s = sum(c.success for (sig, _a), c in fold.cells.items()
-                   if sig == anchor)
-    anchor_f = sum(c.failure for (sig, _a), c in fold.cells.items()
-                   if sig == anchor)
-    all_f = sum(c.failure for c in fold.cells.values())
-    assert all_f - anchor_f > 0.5
-    binding = signal_binding.binding(ws, "C-001", FAM)
-    mass = binding["micro"]["family_mass"][FAM]
-    assert mass["failure"] == pytest.approx(round(anchor_f, 6))
-    assert mass["success"] == pytest.approx(round(anchor_s, 6))
 
 
 def test_k19_dead_faces_are_deleted():

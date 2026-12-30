@@ -422,10 +422,11 @@ def run_rounds(ws: Path, sc: "Scenario", plan: list[dict]) -> dict:
         elif fault == "orphan-launch":
             side = f"C-ORPHAN-{r}"
             ir.record_launch(ws, side, step["family"], action_type="dispatch")
-            orphans = ir.sweep_orphan_launches(ws)
-            assert any(str(o.get("claim")) == side for o in orphans), orphans
-            for o in orphans:
-                Path(o["path"]).unlink()
+            # the frozen-ledger orphan sweep retired; the launch
+            # stash itself is still parked and cleaned up directly
+            stash = Path(ws) / "runs" / f"dispatch-launch-{side}.json"
+            assert stash.is_file(), stash
+            stash.unlink()
             refused += 1
 
         rule_round(ws, claim, credit=step["credit"],

@@ -214,7 +214,6 @@ EMIT_ACTIONS = [
     "dispatch",
     "dispatch_skipped",  # a decision named a target but a gate refused / no slot (worker_budget _reject chokepoint + dispatch_gate reject tail)
     "disposition_recorded",  # the one evidence-gated disposition row per episode (rlvr/disposition.write_row)
-    "disposition_signal",  # the bounded reward-face choice signal per episode (rlvr/disposition_reward.settle_disposition)
     "distill_attempt",    # online distillation: a distillation act dispatched (phase=dispatched) or the production closure's trigger signal (phase=triggered)
     "distill_result",     # online distillation: per-attempt validation + sample-as-oracle outcome (rejections and phase=refused budget refusals included)
     "distill_rollout",    # issue-365 the distillation engine: one `distill-rollout/1` attempt or consumption settlement row (item/strategy/score/product/reward in the detail)
@@ -237,7 +236,6 @@ EMIT_ACTIONS = [
     "family_refuted",      # issue 252 family ledger sync: all arms settled negative
     "family_superseded",   # issue 252 family ledger sync: competing hypothesis superseded
     "family_sync_failed",  # issue 252 guarded sync failure WARN (claim_migrator post-settlement face)
-    "gate_sample_failed",  # #773 W2: the gate's sampler draw hiccuped (fail-open cold gap)
     "gate_warn",  # #801 Face 2: a format/self_health-class gate rejection DEMOTED to WARN (no block)
     "git_anchor_skipped",  # #753 pre-migration rollback anchor untakeable (git missing/failed) — kunglao_upgrade
     "git_snapshot_skipped",  # #739 WARN faces — kunglao_upgrade (snapshot untakeable: git missing/failed) + kunglao-init (workspace snapshot skip)
@@ -345,11 +343,9 @@ EMIT_ACTIONS = [
     "route_abstained",    # the tool-chain router's abstention face: no rule fired for the lane/state — the agent self-disposes (detail carries lane + reason; the abstention IS the learning corpus)
     "rt_read_blocked",    # rt_read_barrier: maker-face read refused for a red-team act
     "runtime_value_rotation",  # #341 same-slot value-join induction: >=2 distinct value_fingerprints under one (claim, subject_slot)
-    "sample_deviation",   # #691 the declaration-vs-sampler deviation record: declared family != the gate's own draw (recorded decision, never a reject; reason rides detail)
     "script_harvested",   # #477 per-script classification (landed/archived)
     "settlement_ruled",   # the blind settlement scorer: one row per ruling (verdict tier + the deterministic rails in detail; refusal_rail names the stopping rail)
     "siblings_minted",    # issue 293 target_ladder strategy-sibling fan-out mint face
-    "signal_binding",     # the signal -> prompt binding provenance row (macro reward / signed micro credit -> the prompt fields emitted)
     "signal_degenerate",  # #773 Gate C: the degeneracy breaker blocker
     "signal_gate_escalate",  # #868 dual-gate: Goodhart/replan-limit escalation
     "signal_gate_pass",      # #868 dual-gate unanimous pass w/ search boundary
@@ -376,7 +372,7 @@ EMIT_ACTIONS = [
     "toolfirst_pass",     # #880 tool-first gate pass face w/ (keyword→tool) attribution payload
     "toolfirst_reject",   # #880 tool-first gate reject face w/ attribution payload
     "toolfirst_search",   # issue 243 provenance: one row per cited tool-search --find result (keywords -> hit|none)
-    "top1_gate_error",    # owner ruling 2026-09-28: _top1_enforcement gate ERROR -> durable fail-closed REJECT
+    "top1_gate_error",    # retired gate face kept as a durable word for historical rows
     "top1_reject",
     "trace_allocated",    # #879 dispatch_gate mission-stable trace allocation face
     "trajectory_query",   # rc7 s0a: the on-demand chain query CLI (scripts/trajectory_query) — one row per query, the A1 cost face sees the call

@@ -175,26 +175,6 @@ def test_nonterminal_or_unsupported_claim_status_does_not_settle(tmp_path, statu
     assert ledger.read(ws) == before
 
 
-def test_surrender_disposition_does_not_prove_completed_mission(tmp_path):
-    from rlvr import disposition_producer
-
-    ws = terminal_workspace(tmp_path)
-    register = yaml.safe_load((ws / "claim-register.yaml").read_text())
-    register["claims"][0]["status"] = "NEGATIVE"
-    (ws / "claim-register.yaml").write_text(yaml.safe_dump(register))
-    spec = yaml.safe_load((ws / "task_spec.yaml").read_text())
-    spec["authorization"] = {"targets": ["target.example"], "excluded": [],
-                             "authorization_ref": "ticket-test"}
-    (ws / "task_spec.yaml").write_text(yaml.safe_dump(spec))
-    (ws / "runs" / "verification-C-001.md").unlink()
-    assert disposition_producer.produce(ws)["written"] == 1
-    disposition = json.loads((ws / "runs" / "disposition" / "C-001.json")
-                             .read_text(encoding="utf-8"))
-    assert disposition["disposition"] == "SURRENDER"
-    before = ledger.read(ws)
-    invoke_stop(ws, profile=tmp_path / "profile")
-    assert episode_pool.list_episodes(ws) == []
-    assert ledger.read(ws) == before
 
 
 def test_missing_independent_checker_cannot_be_replaced_by_a_mirror(tmp_path):

@@ -39,7 +39,6 @@ for p in (str(ROOT), str(SCRIPTS)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from rlvr import consolidated_ledger as _cl  # noqa: E402
 from rlvr import feature_prior as fp  # noqa: E402
 from rlvr import meta_arms  # noqa: E402
 from rlvr import q_cells  # noqa: E402
@@ -573,7 +572,10 @@ def _plain_cell(tmp_path: Path, arm: str, unit: str, verdict: str,
                                  "wall_s": 90.0},
                      "workspace": str(ws)}}]}), encoding="utf-8")
     for row in mean_rows:
-        _cl.append(ws, "experience", {**row, "schema": "transition/1"})
+        q_cells.append_observation(ws, "abcdabcdabcd", "static-decompile",
+                                   row["r_incr"], source="settlement",
+                                   recipe_id="t", recipe_source="sampled",
+                                   recipe_propensity=row.get("propensity"))
 
 
 def _spine(tmp_path: Path, tiers: dict[str, str],

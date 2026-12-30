@@ -356,14 +356,6 @@ def _stop_face(ws: Path, claim: str, session: str) -> int:
                                 / f"transcript-{claim}.jsonl")})
 
 
-def _barrier_verdict(ws: Path) -> tuple[bool, str]:
-    """The dispatch-gate sync barrier's verdict (the F1 ringing face:
-    a silenced stop leaves the launch stash pending and the barrier
-    rejects the next dispatch)."""
-    from worker_budget_gates import check_step_settled
-    return check_step_settled({"workspace": str(ws)})
-
-
 # ---------------------------------------------------------------- growth
 
 def _growth_faces(ws: Path, round_no: int,
@@ -643,7 +635,7 @@ def run_round(ws: Path, step: dict, *, round_no: int, seed: int,
               ablation: tuple[dict | None, dict | None] = (None, None),
               growth: dict | None = None) -> dict:
     """One full loop round: select -> dispatch -> act -> stop -> rule
-    -> settle -> decide -> tick -> emit. The faults set arms the F1-F4
+    -> settle -> decide -> tick -> emit. The faults set arms the F2-F4
     hooks for this round."""
     faults = faults or set()
     receipt: dict[str, Any] = {}
@@ -663,12 +655,6 @@ def run_round(ws: Path, step: dict, *, round_no: int, seed: int,
         # process death is a stop); its settle leg finds no fact and
         # the park leg refuses the empty artifact list (loud).
         _stop_face(ws, claim, session)
-    elif "f1" in faults:
-        # F1: the SubagentStop face silenced — nothing parks, nothing
-        # settles, the launch stash stays pending. The ringing checks
-        # (the visible pending step + the rejecting barrier) are read
-        # below.
-        receipt["f1"] = "stop-face-silenced"
     else:
         rc = _stop_face(ws, claim, session)
         if rc != 0:
@@ -687,15 +673,6 @@ def run_round(ws: Path, step: dict, *, round_no: int, seed: int,
         # pass-through oracle verdict behind the run's back.
         (ws / "runs" / f"settlement-verdict-{claim}.json").unlink(
             missing_ok=True)
-    if "f1" in faults:
-        pending = _pending_step(ws)
-        allowed, msg = _barrier_verdict(ws)
-        receipt["f1_checks"] = {
-            "pending_step": str(pending.get("claim") or "")
-            if pending else "",
-            "barrier_allowed": bool(allowed),
-            "barrier_msg": str(msg or ""),
-            "ringing": bool(pending) and not allowed}
     import convergence_check
     decision = convergence_check.decide(ws)
     receipt["decision"] = str(decision.get("decision") or "")
@@ -715,11 +692,6 @@ def run_round(ws: Path, step: dict, *, round_no: int, seed: int,
                           for r in checklist["criteria"]}
     receipt["all_pass"] = bool(checklist["all_pass"])
     return receipt
-
-
-def _pending_step(ws: Path) -> dict | None:
-    from rlvr.step_settle import pending_step
-    return pending_step(ws)
 
 
 def _f2_fault(ws: Path, claim: str, dispatch_id: str, round_no: int,

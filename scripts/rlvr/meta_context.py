@@ -48,7 +48,7 @@ ENTROPY_HIGH = 7.0
 ENTROPY_MID = 6.0
 
 #: the dynamic-execution-dependent commit prior shift keys on these
-#: token shapes (meta_policy.cold_start_prior consumes the contract)
+#: token shapes (retired cold-start consumer)
 DYN_FORBIDDEN_TOKEN = "dyn-forbidden"
 _CAP_FAIL_SUFFIX = "-fail"
 

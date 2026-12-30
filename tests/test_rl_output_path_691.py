@@ -1,32 +1,25 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""tests/test_rl_output_path_691.py — issue #691: the RL's output path
-into decisions (declaration reconciliation + case-posterior rank check).
+"""tests/test_rl_output_path_691.py — the RL's output path into
+decisions (the declared-family record + case-posterior rank check).
 
-The sampler was advisory-only: the LLM declares ``method_family`` in the
-envelope and ``runs/method-family-log.jsonl`` recorded neither the
-propensity nor what the sampler would have chosen, so a deviation was
-structurally invisible. The gate now reconciles EVERY declaration against
-its own sampler draw — the same face ``method_lead`` renders, recomputed
-at dispatch time (anti-spoof: nothing the envelope says can move it) —
-and records the outcome:
+The policy owns the draw: the gate records what the dispatch DECLARED —
+it never samples, reconciles, or rewrites the family. The contract this
+file pins:
 
-1. the declaration row carries ``propensity`` (the sampler's draw
-   probability of the DECLARED family), ``sampled_family`` and
-   ``prior_source`` (history | llm_prior | store);
-2. a deviation from the draw is a recorded decision, never a gate: the
-   dispatch passes and one ``sample_deviation`` event carries the
-   deviation's logged view and the dispatch's own reason when it
-   declared one;
-3. the ``agent-reasoning:`` prefix is the recorded-decision face the
-   deviation record reads — the reason rides the event, and never
-   silences the family reconciliation;
-4. ``settle_round_credit.record_case_settlements`` moves the linked
+1. the dispatch observation row carries the declared family with
+   ``method_source: declared`` and the sampler columns explicitly null
+   (``sampled_family`` / ``propensity`` / ``prior_source``) — no
+   deviation machinery anywhere;
+2. a live pending chain decision IS the authoritative declared family:
+   its one-shot consumption stamps ``consumed_by`` with the dispatch id
+   at the ALLOW tail, and the envelope disagreeing with the decision is
+   a recorded conflict the decision wins;
+3. ``settle_round_credit.record_case_settlements`` moves the linked
    ``CasePosterior`` and the rank order follows — the non-empty-posterior
    face: ``Thompson Beta over N linked`` instead of cold-start.
 
-Fail-open throughout: a sampler failure degrades to the all-None gap row
-and never turns an ALLOW into anything else.
+Fail-open throughout: telemetry never turns an ALLOW into anything else.
 """
 from __future__ import annotations
 
@@ -109,27 +102,18 @@ def _events(ws: Path, action: str) -> list[dict]:
     return out
 
 
-def _detail(row: dict) -> dict:
-    det = row.get('detail')
-    if isinstance(det, str):
-        return json.loads(det)
-    return det or {}
-
-
 # ---------------------------------------------------------------------------
-# 1. the declaration row records the sampler view
+# 1. the declaration row records the declared family, no sampler fields
 # ---------------------------------------------------------------------------
 
-def test_declared_family_records_propensity_and_sampled_family(
+def test_declared_family_is_the_record_with_no_sampler_fields(
         tmp_path, capsys):
-    """#691 T2: one prior family, declared as-is — the dispatch
-    observation row carries the full reconciliation (the #804 usage
-    merge: the row IS the record): sampled_family matches the
-    declaration, conditional_sampler_weight is 1.0 for the sole candidate;
-    the external declaration's behavior propensity is unknown. prior_source names where the prior came
-    from."""
+    """The declared family IS the record: the dispatch observation row
+    carries the envelope's declaration with ``method_source: declared``
+    and the sampler columns explicitly null (``sampled_family`` /
+    ``propensity`` / ``prior_source``) — nothing is drawn, reconciled or
+    fabricated, and no deviation event exists."""
     ws = tmp_path / 'ws'
-    _seed_history(ws, 'static-decompile')
     rc = sinks.pre_check(
         _dispatch_payload(_full_prompt('static-decompile')), _min_paths(ws))
     assert rc == 0, capsys.readouterr().err
@@ -138,67 +122,69 @@ def test_declared_family_records_propensity_and_sampled_family(
     row = rows[0]
     assert row['schema'] == 'q-cell-obs/1'
     assert row['method_family'] == 'static-decompile'
-    assert row['sampled_family'] == 'static-decompile'
+    assert row['method_source'] == 'declared'
+    assert row['sampled_family'] is None
     assert row['propensity'] is None
-    assert row['conditional_sampler_weight'] == 1.0
-    assert row['probability_source'] == 'unknown'
-    assert row['prior_source'] == 'history'
-    # a matched declaration is not a deviation — no event
+    assert row['prior_source'] is None
+    assert 'family_override' not in row
     assert _events(ws, 'sample_deviation') == []
 
 
 # ---------------------------------------------------------------------------
-# 2. a deviation from the sample is recorded, never silent (and never a gate)
+# 2. the declaration is the record of truth, whatever the history holds
 # ---------------------------------------------------------------------------
 
-def test_deviation_from_sample_is_allowed_and_recorded(
+def test_declared_family_is_recorded_verbatim_regardless_of_history(
         tmp_path, capsys):
-    """Record-only posture: the prior holds only static-decompile, the
-    envelope declares dynamic-trace with NO recorded override — the
-    dispatch passes and the deviation is on the record: the observation
-    row marks the override (reason slot explicitly null) and one
-    ``sample_deviation`` event carries the pair."""
-    import event_taxonomy as et
+    """Record-only posture: the proposal history holds only
+    static-decompile, the envelope declares dynamic-trace — the dispatch
+    passes and the row records the declaration verbatim. History has no
+    voice: no draw, no override marker, no deviation event."""
     ws = tmp_path / 'ws'
     _seed_history(ws, 'static-decompile')
     rc = sinks.pre_check(
         _dispatch_payload(_full_prompt('dynamic-trace')), _min_paths(ws))
     err = capsys.readouterr().err
-    assert rc == 0, f"the recorded deviation must pass: rc={rc}, err={err[-300:]}"
-    assert 'sample_deviation' in et.EMIT_ACTIONS
+    assert rc == 0, f"the declaration must pass: rc={rc}, err={err[-300:]}"
     row = _usage_rows(ws)[-1]
     assert row['method_family'] == 'dynamic-trace'
-    assert row['sampled_family'] == 'static-decompile'
-    assert row['family_override'] is True
-    assert row['override_source'] == 'declared'
-    evs = _events(ws, 'sample_deviation')
-    assert len(evs) == 1
-    assert _detail(evs[0])['sampled'] == 'static-decompile'
+    assert row['method_source'] == 'declared'
+    assert row['sampled_family'] is None
+    assert row['propensity'] is None
+    assert row['prior_source'] is None
+    assert 'family_override' not in row
+    assert _events(ws, 'sample_deviation') == []
 
 
 # ---------------------------------------------------------------------------
-# 3. the agent-reasoning prefix never silences the record
+# 3. a live pending chain decision executes and is consumed once
 # ---------------------------------------------------------------------------
 
-def test_agent_reasoning_rides_the_deviation_record(tmp_path, capsys):
-    """The reason-rides-the-record face: a reasoned deviation whose
-    declared family was never a candidate passes, and the
-    ``agent-reasoning:`` line lands on the ``sample_deviation`` event —
-    the decision is recorded, never refused, never silent."""
+def test_pending_decision_executes_and_is_consumed_once(tmp_path, capsys):
+    """The binding leg: a live pending decision IS the authoritative
+    declared family — the ALLOW tail executes it, stamps ``consumed_by``
+    with the dispatch id it spent, and a second dispatch of the same
+    claim falls back to the envelope (the decision is not reused)."""
+    from rlvr import rollout_chain
     ws = tmp_path / 'ws'
-    _seed_history(ws, 'static-decompile')
-    prompt = _full_prompt(
-        'dynamic-trace',
-        extra='agent-reasoning: dynamic claims fit this binary better')
-    rc = sinks.pre_check(_dispatch_payload(prompt), _min_paths(ws))
+    ws.mkdir(parents=True)
+    (ws / 'claim-register.yaml').write_text(
+        yaml.safe_dump({'claims': [{'id': 'C-001', 'status': 'OPEN'}]}),
+        encoding='utf-8')
+    out = rollout_chain.write_pending(
+        ws, decision_id='dec-1', claim='C-001',
+        family='static-decompile', signature=_SEED_SIG)
+    assert out['written'], out
+    rc = sinks.pre_check(
+        _dispatch_payload(_full_prompt('static-decompile')), _min_paths(ws))
     err = capsys.readouterr().err
-    assert rc == 0, f"the recorded deviation must pass: rc={rc}, err={err[-300:]}"
-    evs = _events(ws, 'sample_deviation')
-    assert len(evs) == 1
-    det = _detail(evs[0])
-    assert det['reason'] == 'dynamic claims fit this binary better'
-    assert det['declared'] == 'dynamic-trace'
-    assert det['sampled'] == 'static-decompile'
+    assert rc == 0, f"the decision's dispatch must pass: rc={rc}, err={err[-300:]}"
+    stored = rollout_chain.read_pending(ws, 'C-001')
+    assert stored['decision_id'] == 'dec-1', stored
+    rows = _usage_rows(ws)
+    assert rows and rows[-1]['dispatch_id'], rows
+    assert stored['consumed_by'] == rows[-1]['dispatch_id'], (stored, rows[-1])
+    assert rows[-1]['method_family'] == 'static-decompile'
 
 
 # ---------------------------------------------------------------------------

@@ -91,14 +91,12 @@ def test_production_tree_greps_clean_of_subskill():
 # --------------------------------------------------------------------------
 # 2. session_block exists only as family_playbook's own face
 # --------------------------------------------------------------------------
-#: the sanctioned consumers of the ONE playbook injection face. Both call
+#: the sanctioned consumers of the ONE playbook injection face. It calls
 #: the SAME ``family_playbook.session_block`` face — the STORE stays
 #: singular (D6: no second strategy representation); this explicit list
-#: refuses any third caller. The eval loop injects the block at init; the
-#: production dispatch brief injects it per dispatch.
+#: refuses any third caller. The eval loop injects the block at init.
 SANCTIONED_SESSION_BLOCK_CALLERS = (
     "scripts/eval_loop_runner.py",
-    "scripts/rlvr/signal_binding.py",
 )
 
 

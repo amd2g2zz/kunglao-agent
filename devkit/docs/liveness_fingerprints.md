@@ -93,21 +93,6 @@ emitted a task row.
   broken event bus can no longer silence the sweep; a fully-swept register
   costs one register read (the H1 wall tax stays dead). Evidence: an
   `action=rollup_sweep` row (the sweep FIRED for a pending claim).
-- **orphan-sweep-loud** — the SubagentStop self-check scans the
-  launch-stash namespace every stop (hooks/round_closure._kernel_faces ->
-  launch_stash.sweep_orphan_launches; was CONVERGED-only). LOUD face:
-  fires exactly when an orphan stash exists — one `action=warn` row naming
-  `sweep_orphan_launches`. Silence on a clean namespace is the designed
-  state, not a dead face; the fingerprint passes on any workspace whose
-  stop path met a refused/leftover stash (the #799 seal-refusal replay is
-  the reference shape).
-
-Replay fixture: devkit/production_shapes/terminal-settlement-1104.json
-(synthetic) — empty event bus + pending REFUTED claim + oracle fail; the
-registered assertion (tests/test_terminal_trigger_1104.py) proves the gate
-opens on the empty batch, the sweep fires the pending claim only, and the
-task row settles WITH polarity (task/oracle-red -> SETTLED_RED).
-
 - **qcell-settlement-banked** (2026-11-28, the RC4 supplement) — the scalar
   settlement pass banks the #433 ladder credit into the matching Q cell at
   the DETERMINISTIC stop face (hooks/round_closure ->
@@ -151,14 +136,6 @@ task row settles WITH polarity (task/oracle-red -> SETTLED_RED).
   and the `S1` criterion row.
 
 ## The judge capped bonus (WP-R7)
-
-- **judge-bonus-banked** — the judge capped-bonus face banks a passing
-  bonus (rlvr.judge_bonus.grade_bonus -> q_cells.observe_judge_bonus,
-  `credit_kind=judge_bonus`, keyed on the dispatch's arm_key; script
-  credit untouched, the bonus is the capped extra channel). Evidence: a
-  `q-cell-obs` row with `credit_kind: judge_bonus` in
-  runs/experience.jsonl — proves the extra-bonus channel pays in a real
-  run instead of only existing.
 
 ## The dark-modules faces (observability card, 2026-12-01)
 

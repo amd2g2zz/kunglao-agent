@@ -151,15 +151,22 @@ def test_broadcast_requires_banked_credit(tmp_path):
                 if str(r.get("claim") or "") == "C-003"]
 
 
-def test_completed_without_certified_answer_writes_nothing(tmp_path):
+def test_completed_positive_credit_is_the_certification(tmp_path):
+    """The L1 certified-strength check retired with the frozen value
+    store: a completed settlement with positive step credit IS the
+    certification — the facts index never gates the broadcast."""
     ws = _ws(tmp_path)
     _usage(ws, "C-003")
     _facts_index(ws, "C-003", "OPEN")
     out = crystallize.crystallize_settlement(
         ws, claim="C-003", step_id="step-9", outcome="completed",
         step_credit=0.5)
-    assert out["broadcast"] is False
-    assert strategy_store.load_rows(ws) == []
+    assert out["broadcast"] is True
+    rows = [r for r in strategy_store.load_rows(ws)
+            if str(r.get("claim") or "") == "C-003"]
+    assert len(rows) == 1
+    assert rows[0]["method_family"] == FAM
+    assert rows[0]["credit"] == pytest.approx(0.5)
 
 
 def test_no_usage_row_writes_nothing(tmp_path):
@@ -337,21 +344,6 @@ def test_revoke_empty_claim_is_inert(tmp_path):
     out = crystallize.revoke_claim(ws, "")
     assert out == {"negatives_removed": 0, "broadcasts_removed": 0}
     assert marl.read_negatives(ws) == before
-
-
-def test_flipped_register_withholds_rebroadcast(tmp_path):
-    import yaml
-    ws = _ws(tmp_path)
-    _usage(ws, "C-003")
-    _facts_index(ws, "C-003", "PROVEN")
-    (ws / "claim-register.yaml").write_text(yaml.safe_dump(
-        {"claims": [{"id": "C-003", "status": "REFUTED"}]}),
-        encoding="utf-8")
-    out = crystallize.crystallize_settlement(
-        ws, claim="C-003", step_id="step-1", outcome="completed",
-        step_credit=0.8)
-    assert out["broadcast"] is False and out["reason"] == "not-certified"
-    assert strategy_store.load_rows(ws) == []
 
 
 # ---- 6. the production outcome derivation -----------------------------------

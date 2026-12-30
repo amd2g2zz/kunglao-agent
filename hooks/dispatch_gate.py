@@ -131,7 +131,6 @@ def _gate_verdict(text: str) -> str:
 
 
 # #603: append-only top-1 REJECT ledger — one JSON row per REJECT, the
-# durable face of `_top1_enforcement`'s rc=2 path (pre-#603 the REJECT was
 # trace-only; an orchestrator looping on the same deviation accumulated
 # rejections with nothing on disk to count). Consumed by
 # scripts/kunglao_resume.py; NEVER wired into the #604 retry counter
@@ -647,95 +646,6 @@ def _rollout_template_face(ws: Path, claim_id: str, prompt_text: str,
     return None
 
 
-def _top1_enforcement(ws: Path, claim_id: str, prompt_text: str,
-                      trace_id: str | None = None) -> int | None:
-    """① #496: top-1 enforcement — exact copy of the #310 agenttype-deviation
-    pattern with the ranking source swapped for worker_budget.check_priority
-    (which ranks by priority_ratio, the #499/#107 Thompson authority — reusing
-    it keeps this hook and worker_budget's devreason audit on ONE ranking,
-    never two).
-
-    deviated (rank >= 2) + no `agent-reasoning:` prefix -> REJECT (exit 2);
-    with the prefix -> pass + stderr `TOP1 (deviation recorded)` +
-    priority_deviation trace. rank-None on a healthy audit -> no REJECT.
-    Scorer/audit ERRORS -> REJECT (fail-closed, owner ruling 2026-09-28:
-    a gate that cannot see must not wave the dispatch through; the
-    failure-blocked slice keeps its own #495 injection path)."""
-    try:
-        with on_path(SKILL_DIR / "hooks"):  # #671 scoped membership
-            from worker_budget import check_priority
-    except (ImportError, SyntaxError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
-        # was #569 AUDIT fail-open-with-trace; flipped fail-closed.
-        return _gate_error_reject(
-            ws, "top1", claim_id, exc,
-            "repair the worker_budget.check_priority wiring (hooks lib) "
-            "so the ranking gate can see.", trace_id=trace_id)
-    try:
-        _ok, msg, deviated = check_priority(
-            ws / "claim-register.yaml", ws / "claim_deps.yaml",
-            claim_id, ws)
-    except (OSError, yaml.YAMLError, AttributeError, ValueError, TypeError,
-            KeyError, RuntimeError) as exc:  # FAIL_CLOSED (owner ruling 2026-09-28)
-        # was #569 AUDIT fail-open-with-trace; flipped fail-closed.
-        return _gate_error_reject(
-            ws, "top1", claim_id, exc,
-            "repair the priority audit (claim-register/claim-deps/"
-            "task_spec readers) so the ranking gate can see.",
-            trace_id=trace_id)
-    if not deviated:
-        if msg:
-            print(f"PRIORITY: {msg}", file=sys.stderr, flush=True)
-        return None
-    if "agent-reasoning:" in (prompt_text or "").lower():
-        print(f"TOP1 (deviation recorded): {msg}", file=sys.stderr, flush=True)
-        _emit_trace(ws, "priority_deviation", claim_id, msg, trace_id=trace_id)
-        return None
-    # #459: the REJECT face reaches the unified log too (the excused side
-    # already traces; a blocked deviation is the event the post-mortem needs)
-    _emit_trace(ws, "top1_reject", claim_id, msg,
-                exit_code=0,  # #801: format-class demotion — actual rc
-                trace_id=trace_id)
-    # #603: a REJECT must be DURABLE, not trace-only. Pre-#603 this face
-    # emitted a stderr/stdout trace and nothing else — an orchestrator
-    # looping on the same deviation accumulated rejections silently. One
-    # side effect, fail-open (bookkeeping must never turn a REJECT into a
-    # silent pass; a broken append degrades to a stderr note only):
-    #   one row appended to runs/gate-rejections.jsonl — the durable
-    #   rejection ledger (append-only JSONL, same shape discipline as
-    #   scripts/gate_telemetry.py), consumed by scripts/kunglao_resume.py.
-    # ADJUDICATION (v0.1.3): this is the ONLY side effect. REJECT is a
-    # PRE-DISPATCH event — worker attribution here is structurally
-    # unreliable (the time-fallback key never accumulates; agent-name
-    # attribution would trip the #604 MAX_RETRIES breaker on the worker's
-    # next COMPLIANT dispatch). runs/.retry-counter.yaml belongs to the
-    # orchestrator's silent-failure counting (#604) and must NOT be wired
-    # into the REJECT path — semantic contamination.
-    try:
-        row = {
-            "ts": datetime.now(tz=timezone.utc).isoformat(timespec="seconds")
-                    .replace("+00:00", "Z"),
-            "gate": "top1",
-            "claim": claim_id,
-            "msg": msg,
-            # #801: format-class demotion — the face still rejects (loud
-            # REJECT + guidance), the actual call exit is 0.
-            "exit_code": 0,
-        }
-        ledger = ws / GATE_REJECTIONS_LOG
-        ledger.parent.mkdir(parents=True, exist_ok=True)
-        with open(ledger, "a", encoding="utf-8") as f:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    except OSError as exc:
-        print(f"dispatch_gate: gate-rejections append failed ({exc!r})",
-              file=sys.stderr, flush=True)
-    return _reject_with_guidance(
-        "top1", msg,
-        "add `agent-reasoning: <why this claim instead of the ranked #1>` "
-        "to the dispatch prompt (the deviation must be recorded, not "
-        "silently skipped — same discipline as the #310 agenttype gate), "
-        "or dispatch the top-ranked claim.")
-
-
 def _mcp_prefix_gate(prompt_text: str) -> int | None:
     """#567 SECURITY: MCP tool prefix enforcement.
 
@@ -1058,49 +968,6 @@ def _plan_drift_auto(ws: Path, claim_id: str, prompt_text: str,
                 f"stderr_tail={err_tail[:200]}",
                 exit_code=rc, trace_id=trace_id)
     return None
-
-
-def _write_plan_receipt(ws: Path, claim_id: str | None) -> None:
-    """#773 W3 — plan() consumes live: the policy's admission receipt
-    lands at the dispatch ALLOW tail (runs/plan-receipts.jsonl, schema
-    plan-receipt/1); the liveness fingerprint rl-admission-consumed
-    reads it. Fail-open: a planner hiccup never blocks dispatch."""
-    if not claim_id:
-        return
-    try:
-        with scripts_on_path():  # #671 scoped membership
-            from rlvr import l1_planner as _l1p
-        # dispatch_cost: the tier-1 floor price (the gate has no envelope
-        # tier here — the caller's cost model refines when the envelope
-        # carries one; the receipt's SHAPE is the contract, #773 W3).
-        receipt = _l1p.plan_for_claim(ws, claim_id, dispatch_cost=1.0)
-        path = ws / "runs" / "plan-receipts.jsonl"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # #769: the candidate projection rides the row (additive — the
-        # consumers' admitted/chosen keys are untouched): per candidate
-        # key the sampled shape the policy-state projection and the
-        # statusline render. Numbers only — the hash-only ledger
-        # boundary posture inherits verbatim.
-        candidates = {
-            key: {k: doc.get(k)
-                  for k in ("action_kind", "cost", "ratio", "theta",
-                            "alpha", "beta")}
-            for key, doc in (receipt.get("candidates") or {}).items()
-            if isinstance(doc, dict)}
-        row = {"schema": "plan-receipt/1",
-               "ts": datetime.now(tz=timezone.utc).isoformat(
-                   timespec="seconds").replace("+00:00", "Z"),
-               "claim": claim_id,
-               "state_signature": receipt.get("state_signature"),
-               "admitted": receipt.get("admitted") or [],
-               "chosen": (receipt.get("chosen") or {}).get("key"),
-               "candidates": candidates}
-        with path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-    except (ImportError, SyntaxError, OSError, ValueError, TypeError,
-            KeyError) as exc:  # never blocks dispatch
-        print(f"dispatch_gate: plan-receipt write failed ({exc!r})",
-              file=sys.stderr, flush=True)
 
 
 def _log_strategy_dispatch(ws: Path, claim_id: str, prompt_text: str) -> None:
@@ -2682,9 +2549,6 @@ def _main_inner() -> int:
     # #496 decision teeth, in order: top-1 first (the most fundamental
     # deviation), then the capability card, then the strategy log on the
     # pass path. Each REJECTs (exit 2) or returns None to fall through.
-    rc = _top1_enforcement(ws, claim_id, prompt_text, trace_id=trace_id)
-    if rc is not None:
-        return rc
     rc = _capability_guard(ws, claim_id, prompt_text, trace_id=trace_id)
     if rc is not None:
         return rc
@@ -2728,8 +2592,6 @@ def _main_inner() -> int:
     # honest gap row whose settle-side residual is SURRENDER.
     _log_strategic_declaration(ws, claim_id, prompt_text, trace_id)
     # #773 W3: the policy's admission receipt at the ALLOW tail — the one
-    # point every real dispatch passes (fail-open; see _write_plan_receipt).
-    _write_plan_receipt(ws, claim_id)
     # #105: THE roi-intents producer — record the declared intent at the
     # dispatch ALLOW tail (all teeth passed, worker not yet started).
     # Fail-open: intent_unparsed event only, never a blocked dispatch.

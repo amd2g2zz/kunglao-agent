@@ -1,19 +1,19 @@
 # Test inventory — bloat classification
 
-Generated 2026-12-17T10:13:51+00:00 by `scripts/test_inventory.py` (DESCRIBE-ONLY).
+Generated 2026-12-30T00:38:55+00:00 by `scripts/test_inventory.py` (DESCRIBE-ONLY).
 
 | metric | value |
 |---|---|
-| test files | 979 |
-| test functions | 14474 |
+| test files | 985 |
+| test functions | 14592 |
 | mock_shape_only candidates | 0 |
-| generated_golden candidates | 34 |
-| dead_code_pin candidates | 26 |
+| generated_golden candidates | 36 |
+| dead_code_pin candidates | 21 |
 | param_redundant candidates | 36 |
 
 Candidates are HEURISTIC — every deletion requires manual verification + GitNexus dead-code cross-check (method contract).
 
-## generated_golden (34)
+## generated_golden (36)
 
 | file | test | line | detail |
 |---|---|---|---|
@@ -34,9 +34,11 @@ Candidates are HEURISTIC — every deletion requires manual verification + GitNe
 | tests/test_ext_index.py | `TestIndexToolNamesExt.test_fail_closed_on_broken_ext_yaml` | 418 | pins regenerated artifact: _INDEX.ext.yaml |
 | tests/test_ext_index.py | `TestMcpWiring.test_committed_repo_index_stays_environment_free` | 562 | pins regenerated artifact: _INDEX.ext.yaml |
 | tests/test_function_kg_530.py | `test_ext_index_no_longer_enumerates_function_kg` | 48 | pins regenerated artifact: _INDEX.ext.yaml |
+| tests/test_gc_code_leg_dispatch.py | `test_cli_tool_with_discovery_row_is_wired` | 85 | pins regenerated artifact: _INDEX.ext.yaml |
+| tests/test_gc_code_leg_dispatch.py | `test_non_cli_module_with_discovery_row_stays_suspect` | 102 | pins regenerated artifact: _INDEX.ext.yaml |
 | tests/test_gc_harness_735.py | `test_deploy_manifest_does_not_clear_liveness` | 234 | pins regenerated artifact: deploy-manifest.yaml |
 | tests/test_gc_harness_735.py | `test_keepalive_attribution_excludes_the_wrong_witnesses` | 340 | pins regenerated artifact: deploy-manifest.yaml |
-| tests/test_harness_common_863g.py | `test_scan_target_excludes_sibling_worktrees_and_deployed_scaffolds` | 176 | pins regenerated artifact: .claude/scripts/ |
+| tests/test_harness_common_863g.py | `test_scan_target_excludes_sibling_worktrees_and_deployed_scaffolds` | 177 | pins regenerated artifact: .claude/scripts/ |
 | tests/test_init_deploy_env.py | `test_l2_core_agents_deployed` | 149 | pins regenerated artifact: .claude/agents/ |
 | tests/test_mcp_env_e2e.py | `test_mock_mcp_face_artifact_to_evidence_e2e` | 85 | pins regenerated artifact: _INDEX.ext.yaml |
 | tests/test_project_skill_deploy_1002.py | `test_deep_install_refs_map_to_the_runtime_surface` | 151 | pins regenerated artifact: .claude/scripts/ |
@@ -46,13 +48,13 @@ Candidates are HEURISTIC — every deletion requires manual verification + GitNe
 | tests/test_statusline_v2_142.py | `TestStatuslineRegistration142.test_committed_manifest_matches_build_entries` | 641 | pins regenerated artifact: deploy-manifest.yaml |
 | tests/test_subagent_injection.py | `TestExtNameResolution.test_broken_ext_yaml_keeps_internal_names` | 480 | pins regenerated artifact: _INDEX.ext.yaml |
 | tests/test_subagent_injection.py | `TestExtNameResolution.test_real_repo_ext_citations_resolve` | 487 | pins regenerated artifact: _INDEX.ext.yaml |
-| tests/test_upgrade_016_sweep.py | `test_hook_wiring_runs_in_framework_env` | 568 | pins regenerated artifact: .claude/hooks/ |
+| tests/test_upgrade_016_sweep.py | `test_hook_wiring_runs_in_framework_env` | 575 | pins regenerated artifact: .claude/hooks/ |
 | tests/test_upgrade_rc5_agents_retire.py | `TestSweep.test_manifest_declared_name_is_never_removed` | 129 | pins regenerated artifact: .claude/agents/ |
 | tests/test_upgrade_transaction_774.py | `test_prune_removes_planted_orphan_git_restorable` | 215 | pins regenerated artifact: .claude/hooks/ |
 | tests/test_v012_milestone_audit.py | `test_no_legacy_precommit_reference` | 51 | pins regenerated artifact: .claude/hooks/ |
 | tests/test_ws_layout_delegation_863c.py | `test_scan_target_excludes_sibling_worktrees_and_deployed_scaffolds` | 88 | pins regenerated artifact: .claude/scripts/ |
 
-## dead_code_pin (26)
+## dead_code_pin (21)
 
 | file | test | line | detail |
 |---|---|---|---|
@@ -67,14 +69,9 @@ Candidates are HEURISTIC — every deletion requires manual verification + GitNe
 | tests/test_distill_schema_365.py | `TestBlockLint.test_json_schema_covers_field_table` | 107 | dead subjects: json_schema |
 | tests/test_distill_schema_365.py | `TestEpisodeProjection.test_item_from_episode` | 132 | dead subjects: item_from_episode |
 | tests/test_hook_battery_registry_805.py | `TestFingerprintJoin.test_every_registered_face_joins_a_real_fingerprint` | 211 | dead subjects: coverage_audit |
-| tests/test_hypothesis_view_584.py | `test_view_projects_the_seven_field_shape` | 59 | unwired modules: hypothesis_view |
-| tests/test_hypothesis_view_584.py | `test_facts_without_uncertainty_are_invisible` | 81 | unwired modules: hypothesis_view |
-| tests/test_hypothesis_view_584.py | `test_view_is_read_only_over_the_workspace` | 91 | unwired modules: hypothesis_view |
-| tests/test_hypothesis_view_584.py | `test_human_face_names_identity_and_counter` | 105 | unwired modules: hypothesis_view |
-| tests/test_hypothesis_view_584.py | `test_empty_workspace_yields_empty_view` | 115 | unwired modules: hypothesis_view |
-| tests/test_hypothesis_view_584.py | `test_view_output_carries_schema_rev` | 123 | unwired modules: hypothesis_view |
-| tests/test_lane_profile_791.py | `TestLaneProfileRegistry.test_capability_vocabulary_includes_device_root` | 84 | dead subjects: lane_capabilities |
-| tests/test_planner_handler_1130.py | `TestDetectorGrid.test_a8_any_zero_is_fail_loud` | 524 | dead subjects: spine_liveness_assert |
+| tests/test_lane_profile_791.py | `TestLaneProfileRegistry.test_capability_vocabulary_includes_device_root` | 88 | dead subjects: lane_capabilities |
+| tests/test_planner_handler_1130.py | `TestDetectorGrid.test_a8_any_zero_is_fail_loud` | 485 | dead subjects: spine_liveness_assert |
+| tests/test_render_rl_visuals_818.py | `test_beta_stats_mean_and_sd_shapes` | 33 | dead subjects: beta_stats |
 | tests/test_render_rl_visuals_818.py | `test_cycle_post_pass_adds_win_and_decays_loser` | 43 | dead subjects: cycle_post |
 | tests/test_render_rl_visuals_818.py | `test_cycle_post_fail_banks_the_loss` | 54 | dead subjects: cycle_post |
 | tests/test_render_rl_visuals_818.py | `test_draw_samples_designated_winner_is_max` | 62 | dead subjects: draw_samples |

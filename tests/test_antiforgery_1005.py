@@ -307,45 +307,8 @@ def test_unarmed_oracle_status_is_byte_identical(key, tmp_path):
 
 # --------------------------------------------- 4a. l1-value-log.jsonl
 
-def test_armed_l1_log_seals_at_the_writer_and_folds(armed, tmp_path):
-    from rlvr import l1_cells as l1
-    ws = _ws(tmp_path)
-    out = l1.record_observation(ws, "a" * 12, "dispatch", 0.8,
-                                claim=CLAIM, source="terminal")
-    assert out["appended"] is True
-    line = json.loads(
-        (ws / "runs" / "l1-value-log.jsonl").read_text(
-            encoding="utf-8").splitlines()[-1])
-    assert isinstance(line.get("seal"), dict)
-    fold = l1.fold(l1.default_store(ws))
-    assert sum(c.success for c in fold.cells.values()) == pytest.approx(0.8)
-
-    # a worker-forged raw row never folds
-    p = ws / "runs" / "l1-value-log.jsonl"
-    forged = {"schema": l1.OBS_SCHEMA, "ts": T0.strftime(
-        "%Y-%m-%dT%H:%M:%SZ"), "source": "terminal", "claim": CLAIM,
-        "state_signature": "b" * 12, "action_kind": "dispatch",
-        "return": 100.0}
-    with p.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(forged, ensure_ascii=False) + "\n")
-    fold2 = l1.fold(l1.default_store(ws))
-    assert sum(c.success for c in fold2.cells.values()) == pytest.approx(
-        0.8)                                # the forged 100.0 never lands
 
 
-def test_unarmed_l1_log_is_byte_identical(key, tmp_path):
-    from rlvr import l1_cells as l1
-    ws = _ws(tmp_path)
-    out = l1.record_observation(ws, "a" * 12, "dispatch", 0.8,
-                                claim=CLAIM, source="terminal")
-    row = out["row"]
-    assert "seal" not in row
-    want = json.dumps(row, ensure_ascii=False) + "\n"
-    got = (ws / "runs" / "l1-value-log.jsonl").read_text(encoding="utf-8")
-    assert got == want
-    # legacy fold counts a raw unsealed row too
-    fold = l1.fold(l1.default_store(ws))
-    assert sum(c.success for c in fold.cells.values()) == pytest.approx(0.8)
 
 
 # --------------------------------------------- 4b. recipe_arms rows

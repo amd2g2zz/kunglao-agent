@@ -421,9 +421,9 @@ def test_settle_pass_repair_never_reenters_banked(tmp_path, monkeypatch):
     assert out2.get("amended") == 1
 
 
-def test_repair_never_refires_the_store_and_l1_writers(tmp_path, monkeypatch):
+def test_repair_never_refires_the_store_writer(tmp_path, monkeypatch):
     """The missed-bank repair rides the q-cell faces DIRECTLY: the
-    strategy-store and L1 writers must never fire from a reconcile."""
+    strategy-store writer must never fire from a reconcile."""
     ws = _ws(tmp_path, claims=[{"id": "C-9", "status": "REFUTED"}])
     _dispatch(ws, "C-9")
     _fail_bank_appends(monkeypatch)
@@ -433,10 +433,9 @@ def test_repair_never_refires_the_store_and_l1_writers(tmp_path, monkeypatch):
     from rlvr import scalar as scalar_mod
 
     def _boom(*a, **k):  # noqa: ANN002, ANN003
-        raise AssertionError("store/L1 writer re-fired from the repair")
+        raise AssertionError("store writer re-fired from the repair")
 
     monkeypatch.setattr(scalar_mod, "_bank_strategy_store_row", _boom)
-    monkeypatch.setattr(scalar_mod, "_bank_l1_rollout_return", _boom)
     out2 = src.run(ws)
     assert out2.get("amended") == 1
 

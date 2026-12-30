@@ -191,31 +191,6 @@ class TestPerStepMethodCombos:
 
 
 class TestEnvelopeSingleTrack:
-    def test_dispatch_step_embeds_the_build_dispatch_context_trio(
-            self, tmp_path):
-        ws = _decision_ws(tmp_path, facts=14)
-        plan = _decide(ws)
-        dispatch = plan["actions"][0]
-        env = dispatch["envelope"]
-        assert env["version"] == 2
-        assert env["action_type"] == "dispatch"
-        assert env["control"] == "continue"
-        assert env["claim"] == "C-002" == plan["claim"]
-        assert env["tier"] == 1
-        assert env["agent"] in ("kunglao-worker", "kunglao-redteam")
-        assert env["chain_action"] == "orchestration.dispatch"
-        # the s0a trio rides the envelope (build_dispatch_context output
-        # embedded directly — the single track)
-        assert "fact_digest" in env
-        assert "trajectory_index" in env
-        assert "prior_notes" in env
-        assert "fact_snapshot" in env
-        assert "priority_context" in env
-        assert "signal_binding" in env
-        assert len(env["fact_digest"]["digest"]) <= 12
-        assert len(env["trajectory_index"]["rows"]) <= 60
-        assert len(env["prior_notes"]["notes"]) <= 4
-        assert env["fact_digest"]["count"] == 14
 
     def test_route_fields_ride_the_single_envelope(self, tmp_path):
         ws = _decision_ws(tmp_path)
@@ -239,23 +214,6 @@ class TestEnvelopeSingleTrack:
 
 
 class TestReadTargetsRecallComplementarity:
-    def test_read_targets_and_recall_blocks_coexist(self, tmp_path):
-        ws = _decision_ws(tmp_path, facts=2)
-        plan = _decide(ws)
-        env = plan["actions"][0]["envelope"]
-        # the fact coordinates feed the authoritative read_targets block
-        targets = env.get("read_targets")
-        assert isinstance(targets, list) and targets, targets
-        paths = [str(t.get("path") or "") for t in targets]
-        assert all(p.startswith("facts/") for p in paths)
-        assert env.get("read_fallback")
-        # the recall-side blocks stay (complementary, never skipped)
-        assert "prior_notes" in env and "signal_binding" in env
-        for forbidden in ("skip_recall", "recall_skipped"):
-            assert forbidden not in env
-        binding = env["signal_binding"]["prompt_fields"]
-        assert any(str(r.get("path") or "").startswith("facts/")
-                   for r in binding.get("read_targets") or [])
 
     def test_no_coordinates_uses_the_opt_out_declaration(self, tmp_path):
         ws = _decision_ws(tmp_path)
@@ -396,31 +354,6 @@ class TestCompilerEdgeBranches:
             drawn = full.draw("fam")[0]
             assert drawn in {"a", "b"}
 
-    def test_read_targets_filters_invalid_entries(self, tmp_path):
-        ws = tmp_path / "ws"
-        (ws / "facts").mkdir(parents=True)
-        (ws / "facts" / "F001.md").write_text("line\n", encoding="utf-8")
-        (ws / "facts" / "empty.md").write_text("", encoding="utf-8")
-        (ws / "outside.md").write_text("x\n", encoding="utf-8")
-        (ws / "facts" / "dir").mkdir()
-        cc = chain_compiler.ChainCompiler(ws)
-        targets, fallback = cc._read_targets({"signal_binding": {
-            "prompt_fields": {"read_targets": [
-                "not-a-dict", {"path": ""}, {"path": "missing.md"},
-                {"path": "facts/empty.md"}, {"path": "facts/dir"},
-                {"path": "../escape.md", "kind": "out"},
-                {"path": "facts/F001.md", "kind": "fact"},
-                {"path": " outside.md "},
-            ]}}})
-        assert fallback == chain_compiler.READ_FALLBACK
-        assert targets == [
-            {"path": "facts/F001.md", "lines": [1, 1], "why": "fact"},
-            {"path": "outside.md", "lines": [1, 1]},
-        ]
-        none_t, none_f = cc._read_targets({"signal_binding": {
-            "prompt_fields": {"read_targets": ["bad", {"path": ""}]}}})
-        assert none_t == chain_compiler.READ_TARGETS_OPT_OUT
-        assert none_f == ""
 
     def test_dispatch_envelope_route_and_skill_arm(self, tmp_path):
         ws = _decision_ws(tmp_path)

@@ -191,7 +191,13 @@ class TestKernelRoundClosure462:
         assert ticks, "the compose host must version the strategy object"
         obj = yaml.safe_load(ticks[-1].read_text(encoding="utf-8"))
         assert obj["schema"] == "round-strategy/1"
-        assert obj["dispatch"]["method_lead"] == "static-decompile"
+        # the learned method-lead seam is retired: dispatch renders the
+        # silence contract (lead None; the intake-prior seed is the only
+        # lead source), the warm path rides the scheduled cards
+        assert obj["dispatch"]["method_lead"] is None
+        assert obj["dispatch"]["anti_hints"] == []
+        assert obj["hooks"]["cards"] == []
+        assert obj["composed_from"] == ["task/k1", "task/k2"]
 
     def test_kernel_faces_stay_fail_open(self, tmp_path, capsys):
         """A COMPOSE-face failure must never disturb the closure: the

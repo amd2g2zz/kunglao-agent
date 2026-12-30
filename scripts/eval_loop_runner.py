@@ -1694,10 +1694,9 @@ def runner_settlement_face(ws: Path, *, task: dict, verdict: str,
     this face writes NO settlement-ledger row, so the reconcile pass
     (`_reconcile_q_cell_bank`, ledger-driven) cannot rescue a
     bank-crash pending row — such a row stays unbanked until manual
-    repair. And the #718 claim-terminal rollout-return leg
-    (`_bank_l1_rollout_return`, fired by every worker first-settlement)
-    is deliberately NOT fired here — the L1 feed stays settler-domain
-    until a card wires it for solo sessions. Holdout units are refused
+    repair. The retired #718 claim-terminal rollout-return leg no
+    longer exists (deleted with its scalar call site) —
+    nothing else fires from this face. Holdout units are refused
     at the store's firewall filter exactly as for worker settlements —
     that wall sits downstream and holds.
 

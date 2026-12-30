@@ -179,46 +179,8 @@ def _ws_with_runs(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_top1_scorer_unavailable_demotes(tmp_path, monkeypatch, capsys):
-    """#801: a crashed top1 scorer is self_health — WARN + sidecar, rc 0
-    (a crashed gate must not re-read 120k context per rc=2 loop)."""
-    import dispatch_gate as dg
-    ws = _ws_with_runs(tmp_path)
-    monkeypatch.setitem(sys.modules, "worker_budget", None)
-    rc = dg._top1_enforcement(ws, "C-1", "prompt text")
-    err = _stderr(capsys)  # single read: capsys consumes on readouterr
-    assert rc == 0  # (a') demoted, not blocked (#801 self-health)
-    assert "REJECT top1" in err  # still LOUD
-    assert "ModuleNotFoundError" in err  # (b) cause surfaced
-    ledger = ws / "runs" / "gate-rejections.jsonl"
-    rows = [json.loads(line) for line in
-            ledger.read_text(encoding="utf-8").splitlines() if line.strip()]
-    assert rows and rows[-1]["name"] == "top1"  # (c) durable, not silent
-    assert "ModuleNotFoundError" in rows[-1]["msg"]
-    assert rows[-1]["gate_class"] == "self_health"
-    assert rows[-1]["exit_code"] == 0
 
 
-def test_top1_audit_crash_rejects(tmp_path, monkeypatch, capsys):
-    import dispatch_gate as dg
-
-    fake = types.ModuleType("worker_budget")
-
-    def _boom(*a, **k):
-        raise RuntimeError("audit exploded")
-
-    fake.check_priority = _boom
-    monkeypatch.setitem(sys.modules, "worker_budget", fake)
-    ws = _ws_with_runs(tmp_path)
-    rc = dg._top1_enforcement(ws, "C-1", "prompt text")
-    assert rc == 0  # #801: self-health crash demotes (loud, unblocking)
-    err = _stderr(capsys)
-    assert "REJECT top1" in err
-    assert "audit exploded" in err
-    ledger = ws / "runs" / "gate-rejections.jsonl"
-    rows = [json.loads(line) for line in
-            ledger.read_text(encoding="utf-8").splitlines() if line.strip()]
-    assert rows and "RuntimeError" in rows[-1]["msg"]
 
 
 def test_mcp_prefix_helper_unavailable_rejects(monkeypatch, capsys):

@@ -703,18 +703,6 @@ def _probe_blocks(ws: Path, claim_id: str, capability: str | None) -> dict:
     if instrument_menu is not None:
         blocks["instrument_menu"] = instrument_menu
     try:
-        from rlvr import meta_policy as _meta_policy
-        meta_block = _meta_policy.envelope_block(
-            ws, claim_id,
-            phase=_meta_policy.episode_phase(ws, claim_id))
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError, RuntimeError, yaml.YAMLError,
-            RecursionError) as exc:
-        warn("_probe_blocks.meta_policy", f"{type(exc).__name__}: {exc}")
-        meta_block = None
-    if meta_block is not None:
-        blocks["meta_policy"] = meta_block
-    try:
         import runtime_switches as _switches
         switch_block = _switches.declared_values()
     except (ImportError, OSError, ValueError, KeyError, TypeError,
@@ -734,13 +722,6 @@ def _learning_blocks(ws: Path, claim_id: str, family: str | None,
     if not fam:
         return {}
     blocks: dict = {}
-    try:
-        from rlvr import signal_binding as _signal_binding
-        blocks["signal_binding"] = _signal_binding.binding(
-            ws, claim_id, fam, selection=selection, sampler=sampler)
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError, yaml.YAMLError, RecursionError) as exc:
-        warn("_signal_binding", f"{type(exc).__name__}: {exc}")
     worker_cards = _worker_cards_block(ws, fam)
     if worker_cards is not None:
         blocks["worker_cards"] = worker_cards
@@ -866,11 +847,6 @@ def _context_manifest(ctx: dict) -> dict:
             items.append({"kind": "strategy_card", "ref": str(card["id"]),
                           "source": "worker_cards"})
     items.extend(_manifest_trio_items(ctx))
-    if ctx.get("signal_binding"):
-        fields = (ctx["signal_binding"].get("prompt_fields") or {})
-        items.append({"kind": "signal_binding",
-                      "ref": str(fields.get("family") or ""),
-                      "source": "signal_binding"})
     # #243: the instrument menu's entries join the manifest inventory
     # (additive rows — one {kind: instrument} per CLI/toolbox entry/dep).
     from instrument_menu import manifest_items as _menu_items
@@ -1355,13 +1331,8 @@ def worker_brief_inject(ws: Path, claim_id: str,
             and str(doc.get("consumed_by")) != str(dispatch_id or ""):
         doc = {}
     dec_family, _selection, _sampler = _decision_binding_inputs(doc)
-    binding = doc.get("prompt_binding") if isinstance(doc, dict) else None
-    binding = binding if isinstance(binding, dict) and binding else None
-    fam = str(dec_family or (binding or {}).get("family")
-              or family or "").strip()
+    fam = str(dec_family or family or "").strip()
     blocks: dict = {}
-    if binding is not None:
-        blocks["signal_binding"] = binding
     cards = _worker_cards_block(ws, fam) if fam else None
     if cards is not None:
         blocks["worker_cards"] = cards

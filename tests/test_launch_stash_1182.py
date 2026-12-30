@@ -18,8 +18,7 @@ for p in (SCRIPTS, ROOT / "hooks"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-from rlvr import consolidated_ledger, launch_stash  # noqa: E402
-from rlvr import learning_seal  # noqa: E402
+from rlvr import launch_stash  # noqa: E402
 
 
 def _ws(tmp_path: Path) -> Path:
@@ -69,15 +68,3 @@ def test_current_dispatch_id_reads_the_stash(tmp_path) -> None:
     assert launch_stash.current_dispatch_id(ws, "C-404") is None
 
 
-def test_sweep_names_only_unsettled_stashes(tmp_path) -> None:
-    ws = _ws(tmp_path)
-    assert launch_stash.record_launch(ws, "C-5", "a") is not None
-    assert launch_stash.record_launch(ws, "C-6", "b") is not None
-    # one UNSEALED transition row settles C-6's stash (history read-only)
-    row = {"schema": "transition/1", "dispatch_id": "C-6",
-           "action_type": "dispatch", "ts": "2026-01-01T00:00:00Z"}
-    assert consolidated_ledger.append(ws, "experience", row)
-    assert not learning_seal.armed()
-    orphans = launch_stash.sweep_orphan_launches(ws)
-    assert [o["claim"] for o in orphans] == ["C-5"]
-    assert orphans[0]["action_type"] == "dispatch"

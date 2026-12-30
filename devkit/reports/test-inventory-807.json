@@ -1,14 +1,14 @@
 {
   "schema": "test-inventory/1",
   "issue": 807,
-  "generated_at": "2026-12-17T10:13:51+00:00",
+  "generated_at": "2026-12-30T00:38:55+00:00",
   "totals": {
-    "files": 979,
-    "test_functions": 14474
+    "files": 985,
+    "test_functions": 14592
   },
   "classes": {
     "dead_code_pin": {
-      "count": 26,
+      "count": 21,
       "items": [
         {
           "file": "tests/test_climb4_acceptance_receipt_pins_818.py",
@@ -77,52 +77,22 @@
           "detail": "dead subjects: coverage_audit"
         },
         {
-          "file": "tests/test_hypothesis_view_584.py",
-          "test": "test_view_projects_the_seven_field_shape",
-          "line": 59,
-          "detail": "unwired modules: hypothesis_view"
-        },
-        {
-          "file": "tests/test_hypothesis_view_584.py",
-          "test": "test_facts_without_uncertainty_are_invisible",
-          "line": 81,
-          "detail": "unwired modules: hypothesis_view"
-        },
-        {
-          "file": "tests/test_hypothesis_view_584.py",
-          "test": "test_view_is_read_only_over_the_workspace",
-          "line": 91,
-          "detail": "unwired modules: hypothesis_view"
-        },
-        {
-          "file": "tests/test_hypothesis_view_584.py",
-          "test": "test_human_face_names_identity_and_counter",
-          "line": 105,
-          "detail": "unwired modules: hypothesis_view"
-        },
-        {
-          "file": "tests/test_hypothesis_view_584.py",
-          "test": "test_empty_workspace_yields_empty_view",
-          "line": 115,
-          "detail": "unwired modules: hypothesis_view"
-        },
-        {
-          "file": "tests/test_hypothesis_view_584.py",
-          "test": "test_view_output_carries_schema_rev",
-          "line": 123,
-          "detail": "unwired modules: hypothesis_view"
-        },
-        {
           "file": "tests/test_lane_profile_791.py",
           "test": "TestLaneProfileRegistry.test_capability_vocabulary_includes_device_root",
-          "line": 84,
+          "line": 88,
           "detail": "dead subjects: lane_capabilities"
         },
         {
           "file": "tests/test_planner_handler_1130.py",
           "test": "TestDetectorGrid.test_a8_any_zero_is_fail_loud",
-          "line": 524,
+          "line": 485,
           "detail": "dead subjects: spine_liveness_assert"
+        },
+        {
+          "file": "tests/test_render_rl_visuals_818.py",
+          "test": "test_beta_stats_mean_and_sd_shapes",
+          "line": 33,
+          "detail": "dead subjects: beta_stats"
         },
         {
           "file": "tests/test_render_rl_visuals_818.py",
@@ -169,7 +139,7 @@
       ]
     },
     "generated_golden": {
-      "count": 34,
+      "count": 36,
       "items": [
         {
           "file": "tests/test_artifact_demolition_1182.py",
@@ -274,6 +244,18 @@
           "detail": "pins regenerated artifact: _INDEX.ext.yaml"
         },
         {
+          "file": "tests/test_gc_code_leg_dispatch.py",
+          "test": "test_cli_tool_with_discovery_row_is_wired",
+          "line": 85,
+          "detail": "pins regenerated artifact: _INDEX.ext.yaml"
+        },
+        {
+          "file": "tests/test_gc_code_leg_dispatch.py",
+          "test": "test_non_cli_module_with_discovery_row_stays_suspect",
+          "line": 102,
+          "detail": "pins regenerated artifact: _INDEX.ext.yaml"
+        },
+        {
           "file": "tests/test_gc_harness_735.py",
           "test": "test_deploy_manifest_does_not_clear_liveness",
           "line": 234,
@@ -288,7 +270,7 @@
         {
           "file": "tests/test_harness_common_863g.py",
           "test": "test_scan_target_excludes_sibling_worktrees_and_deployed_scaffolds",
-          "line": 176,
+          "line": 177,
           "detail": "pins regenerated artifact: .claude/scripts/"
         },
         {
@@ -348,7 +330,7 @@
         {
           "file": "tests/test_upgrade_016_sweep.py",
           "test": "test_hook_wiring_runs_in_framework_env",
-          "line": 568,
+          "line": 575,
           "detail": "pins regenerated artifact: .claude/hooks/"
         },
         {

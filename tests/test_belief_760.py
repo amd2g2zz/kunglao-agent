@@ -28,8 +28,6 @@ for p in (str(ROOT), str(SCRIPTS)):
         sys.path.insert(0, p)
 
 from rlvr import belief  # noqa: E402
-from rlvr import l1_planner  # noqa: E402
-from rlvr import l1_cells as lv  # noqa: E402
 from rlvr import state  # noqa: E402
 from rlvr import step_settle  # noqa: E402
 
@@ -124,18 +122,6 @@ def test_signature_gains_belief_dim_only_when_declared(tmp_path):
 
 # ---- 3. the knowledge query exposes the belief face -------------------------
 
-def test_knowledge_query_exposes_the_belief_face(tmp_path):
-    ws = _ws(tmp_path)
-    _stash(ws, "C-007")
-    _fact(ws, "F-001", "C-007", "PROVEN", unknown=["format grammar"])
-    step_settle.settle_step(ws, "sess-1", outcome="completed")
-    kc = l1_planner.knowledge_query(ws, "C-007")
-    faces = [f for f in kc["faces"] if f.get("source") == "belief"]
-    assert len(faces) == 1
-    assert faces[0]["declared_unknown"] == 1
-    assert faces[0]["seen"] == 1
-    # the belief face is audit, never graded knowledge
-    assert kc["solved"] is False
 
 
 # ---- 4. the belief write never breaks the settle ----------------------------
@@ -151,18 +137,3 @@ def test_belief_write_failure_never_breaks_the_settle(tmp_path):
 
 # ---- 5. the belief state conditions the policy (learning pin) ---------------
 
-def test_unknown_state_conditions_the_policy(tmp_path):
-    ws = _ws(tmp_path)
-    _stash(ws, "C-007")
-    _fact(ws, "F-001", "C-007", "PROVEN", unknown=["format grammar"])
-    step_settle.settle_step(ws, "sess-1", outcome="completed")
-    sig_u = lv.state_signature_of(ws)
-    # outcomes land in THIS state's dispatch cell only
-    for _ in range(8):
-        lv.record_observation(ws, sig_u, "dispatch", 1.0,
-                              claim="C-007", source="terminal")
-    fold = lv.fold(lv.default_store(ws), gamma=1.0)
-    a, b = lv.cell_posterior(fold, sig_u, "dispatch")
-    assert a > 5.0 and b <= 1.0   # the cell learned, under the belief state
-    receipt = l1_planner.plan_for_claim(ws, "C-007", dispatch_cost=0.5)
-    assert receipt["chosen"]["action_kind"] == "dispatch"

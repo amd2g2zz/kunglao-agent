@@ -105,19 +105,6 @@
    }
   },
   {
-   "id": "battery-check-stepsettled",
-   "face": "the dispatch battery ran with the stepsettled check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "stepsettled",
-    "min": 1
-   }
-  },
-  {
    "id": "battery-check-workers",
    "face": "the dispatch battery ran with the workers check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
    "ledger": "runs/gate-telemetry.jsonl",
@@ -551,19 +538,6 @@
    }
   },
   {
-   "id": "orphan-sweep-loud",
-   "face": "the SubagentStop self-check scans the launch-stash namespace (#1104 fix 3 — wiring: hooks/round_closure._kernel_faces -> launch_stash.sweep_orphan_launches; was CONVERGED-only). LOUD face: fires exactly when an orphan stash exists (a settle refusal or leftover) — one action=warn row naming the scan; silence on a clean namespace is the designed state, not a dead face",
-   "ledger": "runs/logs/latest",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "action": "warn"
-    },
-    "contains": "sweep_orphan_launches",
-    "min": 1
-   }
-  },
-  {
    "id": "qcell-settlement-banked",
    "face": "the scalar settlement pass banks the #433 ladder credit into the matching Q cell at the deterministic stop face (#1104 orchestrator supplement — wiring: hooks/round_closure._kernel_faces -> settle_round_credit.run -> scalar._bank_q_cell_credit -> q_cells.observe_settlement, source=settlement; the tick-host credit_settle mechanism row stays). The Q-cell settlement row is the learning clock's tick — the row class measured at ZERO across the production fleet",
    "ledger": "runs/experience.jsonl",
@@ -742,19 +716,6 @@
     "all_of": {
      "action": "register_mutated"
     },
-    "min": 1
-   }
-  },
-  {
-   "id": "judge-bonus-banked",
-   "face": "the judge capped-bonus face banks a passing bonus (script-primary reward + judge extra bonus: rlvr.judge_bonus.grade_bonus -> q_cells.observe_judge_bonus, credit_kind=judge_bonus, keyed on the dispatch's arm_key). The row proves the extra-bonus channel pays in a real run instead of only existing",
-   "ledger": "runs/experience.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "schema": "q-cell-obs/1"
-    },
-    "contains": "judge_bonus",
     "min": 1
    }
   },

@@ -56,11 +56,11 @@ collapses the only mechanism that defeats confirmation bias. Rules:
 1. **Worker outputs are raw evidence + `claim_id:`, never a verdict.**
    - Allowed: bytes, addresses, command outputs, intermediate analyses,
      next questions.
-   - Forbidden: `VERDICT=...`, `verify_status: ...`, `PASS/FAIL`,
+   - Forbidden: `VERDICT=...`, `verify-status: ...`, `PASS/FAIL`,
      "this confirms Fxxx", "the evidence proves".
    - Deliverable is `runs/<ts>-<task>.md`, NOT `runs/<ts>-verify-*.md`
      (verifier filename is reserved).
-2. **Only an independent verifier subagent writes `verify_status`** — a
+2. **Only an independent verifier subagent writes `verify-status`** — a
    fresh `Agent` subagent with no shared context, dispatched via
    `<malware-veri-notes>/scripts/verify-note.py` (or by the orchestrator if absent). The
    verifier reproduces the worker's `reproduce:` block byte-exact and
@@ -70,7 +70,7 @@ collapses the only mechanism that defeats confirmation bias. Rules:
    files to `runs/<ts>-raw-<task>.md`.
 4. **Exception**: if verifier subagent is genuinely unavailable (budget
    cap, infra down), the worker may write
-   `self_caveat: "unverified — needs verifier pass"`. `verify_status`
+   `self_caveat: "unverified — needs verifier pass"`. `verify-status`
    stays `pending`; fact cannot be cited by `<malware-veri-notes>/scripts/handoff-check.py`
    (external skill — applies only when malware-veri-notes is installed).
 
@@ -378,7 +378,7 @@ working path. See `method-constraints.md` for Go-specific frida rules.
 
 - **§1b — workers must not self-verify; verifiers must be BLIND (v1.9.22).**
   Worker output = raw evidence + `claim_id:`, never a verdict. Reject reports
-  containing `VERDICT=` / `verify_status:`. AND — verifier prompts must NOT
+  containing `VERDICT=` / `verify-status:`. AND — verifier prompts must NOT
   hand the fact's conclusion to the verifier ("check that X matches the fact"
   = confirmation bias; the verifier just echoes the fact). **Blind verification
   protocol**: (1) give the verifier ONLY the raw evidence path (source file,

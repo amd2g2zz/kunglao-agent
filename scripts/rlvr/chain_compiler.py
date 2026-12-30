@@ -356,15 +356,12 @@ class ChainCompiler:
         return "default"
 
     def _read_targets(self, env: Mapping[str, Any]) -> tuple[Any, str]:
-        """The authoritative coordinates block from the signal binding's
-        prompt fields: normalized to the validator shape ({path, lines[1,1],
-        why}) for files that exist with at least one line; none valid ->
-        the explicit opt-out declaration. The recall-side blocks
-        (prior_notes / signal_binding / worker_cards) stay untouched."""
-        binding = env.get("signal_binding")
-        fields = (binding.get("prompt_fields")
-                  if isinstance(binding, dict) else None)
-        raw = fields.get("read_targets") if isinstance(fields, dict) else None
+        """The coordinates block for the dispatch envelope. The
+        signal-binding source retired; caller-supplied
+        ``env['read_targets']`` entries are normalized to the validator
+        shape ({path, lines[1,1], why}) for files that exist with at least
+        one line; none valid -> the explicit opt-out declaration."""
+        raw = env.get("read_targets")
         targets: list[dict] = []
         for item in (raw if isinstance(raw, list) else ()):
             if not isinstance(item, dict):

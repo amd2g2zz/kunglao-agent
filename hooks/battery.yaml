@@ -40,15 +40,6 @@ entries:
     liveness_fingerprint: battery-check-costbreaker
     description: the control-plane cost breaker machine <= analysis x k (#1197)
 
-  - name: stepsettled
-    battery: dispatch
-    entry: worker_budget_gates:check_step_settled
-    trigger: {type: event, gate: always}
-    cost_class: cheap
-    telemetry_word: worker_budget.stepsettled
-    liveness_fingerprint: battery-check-stepsettled
-    description: the settle->update->decide sync barrier (#690)
-
   - name: workers
     battery: dispatch
     entry: worker_budget_gates:check_workers_lt_3

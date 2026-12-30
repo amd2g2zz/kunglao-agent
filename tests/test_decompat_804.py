@@ -323,49 +323,6 @@ def test_bad_propensity_degrades_to_null_at_the_boundary(tmp_path):
     assert row["propensity"] is None
 
 
-def test_allow_threads_the_usage_view_into_the_dispatch_row(
-        tmp_path, capsys, monkeypatch):
-    """The hook's ALLOW tail records ONE row carrying the usage view —
-    the gate's reconciliation result lands on the dispatch observation
-    (tier/tools from the dispatch shape, the sampler triple from the
-    #691 view), not on a side ledger."""
-    import json as _json
-    sys.path.insert(0, str(ROOT / "hooks"))
-    try:
-        import worker_budget_sinks as sinks
-    finally:
-        sys.path.pop(0)
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    import event_loop
-    event_loop.register_listener(ws, session="804-t2")  # the gate face
-    paths = {"workspace": str(ws), "state": ws / "analysis_state.txt",
-             "register": ws / "claim-register.yaml",
-             "deps": ws / "claim_deps.yaml",
-             "task_spec": ws / "task_spec.yaml"}
-    monkeypatch.setattr(
-        sinks, "_sample_reconciliation",
-        lambda ws_, declared, arm_meta=None: {"sampled_family": "static-decompile",
-                               "propensity": 0.75,
-                               "prior_source": "history",
-                               "deviates": False})
-    prompt = (_json.dumps({"kunglao_dispatch": {
-        "version": 1, "claim": "C-804", "tier": 1, "tools": ["grep"],
-        "agent": "w-test", "method_family": "static-decompile", "action_type": "static_re", "context_recipe": "facts_snapshot", "verification_mode": "replay", "control": "orchestrator"}})
-        + "\nfacts-snapshot: 1 facts")
-    rc = sinks.pre_check(
-        {"tool_input": {"name": "w-test", "description": "",
-                        "prompt": prompt}}, paths)
-    assert rc == 0, capsys.readouterr().err[-400:]
-    rows = [r for r in q_cells.JSONLQStore(ws).observations()
-            if r.get("claim") == "C-804" and r.get("source") == "dispatch"]
-    assert len(rows) == 1, "one dispatch, one observation row"
-    row = rows[0]
-    assert row["tier"] == 1
-    assert row["tools"] == ["grep"]
-    assert row["propensity"] == 0.75
-    assert row["sampled_family"] == "static-decompile"
-    assert row["prior_source"] == "history"
 
 
 # ------------- 9. the read faces project the dispatch substrate
@@ -482,33 +439,6 @@ def _r3_prompt(family):
         + "\nfacts-snapshot: 1 facts")
 
 
-def test_allow_writes_no_usage_file(tmp_path, capsys, monkeypatch):
-    """The loud-absence pin: an ALLOW dispatch writes NO
-    runs/method-family-log.jsonl — the old side-ledger write is closed;
-    the family record is the dispatch observation row alone."""
-    sys.path.insert(0, str(ROOT / "hooks"))
-    try:
-        import worker_budget_sinks as sinks
-    finally:
-        sys.path.pop(0)
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    monkeypatch.setattr(
-        sinks, "_sample_reconciliation",
-        lambda ws_, declared, arm_meta=None: {"sampled_family": "static-decompile",
-                               "propensity": 1.0,
-                               "prior_source": "history",
-                               "deviates": False})
-    rc = sinks.pre_check(
-        {"tool_input": {"name": "w-test", "description": "",
-                        "prompt": _r3_prompt("static-decompile")}},
-        _r3_paths(ws))
-    assert rc == 0, capsys.readouterr().err[-400:]
-    assert not (ws / "runs" / "method-family-log.jsonl").exists(), \
-        "the usage write face is CLOSED — no side ledger on ALLOW"
-    rows = [r for r in q_cells.JSONLQStore(ws).observations()
-            if r.get("claim") == "C-804" and r.get("source") == "dispatch"]
-    assert len(rows) == 1 and rows[0]["method_family"] == "static-decompile"
 
 
 def test_prose_only_declaration_is_the_undeclared_gap(tmp_path, capsys):

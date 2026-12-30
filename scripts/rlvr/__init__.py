@@ -16,7 +16,6 @@ detail is each module's own docstring.
 from . import action_params
 from . import attribution
 from . import authorization
-from . import censored_review
 from . import chain_compiler
 from . import commit_semantics
 from . import compose
@@ -29,11 +28,8 @@ from . import dashboard
 from . import decision_context
 from . import dispatch_reject
 from . import dispatch_selection
-from . import dts_stream
 from . import disposition
-from . import disposition_measure
-from . import disposition_producer
-from . import disposition_reward
+from . import dts_stream
 from . import distill_dgate
 from . import distill_rollout
 from . import distill_score
@@ -51,25 +47,17 @@ from . import family_playbook
 from . import feature_prior
 from . import hypotheses
 from . import invariants
-from . import l1_cells
-from . import l1_planner
 from . import interruption
-from . import judge_bonus
 from . import key_freeze
 from . import launch_stash
 from . import ledger
 from . import learning_seal
 from . import marl
-from . import meta_context
-from . import meta_policy
-from . import meta_retrieval
 from . import meta_arms
 from . import obstacles
-from . import orphan_resolver
 from . import parking
 from . import playbook
 from . import playbook_distill
-from . import policy_compare
 from . import pool_indexer
 from . import pool_scheduler
 from . import posteriors
@@ -81,7 +69,6 @@ from . import prompt_templates
 from . import q_cells
 from . import recipe_arms
 from . import recall_ledger
-from . import refutation_fold
 from . import reward
 from . import reward_signal
 from . import rollout_timer
@@ -96,7 +83,6 @@ from . import settlement_feed
 from . import settlement_scorer
 from . import settlement_wire
 from . import signal_arrival
-from . import signal_binding
 from . import signal_guard
 from . import skill_arms
 from . import skill_exemption
@@ -114,7 +100,6 @@ from . import strategy_store
 from . import terminal_delivery
 from . import termination
 from . import timeout_triage
-from . import transition_ledger
 from . import triples
 from . import verification_debt
 from . import winrate
@@ -125,7 +110,6 @@ __all__ = [
     "attribution",
     "authorization",
     "belief",
-    "censored_review",
     "chain_compiler",
     "commit_semantics",
     "compose",
@@ -136,13 +120,10 @@ __all__ = [
     "decision_context",
     "deliverable_checker",
     "dispatch_reject",
-    "ecpo",
     "dispatch_selection",
-    "dts_stream",
     "disposition",
-    "disposition_measure",
-    "disposition_producer",
-    "disposition_reward",
+    "ecpo",
+    "dts_stream",
     "distill_dgate",
     "distill_rollout",
     "distill_score",
@@ -151,7 +132,7 @@ __all__ = [
     "event_looper",
     "event_sources",
     "seven_step",
-    "production_terminal", "disposition_producer",
+    "production_terminal",
     # pool_indexer lives OUT of __all__ by the facade external-consumer scan:
     # its consumers are the submodule-path import
     # (eval_loop_runner: "from rlvr.pool_indexer import value_table") and
@@ -165,24 +146,16 @@ __all__ = [
     "hypotheses",
     "invariants",
     "interruption",
-    "judge_bonus",
-    "l1_cells",
-    "l1_planner",
     "key_freeze",
     "launch_stash",
     "ledger",
     "learning_seal",
     "marl",
     "meta_arms",
-    "meta_context",
-    "meta_policy",
-    "meta_retrieval",
     "obstacles",
-    "orphan_resolver",
     "parking",
     "playbook",
     "playbook_distill",
-    "policy_compare",
     "posteriors",
     "pricing",
     "prediction_ledger",
@@ -192,7 +165,6 @@ __all__ = [
     "q_cells",
     "recall_ledger",
     "recipe_arms",
-    "refutation_fold",
     "reward",
     "reward_signal",
     "rubric",
@@ -200,7 +172,6 @@ __all__ = [
     "rollout_relay",
     "rollout_timer",
     "rollout_timer_host",
-    "signal_binding",
     "signal_guard",
     "route_arms",
     "skill_store",
@@ -223,7 +194,6 @@ __all__ = [
     "terminal_delivery",
     "termination",
     "timeout_triage",
-    "transition_ledger",
     "triples",
     "verification_debt",
     "winrate",

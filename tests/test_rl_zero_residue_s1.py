@@ -1,0 +1,102 @@
+# -*- coding: utf-8 -*-
+"""Zero-residue guard for the retired RL faces.
+
+Every module here is a dead-input or bypass face this card deletes;
+production code (scripts/ + hooks/, non-test) must not keep the file,
+import it, or reference its name. The guard ran RED first (the faces
+still existed) and stays green forever after as the anti-regrowth pin.
+
+Deferred by design (NOT in this card's lists): ``rlvr/meta_context``
+(reward_signal's rubric-trigger feature assembler, segment 3),
+``rlvr/meta_arms`` (dies with marl/strategy_store, segment 2),
+``rlvr/disposition`` / ``rlvr/interruption`` / ``rlvr/route_ledger`` /
+``rlvr/strategic_action`` (live vocabulary consumers: stopping,
+dispatch_reject, strategic_action, strategic_action's own importers), and
+the q_cells ``judge_bonus`` bank constants (fold unification, segment 2).
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+#: modules this card deletes outright
+RETIRED_MODULES = (
+    "scripts/rlvr/transition_ledger.py",
+    "scripts/rlvr/orphan_resolver.py",
+    "scripts/rlvr/l1_planner.py",
+    "scripts/rlvr/l1_cells.py",
+    "scripts/rlvr/refutation_fold.py",
+    "scripts/rlvr/disposition_producer.py",
+    "scripts/rlvr/disposition_reward.py",
+    "scripts/rlvr/disposition_measure.py",
+    "scripts/rlvr/censored_review.py",
+    "scripts/rlvr/judge_bonus.py",
+    "scripts/rlvr/meta_policy.py",
+    "scripts/rlvr/meta_retrieval.py",
+    "scripts/rlvr/signal_binding.py",
+    "scripts/rlvr/policy_compare.py",
+)
+
+#: names whose word must vanish from production python entirely
+RETIRED_WORDS = (
+    "transition_ledger",
+    "orphan_resolver",
+    "l1_planner",
+    "l1_cells",
+    "refutation_fold",
+    "disposition_producer",
+    "disposition_reward",
+    "disposition_measure",
+    "censored_review",
+    "meta_policy",
+    "meta_retrieval",
+    "signal_binding",
+    "policy_compare",
+    "sweep_orphan_launches",
+    "_top1_enforcement",
+    "check_step_settled",
+    "_sample_reconciliation",
+    "_method_adopted_input",
+    "_accepted_tool_input",
+    "_inject_strategy",
+    "_bank_l1_rollout_return",
+)
+
+_SCAN_DIRS = ("scripts", "hooks")
+
+
+def _production_py_files() -> list[Path]:
+    out: list[Path] = []
+    for base in _SCAN_DIRS:
+        for p in (ROOT / base).rglob("*.py"):
+            name = p.name
+            if "test" in name or name.startswith("mock_"):
+                continue
+            if "__pycache__" in str(p):
+                continue
+            out.append(p)
+    return out
+
+
+def test_retired_modules_are_gone():
+    leftover = [rel for rel in RETIRED_MODULES
+                if (ROOT / rel).is_file()]
+    assert not leftover, f"retired modules still on disk: {leftover}"
+
+
+@pytest.mark.parametrize("word", RETIRED_WORDS)
+def test_no_production_reference(word: str):
+    pattern = re.compile(rf"\b{re.escape(word)}\b")
+    hits: list[str] = []
+    for p in _production_py_files():
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if pattern.search(text):
+            hits.append(str(p.relative_to(ROOT)))
+    assert not hits, f"{word!r} still referenced in production: {hits}"

@@ -123,45 +123,6 @@ def test_settled_history_draw_advances_and_explicit_seed_replays(workspace: Path
     assert pinned == pinned_again, "explicit seed pins the draw"
 
 
-def test_reasoned_override_records_conditional_and_unknown_behavior(
-        workspace: Path, monkeypatch):
-    # pin the gate's own draw: the declared family is the complement of
-    # the pinned sampled family, so the override is structural (never an
-    # accident of the stream state)
-    real = strategy_store.reconcile_declaration
-    pinned = real(workspace, None, seed=11)
-    actual = ({"static-decompile", "dynamic-trace"}
-              - {pinned["sampled_family"]}).pop()
-
-    def _seeded(ws, declared, **kwargs):
-        return real(ws, declared, seed=11, **kwargs)
-
-    monkeypatch.setattr(strategy_store, "reconcile_declaration", _seeded)
-    view = strategy_store.reconcile_declaration(workspace, actual)
-    assert view["deviates"] is True
-    rc, family, gated = sinks._method_family_gate(
-        {"workspace": str(workspace)}, _prompt(actual, "new independent evidence"),
-        "C-001", "kunglao-worker", 1, ["grep"])
-    assert rc is None and family == actual
-    assert gated["sampled_family"] == pinned["sampled_family"] != actual
-    assert view["propensity"] is None
-    assert view["probability_source"] == "unknown"
-    assert view["conditional_sampler_weight"] > 0
-    assert set(view["candidates"]) == {"static-decompile", "dynamic-trace"}
-    assert "llm_prior" in view["candidate_sources"][actual]
-    out = q_cells.record_dispatch_observation(
-        workspace, _prompt(actual, "new independent evidence"),
-        envelope_meta={"method_family": actual}, claim="C-001",
-        sampler_view=gated)
-    assert out["appended"]
-    row = q_cells.dispatch_rows(workspace)[-1]
-    assert row["method_family"] == actual
-    assert row["sampled_family"] == pinned["sampled_family"]
-    assert row["override_reason"] == "new independent evidence"
-    assert row["propensity"] is None
-    assert row["probability_source"] == "unknown"
-    assert set(row["candidates"]) == {"static-decompile", "dynamic-trace"}
-    assert "llm_prior" in row["candidate_sources"][actual]
 
 
 def test_dynamic_permission_revoked_before_dispatch(workspace: Path):
@@ -201,32 +162,6 @@ def test_admitted_discovery_is_revalidated_at_every_decision(workspace: Path):
     assert family not in store.method_sample("aaaaaaaaaaaa")["candidates"]
 
 
-def test_host_does_not_record_guessed_behavior_probability(workspace: Path):
-    import time
-
-    from e2e import checkpoints, llm_faces, model
-    from rlvr import policy_compare
-
-    class MockWorkerRunner:
-        def run(self, command, cwd=None, timeout=None):
-            return model.CmdOutcome(rc=0, stdout='{"result":"STATUS: DONE"}', stderr="")
-
-    runner = MockWorkerRunner()
-    state = model.RunState(
-        run_id="synthetic", unit="synthetic", family="synthetic",
-        repo=str(Path(__file__).resolve().parents[1]), task_dir=str(workspace),
-        ws=str(workspace), evidence_dir=str(workspace / "evidence"),
-        budget_seconds=60, llm_mode="auto", started_ts="t",
-        started_monotonic=0.0, anchors={})
-    face = llm_faces.AutoLlmFace(runner, Path(state.evidence_dir))
-    ctx = checkpoints.RunContext(state=state, runner=runner, face=face,
-                                 clock=time, sleep_fn=lambda _: None)
-    state.method_family = "static-decompile"
-    req, handle = checkpoints._launch_dispatch(ctx, "C-001", set())
-    assert req is not None
-    face.run_dispatch(req, handle)
-    envs = policy_compare._audit_envelopes(workspace)
-    assert envs and envs[-1]["propensity"] is None
 
 
 def test_case_learning_reweights_supported_family_without_adding_support(workspace: Path):
@@ -332,64 +267,6 @@ def test_uniform_host_probability_remains_known(workspace: Path, monkeypatch):
     assert receipt['probability_source'] == 'uniform_exact'
 
 
-@pytest.mark.parametrize('settled', [False, True])
-def test_multiround_host_executes_newly_evidenced_registered_method(
-        workspace: Path, monkeypatch, settled):
-    import random
-    import time
-
-    from e2e import checkpoints, llm_faces, model
-    from rlvr import expansion
-
-    priors.seed_intake_prior(workspace, families=['static-decompile'])
-    monkeypatch.setattr(q_cells, 'q_cells_seed_state',
-                        lambda _ws: (random.Random(3), 0))
-    received = []
-
-    class GatedWorker:
-        def run(self, command, cwd=None, timeout=None):
-            prompt = command[2]
-            env = json.loads(prompt.splitlines()[0])['kunglao_dispatch']
-            rc, family, _ = sinks._method_family_gate(
-                {'workspace': str(workspace)}, prompt, 'C-001',
-                'kunglao-worker', 1, env['tools'])
-            assert rc is None, (family, prompt)
-            received.append(env['method_family'])
-            return model.CmdOutcome(rc=0, stdout='{"result":"STATUS: DONE"}', stderr='')
-
-    worker = GatedWorker()
-    run_state = model.RunState(
-        run_id='pivot', unit='synthetic', family='synthetic',
-        repo=str(Path(__file__).resolve().parents[1]), task_dir=str(workspace),
-        ws=str(workspace), evidence_dir=str(workspace / 'evidence'),
-        budget_seconds=60, llm_mode='auto', started_ts='t',
-        started_monotonic=0.0, anchors={})
-    face = llm_faces.AutoLlmFace(worker, Path(run_state.evidence_dir))
-    ctx = checkpoints.RunContext(state=run_state, runner=worker, face=face,
-                                 clock=time, sleep_fn=lambda _: None)
-    first, handle = checkpoints._launch_dispatch(ctx, 'C-001', set())
-    assert first is not None and first.method_family == 'static-decompile'
-    face.run_dispatch(first, handle)
-    if settled:
-        assert q_cells.observe_settlement(workspace, 'C-001', 0.8)['matched']
-
-    evidence = workspace / 'evidence' / 'observed-pair.json'
-    evidence.write_text('{"input":"synthetic-a","output":"synthetic-b"}')
-    ranked = expansion.admit([{
-        'id': 'h-stage-2', 'family': 'dynamic-trace', 'p_llm': 0.4,
-        'features': {'stage': 'observe-live'}}], [])
-    doc = expansion.record_receipt(
-        workspace, {'stage': 'observe-live', 'evidence': [str(evidence)]},
-        ranked, ['h-stage-2'])
-    sample = strategy_store.PosteriorStrategyStore(workspace).method_sample('aaaaaaaaaaaa')
-    assert sample['candidates']['dynamic-trace']['weight'] > 0
-    assert f"expansion_receipt:{doc['receipt']}" in sample['candidate_sources']['dynamic-trace']
-    second, handle = checkpoints._launch_dispatch(ctx, 'C-001', set())
-    assert second is not None and second.method_family == 'dynamic-trace'
-    # The host-selected family reaches the gate without a fabricated override.
-    face.run_dispatch(second, handle)
-    assert received == ['static-decompile', 'dynamic-trace']
-    assert q_cells.dispatch_rows(workspace)[-1]['method_family'] == 'dynamic-trace'
 
 
 def test_declared_override_records_with_or_without_caller_rationale(
@@ -438,38 +315,8 @@ def test_declared_override_records_with_or_without_caller_rationale(
     assert rc is None and family == actual
 
 
-def test_silent_deviation_is_allowed_and_recorded(workspace: Path):
-    """Record-only posture: a declaration that deviates from the draw
-    with no recorded reason passes — the gate returns the declared
-    family and the reconciliation view for the row to mark the silent
-    override (the record face, not a reject)."""
-    from rlvr import state
-
-    fp = state.signature_hash(state.snapshot(workspace))
-    other = 'static-decompile'
-    rc, family, view = sinks._method_family_gate(
-        {'workspace': str(workspace)}, _prompt(other), 'C-001',
-        'kunglao-worker', 1, ['grep'])
-    assert rc is None and family == other
-    assert view['sampled_family'] in {'static-decompile', 'dynamic-trace'}
-    assert view['deviates'] == (view['sampled_family'] != other)
 
 
-def test_other_escape_preserves_validation_without_adding_mass(workspace: Path):
-    before = strategy_store.PosteriorStrategyStore(workspace).method_sample('aaaaaaaaaaaa')
-    rc, family, view = sinks._method_family_gate(
-        {'workspace': str(workspace)}, _prompt('other(custom recorded-pair derivation)'),
-        'C-001', 'kunglao-worker', 1, ['grep'])
-    assert rc is None and family == 'other(custom recorded-pair derivation)'
-    assert view['propensity'] is None
-    assert view['supported'] is False
-    shape = lambda cands: {f: (c['p_llm'], c['alpha'], c['beta'])  # noqa: E731
-                           for f, c in cands.items()}
-    assert shape(view['candidates']) == shape(before['candidates'])
-    rc, _, _ = sinks._method_family_gate(
-        {'workspace': str(workspace)}, _prompt('other()'),
-        'C-001', 'kunglao-worker', 1, ['grep'])
-    assert rc == 2
 
 
 def test_invalid_expansion_token_never_receives_mass(workspace: Path):

@@ -101,7 +101,7 @@ WS_STORE_REL = "runs/posterior"
 #: the verify stream — and are never method proposals).
 #: The fallback candidate channel excludes them by arm key; the
 #: registered-vocabulary intersect is the second wall. The literal
-#: mirrors rlvr.refutation_fold.STORE_ARM (pinned equal by test).
+#: retired with the refutation fold.
 _REFUTATION_ARM = "refutation"
 
 
@@ -389,7 +389,7 @@ def load_rows(ws) -> list[dict]:
     population; the credit series' only reader is
     ``rlvr.signal_guard.recent_credits``, which reads the family
     directly. warm pools, the store prior, the solution-broadcast
-    dedupe, the l1_planner cross-task face, and the refutation fold
+    dedupe, the retired cross-task faces
     therefore keep their composition (a dense per-claim credit
     series is breaker telemetry, never store knowledge)."""
     try:
@@ -806,22 +806,6 @@ class PosteriorStrategyStore:
         self._decay_excluded: list[dict] | None = None
 
     # ------------------------------------------------ StrategyStore seam
-
-    def method_lead(self, state_fingerprint: str) -> str | None:
-        """One DTS draw over the live material at this state (None = no
-        proposal ever recorded at this workspace AND no cross-task store
-        row to stand in). When the workspace's own proposal channel is
-        empty, the cross-task posterior store's families carry the
-        candidate set — the live store write (the settlement bank keys
-        its row with the dispatch's own arm key) is only half a wire
-        without this read face, and the warm pools need a candidate set
-        to ride or they never reach the draw. #691: delegates to
-        ``method_sample`` — ONE draw implementation behind two faces (the
-        advisory lead string and the full reconciliation receipt), so
-        the lead the orchestrator reads and the gate's own draw can
-        never disagree on the same state."""
-        receipt = self.method_sample(state_fingerprint)
-        return str(receipt["family"]) if receipt else None
 
     def method_sample(self, state_fingerprint: str, *, arm_context=None,
                       seed: int | None = None) -> dict | None:

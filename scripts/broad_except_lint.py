@@ -350,20 +350,6 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "decision machine — feedback_face internally cages every "
             "fault to the static empty face",
     },
-    "scripts/rlvr/judge_bonus.py": {
-        "_warn":
-            "guard-the-guard warn floor: the warning face must never "
-            "turn into a crash (planner_handler._warn precedent)",
-        "grade_bonus":
-            "FAIL_CLOSED on injected executor callables: any executor "
-            "fault must refuse the bonus, never crash the caller",
-    },
-    "scripts/rlvr/orphan_resolver.py": {
-        "resolve":
-            "never-raises-to-caller (docstring + test pins): per-bucket "
-            "cages and the outer guard keep a resolver fault from "
-            "breaking resolution",
-    },
     "scripts/signals_stream.py": {
         "append":
             "test-pinned NEVER-raises contract: the signal stream must "

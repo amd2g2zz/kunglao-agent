@@ -127,28 +127,11 @@ def _resident_loop_advisory(ws: Path, payload: dict) -> None:
              f"{type(exc).__name__}: {exc}")
 
 
-def _inject_strategy(ws: Path) -> None:
-    """Strategy-resume seam; an absent object renders nothing, cleanly."""
-    try:
-        import strategy_sections
-        sections = strategy_sections.render(ws)
-        if sections:
-            print("[session_start] last round strategy (resume via the "
-                  "strategy seam):")
-            print(sections)
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError, RecursionError) as exc:  # seam renders nothing
-        from kunglao_log import warn
-        warn("session_start_strategy_seam",
-             f"{type(exc).__name__}: {exc}")
-
-
 def main_with_payload(payload: dict) -> int:
     """The registered SessionStart face: arm + renew + auto-arm the event
-    loop + inject the constitution (once per session event) + the last
-    strategy through the seam. FAIL_OPEN: any error -> rc 0 (a session
-    must never be blocked by its own bootstrap), with the error on
-    stderr."""
+    loop + inject the constitution (once per session event). FAIL_OPEN:
+    any error -> rc 0 (a session must never be blocked by its own
+    bootstrap), with the error on stderr."""
     try:
         ws = _resolve_ws(payload)
         if ws is None:
@@ -163,8 +146,6 @@ def main_with_payload(payload: dict) -> int:
 
         from convergence_check import constitution
         print(constitution(str(ws)))
-
-        _inject_strategy(ws)
 
         if str(payload.get("source") or "") == "compact":
             # #630: the PreCompact hook cannot carry additionalContext in

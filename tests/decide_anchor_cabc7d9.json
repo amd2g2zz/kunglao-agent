@@ -7,13 +7,13 @@
       {
         "claim_id": "C-001",
         "fact_id": "F001",
-        "score": 0.9120272845822047,
+        "score": 0.9120537505014039,
         "top_dimension": "lexical"
       },
       {
         "claim_id": "C-002",
         "fact_id": "F002",
-        "score": 0.9052061390309961,
+        "score": 0.9053098676293622,
         "top_dimension": "lexical"
       }
     ],
@@ -430,13 +430,13 @@
       {
         "claim_id": "C-001",
         "fact_id": "F001",
-        "score": 0.9120272845822047,
+        "score": 0.9120537505014039,
         "top_dimension": "lexical"
       },
       {
         "claim_id": "C-002",
         "fact_id": "F002",
-        "score": 0.9052061390309961,
+        "score": 0.9053098676293622,
         "top_dimension": "lexical"
       }
     ],

@@ -19,7 +19,6 @@ for p in (str(ROOT), str(SCRIPTS)):
         sys.path.insert(0, p)
 
 from e2e import checkpoints, llm_faces, model  # noqa: E402
-from rlvr import launch_stash, transition_ledger  # noqa: E402 — #721 read face
 from rlvr import q_cells  # noqa: E402
 from rlvr import strategy_store  # noqa: E402
 
@@ -65,50 +64,6 @@ def _envelopes(ws) -> list[dict]:
     return out
 
 
-def test_declared_family_records_propensity_1_and_rides_candidates(
-        tmp_path, monkeypatch):
-    ws = _ws(tmp_path)
-    from rlvr import priors
-    (ws / "task_spec.yaml").write_text("family: static-replay\n")
-    priors.seed_intake_prior(ws, families=[FAMILY])
-    ctx = _ctx(ws, FAMILY)
-    request, _handle = checkpoints._launch_dispatch(ctx, "C-004", set())
-    assert request.method_family == FAMILY, "the declared family wins"
-    env = _envelopes(ws)[-1]
-    receipt = env["envelope"]
-    assert receipt["propensity"] is None
-    assert receipt["probability_source"] == "unknown"
-    assert receipt["actual_method_family"] == FAMILY
-    cands = receipt.get("candidates") or {}
-    assert FAMILY in cands, \
-        "the declared family enters the candidates with its P_LLM weight"
-
-    # the settle face completes the OPE record end-to-end
-    for fid in ("F001", "F002"):
-        (ws / "facts" / f"{fid}.md").write_text(
-            "---\nclaim_id: C-004\n---\nbody\n", encoding="utf-8")
-    checkpoints._land_dispatch(
-        ctx, "C-004",
-        llm_faces.ActRecord(claim="C-004", mode="auto",
-                            outcome="DISPATCHED", detail={}),
-        set(), {"acts": []})
-    trans = [r for r in transition_ledger.read_transitions(ws)
-             if r.get("dispatch_id") == "C-004"]
-    # FROZEN (trajectory freeze): the transition face refuses service,
-    # so no transition rows exist for the dispatch.
-    assert trans == []
-    rows = strategy_store.load_rows(ws)
-    assert rows and rows[-1]["propensity"] is None
-    # the store row is keyed by the dispatch's EFFECTIVE arm: the
-    # envelope context_recipe keys the context dim; the tool-chain
-    # recipe id stays on its own column (K20 namespace split).
-    dispatch = [r for r in q_cells.JSONLQStore(ws).observations()
-                if r.get("source") == "dispatch"][-1]
-    assert dispatch["recipe_source"] == "sampled"
-    assert rows[-1]["arm_key"] == dispatch["arm_key"]
-    assert rows[-1]["arm_key"].split("|")[1] == "facts_snapshot"
-    assert rows[-1]["arm_key"].split("|")[1] != dispatch["recipe_id"]
-    assert rows[-1]["provenance"]["dispatch_id"] == "C-004"
 
 
 def test_sampler_failure_still_records_propensity_1(tmp_path, monkeypatch):
@@ -162,28 +117,6 @@ def test_settle_unmatched_dispatch_writes_no_store_row(
         "unmatched settlements never fabricate store rows"
 
 
-def test_executor_records_adopted_choice_with_a_dispatch_identity(tmp_path, monkeypatch):
-    ws = _ws(tmp_path)
-    ctx = _ctx(ws, "")
-    receipt = {"family": FAMILY, "prior_source": "history",
-               "candidates": {FAMILY: {"weight": 1.0}},
-               "candidate_sources": {FAMILY: ["history"]}}
-    monkeypatch.setattr(checkpoints, "_sample_envelope_family",
-                        lambda ws: (FAMILY, receipt))
-    request, _ = checkpoints._launch_dispatch(ctx, "C-004", set())
-    row = q_cells.dispatch_rows(ws)[-1]
-    assert row["method_source"] == "sampled-adoption"
-    assert row["dispatch_id"] == request.dispatch_id
-    assert launch_stash.current_dispatch_id(ws, "C-004") == request.dispatch_id
-    assert row["propensity"] == 1.0
-    assert row["probability_source"] == "selection_law_exact"
-    assert _envelopes(ws)[-1]["envelope"]["dispatch_id"] == request.dispatch_id
-    checkpoints._land_dispatch(
-        ctx, "C-004", llm_faces.ActRecord(
-            claim="C-004", mode="auto", outcome="DISPATCHED", detail={}),
-        set(), {"acts": []}, attempt_id=request.launch_id,
-        dispatch_id=request.dispatch_id)
-    assert q_cells.banked_mass(ws, request.dispatch_id)[2] == 1
 
 
 def test_executor_rejects_a_revoked_method_before_recording(tmp_path):

@@ -112,7 +112,6 @@ import argparse
 import hashlib
 import json
 import math
-import random
 import sys
 from typing import Iterable
 from dataclasses import replace
@@ -566,45 +565,6 @@ def priority_ratio(claims: list[dict], deps: dict, evidence: EvidenceView,
         ))
         if not linked:
             unlinked_meta[cid] = (dterm, action_tier(c), weight)
-    # #718 additive L1 planner signal: while the value store is empty
-    # `advisory_factors` returns {} and nothing here runs (the ranking
-    # above stays byte-identical — the frozen-capture contract). Once
-    # learned, a claim whose dispatch the planner does not endorse (its
-    # verified answer already exists — reuse dominates its ratio) is
-    # dragged by the dispatch SHARE; exact-1.0 claims keep their score
-    # and their feeds untouched. Fail-open: a broken planner never
-    # touches the ranking result. #792: the planner fork seed derives
-    # from the rank INPUT digests (never the round), so the planner face
-    # cannot reintroduce round-dependence into the rank. This is the
-    # legit deterministic-reproduction face of the planner draw (same
-    # inputs -> the same advisory factors, any call); the planner's
-    # decision-time entry takes the continuous decision stream.
-    planner_block: dict | None = None
-    if evidence.ws is not None:
-        factors: dict = {}
-        try:
-            from rlvr import l1_planner as _l1p  # noqa: PLC0415 — lazy
-            factors = _l1p.advisory_factors(
-                evidence.ws, [(a.claim_id, a.cost) for a in actions],
-                rng=random.Random(f"l1rank/{claims_hash}/{evidence_hash}"))
-        except (ImportError, RuntimeError, OSError, ValueError, KeyError,
-                TypeError, AttributeError) as exc:  # the rank never breaks
-            warn("priority_ratio.planner",
-                 f"{type(exc).__name__}: {exc}")
-        moves = {cid: f for cid, f in factors.items() if 0.0 < f < 1.0}
-        if moves:
-            planner_block = {cid: round(f, 6) for cid, f in moves.items()}
-            actions = [
-                replace(a, score=round(a.score * moves[a.claim_id], 6),
-                        feeds=dict(
-                            a.feeds,
-                            planner=f"l1 dispatch share={round(moves[a.claim_id], 6)} "
-                                    f"(the planner does not endorse this "
-                                    f"dispatch: a knowledge-solved claim is "
-                                    f"reused unless a re-attempt's value/cost "
-                                    f"beats the replay's)"))
-                if a.claim_id in moves else a
-                for a in actions]
     # #792 partition sort: value-bearing claims by composite score
     # descending; unlinked claims DEMOTED below every value-bearing one,
     # ordered by the declared deterministic default (downstream_term, tier,
@@ -636,7 +596,7 @@ def priority_ratio(claims: list[dict], deps: dict, evidence: EvidenceView,
                          {"claims_hash": claims_hash,
                           "evidence_hash": evidence_hash,
                           "posterior_hash": posterior_hash},
-                         actions, round_no=round_no, planner=planner_block)
+                         actions, round_no=round_no, planner=None)
     return actions
 
 

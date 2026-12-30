@@ -496,7 +496,7 @@ class TestExistingFacesUntouched:
 
     def test_strategy_store_face_intact(self):
         from rlvr import strategy_store  # noqa: PLC0415
-        assert callable(strategy_store.PosteriorStrategyStore.method_lead)
+        assert callable(strategy_store.PosteriorStrategyStore.method_sample)
 
     def test_lessons_cbm_face_intact(self):
         import lessons_telemetry  # noqa: PLC0415

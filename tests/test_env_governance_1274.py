@@ -53,36 +53,6 @@ def test_shrink_constant_switch_is_undeclared():
         rs.spec("KUNGLAO_META_N_SHRINK")
 
 
-def test_knobs_constants_ignore_the_environment(monkeypatch):
-    from rlvr import meta_policy as mp
-
-    for name in WEIGHT_OVERRIDES + ("KUNGLAO_META_N_SHRINK",):
-        monkeypatch.setenv(name, "9.9")
-    knobs = mp.knobs()
-    assert knobs["w_reward"] == 1.0
-    assert knobs["w_cost"] == 0.5
-    assert knobs["w_prior"] == 1.0
-    assert knobs["n_shrink"] == 4.0
-    assert knobs["w_citation"] == 2.0
-    assert knobs["w_retrieval"] == 1.0
-    # the retrieval budget faces stay declared operator switches
-    assert knobs["retrieve_max"] == 3
-    assert knobs["min_utility"] == 0.0
-
-
-def test_knobs_values_are_the_documented_constants():
-    """The constants must match the former registry defaults byte-for-byte
-    (a silent re-tuning of the policy constants is not this segment's
-    authority)."""
-    from rlvr import meta_policy as mp
-
-    assert mp.knobs() == {
-        "w_reward": 1.0, "w_cost": 0.5, "w_prior": 1.0, "n_shrink": 4.0,
-        "w_citation": 2.0, "w_retrieval": 1.0,
-        "retrieve_max": 3, "min_utility": 0.0,
-    }
-
-
 def test_weight_override_names_gone_from_production_tree():
     """Raw census pin: the deleted names must not reappear anywhere in
     the production trees (registry, readers, comments, docstrings)."""

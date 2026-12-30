@@ -90,7 +90,7 @@ SOURCE_NONE = "none"
 PROPENSITY_SOURCES = (SOURCE_SAMPLED, SOURCE_DECLARED, SOURCE_NONE)
 
 #: The probability's provenance, in the DISPATCH face's own vocabulary
-#: (rlvr.policy_compare.ACCEPTED_PROBABILITY_SOURCES): the logged
+#: (the retired OPE module's accepted sources): the logged
 #: propensity is either read back off the law that made the draw
 #: (selection_law_exact) or it is backed by no draw at all (unknown — a
 #: declared or forced face is 1.0 by fiat, and off-policy weighting must

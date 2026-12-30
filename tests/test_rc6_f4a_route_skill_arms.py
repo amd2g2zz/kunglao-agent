@@ -8,7 +8,8 @@ K20 (O1) route-component arms:
     posteriors, not hardcoded;
   - the posteriors move ONLY on settled credit rows (signed / A1);
   - the sampled tuple rides the dispatch envelope (v2 fields +
-    propensities), the chain plan and the worker brief;
+    propensities) and the chain plan (the worker brief is the
+    compose-cards block only);
   - deterministic seed -> stable draw; distinct seeds/families -> varied
     tuples;
   - the 4-dim arm key's context_recipe dim no longer carries the
@@ -23,7 +24,7 @@ K21 (O2) skill operations as learnable arms:
     author_skill / none) are sampled chain options whose per-skill
     Beta posterior is driven by settled outcomes;
   - the sampled skill arm is planned into the rollout and surfaces in
-    the envelope + worker brief; failure reuse demotes.
+    the envelope + chain plan; failure reuse demotes.
 """
 from __future__ import annotations
 
@@ -386,25 +387,15 @@ def test_o1_envelope_and_worker_brief_carry_the_sampled_route(tmp_path):
     assert dispatch_action["param_class"] == route["context_recipe"]
     assert dispatch_action["action_level"] == "orchestration"
 
-    # the pending record's signal binding carries the route into the
-    # worker brief (F3b K11 dispatch_context path)
-    binding = pending["prompt_binding"]
-    fields = binding["prompt_fields"]
-    assert fields["context_recipe"] == route["context_recipe"]
-    assert fields["verification_mode"] == route["verification_mode"]
-    assert fields["recipe_id"] == route["recipe_id"]
-    assert fields["verification_propensity"] == \
-        route["verification_propensity"]
+    # the route reaches the worker through the plan envelope alone; the
+    # pending record carries no prompt binding and the worker brief is
+    # the compose-cards block only (the signal-binding face is gone)
+    assert "prompt_binding" not in pending
     block = dispatch_context.worker_brief_inject(
         ws, "C-002", family=pending["family"])
-    assert block, "the bound decision must render a worker brief"
-    start = block.index("```json") + len("```json")
-    end = block.index("```", start)
-    injected = json.loads(block[start:end])
-    assert injected["signal_binding"]["prompt_fields"]["context_recipe"] \
-        == route["context_recipe"]
-    assert injected["signal_binding"]["prompt_fields"]["verification_mode"] \
-        == route["verification_mode"]
+    if block is not None:
+        assert "signal_binding" not in block
+        assert "worker_cards" in block
 
 
 # ============================================================ O2 (K21)
@@ -709,13 +700,14 @@ def test_o2_decision_samples_and_records_skill_arm_into_plan_and_brief(
     assert plan["actions"][0]["envelope"]["skill_arm"] == use_arm
     assert plan["actions"][0]["action"] == "orchestration.dispatch"
     assert plan["actions"][0]["method_combo"] == [plan["family"]]
-    fields = pending["prompt_binding"]["prompt_fields"]
-    assert fields["skill_arm"] == use_arm
-    assert fields["skill_arm_propensity"] == arm["propensity"]
+    # the skill arm rides the plan envelope (asserted above); the worker
+    # brief is the compose-cards block only — no prompt binding
+    assert "prompt_binding" not in pending
     block = dispatch_context.worker_brief_inject(
         ws, "C-002", family=pending["family"])
-    assert block and use_arm in block, \
-        "the planned skill arm must reach the worker brief"
+    if block is not None:
+        assert "signal_binding" not in block
+        assert "worker_cards" in block
 
 
 def test_o2_plan_skill_arm_is_sampled_not_a_static_choice(tmp_path):

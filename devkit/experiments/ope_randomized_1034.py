@@ -15,7 +15,48 @@ import math
 import random
 from collections.abc import Mapping
 
-from rlvr import policy_compare
+
+# the SNIPS estimator faces carried from the retired rlvr.policy_compare
+# (#1301): pure functions over decision rows, no ledger reads.
+_OPE_POLICIES = ("thompson", "eps-greedy", "uniform")
+
+
+def _ope_pi(policy: str, family: str, weights) -> float:
+    if policy == "uniform":
+        return 1.0 / len(weights)
+    if policy == "eps-greedy":
+        best = max(weights, key=lambda f: weights[f])
+        return 0.9 * (1.0 if family == best else 0.0) + 0.1 / len(weights)
+    top = sorted(weights.items(), key=lambda kv: (-kv[1], kv[0]))[:2]
+    return (0.85 if family == top[0][0]
+            else 0.15 if len(top) > 1 and family == top[1][0] else 0.0)
+
+
+def _ope_snips(decisions, policy: str) -> dict:
+    def inv_pi(row) -> float:
+        return 1.0 / max(_ope_pi(policy, str(row.get('family') or ''),
+                                  row.get('weights') or {}), 1e-12)
+
+    def inv_pi2(row) -> float:
+        return inv_pi(row) ** 2
+
+    settled = [row for row in decisions
+               if row.get('reward') is not None]
+    den = sum(inv_pi(row) for row in settled)
+    num = sum(row.get('reward') for row in settled)
+    n = max(len(decisions), 1)
+    value = (num / den * len(settled) / n) if den else None
+    ess = (sum(inv_pi(row) for row in settled) ** 2
+           / max(sum(inv_pi2(row) for row in settled), 1e-12))
+    return {'value': value, 'ess': ess}
+
+
+def _ope_unobserved(decisions) -> list:
+    seen = {str(row.get('family') or '') for row in decisions}
+    weights = (decisions[0].get('weights') or {}) if decisions else {}
+    return sorted(set(weights) - seen)
+
+
 
 # the calibration protocol: independent per-trial seeds 0..TRIALS-1
 TRIALS = 5000
@@ -84,41 +125,13 @@ def evaluate(weights: Mapping[str, float], seed: int, rewards: Mapping[str, floa
         decisions.append({**receipt, 'reward': float(rewards[receipt['family']])})
     if not verify_receipts(weights, seed, decisions):
         raise ValueError('experimental receipt failed independent replay')
-    estimates = {p: policy_compare.snips(decisions, p) for p in policy_compare.POLICIES}
+    estimates = {p: _ope_snips(decisions, p) for p in _OPE_POLICIES}
     n = len(decisions)
-    overlap = (not policy_compare.unobserved_families(decisions)
+    overlap = (not _ope_unobserved(decisions)
                and all(v['ess'] >= 20 and v['ess'] / n >= 0.2
                        and v['value'] is not None for v in estimates.values()))
     return {'decisions': decisions, 'estimates': estimates,
             'verdict': 'exploratory' if overlap else 'insufficient_overlap'}
-
-
-def recorded_control(design: policy_compare.ControlledOPE, measure) -> dict:
-    """Observe each independently drawn action and compare its recorded outcome."""
-    from pathlib import Path
-    from tempfile import TemporaryDirectory
-
-    from e2e import audit
-    from rlvr import consolidated_ledger, learning_seal
-
-    rng = random.Random(design.seed)
-    with TemporaryDirectory(prefix='method-ope-') as directory:
-        ws = Path(directory)
-        for dispatch_id in design.decision_ids:
-            receipt = draw(design.weights, rng)
-            family = receipt['family']
-            probability = {key: receipt[key] for key in
-                           ('propensity', 'information_set', 'probability_source')}
-            envelope = {**probability, 'dispatch_id': dispatch_id, 'family': family,
-                        'candidates': {key: {'weight': w} for key, w in design.weights.items()}}
-            if not audit.emit_method_family(ws, 'control', family, envelope=envelope):
-                raise OSError('could not record controlled method receipt')
-            transition = {**probability, 'schema': 'transition/1', 'dispatch_id': dispatch_id,
-                          'a': family, 'probability_action': 'method_family',
-                          'r_settle': measure(family)}
-            if not consolidated_ledger.append(ws, 'experience', learning_seal.sign_row(transition)):
-                raise OSError('could not record controlled method outcome')
-        return policy_compare.compare(ws, bootstrap=0, experiment=design)
 
 
 def marginal_choice(law: Mapping, chosen: str) -> tuple[float, float]:

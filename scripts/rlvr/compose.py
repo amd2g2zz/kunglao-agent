@@ -132,19 +132,14 @@ class StrategyStore(Protocol):
     cell population). Implementations come from the posterior store
     (issue 428)."""
 
-    def method_lead(self, state_fingerprint: str) -> str | None: ...
-
     def decayed_weight(self, row_id: str) -> float: ...
 
     def cell_count(self, state_fingerprint: str) -> int | None: ...
 
 
 class IdentityStore:
-    """The no-store fallback: no learned lead, unit decay weights, and a
-    None cell count (compose falls back to the settled-ledger total)."""
-
-    def method_lead(self, state_fingerprint: str) -> str | None:
-        return None
+    """The no-store fallback: unit decay weights and a None cell count
+    (compose falls back to the settled-ledger total)."""
 
     def decayed_weight(self, row_id: str) -> float:
         return 1.0
@@ -833,24 +828,6 @@ def _debt_face(ws: Path) -> dict:
                 "verifiable_open": []}
 
 
-def _refutation_face(ws: Path) -> dict:
-    """The refutation fold's state feature, read through the rlvr leaf
-    (lazy import). Fail-open to the zero face (multiplier 1.0): compose
-    never breaks on a broken ledger/store, and the degrade is loud
-    inside the leaf itself."""
-    try:
-        from rlvr import refutation_fold
-        return refutation_fold.fold(ws)
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError) as exc:  # the face never breaks compose
-        warn("compose.refutation_face",
-             f"{type(exc).__name__}: {exc} (fail-open: zero fold)")
-        return {"buckets": {}, "rates": {},
-                "mine": {"signature": "none", "refuted": 0.0,
-                         "honest": 0.0, "rate": 0.0},
-                "multiplier": 1.0}
-
-
 def compose(ws, tick: int, *, store: StrategyStore | None = None,
             n_min: int = DEFAULT_N_MIN,
             top_k: int = DEFAULT_TOP_K) -> dict:
@@ -871,12 +848,6 @@ def compose(ws, tick: int, *, store: StrategyStore | None = None,
     rows = rl.settled(ws)
     snap = state_signature.snapshot(ws)
     fp = state_signature.signature_hash(snap)
-    # the learner read draws at the task-open frozen anchor — the SAME
-    # freeze face the dispatch write side keys its rows with, so the
-    # lead's cell read addresses the cell the bank wrote (a live
-    # snapshot hash drifts past every banked cell as facts land).
-    from rlvr import q_cells as _qc_anchor  # noqa: PLC0415 — lazy, cycle-free
-    lead_fp = _qc_anchor.task_open_signature(ws)
     store = store if store is not None else load_store(ws)
 
     refresh_cards(ws, tick=tick)
@@ -894,7 +865,6 @@ def compose(ws, tick: int, *, store: StrategyStore | None = None,
     # only decides whether there is live material to sample.
     evidence_count = len(rows) if not cell else int(cell)
     _debt = _debt_face(ws)
-    _refu = _refutation_face(ws)
     if evidence_count < n_min:
         sections = _cold_sections(ws, snap)
     else:
@@ -903,7 +873,7 @@ def compose(ws, tick: int, *, store: StrategyStore | None = None,
         anti = [render_card_block(c) for c in scheduled
                 if c.get("kind") in ANTI_HINT_KINDS]
         sections = {
-            "dispatch": {"method_lead": store.method_lead(lead_fp),
+            "dispatch": {"method_lead": None,
                          "anti_hints": anti,
                          "budget_hint": _budget_hint(snap)},
             "loop": {"monitor_focus": sorted(
@@ -927,11 +897,6 @@ def compose(ws, tick: int, *, store: StrategyStore | None = None,
     # a debt-only change re-emits the seam, it never re-keys a tick)
     obj["debt"] = {"D": _debt["D"], "slope": _debt["slope"],
                    "top": _debt["top"]}
-    # the refutation fold rides the same way: an additive state feature
-    # OUTSIDE the content hash (a fold-only change re-emits the seam, it
-    # never re-keys a tick)
-    obj["refutation"] = {"rate": _refu["mine"]["rate"],
-                         "multiplier": _refu["multiplier"]}
     obj["content_hash"] = strategy_content_hash(
         {name: obj[name] for name in
          ("dispatch", "loop", "hooks", "amendments")})

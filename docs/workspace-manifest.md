@@ -10,7 +10,7 @@ scaffold) is the disk-side snapshot `kunglao-resume` (#466) diffs against
 Code anchors: `scripts/kunglao-init.py` (`SCAFFOLD_DIRS`, `CARRIER_READMES`,
 `SCAFFOLD_FILES`), `tools/_lib/workspace_manifest.py` (writer/reader),
 `tools/_lib/index_schema.py` (the single `_INDEX` parser).
-Test anchor: `tests/test_workspace_carriers_538.py`.
+Test anchor: the workspace-carriers test under `tests/`.
 
 ## Carrier table
 

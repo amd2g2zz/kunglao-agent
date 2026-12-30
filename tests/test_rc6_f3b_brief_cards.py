@@ -28,13 +28,11 @@ for _p in (ROOT / "scripts", ROOT / "hooks", ROOT / "tests"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import worker_budget_sinks as sinks  # noqa: E402
 from rlvr import compose  # noqa: E402
 from rlvr import ledger as rl  # noqa: E402
 from rlvr import q_cells as qc  # noqa: E402
 from rlvr import scalar  # noqa: E402
 from rlvr import settlement_wire as wire  # noqa: E402
-from rlvr import signal_binding  # noqa: E402
 
 FAM = "static-decompile"
 
@@ -63,33 +61,6 @@ def _hook_prompt(family: str = FAM) -> str:
     return json.dumps({"kunglao_dispatch": env}) + "\nfacts-snapshot: 1 facts"
 
 
-def _hook_ws(tmp_path: Path, *, binding: bool = True,
-             cards: bool = False) -> tuple[Path, dict]:
-    ws = tmp_path / "ws"
-    paths = _hook_paths(ws)
-    (ws / "claim-register.yaml").write_text(
-        yaml.safe_dump({"claims": [{"id": "C-001",
-                                    "status": "IN_PROGRESS"}]}),
-        encoding="utf-8")
-    (ws / "task_spec.yaml").write_text(
-        "constraints:\n  vm_detonation: allowed\n", encoding="utf-8")
-    if binding:
-        from rlvr import rollout_chain
-        b = signal_binding.binding(ws, "C-001", FAM)
-        out = rollout_chain.write_pending(
-            ws, decision_id="cd-f3b-1", claim="C-001", family=FAM,
-            prompt_binding=b)
-        assert out["written"], out
-    if cards:
-        fp = "abcdabcdabcd"
-        card = compose.mint_card(
-            kind="success_recipe", scope_fingerprint=fp,
-            method_family=FAM,
-            text="prefer this family for matching states; verify first",
-            backing_refs=["task/card-1"], minted_tick=1,
-            minted_settlements=2)
-        compose.save_card(ws, card)
-    return ws, paths
 
 
 def _hook_payload(prompt: str, tool_use_id: str | None = None) -> dict:
@@ -119,126 +90,20 @@ def _extract_block(prompt: str) -> dict:
     return json.loads(prompt[start + len("```json"):end])
 
 
-def test_k11_hook_emits_updated_input_with_binding_and_cards(tmp_path, capsys):
-    ws, paths = _hook_ws(tmp_path, binding=True, cards=True)
-    prompt = _hook_prompt()
-    rc = sinks.pre_check(_hook_payload(prompt), paths)
-    assert rc == 0, capsys.readouterr().err
-    _resp, updated_prompt = _updated_prompt(capsys)
-    assert updated_prompt is not None, "the hook must emit updatedInput"
-    assert updated_prompt.startswith(prompt)
-    assert "KUNGLAO_DISPATCH_CONTEXT" in updated_prompt
-    block = _extract_block(updated_prompt)
-    assert block["claim_id"] == "C-001"
-    assert block["signal_binding"]["schema"] == signal_binding.SCHEMA
-    assert block["signal_binding"]["prompt_fields"]["family"] == FAM
-    cards = (block.get("worker_cards") or {}).get("cards") or []
-    assert any(c.get("method_family") == FAM for c in cards), cards
-    pending = json.loads(
-        (ws / "runs" / ".chain-decisions" / "pending-C-001.json")
-        .read_text(encoding="utf-8"))
-    assert pending.get("consumed_by")
 
 
-def test_k11_verifier_role_dispatches_get_no_brief_and_keep_pending(
-        tmp_path, capsys):
-    for agent in ("kunglao-redteam", "kunglao-settler", "verdict-scorer"):
-        ws, paths = _hook_ws(tmp_path / agent, binding=True, cards=True)
-        payload = _hook_payload(_hook_prompt(FAM))
-        payload["tool_input"]["name"] = agent
-        rc = sinks.pre_check(payload, paths)
-        captured = capsys.readouterr()
-        assert rc == 0, f"{agent}: {captured.err}"
-        assert "updatedInput" not in captured.out, (
-            f"{agent}: verifier-role dispatch must get no worker brief")
-        doc = json.loads(
-            (ws / "runs" / ".chain-decisions" / "pending-C-001.json")
-            .read_text(encoding="utf-8"))
-        assert not doc.get("consumed_by"), (
-            f"{agent}: verifier dispatch consumed the pending decision")
-        assert not doc.get("stale")
 
 
-def test_k11_no_binding_or_cards_emits_no_updated_input(tmp_path, capsys):
-    ws, paths = _hook_ws(tmp_path, binding=False, cards=False)
-    rc = sinks.pre_check(_hook_payload(_hook_prompt()), paths)
-    assert rc == 0, capsys.readouterr().err
-    _resp, updated_prompt = _updated_prompt(capsys)
-    assert updated_prompt is None, "no binding/cards -> no updatedInput"
 
 
-def test_k11_cards_from_dispatch_envelope_family_without_decision(
-        tmp_path, capsys):
-    ws, paths = _hook_ws(tmp_path, binding=False, cards=True)
-    rc = sinks.pre_check(_hook_payload(_hook_prompt(FAM)), paths)
-    assert rc == 0, capsys.readouterr().err
-    _resp, updated_prompt = _updated_prompt(capsys)
-    assert updated_prompt is not None
-    block = _extract_block(updated_prompt)
-    assert "signal_binding" not in block
-    cards = (block.get("worker_cards") or {}).get("cards") or []
-    assert any(c.get("method_family") == FAM for c in cards), cards
 
 
-def test_k11_stale_consumed_decision_does_not_leak_into_later_dispatch(
-        tmp_path, capsys):
-    ws, paths = _hook_ws(tmp_path, binding=True, cards=True)
-    rc = sinks.pre_check(_hook_payload(_hook_prompt(FAM)), paths)
-    assert rc == 0, capsys.readouterr().err
-    _resp, once = _updated_prompt(capsys)
-    assert once is not None
-    # a later dispatch of the claim with a DIFFERENT envelope family: the
-    # consumed decision is marked stale by the gate; neither its binding
-    # nor its old-family cards may ride this prompt.
-    rc2 = sinks.pre_check(
-        _hook_payload(_hook_prompt("dynamic-trace")), paths)
-    assert rc2 == 0, capsys.readouterr().err
-    _resp2, later = _updated_prompt(capsys)
-    assert later is None, "stale pending decision leaked into a later dispatch"
 
 
-def test_k11_corrupt_pending_decision_warns_and_fails_open(
-        tmp_path, capsys):
-    ws, paths = _hook_ws(tmp_path, binding=False, cards=False)
-    d = ws / "runs" / ".chain-decisions"
-    d.mkdir(parents=True, exist_ok=True)
-    (d / "pending-C-001.json").write_text("{not json", encoding="utf-8")
-    rc = sinks.pre_check(_hook_payload(_hook_prompt()), paths)
-    captured = capsys.readouterr()
-    assert rc == 0, captured.err
-    assert "updatedInput" not in captured.out
-    assert "pending_decision" in captured.err
 
 
-def test_k11_reentry_is_idempotent(tmp_path, capsys):
-    ws, paths = _hook_ws(tmp_path, binding=True, cards=True)
-    prompt = _hook_prompt()
-    rc = sinks.pre_check(_hook_payload(prompt), paths)
-    assert rc == 0, capsys.readouterr().err
-    _resp, once = _updated_prompt(capsys)
-    assert once is not None
-    assert once.count("KUNGLAO_DISPATCH_CONTEXT") == 2  # open + close marker
-    rc2 = sinks.pre_check(
-        _hook_payload(once, "toolu_f3b_2"), paths)
-    assert rc2 == 0, capsys.readouterr().err
-    _resp2, twice = _updated_prompt(capsys)
-    assert twice is None, "an already-injected prompt must not re-inject"
 
 
-def test_k11_render_fault_fails_open_loud(tmp_path, capsys, monkeypatch):
-    import dispatch_context
-    ws, paths = _hook_ws(tmp_path, binding=True, cards=True)
-
-    def _boom(*_a, **_kw):
-        raise RuntimeError("f3b-render-boom")
-
-    monkeypatch.setattr(dispatch_context, "worker_brief_inject", _boom)
-    rc = sinks.pre_check(_hook_payload(_hook_prompt()), paths)
-    captured = capsys.readouterr()
-    assert rc == 0, captured.err
-    assert "updatedInput" not in captured.out, captured.out
-    assert "worker_brief" in captured.err
-    assert "f3b-render-boom" in captured.err
 
 
 # ---------------------------------------------------------------- K12 -------

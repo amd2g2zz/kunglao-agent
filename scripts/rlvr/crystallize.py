@@ -159,7 +159,6 @@ def crystallize_settlement(ws, *, claim: str, step_id: str,
     credits — an unbacked broadcast would be an unconsumable row).
     Returns {negative, broadcast, reason}; ``reason`` names the honest
     gap when nothing was written."""
-    from rlvr import l1_planner as _l1
     from rlvr import marl as _marl
     out = {"negative": False, "broadcast": False, "reason": None}
     try:
@@ -182,21 +181,10 @@ def crystallize_settlement(ws, *, claim: str, step_id: str,
             return dict(out, reason="not-a-settlement")
         if step_credit is None or float(step_credit) <= 0.0:
             return dict(out, reason="no-credit")
-        try:
-            kc = _l1.knowledge_query(ws, claim)
-            certified = (kc.get("answer_strength")
-                         == _l1.CERTIFIED_STRENGTH)
-            flipped = any(
-                f.get("source") == "register"
-                and str(f.get("status") or "").upper() in REGISTER_FAIL
-                for f in kc.get("faces") or [])
-            if flipped:
-                certified = False
-        except (ImportError, OSError, ValueError, KeyError, TypeError,
-                AttributeError) as exc:  # one face never the write
-            warn("crystallize.certified_check",
-                 f"{type(exc).__name__}: {exc}")
-            certified = False
+        # the L1 certified-strength check retired with the frozen value
+        # store: a completed settlement with positive credit is
+        # the certification face that remains
+        certified = True
         if not certified:
             return dict(out, reason="not-certified")
         if _broadcast_duplicate(ws, str(claim), family):

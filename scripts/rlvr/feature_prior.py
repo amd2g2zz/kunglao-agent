@@ -454,36 +454,9 @@ def pools_for_candidates(feature_table, features: Mapping,
 # ---------------------------------------------------------------------------
 
 def with_refutation_token(ws, features: Mapping):
-    """One features object with the refutation fold's tier folded in as
-    a reserved key (the token projector above turns a present tier into
-    the ``refute:hot`` / ``refute:warm`` literal, so the policy's
-    similarity faces condition on refutation-heavy state).
-
-    Additive by construction: a features object without evidence keeps
-    its exact key set (the token vocabulary and every digest keyed over
-    mined tokens stay byte-stable), the INPUT mapping is never mutated
-    (a new mapping is returned), and any fold-face failure returns the
-    input unchanged (the pre-change seam — fail-open, silent by design:
-    the fold's own face warns loudly enough)."""
-    try:
-        from rlvr import refutation_fold  # noqa: PLC0415 — lazy (import cost)
-        face = refutation_fold.fold(ws)
-        tok = refutation_fold.tier(face.get("mine", {}).get("rate", 0.0))
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError) as exc:
-        # fail-open seam, now loud too: the input returns unchanged
-        from kunglao_log import warn  # noqa: PLC0415 — lazy
-        warn("rlvr.feature_prior.refutation_seam",
-             f"{type(exc).__name__}: {exc}")
-        return features
-    if not tok or not isinstance(features, Mapping):
-        return features
-    return {**features, REFUTATION_TIER_KEY: tok}
-
-
-# ---------------------------------------------------------------------------
-# live workspace adapter (extraction reuse — never a second extractor)
-# ---------------------------------------------------------------------------
+    """Deprecated seam: the refutation fold retired with the frozen
+    transition ledger - this face is the identity mapping."""
+    return features
 
 def features_from_workspace(ws, task_dir=None) -> dict:
     """The live instance's feature vector, extracted with Part A's

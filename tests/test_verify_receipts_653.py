@@ -96,11 +96,6 @@ def _register_pending(ws, claim: str = "C-005") -> None:
     assert row is not None
 
 
-def _rows(ws: Path) -> list[dict]:
-    # #721: the production read face — the consolidated experience file
-    # plus the legacy archive (never a direct path read)
-    from rlvr import transition_ledger as _ir  # noqa: PLC0415
-    return _ir.read_transitions(ws)
 
 
 # ------------------------------------------------- the landing gate ----
@@ -165,18 +160,6 @@ def test_short_out_sha_counts_as_absent(ctx, monkeypatch) -> None:
     assert calls == []
 
 
-def test_refuted_verdict_is_exempt_from_receipts(ctx, monkeypatch) -> None:
-    _plant_note(ctx, _note(receipt=False, verdict="refuted"))
-    calls: list[list] = []
-    monkeypatch.setattr(checkpoints, "promote_claims",
-                        lambda *a, **kw: calls.append(list(a)) or {})
-    ctx.runner.on("claude", "-p", rc=0, stdout='{"result": "done"}')
-    checkpoints._run_verifier_act(ctx, "C-005", set(), {"acts": []})
-    assert _rows(ctx.ws) == []  # #1105: the frozen chain banks nothing
-    # the refutation credit mapping stays alive as the pure helper
-    from rlvr import transition_ledger as _ir  # noqa: PLC0415
-    assert _ir.verify_credit("refuted") == 0.0
-    assert len(calls) == 1, "the receipt gate does not tax refutations"
 
 
 # --------------------------------------------- the dispatch contract ----

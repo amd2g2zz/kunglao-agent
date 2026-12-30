@@ -381,9 +381,8 @@ def test_unverified_rule_out_banks_nothing_verified_banks_a_row(
     assert q_cells.banked_mass(ws, did2)[2] == 1
 
 
-@pytest.mark.parametrize("declared", [True, False])
 def test_interrupted_trajectory_can_settle_the_completed_action(
-        tmp_path, declared):
+        tmp_path):
     import worker_budget_sinks as sinks
     from rlvr import priors
 
@@ -393,11 +392,12 @@ def test_interrupted_trajectory_can_settle_the_completed_action(
     assert priors.seed_intake_prior(ws, families=[FAM])
     dispatch_ids = {}
     for cid in steps[:2]:
+        # the gate records what was declared — it never samples;
+        # an envelope without a declaration leaves no method to settle on
         envelope = {"version": 1, "claim": cid, "tier": 1,
+                    "method_family": FAM,
                     "action_type": "static_re", "context_recipe": "facts_snapshot",
                     "verification_mode": "replay", "control": "orchestrator"}
-        if declared:
-            envelope["method_family"] = FAM
         prompt = json.dumps({"kunglao_dispatch": envelope})
         paths = {"workspace": str(ws)}
         rc, family, view = sinks._method_family_gate(paths, prompt, cid, "w-test", 1, [])
@@ -423,7 +423,7 @@ def test_interrupted_trajectory_can_settle_the_completed_action(
     assert unstarted not in rows
     for cid, row in rows.items():
         assert row["dispatch_id"] == dispatch_ids[cid]
-        assert row["method_source"] == ("declared" if declared else "sampled-adoption")
+        assert row["method_source"] == "declared"
         assert row["credit"] is None
     assert q_cells.banked_mass(ws, dispatch_ids[completed])[2] == 0
 
@@ -503,20 +503,22 @@ def _race_execution_with_credit_publish(sinks, ws, claim, paths, after, monkeypa
 
 @pytest.mark.parametrize("ack", ["matched", "mismatched", "missing", "concurrent", "transient"])
 def test_verified_credit_waits_for_the_effective_worker_input(
-        tmp_path, capsys, monkeypatch, ack):
+        tmp_path, monkeypatch, ack):
     import worker_budget_sinks as sinks
     from rlvr import priors
-    from test_sampled_binds_794 import _dispatch_payload, _min_paths, _undeclared_prompt
+    from test_sampled_binds_794 import _dispatch_payload, _min_paths, _full_prompt
 
     claim = "C-001"
     ws = _ws(tmp_path, [{"id": claim, "status": "OPEN"}])
     (ws / "task_spec.yaml").write_text("family: static-replay\n", encoding="utf-8")
     assert priors.seed_intake_prior(ws, families=[FAM])
-    payload = _dispatch_payload(_undeclared_prompt())
+    payload = _dispatch_payload(_full_prompt(FAM))
     payload.update(tool_name="Agent", tool_use_id="toolu_late_post")
     paths = _min_paths(ws)
     assert sinks.pre_check(payload, paths) == 0
-    effective = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["updatedInput"]
+    # the gate never rewrites the input: the declared envelope IS
+    # the effective input the staged execution receipt pins
+    effective = dict(payload["tool_input"])
     assert claims_store.confirm_dispatch(ws, claim)
     did = claims_store.latest_committed_dispatch(ws, claim)["dispatch_id"]
     _park(ws, tmp_path, claim)

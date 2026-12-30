@@ -205,7 +205,7 @@ def _mutmut_target_aliases(qualified: str) -> tuple[str, ...]:
     """Every name the configured tests import a mutated target under:
     the flat leaf (pytest.ini pythonpath puts scripts/ on the path) and,
     for a scripts/ subpackage target, the package-relative name the
-    tests write (scripts/rlvr/meta_policy.py -> rlvr.meta_policy)."""
+    tests write (scripts/rlvr -> rlvr)."""
     aliases = [qualified.rsplit(".", 1)[-1]]
     if qualified.startswith("scripts."):
         relative = qualified[len("scripts."):]

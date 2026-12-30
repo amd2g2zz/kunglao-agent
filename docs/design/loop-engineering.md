@@ -44,7 +44,7 @@ Killing the process IS the unregister. No teardown protocol exists.
   as a policy-step action.
 - State is a derivation-closed projection of the existing ledgers
   (experience rows, claim register, worker-status files). It never
-  persists; crash recovery = rebuild the projection + re-judge armed.
+  persists; crash recovery = rebuild the projected view + re-judge armed.
 - Terminal is the only stop condition: converged / exhausted / budget /
   refs-empty.
 

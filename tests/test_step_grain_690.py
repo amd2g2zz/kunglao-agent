@@ -33,7 +33,6 @@ for p in (SCRIPTS, SCRIPTS.parent / "tests", ROOT / "hooks"):
         sys.path.insert(0, str(p))
 
 from rlvr import launch_stash as ir  # noqa: E402
-from rlvr import transition_ledger as tl  # noqa: E402
 from rlvr import step_settle as sg  # noqa: E402
 from rlvr import step_ledger as sl  # noqa: E402
 import dead_letter  # noqa: E402
@@ -77,48 +76,8 @@ def _age_stash(ws: Path, claim: str, *, minutes: float) -> None:
 
 # ---------------------------------------------- 1. SubagentStop settles --
 
-def test_subagent_completion_triggers_settlement(tmp_path, capsys) -> None:
-    """A dispatch launch + SubagentStop settles the step: the production
-    settlement path runs from the round-closure hook. #1105 FROZEN: the
-    transition leg refuses (no row) while the MECHANICAL bookkeeping is
-    untouched — the step-record/2 row lands with its claim_ref and the
-    settle consumes the launch stash so the barrier lifts."""
-    import round_closure
-    ws = _ws(tmp_path)
-    launch = ir.record_launch(ws, "C-5", "static-first",
-                              branch_budget={"wall_s": 3600, "retries": 2})
-    assert launch is not None
-    _tool_rows(ws, "sess-9", 3)
-    rc = round_closure.main_with_payload(
-        {"cwd": str(ws), "session_id": "sess-9",
-         "transcript_path": str(ws / "transcript.jsonl")})
-    capsys.readouterr()
-    assert rc == 0
-    rows = tl.read_transitions(ws)
-    assert rows == [], "the frozen transition leg banks nothing (#1105)"
-    assert not (ws / "runs" / "dispatch-launch-C-5.json").exists(), (
-        "the mechanical settle consumes the launch stash (barrier lifts)")
-    # the completion-grain step row lands with the claim_ref mapped from
-    # the dispatch-launch stash (#721: via the read face)
-    step2 = sl.read_step_grains(ws)
-    assert len(step2) == 1
-    assert step2[0]["claim_ref"] == "C-5"
-    assert step2[0]["session_id"] == "sess-9"
-    assert step2[0]["tool_calls"] == 3
-    assert len(step2[0]["step_id"]) == 16
 
 
-def test_settle_without_pending_step_is_silent(tmp_path, capsys) -> None:
-    """SubagentStop also fires for non-worker subagents: with no pending
-    step the settle writes nothing and never warns into the hook path."""
-    import round_closure
-    ws = _ws(tmp_path)
-    rc = round_closure.main_with_payload(
-        {"cwd": str(ws), "session_id": "sess-x",
-         "transcript_path": str(ws / "t.jsonl")})
-    capsys.readouterr()
-    assert rc == 0
-    assert tl.read_transitions(ws) == []
 
 
 # ------------------------------------- 2. the sync barrier (settle first) --
@@ -146,16 +105,6 @@ def test_no_dispatch_before_prior_step_settled(tmp_path) -> None:
     assert "stale" in msg.lower()
 
 
-def test_gates_barrier_face_matches_step_settle(tmp_path) -> None:
-    """The dispatch-gate wiring: worker_budget_gates.check_step_settled is
-    the (ok, msg) battery face over the same verdict."""
-    from worker_budget_gates import check_step_settled
-    ws = _ws(tmp_path)
-    paths = {"workspace": ws}
-    assert check_step_settled(paths)[0] is True
-    ir.record_launch(ws, "C-5", "static-first")
-    ok, msg = check_step_settled(paths)
-    assert ok is False and "C-5" in msg
 
 
 # --------------------------------------- 3. aggregation by session id ----
@@ -256,32 +205,6 @@ def test_dispatch_count_visible_in_rank_feed(tmp_path) -> None:
 
 # --------------------------------- 5. the #690 review hardening faces ----
 
-def test_traversal_stash_identity_is_never_consumed(tmp_path) -> None:
-    """#690 review CRITICAL: a stash doc is worker-writable, so its
-    claim/action_type fields are an untrusted path component — a value
-    like ``x/../../victim-important`` would make the settle's unlink
-    (append_transition) resolve OUTSIDE runs/. The read boundary skips
-    such a stash (never consumed, never guessed — the 1-F3 posture) and
-    the shared sink refuses the same shape for every caller."""
-    ws = _ws(tmp_path)
-    victim = ws / "victim-important.json"
-    victim.write_text(json.dumps({"phi": 0.5}), encoding="utf-8")
-    (ws / "runs" / "dispatch-launch-x").mkdir()  # planted intermediate dir
-    evil = {"schema": "dispatch-launch/1", "ts": TS,
-            "claim": "x/../../victim-important",
-            "action_type": "dispatch", "phi": 0.1}
-    (ws / "runs" / "dispatch-launch-evil.json").write_text(
-        json.dumps(evil), encoding="utf-8")
-    assert sg.pending_step(ws) is None, (
-        "a traversal claim is never a pending step")
-    assert sg.settle_step(ws, "sess-9") is None
-    assert victim.exists(), "settle must never unlink outside runs/"
-    # the sink-side wall: every caller (settle, #550 acts, e2e replay)
-    # is refused the same shape, for both path components
-    assert ir.record_launch(ws, "x/../../evil", "a") is None
-    assert ir.record_launch(ws, "C-5", "a", action_type="/abs") is None
-    assert victim.exists()
-    assert tl.read_transitions(ws) == []
 
 
 

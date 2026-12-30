@@ -472,14 +472,14 @@ class TestSettleFace:
         assert "residual" in ladder
         assert "→ cell" in ladder
 
-    def test_settle_snapshot_joins_tick_summary_stub_and_judge_stub(
+    def test_settle_snapshot_joins_the_tick_summary_without_a_judge_row(
             self, tmp_path):
         import rl_digest
         ws = self._settled_chain(tmp_path)
         snap = rl_digest.settle_snapshot(ws, "rl-1", now=NOW)
         assert any("tick" in l and "pending" in l for l in snap), snap
-        assert any("judge-bonus" in l and "pending" in l for l in snap), \
-            snap
+        assert not any("judge" in l for l in snap), \
+            "the judge stub retired — no judge-bonus row renders"
 
     def test_settle_content_dedup_but_new_settle_reprints(self, tmp_path):
         import rl_digest

@@ -352,76 +352,8 @@ def test_worker_pulse_blocked_stderr_untagged(pulse_ws, capsys, monkeypatch):
 # ---------- <gate-verdict> end-to-end via the wired dispatch_gate ------------
 
 
-def _top1_ws(root: Path) -> Path:
-    """Rank-unambiguous workspace (exact pattern from test_decision_teeth):
-    C-1 = top-1 (competitor_group g1), C-2 = rank #2 (answers_question),
-    C-3 = rank #3 (g1 member, tier-2 cost) — dispatching C-3 without
-    agent-reasoning REJECTs through _top1_enforcement."""
-    ws = root / "malware-analysis-workspace"
-    ws.mkdir(parents=True)
-    (ws / "claim-register.yaml").write_text(yaml.safe_dump(
-        {"claims": [
-            {"id": "C-2", "status": "OPEN", "statement": "background work",
-             "answers_question": "PQ-1"},
-            {"id": "C-1", "status": "OPEN", "statement": "background work",
-             "competitor_group": "g1"},
-            {"id": "C-3", "status": "OPEN", "statement": "background work",
-             "competitor_group": "g1", "evidence_tier_attempted": 1},
-        ]}, allow_unicode=True, sort_keys=False), encoding="utf-8")
-    (ws / "claim_deps.yaml").write_text(yaml.safe_dump(
-        {"depends_on": {}, "competitor_groups": {"g1": ["C-1", "C-3"]}},
-        allow_unicode=True, sort_keys=False), encoding="utf-8")
-    (ws / "task_spec.yaml").write_text(
-        yaml.safe_dump({"primary_questions": []}), encoding="utf-8")
-    # #107 re-pin: C-1 holds a strong GREEN oracle-case posterior — its
-    # Thompson case face pins it at rank #1, so the C-3 dispatch is a
-    # non-top-1 deviation (the thing this test REJECTs on).
-    (ws / "runs").mkdir(parents=True, exist_ok=True)
-    (ws / "oracle" / "cases").mkdir(parents=True)
-    (ws / "oracle" / "cases" / "case-c1.yaml").write_text(
-        yaml.safe_dump({"id": "case-c1", "target_pq": "PQ-C1"}),
-        encoding="utf-8")
-    (ws / "runs" / "posteriors.yaml").write_text(yaml.safe_dump({
-        "schema": "posteriors-schema/1",
-        "cases": {"case-c1": {"alpha": 30.0, "beta": 1.0,
-                              "pending_entries": 0}},
-        "pqs": {}}), encoding="utf-8")
-    # link C-1's row to the case's PQ
-    reg = yaml.safe_load((ws / "claim-register.yaml").read_text(encoding="utf-8"))
-    for c in reg["claims"]:
-        if c["id"] == "C-1":
-            c["answers_question"] = "PQ-C1"
-    (ws / "claim-register.yaml").write_text(yaml.safe_dump(
-        reg, allow_unicode=True, sort_keys=False), encoding="utf-8")
-    write_hook_state(ws, active_hooks=["dispatch_gate"])
-    return ws
 
 
-def test_top1_reject_end_to_end_wrapped(tmp_path):
-    """The wired dispatch_gate top-1 REJECT carries the repair instruction
-    inside <gate-verdict> — verdict and fix read as one producer-attributed
-    unit (#55 surface 4, the #496 top-1 tooth)."""
-    root = tmp_path / "root"
-    ws = _top1_ws(root)
-    payload = json.dumps({
-        "cwd": str(root), "workspace": str(ws),
-        "tool_input": {"prompt": '{"kunglao_dispatch": {"version": 1, '
-                       '"claim": "C-3", "tier": 2, '
-                       '"tools": ["grep"]}}\nbackground sweep'}},
-    )
-    r = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "hooks" / "dispatch_gate.py")],
-        input=payload, capture_output=True, text=True, timeout=60,
-        cwd=str(REPO_ROOT), errors="replace",
-    )
-    # #801: format-class demotion — wrapped verdict still rides stdout.
-    assert r.returncode == 0, f"demoted rc0; stderr={r.stderr!r}"
-    assert "REJECT top1" in r.stderr
-    assert GATE_VERDICT[0] not in r.stderr
-    ctx = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
-    _assert_wrapped(ctx, GATE_VERDICT)
-    assert "agent-reasoning" in ctx, "repair path inside the tag"
-    assert "C-1" in ctx, "the ranked authority is named inside the tag"
 
 
 # ---------- the standard document (#55 surface 1) ----------------------------

@@ -88,22 +88,26 @@ def test_zh_render_contains_four_elements(tmp_path):
         assert f"【{tag}】" in text, f"missing element tag {tag}"
 
 
-# ---------- 统一模型对齐：episode_phase + commit 菜单只读投影 ----------
+# ---------- 统一模型对齐：episode 相位词汇退役后的诚实空投影 ----------
 
 def test_phase_projection_commit_boundary(tmp_path):
-    """有 episode 的 claim → commit_boundary，菜单 = persist/tune/switch。"""
+    """在途 claim（含 episode）→ phase 诚实空：episode 相位投影随
+    meta_policy 面退役，菜单恒为空元组（本面不再替 policy 选动作）。"""
     ws = _mk_ws(tmp_path, claim="C-01", episode=True)
     cur = sn.build_view(ws)["faces"]["current"]
-    assert cur["phase"] == "commit_boundary"
-    assert cur["commit_menu"] == ("persist", "tune", "switch")
+    assert cur["claim"] == "C-01"
+    assert cur["phase"] is None
+    assert cur["commit_menu"] == ()
 
 
 def test_phase_projection_episode_start(tmp_path):
-    """无 episode → episode_start，菜单 = select（episode 起点）。"""
+    """无 episode → 同一诚实空形状：phase 投影已退役，episode 与否不再
+    区分 current 面。"""
     ws = _mk_ws(tmp_path, claim="C-01")
     cur = sn.build_view(ws)["faces"]["current"]
-    assert cur["phase"] == "episode_start"
-    assert cur["commit_menu"] == ("select",)
+    assert cur["claim"] == "C-01"
+    assert cur["phase"] is None
+    assert cur["commit_menu"] == ()
 
 
 # ---------- waiting-on 来源 ----------
