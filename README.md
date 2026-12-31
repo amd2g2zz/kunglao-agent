@@ -126,9 +126,11 @@ applies.
 
 **2. Which methods are dead.** A method that keeps failing gets benched —
 it stops eating budget (but is never deleted; if the target changes, it
-can come back). And when *nothing* works, the loop tries to invent a way
-in: a discovery act proposes a genuinely new approach, checked against the
-failed tries — the same idea renamed is refused.
+can come back). And when *nothing* works, the planner's discovery face
+proposes a way in: it reasons over the accumulated obstacle evidence and
+the collapsed arms, and admits genuinely new candidate arms —
+token-novelty checked against the failed tries, so the same idea renamed
+is refused. Sampling is what puts an admitted arm on the board.
 
 ![Dead ends get benched; a genuinely new idea gets admitted](docs/assets/rl-death-discovery.gif)
 
@@ -149,15 +151,17 @@ flowchart LR
     F --> B
 ```
 
-The notes are Beta tallies per arm, keyed on four dimensions — method
-family, context recipe (what the target looked like), verification mode and
-difficulty tier — plus an agent segment once more than one worker type is in
-play, so each worker type addresses its own cell. Selection samples from the
-cell instead of taking the argmax: an arm with little evidence keeps a wide
-spread and still gets tried, and exploration fades exactly as fast as the
-spread narrows. Reward is `progress x weight - cost`, so an expensive habit
-that barely moves the needle loses money on simple targets, and every number
-traces to an append-only ledger row.
+The notes are Beta tallies per arm, keyed by the scenario signature —
+what the opening looks like (probe face, active obstacles, evidence
+bucket) — so two targets that open alike share their notes. The
+candidate set is an open vocabulary: the registered families, every arm
+observed so far, and any new token a rollout declares. Selection samples
+from the arm's posterior instead of taking the argmax: an arm with
+little evidence keeps a wide spread and still gets tried, and
+exploration fades exactly as fast as the spread narrows. Every settled
+step is priced per step by one reward formula — a high return earns full
+credit at any cost, a low return at high cost loses money — and every
+number traces to an append-only ledger row.
 
 ### What this buys — and what it deliberately does not
 
@@ -270,7 +274,7 @@ runs/                 # session audit trail
 `record`, `health`, `resume`, `check-stale`, `upgrade`, `analysis`,
 `seal`). Dedicated entries: `kunglao-init`, `kunglao-verify`, `kunglao-upgrade`,
 `convergence-check`. The event-loop face is a uv-run module:
-`uv run python scripts/event_loop.py <workspace> listen|emit|armed|status|decide` (one resident loop process on the shell background; the CLI face is query/inject entries only).
+`uv run python scripts/event_loop.py <workspace> listen|emit|status` (one resident loop process on the shell background; the CLI face is query/inject entries only).
 
 ---
 
@@ -390,36 +394,60 @@ flowchart LR
     Workers --> Facts[(facts + evidence index)]
     Verifier --> Gates[mechanical gates — settlements]
     Gates --> Ledger[(append-only ledgers)]
-    Ledger --> Policy[external policy: DTS posteriors + discovery]
+    Ledger --> Policy[one policy: scenario-keyed Beta posterior + open arms]
     Policy --> Loop
     Ledger --> Report[claim register — every claim terminal]
 ```
 
-### The chain — decide, run, relay, settle
+### The loop — one policy, one environment, one reward
 
-The loop's unit of execution is a **rollout chain**, not a bare dispatch.
-`decide_chain` persists the plan first — claim, method family,
-`prior_chains`, decision id, drawn at the task-open frozen anchor — into
-`runs/` chain-decision pending store `pending-<claim>.json` (schema
-`chain-decision-pending/1`) **before** any worker runs; the pending
-decision expires when its claim leaves the dispatchable set, a newer
-decision supersedes it, or its chain closes. The loop's action space is
-`run_chain / probe / reanchor / env_repair / wait` (`scripts/event_loop.py`)
-— dispatch is the chain's internal first step, never a policy action.
-`kunglao-worker` is the single chain executor: it picks the playbook its
-chain's family names (`references/methods/`), runs it, and lands facts.
+The RL loop is a single closed circle: the policy samples the next
+chain, the environment runs it synchronously, every step is priced, and
+the observations go back into the same posterior the next sample draws
+from.
 
-While a chain is live, its **rollout relay** (`runs/rollouts/<chain
-id>.json`, schema `rollout-relay/1`) is the only continuation path — the
-loop consults `relay_plan` before producing a new decision (continue /
-verify / settle); no orchestrator channel carries the handoff.
+- **One posterior.** Every settled step lands one observation row
+  (`runs/experience.jsonl`, `q-cell-obs/1`) keyed by the scenario
+  signature — what the opening looks like (probe face, active obstacles,
+  evidence bucket) — plus the method arm it rode. A failure in one
+  scenario never suppresses an arm in another; recency weighting at
+  read time carries non-stationarity, so a method that worked before and
+  stopped working fades out. The store is the loop's shared learning
+  surface: every chain, every step, one Beta posterior bank.
+- **Open candidate arms.** The candidate set is an open vocabulary: the
+  registered families, every arm the loop has observed, and any new
+  token a rollout declares. The action space the policy draws from is
+  `run_chain / wait` (`scripts/event_loop.py`) — dispatch is the chain's
+  internal first step, never a policy action.
+- **One environment.** The loop's unit of execution is a **rollout
+  chain**, not a bare dispatch. `run_chain` runs the chain
+  synchronously — rollout → blind verification → settlement inside a
+  single call — with the chain's phase state persisted to disk for
+  crash recovery. `kunglao-worker` is the single chain executor: it
+  picks the playbook its chain's family names (`references/methods/`),
+  runs it, and lands facts.
+- **One reward, one settler.** Every step is priced by one reward
+  formula (the cost-quadrant gate: a high return earns full credit at
+  any cost; a low return at high cost is negative) and the chain returns
+  the mean of its per-step rewards. Settlement is synchronous with one
+  informed settler per chain — it rules each step against the mechanical
+  oracle, and a maker's self-report never banks posterior mass.
+- **One update.** The settled per-step rows are the only learning write:
+  the posterior they feed is what the next sample draws from, and each
+  decision persists its sampling receipt (the drawn arm's posterior
+  state at draw time) so any number on the ledger can be re-derived.
 
-Each decision reads a bounded **decision-context slice**
-(`scripts/rlvr/decision_context.py`): open hypotheses, verified evidence
-strength, dependency readiness, negative knowledge (prior attempts and
-refusals), the method-family posterior at the anchor, and budget/in-flight
-— every field read through an existing face (no second store), every list
-capped by construction.
+### The environment-update gate and the correction route
+
+A settlement increment flips a claim's verdict only when the looper's
+environment-update gate admits it (the claim exists in the register and
+the incoming verdict is decisive); every admitted flip emits a
+`verdict.delivered` event. Corrections are event-driven: the poll faces
+emit `monitor.stale` and `monitor.step-failure` on TRUE rising edges —
+once per 0→stalled or 0→failing transition, never per beat — and those
+route to the planner's replan face. The monitoring topology is
+event-wakeup only: one resident loop process, no tick scheduler, no
+cron; if nothing wakes the loop, the loop is idle, by design.
 
 ### Workspace skills — staged, cue-gated, evidence-promoted
 
@@ -678,10 +706,11 @@ port, MCP server) rather than retrying.
 
 **How do I see what the loop has learned?**
 `uv run python scripts/winrate_curve.py <ws>` for the trend;
-`runs/round-strategy.json` for the current strategy in force (method
-lead, anti-hints, budget); `runs/posterior/` knowledge store for
-the raw posterior rows; `runs/experience.jsonl` for the learning feed
-(per-arm dispatch and settlement rows).
+`runs/posterior/` knowledge store for the raw posterior rows;
+`runs/experience.jsonl` for the learning feed (per-step
+dispatch and settlement rows). The repeat-miss benchmark
+(`scripts/bench_repeat_miss.py`) replays a scripted task class and
+prints the per-arm learning curve.
 
 **How do I resume after a crash?**
 `/kunglao-agent:resume <workspace>` (or `kunglao resume <workspace>`): a
