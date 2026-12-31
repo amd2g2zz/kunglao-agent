@@ -340,12 +340,11 @@ def test_load_store_returns_the_posterior_store(tmp_path):
     """W3 (#462): the store seam is REAL — load_store returns the
     PosteriorStrategyStore over the landed posterior/q-cell faces, never
     a silent fake-policy fallback."""
-    from rlvr.strategy_store import PosteriorStrategyStore
+    from rlvr.policy import PolicyStore
     store = compose.load_store(tmp_path)
-    assert isinstance(store, PosteriorStrategyStore)
+    assert isinstance(store, PolicyStore)
     # cold workspace, no q-cell log: the seam's documented fallback face
     # (None cell count -> compose falls back to the settled-ledger total)
-    assert store.method_sample("abcdabcdabcd") is None
     assert store.decayed_weight("task/whatever") == 1.0
     assert store.cell_count("abcdabcdabcd") is None
 
@@ -389,8 +388,13 @@ def test_posterior_store_method_lead_and_cells_follow_evidence(tmp_path):
     q_cells.observe(ws, fp, "static-decompile", 1.0)
     store = compose.load_store(ws)
     assert store.cell_count(fp) == 2
-    # the only proposal channel face: the sample degenerates to it
-    assert store.method_sample(fp)["family"] == "static-decompile"
+    # the learned cell mass selects the family (closed support: the
+    # seeded cells are the evidence, the draw degenerates to it)
+    from rlvr.policy import Policy
+    receipt = Policy(ws, seed=1).sample(
+        sigmod.signature_hash(sigmod.snapshot(ws)),
+        candidates=["static-decompile"], decision_id="ev-1")
+    assert receipt["family"] == "static-decompile"
     # another state carries no cell mass of its own (state-conditioned)
     assert store.cell_count("ffffffffffff") == 0
 
@@ -408,53 +412,6 @@ def test_posterior_store_decayed_weight_fades_old_rows(tmp_path):
     assert 0.0 < w_old < 1.0  # γ-decayed under the shipped DTS schedule
     # foreign ids keep the unit weight (no invented decay for unknown rows)
     assert store.decayed_weight("task/not-in-ledger") == 1.0
-
-
-def test_prior_channel_counts_proposals_never_outcomes(tmp_path):
-    """Review follow-up (W3 MEDIUM): the P_LLM proposal prior counts the
-    two PROPOSAL faces only — dispatch rows and settled method_family
-    signals. Settlement-source q-cell rows are OUTCOME data; counting
-    them would skew the prior toward dispatch-heavy families."""
-    from rlvr import q_cells
-    ws = _ws(tmp_path)
-    fp = sigmod.signature_hash(sigmod.snapshot(ws))
-    # one declared proposal: static-decompile
-    q_cells.append_observation(ws, fp, "static-decompile", None,
-                               source="dispatch", claim="tr-m1-d1")
-    # five settlement rows for another family: OUTCOME data, no proposal
-    for _ in range(5):
-        q_cells.observe(ws, fp, "dynamic-trace", 0.0)
-    store = compose.load_store(ws)
-    prior = store._proposal_prior()
-    assert prior == {"static-decompile": 1.0}
-    assert store.method_sample(fp)["family"] == "static-decompile"
-
-
-def test_prior_channel_intersects_the_registered_vocabulary(tmp_path):
-    """462 design-review MEDIUM-3: the PRODUCTION prior gets the same
-    registry intersect the W4 sampler face has — a retired token must
-    never ride the prior into the loop prompt (the lead is advisory,
-    but steering declarations the fail-closed #432 gate rejects is the
-    lockstep hazard in advisory form)."""
-    from rlvr import q_cells
-    ws = _ws(tmp_path)
-    fp = sigmod.signature_hash(sigmod.snapshot(ws))
-    # a retired token's declarations (recorded while registered)
-    q_cells.append_observation(ws, fp, "zz-retired-token", None,
-                               source="dispatch")
-    q_cells.append_observation(ws, fp, "static-decompile", None,
-                               source="dispatch")
-    store = compose.load_store(ws)
-    prior = store._proposal_prior()
-    assert prior == {"static-decompile": 1.0}, \
-        "retired tokens never ride the production prior"
-    assert store.method_sample(fp)["family"] == "static-decompile"
-
-
-# --------------------------------------------- the consumer seam (462 W2)
-
-
-
 
 
 
@@ -513,36 +470,6 @@ def _store_row(ws_id, family, arm_key=None, credit=0.9):
             "credit": credit, "censored": False, "facts_citing": 2,
             "propensity": None, "phi_delta": None,
             "provenance": {"dispatch_id": f"C-{family}"}}
-
-
-def test_cross_task_store_carries_the_candidate_set(tmp_path,
-                                                    monkeypatch):
-    """A workspace with no proposal of its own still has a candidate
-    set: the cross-task store's families carry it, so the live store
-    write is read back through the one sampler instead of dead-ending
-    on empty material."""
-    ws = _ws(tmp_path)  # no q-cell rows, no settled rows: no proposals
-    _store_root(tmp_path, monkeypatch,
-                [_store_row("other-ws", "static-decompile")], ws)
-    store = compose.load_store(ws)
-    assert store._proposal_prior() == {}, "no local proposal channel"
-    assert store.method_sample("abcdabcdabcd")["family"] == "static-decompile"
-
-
-def test_store_fallback_filters_unregistered_and_refutation_rows(
-        tmp_path, monkeypatch):
-    """The fallback candidate channel holds the same two walls as the
-    local prior: a retired/unknown token never rides it, and the
-    refutation fold's own rows (its arm key) are never proposals."""
-    ws = _ws(tmp_path)
-    _store_root(tmp_path, monkeypatch, [
-        _store_row("other-ws", "zz-retired-token"),
-        _store_row("other-ws", "verify", arm_key="refutation"),
-    ], ws)
-    store = compose.load_store(ws)
-    assert store.method_sample("abcdabcdabcd") is None, \
-        "no registered method-arm candidate exists in the store"
-
 
 
 

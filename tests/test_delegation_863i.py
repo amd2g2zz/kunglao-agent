@@ -234,12 +234,12 @@ def test_family_k_files_delegate_to_iter_jsonl(name: str):
 
 def test_family_k_crystallize_delegates_all_reads():
     """The write-back's READ faces consume the pinned modules' tolerant
-    readers (rlvr.marl / rlvr.strategy_store) — no direct JSONL parse;
+    readers (rlvr.q_cells / rlvr.posterior_bank) — no direct JSONL parse;
     its single residual load is the revocation rewrite's raw-line scan
     (pinned (1, 0) above), which needs the original bytes to preserve."""
     src = (SCRIPTS / "rlvr" / "crystallize.py").read_text(encoding="utf-8")
     assert "iter_jsonl" not in src
-    assert "read_negatives" in src and "load_rows" in src
+    assert "settlement_rows" in src and "load_rows" in src
     assert src.count("json.loads") == 1
 
 
