@@ -46,7 +46,6 @@ FAST_MODULES = frozenset({
     "test_digest", "test_digest_sec_g_528", "test_disasm_constant_check", "test_dispatch_background_704",
     "test_dispatch_context", "test_dispatch_context_providers", "test_dlq_dead_letter", "test_doc_pointer_lighting_24",
     "test_model_contract_824",
-    "test_readme_mechanism_drift",
     "test_docsync_589_563", "test_done_default_550", "test_drift_detection", "test_drift_events_612",
     "test_dual_gate_868", "test_emit_gate_880", "test_encoding_declarations", "test_entry_sweep_585",
     "test_env_dotenv", "test_env_negative_rule", "test_eval_dataset_299", "test_eval_harness", "test_eval_registry_561b4",
@@ -113,6 +112,7 @@ FAST_MODULES = frozenset({
     "test_value_shadow_gates", "test_verdict_scorer_contract", "test_verifier_blind", "test_verifier_identity_825",
     "test_violation_capture_718", "test_vm_normalization_10", "test_warn_delegation_863f",
     "test_windowed_stalker_template", "test_windows_reserved_names", "test_winrate_curve_156", "test_wire_up_settings",
+    "test_readme_mechanism_drift", "test_bench_repeat_miss",
     "test_worker_death_resume_11", "test_worker_liveness_protocol", "test_worker_lookup_constitution_145", "test_workspace_export_540",
     "test_worktree_marker", "test_write_gate", "test_ws_layout_delegation_863c", "test_zero_output_fingerprint",})
 
