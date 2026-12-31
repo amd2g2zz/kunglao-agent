@@ -2,8 +2,8 @@
   "schema": "mutation-baseline/1",
   "tool": "mutmut",
   "tool_version": "3.7.0",
-  "recorded_at": "2026-12-30T06:08:48Z",
-  "base_commit": "07fdd6ad1e6af2bb4bcc87b8c2ca36cde5ddc58e",
+  "recorded_at": "2026-12-31T03:12:17Z",
+  "base_commit": "ba22972ee3361f0b8c76a7bcc33a3ab26c1d3438",
   "scope": {
     "source_paths": [
       "scripts",
@@ -81,6 +81,7 @@
       "hooks/worker_budget_gates.py",
       "hooks/worker_budget_sinks.py",
       "scripts/arms_policy.py",
+      "scripts/bench_repeat_miss.py",
       "scripts/broad_except_lint.py",
       "scripts/convergence_check.py",
       "scripts/dispatch_context.py",
@@ -107,8 +108,8 @@
     ]
   },
   "totals": {
-    "killed": 6948,
-    "survived": 2122,
+    "killed": 6916,
+    "survived": 2154,
     "timeout": 0,
     "suspicious": 0,
     "skipped": 0,
@@ -118,5 +119,5 @@
     "not_checked": 0,
     "total": 9741
   },
-  "score": 0.7133
+  "score": 0.71
 }

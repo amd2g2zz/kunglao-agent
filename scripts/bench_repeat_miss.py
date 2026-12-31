@@ -56,6 +56,7 @@ for _p in (str(ROOT), str(ROOT / "scripts")):
         sys.path.insert(0, _p)
 
 import mock_round_harness as mh  # noqa: E402 — the public harness faces
+import runtime_switches  # noqa: E402 — the declared-switch registry
 from rlvr import priors, q_cells  # noqa: E402
 
 #: the benchmark's output doc schema
@@ -213,7 +214,7 @@ class RepeatMissBenchmark:
         opener = self._read_qcell(ws)
         old_env = None
         if name == "bare":
-            old_env = os.environ.get(SCHEDULER_ENV)
+            old_env = runtime_switches.raw(SCHEDULER_ENV)
             os.environ[SCHEDULER_ENV] = SCHEDULER_UNIFORM
         try:
             records: list[dict] = []
