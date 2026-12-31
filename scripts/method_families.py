@@ -21,7 +21,7 @@ health signals rendered at the existing Q/report face
   validation    declared_value() + validate_method_family() — the ONE
                 gate chokepoint (hooks/worker_budget_sinks.pre_check)
                 imports these; dispatch_gate.py stays family-free
-  quarantine    other(<one-line>) rows -> runs/method-family-quarantine.jsonl;
+  health        the vocabulary health signals (never_fills / dominance)
                 triage() reports frequencies + promotion candidates and
                 NEVER auto-promotes (promotion is a reviewed registry
                 diff with a new derivation-doc row)
@@ -64,7 +64,6 @@ import sys
 
 from kunglao_log import warn
 from collections import Counter
-from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -80,17 +79,11 @@ QUARANTINE_REL = "runs/method-family-quarantine.jsonl"
 DISCOVERED_SCHEMA = "discovered-families/1"
 DISCOVERED_REL = "runs/discovered-families.yaml"
 
-OTHER = "other"
-OTHER_RE = re.compile(r"^other\((.+)\)$", re.DOTALL)
-OTHER_DETAIL_MAX = 120
 TOKEN_RE = re.compile(r"^[a-z][a-z0-9-]{2,39}$")
 
-# triage / health policy constants (documented, not fitted)
-PROMOTION_MIN = 3        # same one-line seen >= N times -> promotion candidate
+# health policy constants (documented, not fitted)
 DOMINANCE_THRESHOLD = 0.8  # one family's share of attributed rows
 DOMINANCE_MIN_ROWS = 5     # below this the share is noise, not monoculture
-OTHER_SHARE_THRESHOLD = 0.2  # other(...) share of attributed rows
-PERSISTENT_CELL_MIN = 3      # ...spanning >= N distinct cells = persistent
 
 
 class RegistryError(Exception):
@@ -176,31 +169,6 @@ def load_discovered(ws) -> list[dict]:
     return rows
 
 
-def _overlay_admits(ws, token: str) -> bool:
-    """The provenance gate behind an overlay declaration: the token's
-    overlay row cites an expansion receipt that (a) exists in the
-    workspace, (b) carries the expansion schema, and (c) lists a
-    hypothesis with THIS family among the move's admitted ids."""
-    for row in load_discovered(ws):
-        if str(row.get("token")) != token:
-            continue
-        rid = str(row.get("receipt") or "").strip()
-        path = Path(ws) / "runs" / "expansion" / f"{rid}.json"
-        try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(doc, dict) or doc.get("schema") != "expansion/1":
-            continue
-        admitted = {str(h) for h in doc.get("admitted") or []}
-        for hyp in doc.get("hypotheses") or []:
-            if isinstance(hyp, dict) \
-                    and str(hyp.get("family") or "") == token \
-                    and str(hyp.get("id") or "") in admitted:
-                return True
-    return False
-
-
 # ---------------------------------------------------------------------------
 # validation (the ONE gate chokepoint imports these)
 # ---------------------------------------------------------------------------
@@ -224,83 +192,97 @@ def declared_value(envelope_meta: dict | None,
 
 def validate_method_family(value: str | None,
                            ws=None) -> tuple[bool, str]:
-    """Fail-closed vocabulary check. (True, '') iff the value is a
-    registered token, a workspace-admitted discovery arm (the overlay
-    row's receipt chain must close — see _overlay_admits), or a
-    well-formed other(<one-line>) escape. Without a workspace this is
-    exactly the closed-registry check."""
+    """The OPEN vocabulary check: (True, '') iff the value is a
+    TOKEN_RE-valid token — registered families, workspace-admitted
+    discovery arms and any well-formed new token all pass, because a
+    rollout must be able to introduce a new strategy arm (the candidate
+    support below is the enumeration face, not a gate). A value that
+    fails the grammar refuses with the grammar + the registered set."""
     if value is None or not str(value).strip():
         return (False,
                 "dispatch declares no method_family (protocol v1 envelope "
-                "field — the ONE declaration face; the v0 prose marker is "
-                "retired, #804) — the approach must be countable for "
-                "Q(state signature, method family) (#432).")
+                "field — the ONE declaration face) — the approach must be "
+                "countable for Q(state signature, method family).")
     v = str(value).strip()
+    if TOKEN_RE.fullmatch(v):
+        return (True, "")
     try:
-        registered = registered_tokens()
+        pretty = ", ".join(sorted(registered_tokens(ws)))
     except RegistryError as exc:
         return (False, f"method-family registry unavailable ({exc}) — "
                        "fail-closed per the 2026-09-28 owner ruling")
-    if v in registered:
-        return (True, "")
-    if ws is not None and _overlay_admits(ws, v):
-        return (True, "")
-    if v == OTHER or v.startswith("other"):
-        detail = parse_other_detail(v)
-        if detail is None:
-            return (False,
-                    "method_family=other must carry a one-line reason: "
-                    "other(<what approach this actually is>) — a bare "
-                    "'other' is a vocabulary dodge, not a declaration.")
-        return (True, "")
-    pretty = ", ".join(sorted(registered))
     return (False,
-            f"method_family {v!r} is unregistered (#432 closed vocabulary). "
-            f"Registered tokens: {pretty}. Use other(<one-line>) when no "
-            "registered approach fits — the line is quarantined and "
-            "triaged for promotion; never invent tokens in dispatches.")
+            f"method_family {v!r} does not match the token grammar "
+            f"^[a-z][a-z0-9-]{{2,39}}$ (lowercase letters, digits and "
+            f"dashes, 3-40 chars). Registered tokens: {pretty}. Declare "
+            "the approach as a token — a new approach is a new token, "
+            "never a free-text escape.")
 
 
-def parse_other_detail(value: str | None) -> str | None:
-    """The one-line reason inside other(...), or None when the value is
-    not a well-formed escape hatch."""
-    if not isinstance(value, str):
-        return None
-    m = OTHER_RE.match(value.strip())
-    if not m:
-        return None
-    detail = m.group(1).strip()
-    if not detail or "\n" in detail or len(detail) > OTHER_DETAIL_MAX:
-        return None
-    return detail
+def candidate_support(ws=None) -> frozenset[str]:
+    """THE OPEN candidate support: registered families ∪ arms observed
+    in q_cells (the posterior's own rows) ∪ arms declared by the running
+    rollout (pending decision records + open chains). Every member is a
+    TOKEN_RE-valid token; the union cannot shadow the registry."""
+    support = {f["token"] for f in load_registry()["families"]}
+    support.update(str(r["token"]) for r in load_discovered(ws))
+    if ws is not None:
+        support.update(_observed_arms(ws))
+        support.update(_declared_arms(ws))
+    return frozenset(support)
 
 
-# ---------------------------------------------------------------------------
-# quarantine + usage rows (fail-open bookkeeping at the ALLOW tail)
-# ---------------------------------------------------------------------------
-
-def _utc_now_z() -> str:
-    return datetime.now(tz=timezone.utc).isoformat(
-        timespec="seconds").replace("+00:00", "Z")
-
-
-def _append_jsonl(path: Path, row: dict) -> None:
+def _observed_arms(ws) -> set[str]:
+    """The families present in the workspace's q_cells observation rows
+    (dispatch AND settled rows — both name arms)."""
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    except OSError as exc:
-        # fail-open: bookkeeping never blocks an approved dispatch, but the
-        # skip is recorded (canonical warn, process-deduped per #419)
-        warn("method_family_bookkeeping", f"{type(exc).__name__}: {exc}")
+        from rlvr import q_cells  # noqa: PLC0415 — the posterior store
+        arms: set[str] = set()
+        for row in q_cells.JSONLQStore(ws).observations():
+            if not isinstance(row, dict):
+                continue
+            fam = str(row.get("method_family") or "").strip()
+            if fam:
+                arms.add(fam)
+            key = str(row.get("arm_key") or "").strip()
+            if key:
+                arms.add(q_cells.family_of_action(key))
+        return arms
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        warn("method_family_observed_arms",
+             f"{type(exc).__name__}: {exc}")
+        return set()
 
 
-def append_quarantine_row(ws, claim: str | None, detail: str,
-                          agent: str | None) -> None:
-    """One quarantine row per other(...) dispatch — the triage feed."""
-    _append_jsonl(Path(ws) / QUARANTINE_REL, {
-        "schema": QUARANTINE_SCHEMA, "ts": _utc_now_z(),
-        "claim": claim, "detail": detail, "agent": agent})
+def _declared_arms(ws) -> set[str]:
+    """The families the running rollout declared: pending decision
+    records + open chains."""
+    try:
+        from rlvr import rollout_chain  # noqa: PLC0415 — the chain ledger
+        arms: set[str] = set()
+        pending_dir = Path(ws) / rollout_chain.PENDING_DIR_REL
+        if pending_dir.is_dir():
+            for path in pending_dir.glob("pending-*.json"):
+                try:
+                    doc = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if isinstance(doc, dict) \
+                        and doc.get("schema") == rollout_chain.PENDING_SCHEMA:
+                    fam = str(doc.get("family") or "").strip()
+                    if fam:
+                        arms.add(fam)
+        for chain in rollout_chain.chains(ws, status="open"):
+            fam = str(chain.get("family") or "").strip()
+            if fam:
+                arms.add(fam)
+        return arms
+    except (ImportError, OSError, ValueError, KeyError,
+            TypeError, AttributeError) as exc:
+        warn("method_family_declared_arms",
+             f"{type(exc).__name__}: {exc}")
+        return set()
 
 
 def _read_jsonl(path: Path) -> list[dict]:
@@ -320,41 +302,6 @@ def _read_jsonl(path: Path) -> list[dict]:
             rows.append(row)
     return rows
 
-
-# ---------------------------------------------------------------------------
-# triage face (frequency report, NO auto-promote)
-# ---------------------------------------------------------------------------
-
-def triage(ws) -> dict:
-    """Quarantine frequency report + promotion candidates. Advisory only:
-    the registry is never modified here (promotion is a reviewed diff
-    with a new derivation-doc mining row)."""
-    counts = Counter()
-    claims: dict[str, set[str]] = {}
-    for row in _read_jsonl(Path(ws) / QUARANTINE_REL):
-        detail = str(row.get("detail") or "").strip()
-        if not detail:
-            continue
-        counts[detail] += 1
-        claims.setdefault(detail, set()).add(str(row.get("claim")))
-    frequencies = [{"detail": d, "count": c, "cells": len(claims[d])}
-                   for d, c in counts.most_common()]
-    candidates = [{"detail": d, "count": c, "cells": len(claims[d])}
-                  for d, c in counts.items() if c >= PROMOTION_MIN]
-    candidates.sort(key=lambda r: (-r["count"], r["detail"]))
-    return {"schema": "method-family-triage/1",
-            "quarantine_rows": sum(counts.values()),
-            "frequencies": frequencies,
-            "promotion_candidates": candidates,
-            "promotion_min": PROMOTION_MIN,
-            "note": "promotion is a reviewed registry diff "
-                    "(scripts/method_families.yaml + derivation doc row); "
-                    "never automatic"}
-
-
-# ---------------------------------------------------------------------------
-# replay re-index ((family, cell) usage over a campaign/workspaces root)
-# ---------------------------------------------------------------------------
 
 _FAMILY_DETAIL_RE = re.compile(r"\bmethod_family=([A-Za-z0-9-]+)")
 
@@ -435,14 +382,10 @@ def compute_family_health(usage: list[dict],
     - never_fills           registered tokens with zero usage (dead vocab)
     - dominates_all         one family > DOMINANCE_THRESHOLD of attributed
                             rows (monoculture; None below DOMINANCE_MIN_ROWS)
-    - other_share_persistent  other(...) rows > OTHER_SHARE_THRESHOLD of
-                            attributed rows spanning >= PERSISTENT_CELL_MIN
-                            distinct cells (None when concentrated)
     """
     if registered is None:
         registered = registered_tokens()
     fams: Counter = Counter()
-    other_cells: set[str] = set()
     attributed = 0
     for row in usage:
         family = str(row.get("family") or "")
@@ -450,8 +393,6 @@ def compute_family_health(usage: list[dict],
             continue
         attributed += 1
         fams[family] += 1
-        if family.startswith(f"{OTHER}("):
-            other_cells.add(str(row.get("cell") or row.get("claim") or ""))
     used = set(fams)
     never_fills = sorted(registered - used)
     dominates = None
@@ -460,16 +401,8 @@ def compute_family_health(usage: list[dict],
         if top_n / attributed > DOMINANCE_THRESHOLD:
             dominates = {"family": top, "share": round(
                 top_n / attributed, 4), "rows": top_n}
-    other_persistent = None
-    other_n = sum(n for f, n in fams.items() if f.startswith(f"{OTHER}("))
-    if attributed and other_n / attributed > OTHER_SHARE_THRESHOLD \
-            and len(other_cells) >= PERSISTENT_CELL_MIN:
-        other_persistent = {
-            "share": round(other_n / attributed, 4), "rows": other_n,
-            "cells": sorted(other_cells)}
     return {"never_fills": never_fills,
             "dominates_all": dominates,
-            "other_share_persistent": other_persistent,
             "attributed_rows": attributed}
 
 
@@ -488,12 +421,9 @@ def family_health(ws) -> dict:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="method_families.py",
-        description="#432 method-family vocabulary: validate, triage, "
-                    "re-index, health")
+        description="method-family vocabulary: validate, re-index, health")
     ap.add_argument("--validate", metavar="TOKEN",
                     help="validate one method_family declaration")
-    ap.add_argument("--triage", metavar="WS",
-                    help="quarantine frequency report + promotion candidates")
     ap.add_argument("--reindex", metavar="ROOT",
                     help="re-index a campaign/workspaces root into "
                          "(family, cell) usage")
@@ -505,9 +435,6 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"token": args.validate, "ok": ok, "msg": msg},
                          ensure_ascii=False))
         return 0 if ok else 2
-    if args.triage:
-        print(json.dumps(triage(args.triage), ensure_ascii=False, indent=2))
-        return 0
     if args.reindex:
         print(json.dumps(reindex(args.reindex), ensure_ascii=False, indent=2))
         return 0

@@ -156,20 +156,19 @@ def test_distinct_tasks_get_distinct_anchors_state_respects(tmp_path):
     assert a != b
 
 
-def test_dispatch_rows_carry_the_frozen_signature(tmp_path):
-    """The recording face consumes the frozen anchor: two dispatch
-    observations across a state change share ONE signature (intra-task
-    accumulation by construction)."""
+def test_dispatch_rows_key_at_the_live_scenario_face(tmp_path):
+    """The recording face keys at the scenario learning key — and the
+    key MOVES within a task when a scenario dim moves (the frozen
+    task-open anchor is gone): a fact landing moves the fact bucket,
+    and the next dispatch re-keys."""
     ws = _bare_ws(tmp_path)
-    anchor = key_freeze.task_signature(ws)
     row1 = _dispatch_row(ws, "C-1")
     _grow_state(ws)
     row2 = _dispatch_row(ws, "C-2")
-    assert row1["signature_hash"] == anchor
-    assert row2["signature_hash"] == anchor
-    rows = q_cells.JSONLQStore(ws).observations()
-    assert len(rows) == 2
-    assert rows[0]["signature_hash"] == rows[1]["signature_hash"]
+    # the fact growth moved the bucket -> the key moved with it
+    assert row1["signature_hash"] != row2["signature_hash"]
+    # the write side resolves the ONE face at write time
+    assert row2["signature_hash"] == q_cells.scenario_signature(ws)
 
 
 def test_undeclared_gap_mints_nothing(tmp_path):
@@ -196,15 +195,15 @@ def test_freeze_survives_reload(tmp_path):
     assert key_freeze.frozen_key(ws, FAM) == frozen["key"]
 
 
-def test_other_escape_refused_at_the_freeze_boundary(tmp_path):
-    """The panel quarantine: other(...) free-text escapes fragment cells
-    without learning value — refused at the boundary, nothing written."""
+def test_freeze_boundary_accepts_a_well_formed_new_token(tmp_path):
+    """The open vocabulary at the freeze boundary: any grammar-valid
+    token freezes; the parenthesised free-text escape (not a token)
+    still refuses (empty/garbage family)."""
     ws = _bare_ws(tmp_path)
-    with pytest.raises(ValueError, match="other"):
+    out = key_freeze.freeze_task_key(ws, "custom-smt-trace")
+    assert out is not None
+    with pytest.raises(ValueError):
         key_freeze.freeze_task_key(ws, "other(hotpatch the jsvmp)")
-    with pytest.raises(ValueError, match="other"):
-        key_freeze.freeze_task_key(ws, "other")
-    assert not (ws / "runs" / "learning-key.json").exists()
 
 
 def test_empty_family_refused(tmp_path):

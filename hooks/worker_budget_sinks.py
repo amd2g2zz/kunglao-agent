@@ -782,7 +782,7 @@ def _stage_method_decision(payload: dict, paths: dict, *, claim, agent,
             "input_sha256": _input_digest(accepted),
             "claim": claim, "agent": agent, "dispatch_id": dispatch_id,
             "tier": tier, "tools": tools, "sampler_view": view,
-            "signature": q_cells._task_open_signature(paths["workspace"]),
+            "signature": q_cells.scenario_signature(paths["workspace"]),
         })
         path = (Path(paths["workspace"]) / q_cells.DISPATCH_DECISION_REL
                 / f"{dispatch_id}-{call_key}.json")
@@ -997,7 +997,7 @@ def _strategic_declared_face(ws) -> dict | None:
     keeps its pre-change shape. Fail-open: telemetry never blocks the
     gate (one rate-limited warn)."""
     try:
-        from rlvr import strategic_action as _sa  # noqa: PLC0415 — lazy
+        from rlvr import route_declaration as _sa  # noqa: PLC0415 — lazy
         row = _sa.latest_declaration(ws)
         if row is None:
             return None
@@ -1139,7 +1139,7 @@ def _method_family_gate(paths: dict, prompt: str, cid: str | None,
         mf_value, ws=paths.get('workspace'))
     if not mf_ok:
         return (_reject('methodfamily', mf_msg, paths, claim=cid), None, None)
-    from rlvr.strategy_store import method_constraint_violation  # noqa: PLC0415
+    from rlvr.policy import method_constraint_violation  # noqa: PLC0415
     restriction = method_constraint_violation(paths.get('workspace'), mf_value)
     if restriction:
         return (_reject('methodfamily', restriction + '; sampler propensity cannot authorize it', paths, claim=cid), None, None)
@@ -1148,15 +1148,10 @@ def _method_family_gate(paths: dict, prompt: str, cid: str | None,
     if pending and _consume_pending_chain_decision(
             paths.get('workspace'), cid, dispatch_id):
         view['decision_consumed_by'] = str(dispatch_id)
-    # the reconciliation view rides the usage row below; other(...)
-    # keeps its validation and quarantine route.
-    # #804 usage merge (R3): the side usage-ledger write is CLOSED — the
-    # reconciliation view rides the dispatch observation row (the
-    # ALLOW tail's lifecycle record), never a parallel ledger.
-    mf_other = _mf432.parse_other_detail(mf_value)
-    if mf_other is not None:
-        _mf432.append_quarantine_row(paths.get('workspace'), cid,
-                                     mf_other, row_agent)
+    # #804 usage merge (R3): the reconciliation view rides the dispatch
+    # observation row (the ALLOW tail's lifecycle record), never a
+    # parallel ledger. The vocabulary is open — a well-formed token is
+    # a legal arm, no quarantine route exists.
     return (None, mf_value, view)
 
 

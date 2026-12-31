@@ -14,7 +14,7 @@ and safety direction. Effective values may be steered per run; the
 run actually steers (the active-overrides face). Raw reads outside the
 registry are allowlisted below; anything else fails closed.
 
-Declared switches: 85 (6 host environment facts, 10 raw-read allowlist names).
+Declared switches: 84 (6 host environment facts, 10 raw-read allowlist names).
 
 ## supply — knowledge/context supply faces
 
@@ -41,7 +41,6 @@ silence defaults ON: a missing guard is the failure it exists to prevent
 | `KUNGLAO_NOOP_BREAKER_N` | int | `6` | operator | `scripts/mechanism_scheduler.py` | consecutive noop ticks before the heartbeat breaker trips |
 | `KUNGLAO_CRASHED_STOP_N` | int | `3` | operator | `scripts/e2e/checkpoints.py` | consecutive crashed acts before the loop stops |
 | `KUNGLAO_LIVENESS_WS` | str | `` | operator | `devkit/quality_gates.py` | liveness workspace; unset -> the documented loud local SKIP, set-but-invalid -> the gate failure path |
-| `KUNGLAO_RELATIVE_ADVANTAGE` | bool | `True` | operator | `scripts/rlvr/dispatch_selection.py` | claim_cell_mass prices the claim's rows as deviations from the claim's own mean (>= 3 rows) - credit as a relative advantage (#1241) |
 | `KUNGLAO_CREDIT_AUTHORITY_K` | int | `25` | operator | `scripts/rlvr/q_cells.py` | settled rounds below which the LLM prior dominates the family draw (#1241) |
 | `KUNGLAO_CREDIT_AUTHORITY_M` | int | `10` | operator | `scripts/rlvr/q_cells.py` | rounds span over which credit authority ramps from the prior to the theta (#1241) |
 
@@ -53,7 +52,7 @@ silence defaults OFF: an arm that forgets to declare a learning switch would sil
 |---|---|---|---|---|---|
 | `KUNGLAO_PREDICT_BEFORE_TRY` | bool | `False` | arm | `scripts/intake_promise.py` | feature-conditioned prior activation; OFF unless an arm declares it |
 | `KUNGLAO_PLAYBOOK` | bool | `False` | operator | `scripts/eval_loop_runner.py` | eval-only; reader: eval_loop_runner's family-playbook session block (the warm-vs-cold A/B read and write legs); exact 1 enables |
-| `KUNGLAO_SCHEDULER` | str | `` | operator | `scripts/rlvr/strategy_store.py` | flat-scheduler switch; exact uniform flattens the learned prior at the production sampling entry (rlvr strategy_store method_sample/reconcile_declaration) and at the e2e envelope sampler (checkpoints.py scheduler face) |
+| `KUNGLAO_SCHEDULER` | str | `` | operator | `scripts/e2e/checkpoints.py` | flat-scheduler switch; exact uniform flattens the learned prior at the production sampling entries (checkpoints.py envelope sampler scheduler face and the loop's chain decision) |
 
 ## ops — timeouts, paths, host configuration
 
@@ -76,7 +75,7 @@ no polarity rule; the default is documented per switch
 | `KUNGLAO_SDK_BUDGET_USD` | str | `` | operator | `scripts/eval_sdk_session.py` | SDK session budget |
 | `KUNGLAO_SDK_MAX_TURNS` | str | `` | operator | `scripts/eval_sdk_session.py` | SDK session max turns |
 | `KUNGLAO_SOLO_CAP_S` | float | `0.0` | operator | `scripts/eval_sdk_session.py` | solo-act wall cap |
-| `KUNGLAO_POSTERIOR_STORE` | str | `` | operator | `scripts/rlvr/strategy_store.py` | posterior-store root override (honored only inside the workspace) |
+| `KUNGLAO_POSTERIOR_STORE` | str | `` | operator | `scripts/rlvr/consolidated_ledger.py` | posterior-store root override (honored only inside the workspace) |
 | `KUNGLAO_EVAL_SEED_STORE` | str | `` | operator | `scripts/eval_loop_runner.py` | eval arm seed: dir copied INTO the workspace store at init |
 | `KUNGLAO_EVAL_ROUND_SEED` | int | `0` | operator | `scripts/rlvr/q_cells.py` | eval matrix round seed anchor; the frozen (unit, round) pairing anchor mixed into the q-cells seed hash when positive (absent = byte-identical) |
 | `KUNGLAO_EVAL_STORE_EXPORT` | str | `` | operator | `scripts/eval_loop_runner.py` | eval arm export: dir the workspace store is copied to at run end |

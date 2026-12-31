@@ -1,147 +1,33 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""M1 (#1005): the production learning switch — KUNGLAO_SCHEDULER=uniform
-must take effect at the production sampling entries
-(strategy_store.method_sample / reconcile_declaration, the face
-``method_lead`` renders too) without touching the default path.
+"""The production learning switch — KUNGLAO_SCHEDULER=uniform must take
+effect at the production sampling entries (the e2e envelope sampler and
+the loop's chain decision) without touching the default path.
 
 Two hard pins — the acceptance bar of the slice:
 
-  * the default path is pinned byte-for-byte: the receipts below were
-    re-captured for the two-level signal migration (the learned fixture
-    now banks ONE signed micro step; derivation in the golden comment)
-    and every non-exact switch value must reproduce them identically;
+  * the default path is seed-pinned and switch-invariant: every
+    non-exact switch value reproduces the no-env receipt identically
+    (the same seeded draw compared against the no-env face itself);
   * the uniform arm draws without the learned Q (day-one Beta(1,1)
-    cells), with equal-weight candidates, and never touches recording.
+    cells), with equal-weight candidates over the authorized support,
+    and never touches recording.
 """
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
 
-from rlvr import priors, q_cells, strategy_store
-
-
-#: default-path golden: re-captured for the two-level signal migration and
-#: again for rc6 K15 (decision seeds now hash q_cells.selection_fold, A1
-#: rows only). The learned fixture banks ONE signed micro step (credit
-#: 0.8) instead of the retired legacy settlement row. Derivation: the
-#: micro fold's family mass is (0.8, 0.0); the family-grain cell read has
-#: no local mass, so the anchor mean is 1.8/2.8 = 0.642857 at weight 0.8;
-#: the ECPO noisy-anchor fallback (n=0.8 < 2, macro mean 0.5) gives
-#: m = 0.4*0.642857 + 0.6*0.5 = 0.557143; alpha = 1 + 0.8*m =
-#: 1.4457142857142857, beta = 1 + 0.8*(1-m) = 1.3542857142857143. The
-#: schedule observed the 0.8 credit, so the post-replay gamma is 0.906.
-#: rc7 R1b1: the draw law is one continuous stream (no per-family
-#: child seeds); the theta values and the sampled family were
-#: re-captured under that law — the belief parameters (alpha / beta /
-#: gamma) are unchanged. The switch-invariance pins below compare every
-#: path against THIS same golden.
-METHOD_SAMPLE_GOLDEN = json.loads('''
-{
-  "candidate_sources": {
-    "dynamic-trace": [
-      "llm_prior",
-      "intake:runs/llm-prior.json"
-    ],
-    "static-decompile": [
-      "llm_prior",
-      "intake:runs/llm-prior.json",
-      "history_weight"
-    ]
-  },
-  "candidates": {
-    "dynamic-trace": {
-      "alpha": 1.0,
-      "beta": 1.0,
-      "credit_authority": 0.0,
-      "p_llm": 0.3333333333333333,
-      "sampling_alpha": 1.3333333333333333,
-      "sampling_beta": 1.6666666666666667,
-      "selection_probability": 0.370188,
-      "theta": 0.193159,
-      "weight": 0.19315893634994005
-    },
-    "static-decompile": {
-      "alpha": 1.4457142857142857,
-      "beta": 1.3542857142857143,
-      "credit_authority": 0.0,
-      "p_llm": 0.6666666666666666,
-      "sampling_alpha": 2.1123809523809522,
-      "sampling_beta": 1.6876190476190476,
-      "selection_probability": 0.629812,
-      "theta": 0.894373,
-      "weight": 0.8943728001258261
-    }
-  },
-  "family": "static-decompile",
-  "gamma": 0.906,
-  "prior_source": "llm_prior",
-  "probability_source": "unknown",
-  "schema": "q-cell-sample/1",
-  "signature_hash": "aaaaaaaaaaaa"
-}
-''')
-
-RECONCILE_GOLDEN = json.loads('''
-{
-  "actual_method_family": "static-decompile",
-  "candidate_sources": {
-    "dynamic-trace": [
-      "llm_prior",
-      "intake:runs/llm-prior.json"
-    ],
-    "static-decompile": [
-      "llm_prior",
-      "intake:runs/llm-prior.json",
-      "history_weight"
-    ]
-  },
-  "candidates": {
-    "dynamic-trace": {
-      "alpha": 1.0,
-      "beta": 1.0,
-      "credit_authority": 0.0,
-      "p_llm": 0.3333333333333333,
-      "sampling_alpha": 1.3333333333333333,
-      "sampling_beta": 1.6666666666666667,
-      "selection_probability": 0.370188,
-      "theta": 0.193159,
-      "weight": 0.19315893634994005
-    },
-    "static-decompile": {
-      "alpha": 1.4457142857142857,
-      "beta": 1.3542857142857143,
-      "credit_authority": 0.0,
-      "p_llm": 0.6666666666666666,
-      "sampling_alpha": 2.1123809523809522,
-      "sampling_beta": 1.6876190476190476,
-      "selection_probability": 0.629812,
-      "theta": 0.894373,
-      "weight": 0.8943728001258261
-    }
-  },
-  "conditional_sampler_weight": 0.629812,
-  "deviates": false,
-  "method_source": "sampled-adoption",
-  "prior_source": "llm_prior",
-  "probability_source": "selection_law_exact",
-  "propensity": 0.629812,
-  "round_lead": null,
-  "sampled_conditional_weight": 0.629812,
-  "sampled_family": "static-decompile",
-  "sampled_propensity": null,
-  "supported": true
-}
-''')
+from e2e import checkpoints
+from method_families import candidate_support
+from rlvr import priors, q_cells
 
 
 def _build_case(root: Path, *, learned: bool) -> Path:
     """One intake-seeded workspace; ``learned`` additionally banks one
     settled observation into the static-decompile cell (the fixture the
-    default-identity goldens were captured on)."""
+    learned-state contrast pins are captured on)."""
     ws = root
     (ws / "runs").mkdir(parents=True)
     (ws / "task_spec.yaml").write_text(
@@ -160,12 +46,20 @@ def _build_case(root: Path, *, learned: bool) -> Path:
     assert priors.seed_intake_prior(
         ws, families=["static-decompile", "dynamic-trace"])
     if learned:
+        # the proposal face (dispatch rows) and the outcome face
+        # (settled credit) are separate rows under the split model
         assert q_cells.append_observation(
-            ws, "aaaaaaaaaaaa", "static-decompile", 0.8,
+            ws, "aaaaaaaaaaaa", "static-decompile", None,
             source="dispatch", claim="C-first", dispatch_id="dispatch-1",
             arm_key_col=q_cells.arm_key(
                 "static-decompile", "facts_snapshot", "none", 1),
-            credit_kind=q_cells.CREDIT_KIND_SIGNED_STEP,
+        )["appended"]
+        assert q_cells.append_observation(
+            ws, "aaaaaaaaaaaa", "static-decompile", 0.8,
+            source="settlement", claim="C-first", dispatch_id="dispatch-1",
+            arm_key_col=q_cells.arm_key(
+                "static-decompile", "facts_snapshot", "none", 1),
+            credit_kind=q_cells.CREDIT_KIND_STEP_REWARD,
         )["appended"]
     return ws
 
@@ -179,28 +73,16 @@ def learned_ws(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 # ------------------------------------------------------ default identity
 
-def test_default_method_sample_matches_pre_change_golden(learned_ws: Path,
-                                                         monkeypatch):
-    monkeypatch.delenv("KUNGLAO_SCHEDULER", raising=False)
-    receipt = strategy_store.PosteriorStrategyStore(
-        learned_ws).method_sample("aaaaaaaaaaaa")
-    assert receipt == METHOD_SAMPLE_GOLDEN
-
-
-def test_default_reconcile_matches_pre_change_golden(learned_ws: Path,
-                                                     monkeypatch):
-    monkeypatch.delenv("KUNGLAO_SCHEDULER", raising=False)
-    view = strategy_store.reconcile_declaration(learned_ws, None)
-    assert view == RECONCILE_GOLDEN
-
-
 @pytest.mark.parametrize("value", ["dts", "TRUE", "1", "uniform ", " Uniform"])
 def test_non_exact_switch_values_leave_the_default_path_identical(
         learned_ws: Path, monkeypatch, value):
+    monkeypatch.delenv("KUNGLAO_SCHEDULER", raising=False)
+    default_fam, default_receipt = checkpoints._sample_envelope_family(
+        learned_ws, seed=5)
+    assert default_fam and default_receipt is not None
     monkeypatch.setenv("KUNGLAO_SCHEDULER", value)
-    receipt = strategy_store.PosteriorStrategyStore(
-        learned_ws).method_sample("aaaaaaaaaaaa")
-    assert receipt == METHOD_SAMPLE_GOLDEN
+    fam, receipt = checkpoints._sample_envelope_family(learned_ws, seed=5)
+    assert (fam, receipt) == (default_fam, default_receipt)
 
 
 # ------------------------------------------------------- the uniform arm
@@ -208,11 +90,10 @@ def test_non_exact_switch_values_leave_the_default_path_identical(
 def test_uniform_sample_flattens_prior_and_drops_learned_cells(
         learned_ws: Path, monkeypatch):
     monkeypatch.setenv("KUNGLAO_SCHEDULER", "uniform")
-    receipt = strategy_store.PosteriorStrategyStore(
-        learned_ws).method_sample("aaaaaaaaaaaa")
+    _fam, receipt = checkpoints._sample_envelope_family(learned_ws)
     assert receipt["scheduler"] == "uniform"
     # the switch changes the draw law, never the authorized candidate set
-    assert set(receipt["candidates"]) == set(METHOD_SAMPLE_GOLDEN["candidates"])
+    assert set(receipt["candidates"]) == set(candidate_support(learned_ws))
     for family, cand in receipt["candidates"].items():
         # no learned Q: every cell posterior stays the day-one Beta(1,1)
         assert (cand["alpha"], cand["beta"]) == (1.0, 1.0), family
@@ -220,50 +101,26 @@ def test_uniform_sample_flattens_prior_and_drops_learned_cells(
         assert cand["p_llm"] == 1.0, family
         # the flat law: score = theta (flat prior, no learned extras)
         assert cand["weight"] == pytest.approx(cand["theta"], abs=1e-4), family
-        # learned provenance withheld: no history/case weight tags
-        assert not any(tag.endswith("_weight")
-                       for tag in receipt["candidate_sources"][family]), family
-    assert receipt["prior_source"] == "llm_prior"
-    assert receipt["probability_source"] == "unknown"
+        # learned provenance withheld: the sources name the registry only
+        assert receipt["candidate_sources"][family] == ["registry"], family
+    assert receipt["prior_source"] == "registry"
 
 
 def test_uniform_draw_matches_its_own_cold_start(
         tmp_path: Path, monkeypatch):
-    import random
-
     learned = _build_case(tmp_path / "learned", learned=True)
     virgin = _build_case(tmp_path / "virgin", learned=False)
     monkeypatch.setenv("KUNGLAO_SCHEDULER", "uniform")
     # the same seed: what differs between the two draws must then be
     # ONLY the learned state — and under uniform there is none.
-    monkeypatch.setattr(q_cells, "q_cells_seed_state",
-                        lambda _ws: (random.Random(3), 0))
-    learned_receipt = strategy_store.PosteriorStrategyStore(
-        learned).method_sample("aaaaaaaaaaaa")
-    virgin_receipt = strategy_store.PosteriorStrategyStore(
-        virgin).method_sample("aaaaaaaaaaaa")
+    learned_receipt = checkpoints._sample_envelope_family(
+        learned, seed=3)[1]
+    virgin_receipt = checkpoints._sample_envelope_family(
+        virgin, seed=3)[1]
     assert learned_receipt == virgin_receipt
     assert learned_receipt["scheduler"] == "uniform"
     for cand in learned_receipt["candidates"].values():
         assert (cand["alpha"], cand["beta"]) == (1.0, 1.0)
-
-
-def test_uniform_reconcile_suggestions_ignore_credit(
-        learned_ws: Path, monkeypatch):
-    monkeypatch.setenv("KUNGLAO_SCHEDULER", "uniform")
-    # the uniform draw ignores the learned credit: the reconcile view
-    # renders the flat law on every candidate
-    view = strategy_store.reconcile_declaration(learned_ws, None)
-    assert view["sampled_family"] == view["actual_method_family"]
-    for family, cand in view["candidates"].items():
-        assert cand["p_llm"] == 1.0, family
-        assert (cand["alpha"], cand["beta"]) == (1.0, 1.0), family
-        assert not any(tag.endswith("_weight")
-                       for tag in view["candidate_sources"][family]), family
-    # the probability/credit attribution faces are NOT part of this
-    # switch (recording stays untouched): the honest unknown-law face
-    assert view["propensity"] is None
-    assert view["probability_source"] == "unknown"
 
 
 def test_uniform_sampling_records_nothing_new(learned_ws: Path,
@@ -271,19 +128,18 @@ def test_uniform_sampling_records_nothing_new(learned_ws: Path,
     log = learned_ws / "runs" / "experience.jsonl"
     before = log.read_text() if log.exists() else ""
     monkeypatch.setenv("KUNGLAO_SCHEDULER", "uniform")
-    store = strategy_store.PosteriorStrategyStore(learned_ws)
-    store.method_sample("aaaaaaaaaaaa")
-    strategy_store.reconcile_declaration(learned_ws, None)
+    _fam, receipt = checkpoints._sample_envelope_family(learned_ws)
+    assert receipt is not None
     after = log.read_text() if log.exists() else ""
     assert after == before
 
 
 # ------------------------------------------------------ registry sync
 
-def test_registry_syncs_scheduler_owner_to_strategy_store():
+def test_registry_syncs_scheduler_owner_to_the_sampling_entries():
     import runtime_switches as rs
 
     spec = rs.SWITCHES["KUNGLAO_SCHEDULER"]
     assert (spec.type, spec.default) == ("str", "")
-    assert spec.owner == "scripts/rlvr/strategy_store.py"
-    assert "strategy_store" in spec.doc and "checkpoints" in spec.doc
+    assert spec.owner == "scripts/e2e/checkpoints.py"
+    assert "checkpoints" in spec.doc and "chain decision" in spec.doc

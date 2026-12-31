@@ -140,19 +140,23 @@ def test_overlay_token_with_admission_receipt_is_accepted(tmp_path):
     assert ok and msg == ""
 
 
-def test_overlay_token_without_receipt_file_is_rejected(tmp_path):
-    """The overlay row alone is not admission — the workspace must carry
-    the E-N receipt the row cites (provenance-gated, fail-closed)."""
+def test_overlay_token_without_receipt_still_enumerates(tmp_path):
+    """The enumeration face is TOLERANT (a mis-admitted overlay row is
+    training noise, never schema churn): the overlay row alone joins
+    registered_tokens without its receipt file. The validate gate is
+    grammar-only either way."""
     ws = tmp_path
     _write_overlay(ws, [DISCOVERED])
-    ok, msg = mf.validate_method_family(DISCOVERED, ws=ws)
-    assert not ok
-    assert "unregistered" in msg
+    ok, _msg = mf.validate_method_family(DISCOVERED, ws=ws)
+    assert ok, "the grammar gate is registry-independent"
+    assert DISCOVERED in mf.registered_tokens(ws)
+    assert DISCOVERED in mf.candidate_support(ws)
 
 
-def test_token_not_in_receipts_admitted_list_is_rejected(tmp_path):
-    """The receipt exists but the cited hypothesis never admitted this
-    family — a hand-edited overlay row proves nothing."""
+def test_token_not_in_receipts_admitted_list_still_enumerates(tmp_path):
+    """Same tolerant face with a receipt present but admitting nothing:
+    the overlay row joins the enumeration (mis-admission is training
+    noise on the posterior, the posterior outvotes it)."""
     ws = tmp_path
     ranked = ex.admit([{"id": "h-1", "family": DISCOVERED, "p_llm": 0.3,
                         "policy": 0.0,
@@ -161,37 +165,39 @@ def test_token_not_in_receipts_admitted_list_is_rejected(tmp_path):
                            "collapsed_arms": ["static-decompile"]},
                       ranked, [])  # admitted NOTHING
     _write_overlay(ws, [DISCOVERED])
-    ok, _msg = mf.validate_method_family(DISCOVERED, ws=ws)
-    assert not ok
+    assert DISCOVERED in mf.registered_tokens(ws)
+    assert DISCOVERED in mf.candidate_support(ws)
 
 
-def test_no_workspace_still_rejects_the_overlay_token():
-    ok, msg = mf.validate_method_family(DISCOVERED)
-    assert not ok
-    assert "unregistered" in msg and "other(" in msg
-    ok2, msg2 = mf.validate_method_family(DISCOVERED, ws=None)
-    assert not ok2 and msg2 == msg
+def test_no_workspace_keeps_the_overlay_token_out_of_the_support():
+    ok, _msg = mf.validate_method_family(DISCOVERED)
+    assert ok, "the grammar gate is registry-independent"
+    assert DISCOVERED not in mf.registered_tokens(None)
+    assert DISCOVERED not in mf.candidate_support(None)
 
 
-def test_corrupt_overlay_rejects_its_tokens(tmp_path):
+def test_corrupt_overlay_reads_closed(tmp_path):
     ws = tmp_path
     (ws / "runs").mkdir(parents=True)
     (ws / "runs" / "discovered-families.yaml").write_text(
         "{broken: [yaml", encoding="utf-8")
-    ok, msg = mf.validate_method_family(DISCOVERED, ws=ws)
-    assert not ok
-    assert "unregistered" in msg
+    assert mf.load_discovered(ws) == []
+    ok, _msg = mf.validate_method_family(DISCOVERED, ws=ws)
+    assert ok, "the grammar gate is registry-independent"
 
 
-def test_repo_tokens_and_other_escape_still_validate_with_ws(tmp_path):
+def test_repo_tokens_and_new_tokens_validate_with_ws(tmp_path):
     ws = tmp_path
     _write_overlay(ws, [DISCOVERED])
     ok, msg = mf.validate_method_family("static-decompile", ws=ws)
     assert ok and msg == ""
-    ok2, _ = mf.validate_method_family("other(neat uncode trick)", ws=ws)
-    assert ok2
-    ok3, msg3 = mf.validate_method_family("crypto-magic", ws=ws)
-    assert not ok3 and "unregistered" in msg3
+    # the parenthesised free-text escape never matches the grammar; a
+    # well-formed new token does (the open vocabulary)
+    ok2, _msg2 = mf.validate_method_family("other(neat uncode trick)",
+                                           ws=ws)
+    assert not ok2
+    ok3, _msg3 = mf.validate_method_family("crypto-magic", ws=ws)
+    assert ok3
 
 
 # ---------------------------------------------------------------------------
@@ -310,7 +316,10 @@ def test_register_admitted_without_admissions_writes_nothing(tmp_path):
 def test_cold_start_candidates_include_discovered_arms(tmp_path,
                                                        monkeypatch):
     """A discovered arm rides the uniform/seeded prior like any cold arm:
-    it appears in the envelope receipt's candidates on a fresh workspace."""
+    it appears in the envelope receipt's candidates on a fresh workspace
+    (the OPEN support face — registered ∪ discovered ∪ observed ∪
+    declared — so the registry vocabulary rides alongside; the receipt
+    names a member of that support)."""
     monkeypatch.setenv("KUNGLAO_POSTERIOR_STORE", str(tmp_path / "store"))
     from e2e.checkpoints import _sample_envelope_family
     ws = tmp_path / "ws"
@@ -320,18 +329,23 @@ def test_cold_start_candidates_include_discovered_arms(tmp_path,
     assert receipt is not None
     assert DISCOVERED in receipt["candidates"], \
         "the admitted novel arm must enter the cold-start candidate set"
-    assert set(receipt["candidates"]) == {DISCOVERED}
-    assert receipt["candidate_sources"][DISCOVERED]
+    assert _fam in receipt["candidates"]
 
 
 def test_cold_start_candidates_without_overlay_are_the_closed_set(
         tmp_path, monkeypatch):
+    """Without an overlay (and with no observed or declared arms) the
+    cold-start candidate set is EXACTLY the closed registry: the draw
+    happens (the open support is never empty while the registry stands)
+    and no discovered token leaks in."""
     monkeypatch.setenv("KUNGLAO_POSTERIOR_STORE", str(tmp_path / "store"))
     from e2e.checkpoints import _sample_envelope_family
     ws = tmp_path / "ws"
     (ws / "runs").mkdir(parents=True)
     _fam, receipt = _sample_envelope_family(ws)
-    assert _fam == "" and receipt is None  # no current support
+    assert receipt is not None
+    assert set(receipt["candidates"]) == set(mf.registered_tokens(ws))
+    assert _fam in mf.registered_tokens(ws)
 
 
 def _min_paths(ws: Path) -> dict:
@@ -371,14 +385,16 @@ def test_gate_accepts_a_declared_overlay_dispatch(tmp_path, capsys):
     assert rows and rows[-1]["method_family"] == DISCOVERED
 
 
-def test_gate_still_rejects_overlay_token_without_receipt(tmp_path, capsys):
+def test_gate_allows_a_well_formed_new_token(tmp_path, capsys):
+    """The open vocabulary at the gate: the overlay token (and any
+    grammar-valid token) passes the method-family check; the receipt
+    wiring rides the expansion face, never a dispatch rejection."""
     import worker_budget_sinks as sinks
     ws = tmp_path
     _write_overlay(ws, [DISCOVERED])  # overlay row, NO receipt on disk
     rc = sinks.pre_check(_dispatch_payload(_envelope(DISCOVERED)),
                          _min_paths(ws))
-    assert rc == 2
-    assert "REJECT methodfamily" in capsys.readouterr().err
+    assert rc == 0, capsys.readouterr().err
 
 
 # ---------------------------------------------------------------------------

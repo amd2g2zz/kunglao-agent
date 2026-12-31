@@ -42,8 +42,8 @@ for p in (str(ROOT), str(SCRIPTS)):
 from rlvr import feature_prior as fp  # noqa: E402
 from rlvr import meta_arms  # noqa: E402
 from rlvr import q_cells  # noqa: E402
-from rlvr import strategy_store  # noqa: E402
 from rlvr import state as rlvr_state  # noqa: E402
+from rlvr.posterior_bank import PosteriorBank  # noqa: E402
 import eval_matrix_report as mr  # noqa: E402
 import feature_mining  # noqa: E402
 
@@ -466,7 +466,7 @@ class TestTolerantFold:
         """The feature key is a digest of the token set: richer probe
         evidence moves the key. Nothing keys hard on it — this pin
         documents the movement the fold must tolerate."""
-        bare = strategy_store.feature_key_of.__module__  # import sanity
+        bare = PosteriorBank._feature_key_of.__module__  # import sanity
         del bare
         a = fp.feature_tokens(_features())
         b = fp.feature_tokens(_features(probe_outputs={
@@ -485,27 +485,21 @@ class TestTolerantFold:
         face), never through a key match that can no longer hit. The
         donor rows are staged INSIDE the workspace's own store with a
         foreign id (cross-project off)."""
+        from rlvr import consolidated_ledger as _cl
         ws_new = tmp_path / "ws-new"
         for credit in (1.0, 0.0):
-            assert strategy_store.append_row(ws_new, {
-                "schema": strategy_store.STORE_SCHEMA,
-                "ts": "2026-10-07T00:00:00Z",
-                "workspace_id": "ws-donor-old-key",
-                "arm_key": "static-decompile|facts_snapshot|none|1",
-                "method_family": "static-decompile",
-                "feature_key": "legacy-key-0000",
-                "fingerprint": "fp000011112222",
-                "status": "settled",
-                "credit": credit,
-                "censored": False,
-                "facts_citing": 0,
-                "propensity": None,
-                "phi_delta": None,
-                "provenance": {"dispatch_id": "C-001"},
-            })["appended"] is True
+            donor = PosteriorBank._build_store_row(
+                ws_new, method_family="static-decompile",
+                arm_key="static-decompile|facts_snapshot|none|1",
+                status="settled", credit=credit,
+                feature_key="legacy-key-0000",
+                fingerprint="fp000011112222",
+                dispatch_id="C-001")
+            donor["workspace_id"] = "ws-donor-old-key"
+            assert _cl.append(ws_new, "knowledge", donor) is True
         # a workspace whose mined features carry the new probe tokens
         _write_die(ws_new, 7.6)
-        pools = strategy_store.warm_pools(ws_new, ["static-decompile"])
+        pools = PosteriorBank(ws_new).warm_pools(["static-decompile"])
         assert "static-decompile" in pools
         assert pools["static-decompile"].rows == 2
 
@@ -520,6 +514,7 @@ class TestTolerantFold:
         # first segment.
         for i, credit in enumerate((1.0, 0.0, 1.0, 1.0)):
             rows.append({"schema": q_cells.OBS_SCHEMA,
+                         "source": "settlement",
                          "signature_hash": f"{'a' * 11}{i}",
                          "method_family": "static-decompile",
                          "credit": credit,

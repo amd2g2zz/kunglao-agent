@@ -1037,7 +1037,7 @@ def _log_strategic_declaration(ws: Path, claim_id: str, prompt_text: str,
                                trace_id: str | None) -> None:
     """issue-1005 S5: append the dispatch's strategic-route declaration
     row (`strategic-action/1` in the unified experience ledger, via
-    rlvr.strategic_action) at the same ALLOW tail the strategy-log row
+    rlvr.route_declaration) at the same ALLOW tail the strategy-log row
     uses. The route face parses the SAME `[strategy <id>]` marker: a
     marker naming one of the closed route words (FIGHT/BYPASS/INVEST)
     declares the route; a markerless pass (or a marker naming a strategy
@@ -1066,7 +1066,7 @@ def _log_strategic_declaration(ws: Path, claim_id: str, prompt_text: str,
     try:
         with scripts_on_path():  # scoped membership
             from harness_common import utc_now_z
-            from rlvr import strategic_action as _sa
+            from rlvr import route_declaration as _sa
         m = STRATEGY_MARKER_RE.search(prompt_text or "")
         token = m.group(1) if m else ""
         route = token.strip().upper()

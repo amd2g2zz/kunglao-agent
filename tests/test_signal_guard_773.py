@@ -36,11 +36,10 @@ def _seed_store(ws: Path, credits: list[float], monkeypatch) -> None:
     series)."""
     monkeypatch.delenv("KUNGLAO_POSTERIOR_STORE", raising=False)
     from rlvr import consolidated_ledger as cl  # noqa: PLC0415
-    from rlvr import strategy_store as ss  # noqa: PLC0415
     for c in credits:
         assert cl.append(ws, "knowledge", {
             "schema": "posterior-store/1",
-            "workspace_id": ss.workspace_id_of(ws),
+            "workspace_id": cl.workspace_id_of(ws),
             "credit_kind": "step", "credit": c})
 
 

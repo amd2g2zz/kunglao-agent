@@ -3,9 +3,10 @@
 
 Two independent faces, both REQUIRED (defense in depth):
 
-  1. WRITE face: ``strategy_store.append_row`` refuses BEFORE append any
-     row whose serialized form carries a holdout unit-id (read from
-     eval/v1/split.yaml — READ-only; the file is never written).
+  1. WRITE face: the posterior bank's ``append_raw_row`` refuses
+     BEFORE append any row whose serialized form carries a holdout
+     unit-id (read from eval/v1/split.yaml — READ-only; the file is
+     never written).
   2. LINT face: eval_split_lint hard-fails any holdout unit-id reaching
      a posterior-store.jsonl row under a prior_store_root (the
      schema-aware POSTERIOR_STORE_UNIT_ID class, on top of the existing
@@ -32,12 +33,12 @@ for p in (str(ROOT), str(SCRIPTS)):
 
 import eval_split_lint  # noqa: E402
 import rlvr.consolidated_ledger as consolidated_ledger  # noqa: E402
-from rlvr import strategy_store  # noqa: E402
+from rlvr.posterior_bank import PosteriorBank  # noqa: E402
 
 
 def _row(**over):
     row = {
-        "schema": strategy_store.STORE_SCHEMA,
+        "schema": PosteriorBank.SCHEMA,
         "ts": "2026-10-07T00:00:00Z",
         "workspace_id": "e2e-ws-20261007-010648",
         "arm_key": "kdf-chain-reconstruction|facts_snapshot|none|1",
@@ -62,8 +63,8 @@ def test_write_face_refuses_holdout_workspace_rows(tmp_path, monkeypatch):
     monkeypatch.delenv("KUNGLAO_POSTERIOR_STORE", raising=False)
     ws = tmp_path / "ws"
     ws.mkdir()
-    out = strategy_store.append_row(
-        ws, _row(workspace_id="web-token-v1-holdout-ws"))
+    out = PosteriorBank(ws).append_raw_row(
+        _row(workspace_id="web-token-v1-holdout-ws"))
     assert out["appended"] is False
     assert "holdout" in str(out.get("reason")), \
         "a holdout unit-id must never reach the store (filter BEFORE append)"
@@ -77,9 +78,9 @@ def test_write_face_allows_clean_rows(tmp_path, monkeypatch):
     monkeypatch.delenv("KUNGLAO_POSTERIOR_STORE", raising=False)
     ws = tmp_path / "ws"
     ws.mkdir()
-    out = strategy_store.append_row(ws, _row())
+    out = PosteriorBank(ws).append_raw_row(_row())
     assert out["appended"] is True
-    rows = strategy_store.load_rows(ws)
+    rows = PosteriorBank(ws).load_rows()
     assert len(rows) == 1 and rows[0]["provenance"]["dispatch_id"] == "C-004"
     # the full schema rides every row
     for field in ("schema", "ts", "workspace_id", "arm_key",

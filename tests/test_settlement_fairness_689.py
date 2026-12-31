@@ -38,7 +38,7 @@ import dead_letter as dl  # noqa: E402
 import priority_ratio as pr  # noqa: E402
 from rlvr import ledger as rl  # noqa: E402
 from rlvr import scalar as ss  # noqa: E402
-from rlvr import strategy_store as store  # noqa: E402
+from rlvr.posterior_bank import PosteriorBank as bank  # noqa: E402
 
 
 def _artifact(fid: str, creator: str, *, cited: bool = True) -> dict:
@@ -174,12 +174,12 @@ def test_infra_outcome_not_booked_as_strategy(tmp_path, monkeypatch):
     assert ss.classify_outcome("FAIL") == "strategy"
     ws_a = tmp_path / "ws-a"
     ws_a.mkdir()
-    assert store.append_store_row(
-        ws_a, method_family="frida",
+    assert bank(ws_a).append_store_row(
+        method_family="frida",
         arm_key="frida|facts_snapshot|none|1", status="BLOCKED",
         credit=0.0, outcome_class="infra")["appended"]
-    assert store.append_store_row(
-        ws_a, method_family="frida",
+    assert bank(ws_a).append_store_row(
+        method_family="frida",
         arm_key="frida|facts_snapshot|none|1", status="DISPATCHED",
         credit=1.0, outcome_class="strategy")["appended"]
     store_file = ws_a / "runs" / "posterior" / "knowledge-store.jsonl"
@@ -193,6 +193,6 @@ def test_infra_outcome_not_booked_as_strategy(tmp_path, monkeypatch):
     store_file.parent.joinpath("knowledge-store.jsonl")
     (ws_b / "runs" / "posterior").mkdir(parents=True)
     store_file.rename(ws_b / "runs" / "posterior" / "knowledge-store.jsonl")
-    pools = store.warm_pools(ws_b, ["frida"])
+    pools = bank(ws_b).warm_pools(["frida"])
     # only the strategy row books mass; the infra refusal is invisible
     assert pools["frida"].rows == 1

@@ -279,16 +279,17 @@ def _shrink_store():
 
 
 def test_cell_posterior_no_pool_is_the_pinned_formula():
-    """The no-pool path stays bit-identical to the pre-change kernel
-    (this store: family = 11 successes; bbbb cell = 1 local success →
-    LOO anchor 10s → m = 11/12, w = 8 → alpha = 1 + 8·(11/12) + 1,
-    beta = 1 + 8·(1/12))."""
+    """The no-pool path stays the closed-form kernel (this store: 11
+    settled wins map through p = (r+1)/3, so the family banks 22/3
+    success + 11/3 failure; the bbbb cell is local (2/3, 1/3), the LOO
+    anchor (20/3, 10/3) → m = 23/36, w = 8 →
+    alpha = 1 + 8·(23/36) + 2/3, beta = 1 + 8·(13/36) + 1/3)."""
     fold = q_cells.fold(_shrink_store(), gamma=1.0)
     a, b = q_cells.cell_posterior(
         fold, "bbbbbbbbbbbb", "anchor-family",
         arm_key="anchor-family|facts_snapshot|none|0")
-    assert a == pytest.approx(28.0 / 3.0, abs=1e-9)
-    assert b == pytest.approx(5.0 / 3.0, abs=1e-9)
+    assert a == pytest.approx(61.0 / 9.0, abs=1e-9)
+    assert b == pytest.approx(38.0 / 9.0, abs=1e-9)
 
 
 def test_cell_posterior_zero_pool_is_bit_identical():

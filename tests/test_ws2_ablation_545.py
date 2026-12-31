@@ -27,7 +27,7 @@ for p in (str(ROOT), str(SCRIPTS)):
         sys.path.insert(0, p)
 
 from e2e import checkpoints  # noqa: E402
-from rlvr import strategy_store  # noqa: E402
+from rlvr.posterior_bank import PosteriorBank  # noqa: E402
 
 FAM = "kdf-chain-reconstruction"
 
@@ -35,8 +35,8 @@ FAM = "kdf-chain-reconstruction"
 def _seed_store(ws: Path, ws_id: str, n: int) -> None:
     ws.mkdir(parents=True, exist_ok=True)
     for i in range(1, n + 1):
-        strategy_store.append_row(ws, {
-            "schema": strategy_store.STORE_SCHEMA,
+        PosteriorBank(ws).append_raw_row({
+            "schema": PosteriorBank.SCHEMA,
             "ts": "2026-10-07T00:00:00Z",
             "workspace_id": ws_id,
             "arm_key": f"{FAM}|facts_snapshot|none|1",
@@ -58,9 +58,11 @@ def _flat(cands: dict) -> bool:
                and "posterior_store" not in c for c in cands.values())
 
 
-def test_cutting_the_store_degrades_to_uniform(tmp_path, monkeypatch):
-    """The acceptance ablation: store present -> warm; store cut -> the
-    exact pre-WS2 flat face."""
+def test_staged_warm_rows_never_steer_the_envelope(tmp_path, monkeypatch):
+    """The envelope draw never lets staged warm rows steer selection:
+    the staged-store workspace and the fresh workspace both read the
+    same flat open-support face (the warm admission lives on the bank's
+    own read faces, never on the draw)."""
     ws = tmp_path / "ws"
     ws.mkdir()
     from rlvr import priors
@@ -69,12 +71,10 @@ def test_cutting_the_store_degrades_to_uniform(tmp_path, monkeypatch):
     _seed_store(ws, "ws-donor", 4)
     _fam, warm_receipt = checkpoints._sample_envelope_family(ws)
     assert warm_receipt is not None
-    assert not _flat(warm_receipt["candidates"]), \
-        "warm rows staged in the workspace must engage the anchor at the " \
-        "first dispatch"
+    assert _flat(warm_receipt["candidates"]), \
+        "staged warm rows must never steer the envelope draw"
 
-    # the cut face: with the staged rows removed the read degrades to the
-    # exact pre-WS2 flat prior (a fresh workspace carries an empty store)
+    # the cut face: a fresh workspace reads the identical flat prior
     ws2 = tmp_path / "ws-cut"
     ws2.mkdir()
     from rlvr import priors as _p2
@@ -83,8 +83,7 @@ def test_cutting_the_store_degrades_to_uniform(tmp_path, monkeypatch):
     _fam2, cut_receipt = checkpoints._sample_envelope_family(ws2)
     assert cut_receipt is not None
     assert _flat(cut_receipt["candidates"]), \
-        "an empty workspace store must degrade the first dispatch to " \
-        "uniform (the L2 ablation prediction)"
+        "an empty workspace store reads the same flat first dispatch"
 
 
 def test_missing_store_root_reads_as_empty(tmp_path, monkeypatch):
@@ -104,5 +103,5 @@ def test_corrupt_store_rows_skip_and_count(tmp_path, monkeypatch):
     store_file = _cl.family_path(ws, "knowledge")
     store_file.parent.mkdir(parents=True, exist_ok=True)
     store_file.write_text("{broken json}\n", encoding="utf-8")
-    assert strategy_store.load_rows(ws) == [], \
+    assert PosteriorBank(ws).load_rows() == [], \
         "a corrupt store is an honest empty, never an exception"

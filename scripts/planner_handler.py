@@ -45,11 +45,9 @@ fail-loud — biased toward sensitivity):
   alarms ONCE per signature until it clears (in-process dedupe only —
   never a persisted parallel state face).
 
-Negative knowledge is RECOVERABLE (the context-conditional, decaying,
-reversible bet): the planner's tried-and-failed exclusion inherits
-marl's suppression_strength face, so a family suppressed only under a
-mismatched context (or past its decay, or restored by later positive
-evidence) stays eligible for re-proposal.
+Family failure learning flows through the scenario-keyed step rewards
+(the single posterior's own collapse semantics); no class-level
+exclusion face lives here.
 
 Zero LLM judgment lives here: the plan artifact is the deterministic
 assembly the orchestrator session reasons over. Fail-loud at the
@@ -238,11 +236,10 @@ def _ladder_tried_failed(ws: Path, claims: list[dict]) -> list[dict]:
 def selective_distillation(ws: Path) -> dict:
     """The planner's HISTORY input under the bar. Returns
     {obstacles, tried_failed, verified_facts, negative_facts, escapes,
-    excluded_families}: the negative-knowledge exclusion is already
-    applied to tried_failed (only EFFECTIVE — context-matched,
-    undecayed, unrestored — suppressions exclude; the rest stay
-    eligible and ride as notes)."""
-    import rlvr.marl as marl
+    excluded_families}: the family suppression duty transfers to the
+    posterior's own collapse semantics (the scenario-keyed step
+    rewards), so the history face carries the register facts and the
+    obstacle attribution only."""
     import rlvr.obstacles as obstacles
 
     obs_rows = []
@@ -270,32 +267,11 @@ def selective_distillation(ws: Path) -> dict:
 
     claims = _register_claims(ws)
     tried_failed = _ladder_tried_failed(ws, claims)
-    excluded: dict[str, str] = {}
-    for row in marl.read_negatives(ws):
-        fam = str(row.get("method_family") or "")
-        if fam and fam not in excluded \
-                and marl.suppression_strength(ws, fam) >= 1.0:
-            excluded[fam] = str(row.get("context_signature")
-                                or row.get("signature_class") or "")
-    eligible = [r for r in tried_failed
-                if r["family"] not in excluded]
-
-    escapes = []
-    try:
-        restores = [r for r in marl.read_negatives(ws)
-                    if str(r.get("schema") or "").startswith(
-                        "marl-negative-restore")]
-        escapes = [{"family": str(r.get("method_family")),
-                    "restored_ts": str(r.get("ts"))}
-                   for r in restores[-8:]]
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError) as exc:  # read face degradation
-        _warn(f"escape-pattern read degraded: {type(exc).__name__}: {exc}")
+    eligible = tried_failed
 
     return {"obstacles": obs_rows, "tried_failed": eligible,
-            "verified_facts": verified,
-            "negative_facts": negative, "escapes": escapes,
-            "excluded_families": sorted(excluded)}
+            "verified_facts": verified, "negative_facts": negative,
+            "escapes": [], "excluded_families": []}
 
 
 # ------------------------------------------------------------ the plan
@@ -404,12 +380,11 @@ def _render_plan(trigger, state, history, candidates, oracle_requests,
 
 def planner_review(ws: Path, trigger: dict | None = None) -> dict:
     """The planner body: assemble inputs, write the complete reasoning
-    to ``plan.md``, record the replan + mint_arm planning actions, mint
-    the candidate arms, stage the oracle-case REQUESTS."""
+    to ``plan.md``, mint the candidate arms, stage the oracle-case
+    REQUESTS."""
     ws = Path(ws)
     trigger = trigger or {"kind": "manual"}
     import event_loop
-    import planning_actions
     from _common import atomic_write_text
 
     state = event_loop.LoopState(ws).snapshot()
@@ -440,22 +415,16 @@ def planner_review(ws: Path, trigger: dict | None = None) -> dict:
     plan_path = ws / PLAN_REL
     atomic_write_text(plan_path, text)
 
-    step_ref = f"planner:{trigger.get('kind')}:{trigger.get('ts') or ''}"
-    replan = planning_actions.record(
-        ws, "policy.replan", step_ref=step_ref,
-        detail=f"plan written: {PLAN_REL}")
-    minted = _mint_arms(ws, step_ref=step_ref)
-    return {"plan": str(plan_path), "replan_row": replan,
+    minted = _mint_arms(ws)
+    return {"plan": str(plan_path),
             "minted": minted, "candidates": len(candidates),
             "oracle_requests": oracle_requests, "vetoed": vetoed}
 
 
-def _mint_siblings(ws: Path, claims: list[dict], *, step_ref: str,
+def _mint_siblings(ws: Path, claims: list[dict],
                    minted: list[dict]) -> None:
     """Obstacle claims fan out through target_ladder.mint_sibling_claims
-    (walked-ladder guarded); each landed mint is a recorded
-    ``policy.mint_arm`` planning action; a refusal is explicit."""
-    import planning_actions
+    (walked-ladder guarded); a refusal is explicit."""
     import target_ladder
     for c in claims:
         if str(c.get("origin")) != "failure-obstacle":
@@ -464,22 +433,17 @@ def _mint_siblings(ws: Path, claims: list[dict], *, step_ref: str,
         out = target_ladder.mint_sibling_claims(ws, cid)
         for row in out.get("minted") or []:
             minted.append({"via": "sibling", **row})
-            planning_actions.record(ws, "policy.mint_arm",
-                                    step_ref=step_ref,
-                                    claim_ref=str(row.get("id")),
-                                    detail="sibling arm minted")
         if out.get("refused"):
             minted.append({"via": "sibling", "claim": cid,
                            "refused": str(out["refused"])})
 
 
-def _mint_family_arms(ws: Path, claims: list[dict], *, step_ref: str,
+def _mint_family_arms(ws: Path, claims: list[dict],
                       minted: list[dict]) -> None:
     """pq-bound families with fewer than two OPEN arms mint family arms
     through hypothesis_bridge.mint_family_arms (candidates from the PQ
     ledger — the family's own competitor set). One mint face never
     sinks the pass (loud warn)."""
-    import planning_actions
     import hypothesis_bridge
     from hypothesis_store import HypothesisStore
     from posteriors_case import PosteriorLedger
@@ -505,20 +469,15 @@ def _mint_family_arms(ws: Path, claims: list[dict], *, step_ref: str,
             ws, fam.id, cands, answers_question=qid)
         for row in out.get("minted") or []:
             minted.append({"via": "family-arm", **row})
-            planning_actions.record(ws, "policy.mint_arm",
-                                    step_ref=step_ref,
-                                    claim_ref=str(row.get("id")),
-                                    detail="family arm minted")
         if out.get("refused"):
             minted.append({"via": "family-arm", "pq": qid,
                            "refused": str(out["refused"])})
 
 
-def _mint_arms(ws: Path, *, step_ref: str) -> list[dict]:
-    """The mint_arm face (the planner's arm minting): siblings for
-    obstacle claims, family arms for under-armed pq families. Every
-    landed mint rides the escrow/revoke attribution (planning_actions);
-    refusals are explicit in the receipt, never silent."""
+def _mint_arms(ws: Path) -> list[dict]:
+    """The arm-minting face: siblings for obstacle claims, family arms
+    for under-armed pq families. Refusals are explicit in the receipt,
+    never silent."""
     import yaml as _yaml
 
     minted: list[dict] = []
@@ -531,9 +490,9 @@ def _mint_arms(ws: Path, *, step_ref: str) -> list[dict]:
         _warn(f"register read degraded: {type(exc).__name__}: {exc}")
         return minted
     claims = [r for r in (reg.get("claims") or []) if isinstance(r, dict)]
-    _mint_siblings(ws, claims, step_ref=step_ref, minted=minted)
+    _mint_siblings(ws, claims, minted=minted)
     try:
-        _mint_family_arms(ws, claims, step_ref=step_ref, minted=minted)
+        _mint_family_arms(ws, claims, minted=minted)
     # one mint face never the plan (the register/hypothesis reads may
     # carry deeply-nested YAML: RecursionError rides with YAMLError)
     except (ImportError, OSError, ValueError, KeyError, TypeError,

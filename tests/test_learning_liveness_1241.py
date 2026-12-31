@@ -61,7 +61,7 @@ def _ws(tmp_path: Path, claims=("C-001", "C-002", "C-003")) -> Path:
 
 
 def _anchor(ws: Path) -> str:
-    return qc.task_open_signature(ws)
+    return qc.scenario_signature(ws)
 
 
 def _settle(ws: Path, claim: str, reward: float, family: str = FAM_A) -> None:
@@ -127,23 +127,6 @@ def test_relative_advantage_prefers_the_improving_claim(tmp_path):
     assert draws["C-001"] > draws["C-002"], draws
 
 
-def test_relative_advantage_off_banks_absolute(tmp_path, monkeypatch):
-    """Switch off -> the legacy absolute banking: the pooled cell banks
-    BOTH claims' credits (under ON the deviations net most of it out)."""
-    monkeypatch.setenv("KUNGLAO_RELATIVE_ADVANTAGE", "0")
-    ws = _ws(tmp_path)
-    for r in (0.1, 0.2, 0.9):
-        _settle(ws, "C-001", r)
-    for r in (0.9, 0.2, 0.1):
-        _settle(ws, "C-002", r)
-    view = qc.selection_fold(qc.default_store(ws))
-    assert len(view.cells) == 1  # both claims share the frozen anchor cell
-    success = sum(c.success for c in view.cells.values())
-    # absolute banking: the 0.9s bank as success at (near) full level —
-    # under ON the deviations net them out (success ≈ 0.6)
-    assert success > 1.2, success
-
-
 def test_improving_outdraws_the_flat_neutral_claim(tmp_path):
     """A flat claim (all rows = its own mean) is NEUTRAL under the
     relative advantage (deviations zero — the prior mean survives); the
@@ -164,7 +147,7 @@ def test_improving_outdraws_the_flat_neutral_claim(tmp_path):
 
 def _family_draw(ws: Path, prior: dict, seed: int = 7) -> dict:
     import random  # noqa: PLC0415 — the seeded draw
-    sig = qc.task_open_signature(ws)
+    sig = qc.scenario_signature(ws)
     store = qc.default_store(ws)
     return qc.sample_method_family(
         sig, prior, store, rng=random.Random(seed))
@@ -193,7 +176,7 @@ def test_authority_discounts_a_failed_family_as_it_ramps(tmp_path,
     k = runtime_switches.get_int("KUNGLAO_CREDIT_AUTHORITY_K")
     m = runtime_switches.get_int("KUNGLAO_CREDIT_AUTHORITY_M")
     _step_fail(ws, "C-001", k + 3 * m + 5)
-    sig = qc.task_open_signature(ws)
+    sig = qc.scenario_signature(ws)
     store = qc.default_store(ws)
 
     monkeypatch.setenv("KUNGLAO_CREDIT_AUTHORITY_K", "10000")

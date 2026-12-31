@@ -1,19 +1,19 @@
 # -*- coding: utf-8 -*-
 """tests/test_crystallization_686.py — the settlement writes knowledge
-back (issue 686).
+back.
 
-The transfer protocol's read side is wired (negative pools into the
-sampler, the broadcast into the cross-task answer face) but the write
-side is dead: no production caller records a class-level dead end or
-broadcasts a proven method, and no derived row carries the provenance
-the acceptance demands. The faces under test:
+The read side is wired (the settlement wall read into the learner, the
+broadcast into the cross-task answer face) and the write side rides the
+q_cells faces. The faces under test:
 
   - ``crystallize_settlement`` — the failed step lands ONE attributed
-    class negative (deduped per step); the completed certified step
-    broadcasts the method with the banked step credit (never the
-    answer); honest gaps write nothing;
+    scenario-keyed negative step reward (credit -1, deduped per
+    (claim, family)); the completed step with positive banked credit
+    broadcasts the method with that credit (never the answer); honest
+    gaps write nothing;
   - ``revoke_claim`` — an atomic rewrite that drops exactly the claim's
-    derived rows from both derived stores;
+    derived broadcast rows from the knowledge family (the settlement
+    negative is a q-cell log row outside the rewrite's reach);
   - the settle cage wires the write-back; the amendment flip revokes.
 
 All fixtures are SYNTHETIC (privacy rule).
@@ -34,8 +34,8 @@ for p in (str(ROOT), str(SCRIPTS)):
         sys.path.insert(0, p)
 
 from rlvr import crystallize  # noqa: E402
-from rlvr import marl  # noqa: E402
-from rlvr import strategy_store  # noqa: E402
+from rlvr import q_cells  # noqa: E402
+from rlvr.posterior_bank import PosteriorBank  # noqa: E402
 
 FAM = "upx-unpack"
 TOOLS = ["upx", "strings"]
@@ -55,10 +55,8 @@ def _ws(tmp_path: Path) -> Path:
 
 
 def _usage(ws: Path, claim: str, family: str = FAM) -> None:
-    """The dispatch observation row (#804 usage merge: resolve_method
-    reads the substrate; the former usage-log append is retired)."""
-    from rlvr import q_cells
-
+    """The dispatch observation row — the substrate resolve_method
+    reads (the usage projection rides the same observation log)."""
     q_cells.append_observation(ws, "eeee00000000", family, None,
                                source="dispatch", claim=claim,
                                agent="analyst", tools=list(TOOLS),
@@ -75,8 +73,20 @@ def _facts_index(ws: Path, claim: str, status: str = "PROVEN") -> None:
 
 
 def _neg_rows(ws) -> list[dict]:
-    return [r for r in marl.read_negatives(ws)
-            if str(r.get("claim_ref") or "")]
+    """The negative-knowledge wall read: the settlement rows at negative
+    credit attributed to a claim — the exact population the dedupe wall
+    (``crystallize._negative_duplicate``) reads."""
+    return [r for r in q_cells.settlement_rows(ws)
+            if isinstance(r.get("credit"), (int, float))
+            and float(r["credit"]) < 0.0
+            and str(r.get("claim") or "")]
+
+
+def _bank_rows(ws, claim: str) -> list[dict]:
+    """The workspace's bank rows at one claim (the broadcast
+    population)."""
+    return [r for r in PosteriorBank(ws).load_rows()
+            if str(r.get("claim") or "") == claim]
 
 
 # ---- 1. the failed step lands an attributed dead end -----------------------
@@ -91,19 +101,13 @@ def test_blocked_step_records_attributed_negative(tmp_path):
     assert len(rows) == 1
     row = rows[0]
     assert row["method_family"] == FAM
-    assert row["claim_ref"] == "C-007"
-    assert row["step_ref"] == "step-1"
-    assert row["tool_chain"] == "strings|upx"
-
-
-def test_negative_pools_consumes_the_recorded_dead_end(tmp_path):
-    ws = _ws(tmp_path)
-    _usage(ws, "C-007")
-    crystallize.crystallize_settlement(
-        ws, claim="C-007", step_id="step-1", outcome="blocked")
-    pools = marl.negative_pools(ws, [FAM])
-    assert FAM in pools
-    assert pools[FAM].failure > 0.0
+    assert row["claim"] == "C-007"
+    assert row["dispatch_id"] == "step-1"
+    # the dead end rides the family arm (family_of_action(arm_key) is
+    # the dedupe wall's family join)
+    assert row["arm_key"] == FAM
+    assert row["credit"] == -1.0
+    assert row["credit_kind"] == q_cells.CREDIT_KIND_STEP_REWARD
 
 
 def test_settlement_replay_is_idempotent(tmp_path):
@@ -118,7 +122,21 @@ def test_settlement_replay_is_idempotent(tmp_path):
     assert len(_neg_rows(ws)) == 1
 
 
-# ---- 2. the certified completion broadcasts the method ---------------------
+def test_negative_dedupe_is_per_claim_and_family(tmp_path):
+    """The replay wall is one negative per (claim, family): another
+    claim's dead end in the same family dedupes nothing."""
+    ws = _ws(tmp_path)
+    _usage(ws, "C-007")
+    crystallize.crystallize_settlement(
+        ws, claim="C-007", step_id="step-1", outcome="blocked")
+    _usage(ws, "C-010")
+    out = crystallize.crystallize_settlement(
+        ws, claim="C-010", step_id="step-2", outcome="blocked")
+    assert out["negative"] is True
+    assert len(_neg_rows(ws)) == 2
+
+
+# ---- 2. the completed step broadcasts the method ---------------------
 
 def test_completed_certified_step_broadcasts_method(tmp_path):
     ws = _ws(tmp_path)
@@ -128,8 +146,7 @@ def test_completed_certified_step_broadcasts_method(tmp_path):
         ws, claim="C-003", step_id="step-9", outcome="completed",
         step_credit=0.8)
     assert out["broadcast"] is True
-    rows = [r for r in strategy_store.load_rows(ws)
-            if str(r.get("claim") or "") == "C-003"]
+    rows = _bank_rows(ws, "C-003")
     assert len(rows) == 1
     row = rows[0]
     assert row["status"] == "proven"
@@ -147,13 +164,11 @@ def test_broadcast_requires_banked_credit(tmp_path):
         ws, claim="C-003", step_id="step-9", outcome="completed",
         step_credit=None)
     assert out["broadcast"] is False
-    assert not [r for r in strategy_store.load_rows(ws)
-                if str(r.get("claim") or "") == "C-003"]
+    assert _bank_rows(ws, "C-003") == []
 
 
 def test_completed_positive_credit_is_the_certification(tmp_path):
-    """The L1 certified-strength check retired with the frozen value
-    store: a completed settlement with positive step credit IS the
+    """A completed settlement with positive step credit IS the
     certification — the facts index never gates the broadcast."""
     ws = _ws(tmp_path)
     _usage(ws, "C-003")
@@ -162,8 +177,7 @@ def test_completed_positive_credit_is_the_certification(tmp_path):
         ws, claim="C-003", step_id="step-9", outcome="completed",
         step_credit=0.5)
     assert out["broadcast"] is True
-    rows = [r for r in strategy_store.load_rows(ws)
-            if str(r.get("claim") or "") == "C-003"]
+    rows = _bank_rows(ws, "C-003")
     assert len(rows) == 1
     assert rows[0]["method_family"] == FAM
     assert rows[0]["credit"] == pytest.approx(0.5)
@@ -175,7 +189,8 @@ def test_no_usage_row_writes_nothing(tmp_path):
         ws, claim="C-404", step_id="step-1", outcome="blocked")
     assert out["negative"] is False
     assert out["reason"] == "no-method"
-    assert marl.read_negatives(ws) == []
+    assert _neg_rows(ws) == []
+    assert _bank_rows(ws, "C-404") == []
 
 
 # ---- 3. revocation ----------------------------------------------------------
@@ -193,18 +208,22 @@ def test_revoke_claim_removes_only_claim_rows(tmp_path):
     crystallize.crystallize_settlement(
         ws, claim="C-003", step_id="step-3", outcome="completed",
         step_credit=0.9)
-    keep_neg = next(r for r in marl.read_negatives(ws)
-                    if r.get("claim_ref") == "C-008")
-    keep_bcast = [r for r in strategy_store.load_rows(ws)
-                  if r.get("claim") == "C-003"]
+    keep_neg = next(r for r in _neg_rows(ws) if r.get("claim") == "C-008")
+    keep_bcast = _bank_rows(ws, "C-003")
 
     out = crystallize.revoke_claim(ws, "C-007")
-    assert out["negatives_removed"] == 1
-    remaining = {r.get("claim_ref") for r in marl.read_negatives(ws)}
-    assert remaining == {"C-008"}
-    assert [r for r in strategy_store.load_rows(ws)
-            if r.get("claim") == "C-003"] == keep_bcast
-    assert keep_neg in marl.read_negatives(ws)
+    # the settlement negative is a q-cell log row OUTSIDE the rewrite's
+    # reach — revoke removes only the derived knowledge-family rows
+    assert out == {"negatives_removed": 0, "broadcasts_removed": 0}
+    remaining = {r.get("claim") for r in _neg_rows(ws)}
+    assert remaining == {"C-007", "C-008"}
+    assert keep_neg in _neg_rows(ws)
+    assert _bank_rows(ws, "C-003") == keep_bcast
+
+    out = crystallize.revoke_claim(ws, "C-003")
+    assert out == {"negatives_removed": 0, "broadcasts_removed": 1}
+    assert _bank_rows(ws, "C-003") == []
+    assert {r.get("claim") for r in _neg_rows(ws)} == {"C-007", "C-008"}
 
 
 def test_revoke_claim_no_rows_is_noop(tmp_path):
@@ -212,10 +231,10 @@ def test_revoke_claim_no_rows_is_noop(tmp_path):
     _usage(ws, "C-007")
     crystallize.crystallize_settlement(
         ws, claim="C-007", step_id="step-1", outcome="blocked")
-    neg_before = marl.read_negatives(ws)
+    neg_before = _neg_rows(ws)
     out = crystallize.revoke_claim(ws, "C-999")
     assert out == {"negatives_removed": 0, "broadcasts_removed": 0}
-    assert marl.read_negatives(ws) == neg_before
+    assert _neg_rows(ws) == neg_before
 
 
 def test_revoke_claim_removes_the_broadcast(tmp_path):
@@ -225,12 +244,11 @@ def test_revoke_claim_removes_the_broadcast(tmp_path):
     crystallize.crystallize_settlement(
         ws, claim="C-003", step_id="step-1", outcome="completed",
         step_credit=0.8)
-    assert len([r for r in strategy_store.load_rows(ws)
-                if r.get("claim") == "C-003"]) == 1
+    assert len(_bank_rows(ws, "C-003")) == 1
     out = crystallize.revoke_claim(ws, "C-003")
     assert out["broadcasts_removed"] == 1
-    assert [r for r in strategy_store.load_rows(ws)
-            if r.get("claim") == "C-003"] == []
+    assert out["negatives_removed"] == 0
+    assert _bank_rows(ws, "C-003") == []
 
 
 def test_store_stays_readable_after_a_revoke_and_an_append_when_its_last_line_has_no_newline(
@@ -242,14 +260,16 @@ def test_store_stays_readable_after_a_revoke_and_an_append_when_its_last_line_ha
 
     ws = _ws(tmp_path)
     _usage(ws, "C-007")
+    _facts_index(ws, "C-007", "PROVEN")
     crystallize.crystallize_settlement(
-        ws, claim="C-007", step_id="step-1", outcome="blocked")
+        ws, claim="C-007", step_id="step-1", outcome="completed",
+        step_credit=0.8)
     path = cl.family_path(ws, "knowledge")
     survivor = {"schema": "feature-table/1", "key": "keep"}
     path.write_bytes(path.read_bytes() + json.dumps(survivor).encode())
     appended = {"schema": "feature-table/1", "key": "new"}
 
-    assert crystallize.revoke_claim(ws, "C-007")["negatives_removed"] == 1
+    assert crystallize.revoke_claim(ws, "C-007")["broadcasts_removed"] == 1
     assert cl.append(ws, "knowledge", appended)
 
     rows = [r for r in cl.read(ws, "knowledge")
@@ -272,20 +292,6 @@ def test_worker_outcome_reads_retry_suffixed_log(tmp_path):
     assert rc._worker_outcome(ws, {"claim": "C-011"}) == "blocked"
 
 
-def test_legacy_rows_without_provenance_still_read(tmp_path):
-    ws = _ws(tmp_path)
-    legacy = {"schema": marl.NEG_SCHEMA, "ts": "2026-10-17T00:00:00Z",
-              "signature_class": marl.UNKNOWN_CLASS, "agent_type": None,
-              "method_family": FAM, "tool_chain": "upx", "fails": 1}
-    neg_path = marl.neg_store_path(ws)
-    neg_path.parent.mkdir(parents=True, exist_ok=True)
-    with neg_path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(legacy) + "\n")
-    rows = marl.read_negatives(ws)
-    assert len(rows) == 1 and rows[0].get("claim_ref") is None
-    assert FAM in marl.negative_pools(ws, [FAM])
-
-
 # ---- 4. the production wiring ----------------------------------------------
 
 def test_settle_step_wires_the_writeback(tmp_path):
@@ -299,10 +305,14 @@ def test_settle_step_wires_the_writeback(tmp_path):
     receipt = step_settle.settle_step(ws, "sess-1", outcome="blocked")
     assert receipt is not None
     expected_step = step_settle.step_id_for("sess-1", 0)
-    rows = _neg_rows(ws)
+    # the crystallize-written population rides credit_kind step_reward —
+    # the step boundary's own signed micro credit (a separate settlement
+    # row) must never be mistaken for the attributed dead end
+    rows = [r for r in _neg_rows(ws)
+            if r.get("credit_kind") == q_cells.CREDIT_KIND_STEP_REWARD]
     assert len(rows) == 1
-    assert rows[0]["step_ref"] == expected_step
-    assert rows[0]["claim_ref"] == "C-007"
+    assert rows[0]["dispatch_id"] == expected_step
+    assert rows[0]["claim"] == "C-007"
     assert receipt.get("crystallized") is not None
 
 
@@ -320,8 +330,7 @@ def test_second_certified_step_is_a_broadcast_duplicate(tmp_path):
         step_credit=0.3)
     assert first["broadcast"] is True
     assert second["broadcast"] is False and second["reason"] == "duplicate"
-    assert len([r for r in strategy_store.load_rows(ws)
-                if r.get("claim") == "C-003"]) == 1
+    assert len(_bank_rows(ws, "C-003")) == 1
 
 
 def test_zero_credit_broadcast_withheld(tmp_path):
@@ -332,7 +341,7 @@ def test_zero_credit_broadcast_withheld(tmp_path):
         ws, claim="C-003", step_id="step-1", outcome="completed",
         step_credit=0.0)
     assert out["broadcast"] is False and out["reason"] == "no-credit"
-    assert strategy_store.load_rows(ws) == []
+    assert PosteriorBank(ws).load_rows() == []
 
 
 def test_revoke_empty_claim_is_inert(tmp_path):
@@ -340,10 +349,10 @@ def test_revoke_empty_claim_is_inert(tmp_path):
     _usage(ws, "C-007")
     crystallize.crystallize_settlement(
         ws, claim="C-007", step_id="step-1", outcome="blocked")
-    before = marl.read_negatives(ws)
+    before = _neg_rows(ws)
     out = crystallize.revoke_claim(ws, "")
     assert out == {"negatives_removed": 0, "broadcasts_removed": 0}
-    assert marl.read_negatives(ws) == before
+    assert _neg_rows(ws) == before
 
 
 # ---- 6. the production outcome derivation -----------------------------------
@@ -385,8 +394,17 @@ def test_amendment_flip_revokes_derived_rows(tmp_path):
     crystallize.crystallize_settlement(
         ws, claim="C-007", step_id="step-1", outcome="blocked")
     assert len(_neg_rows(ws)) == 1
+    # the revocable derived row: the settlement's broadcast
+    _facts_index(ws, "C-007", "PROVEN")
+    crystallize.crystallize_settlement(
+        ws, claim="C-007", step_id="step-2", outcome="completed",
+        step_credit=0.7)
+    assert len(_bank_rows(ws, "C-007")) == 1
 
     out = src.reconcile_case_settlements(ws)
     assert out["case_amendments"] == 1
-    assert _neg_rows(ws) == []
+    # the flip revokes the derived knowledge-family row; the q-cell
+    # settlement negative survives it (outside the rewrite's reach)
+    assert _bank_rows(ws, "C-007") == []
+    assert len(_neg_rows(ws)) == 1
     assert out.get("revoked_claims") == ["C-007"]

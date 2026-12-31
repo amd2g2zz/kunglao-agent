@@ -20,10 +20,11 @@ What is pinned here:
   2. the seeded prior is NON-UNIFORM and traceable: the lead exists and
      ranks first among the candidate means, the digest names the exact
      declared task features, the calibration/provenance chain is intact.
-  3. a fresh workspace's FIRST DISPATCH carries that non-uniform
-     candidate prior — the envelope sampler's candidates carry the
-     seeded means (p_llm), the lead ranks first, and cutting the prior
-     file restores the historical uniform face (fail-open both ways).
+  3. a fresh workspace's FIRST DISPATCH rides the open registry
+     support under a uniform proposal prior — a seeded intake prior
+     biases only the compose cold-section lead (the seeded top
+     family), never the sampler's candidate set; missing or corrupt
+     prior files fail open (the draw still happens, never fabricated).
   4. tolerant reads: missing/corrupt/wrong-schema docs degrade to None
      / {} — never an exception, never a fabricated prior.
 """
@@ -42,6 +43,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from rlvr import priors as rl_priors  # noqa: E402
+from rlvr import compose as rl_compose  # noqa: E402
 import method_families  # noqa: E402
 
 SPEC = {
@@ -255,7 +257,7 @@ def test_intake_prior_weights_restrict_and_fail_open(tmp_path):
         _ws(tmp_path / "cold", spec=None)) == {}
 
 
-# ------------------------------- 3. the fresh dispatch carries the seed
+# ------------------------------- 3. the fresh dispatch rides the open support
 
 def _envelope_receipt(ws: Path):
     from e2e.checkpoints import _sample_envelope_family
@@ -263,62 +265,77 @@ def _envelope_receipt(ws: Path):
     return _sample_envelope_family(ws)
 
 
-def test_fresh_dispatch_carries_the_seeded_nonuniform_prior(tmp_path):
-    """Acceptance bullet 1: a fresh workspace's first dispatch carries a
-    NON-UNIFORM candidate prior traceable to the intake assessment —
-    the envelope's candidates ride the seeded means, the lead ranks
-    first, and the provenance chain runs llm-prior.json -> receipt."""
+def _proposal_prior(receipt: dict) -> dict[str, float]:
+    return {t: c["p_llm"] for t, c in (receipt.get("candidates")
+                                       or {}).items()}
+
+
+def test_fresh_dispatch_rides_the_open_support_uniform_prior(tmp_path):
+    """The fresh-dispatch sampler contract: the draw rides the OPEN
+    registry support with a uniform proposal prior — a seeded intake
+    prior never narrows or reweights the candidate set. The seed's
+    influence is the compose cold-section lead (the seeded top family),
+    with the calibration + provenance chain intact."""
     ws = _ws(tmp_path)
     doc = rl_priors.seed_intake_prior(ws)
-    means = _means(doc)
 
     fam, receipt = _envelope_receipt(ws)
-    assert receipt is not None
+    assert fam and receipt is not None
     candidates = receipt["candidates"]
-    eligible = set(method_families.registered_tokens()) - {"dynamic-trace"}
-    assert set(candidates) == eligible  # this fixture grants no dynamic authorization
-    # Current authorization filters support, then preserves the seed ratios.
-    total = sum(means[token] for token in eligible)
-    for token in eligible:
-        assert candidates[token]["p_llm"] == pytest.approx(means[token] / total, abs=1e-9)
-    # non-uniform: at least two distinct proposal weights
-    weights = {t: c["p_llm"] for t, c in candidates.items()}
-    assert len(set(weights.values())) > 1
-    # the lead exists and ranks first among the p_llm weights
-    top = sorted(weights, key=lambda t: (-weights[t], t))[0]
-    assert top == LEAD_FAMILY
-    assert rl_priors.intake_prior_lead(doc) == LEAD_FAMILY
-    # the provenance chain: the doc on disk cites EXP-WS3-A, and the
-    # weights the envelope rode are exactly that doc's means
+    # no narrowing: the full registered vocabulary is on the ticket
+    # (the dynamic-authorization gate is a separate constraint face,
+    # not a support cut)
+    assert set(candidates) == set(method_families.registered_tokens())
+    # no reweighting: the proposal prior stays uniform — the seeded
+    # means never enter the sampler's candidates
+    assert _proposal_prior(receipt) == {t: 1.0 for t in candidates}
+    # the seed's influence face: the cold-section lead names the
+    # seeded top family
+    obj = rl_compose.compose(ws, tick=1)
+    assert obj["dispatch"]["method_lead"] == LEAD_FAMILY
+    assert obj["dispatch"]["method_lead"] == rl_priors.intake_prior_lead(doc)
     on_disk = rl_priors.read_intake_prior(ws)
     assert on_disk["calibration"] == doc["calibration"]
     assert on_disk["provenance"] == doc["provenance"]
 
 
-def test_fresh_dispatch_without_prior_file_stays_uniform(tmp_path):
-    """No evidence means a real gap, rather than registry mass."""
+def test_fresh_dispatch_without_prior_file_still_draws_uniform(tmp_path):
+    """The honest cold start: declared features but NO seed written ->
+    the fresh dispatch still draws from the open support under the
+    uniform proposal prior, and the tolerant reader degrades to None."""
     ws = _ws(tmp_path, spec=SPEC)  # declared features, NO seed written
     fam, receipt = _envelope_receipt(ws)
-    assert fam == "" and receipt is None
+    assert fam and receipt is not None
+    assert _proposal_prior(receipt) == {
+        t: 1.0 for t in receipt["candidates"]}
+    assert rl_priors.read_intake_prior(ws) is None
 
 
 def test_fresh_dispatch_with_corrupt_prior_file_stays_uniform(tmp_path):
+    """Fail-open: a corrupt prior file is a tolerant read (None, never
+    an exception, never a fabricated prior) and the fresh dispatch
+    still draws its uniform prior over the open support."""
     ws = _ws(tmp_path)
     rl_priors.seed_intake_prior(ws)
     (ws / "runs" / "llm-prior.json").write_text("]]] broken", encoding="utf-8")
     fam, receipt = _envelope_receipt(ws)
-    assert fam == "" and receipt is None
+    assert fam and receipt is not None
+    assert _proposal_prior(receipt) == {
+        t: 1.0 for t in receipt["candidates"]}
+    assert rl_priors.read_intake_prior(ws) is None
 
 
-def test_fresh_dispatch_partial_seed_coverage_fails_open_to_uniform(
-        tmp_path):
-    """A partial seed supports its named families without fill-ins."""
+def test_fresh_dispatch_partial_seed_does_not_narrow(tmp_path):
+    """A partial seed biases the cold-section lead only: the sampler's
+    candidate set stays the full open support and the lead still names
+    the seeded top family."""
     ws = _ws(tmp_path)
     rl_priors.seed_intake_prior(ws, families=[
         "replay-harness-verification", "static-decompile"])
     fam, receipt = _envelope_receipt(ws)
-    weights = {t: c["p_llm"] for t, c in receipt["candidates"].items()}
-    assert set(weights) == {"replay-harness-verification", "static-decompile"}
-    assert all(weight > 0 for weight in weights.values())
-    assert sum(weights.values()) == pytest.approx(1.0)
-    assert weights["replay-harness-verification"] > weights["static-decompile"]
+    assert fam and receipt is not None
+    assert set(receipt["candidates"]) \
+        == set(method_families.registered_tokens())
+    assert all(p == 1.0 for p in _proposal_prior(receipt).values())
+    obj = rl_compose.compose(ws, tick=1)
+    assert obj["dispatch"]["method_lead"] == LEAD_FAMILY

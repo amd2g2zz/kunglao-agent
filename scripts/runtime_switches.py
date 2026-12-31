@@ -141,11 +141,10 @@ _ENTRIES: tuple[tuple, ...] = (
      "eval-only; reader: eval_loop_runner's family-playbook session block "
      "(the warm-vs-cold A/B read and write legs); exact 1 enables"),
     ("KUNGLAO_SCHEDULER", "str", "", "learning", "operator",
-     "scripts/rlvr/strategy_store.py",
+     "scripts/e2e/checkpoints.py",
      "flat-scheduler switch; exact uniform flattens the learned prior "
-     "at the production sampling entry (rlvr strategy_store "
-     "method_sample/reconcile_declaration) and at the e2e envelope "
-     "sampler (checkpoints.py scheduler face)"),
+     "at the production sampling entries (checkpoints.py envelope "
+     "sampler scheduler face and the loop's chain decision)"),
     # ------------------------------------------------------------ ops
     ("KUNGLAO_WG_DEBUG", "bool", False, "ops", "operator",
      "hooks/write_guard.py", "write-guard debug lines; exact 1 enables"),
@@ -184,11 +183,6 @@ _ENTRIES: tuple[tuple, ...] = (
      "scripts/event_loop.py",
      "A14 worker-status silence tolerance (minutes) before the reap"
      "-window probe flags a worker"),
-    ("KUNGLAO_RELATIVE_ADVANTAGE", "bool", True, "protection", "operator",
-     "scripts/rlvr/dispatch_selection.py",
-     "claim_cell_mass prices the claim's rows as deviations from the "
-     "claim's own mean (>= 3 rows) - credit as a relative advantage "
-     "(#1241)"),
     ("KUNGLAO_CREDIT_AUTHORITY_K", "int", 25, "protection", "operator",
      "scripts/rlvr/q_cells.py",
      "settled rounds below which the LLM prior dominates the family "
@@ -206,7 +200,7 @@ _ENTRIES: tuple[tuple, ...] = (
     ("KUNGLAO_SOLO_CAP_S", "float", 0.0, "ops", "operator",
      "scripts/eval_sdk_session.py", "solo-act wall cap"),
     ("KUNGLAO_POSTERIOR_STORE", "str", "", "ops", "operator",
-     "scripts/rlvr/strategy_store.py",
+     "scripts/rlvr/consolidated_ledger.py",
      "posterior-store root override (honored only inside the workspace)"),
     ("KUNGLAO_EVAL_SEED_STORE", "str", "", "ops", "operator",
      "scripts/eval_loop_runner.py",

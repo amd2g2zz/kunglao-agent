@@ -96,7 +96,10 @@ def test_late_use_amends_original_producer_mass_and_replay_is_idempotent(tmp_pat
     assert settlement["credited"] == ["F001-test"]
     assert settlement["late_cited"] == ["F001-test"]
     assert initial_posterior == mentioned_posterior == (1.0, 1.0)
-    assert used_posterior == (2.0, 1.0)
+    # the late-use amendment is audit-only on the posterior face: the
+    # corrected value rides banked_mass (pinned above at (1.0, 0.0)),
+    # never a fold delta
+    assert used_posterior == initial_posterior
 
 
 def test_mentioned_fact_records_unknown_use_without_changing_credit(tmp_path):

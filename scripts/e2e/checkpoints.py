@@ -607,7 +607,7 @@ def _stamp_ope_propensity(ctx: RunContext, receipt: dict | None,
     """
     if not method_family or receipt is None:
         return
-    from rlvr.strategy_store import method_decision
+    from rlvr.policy import method_decision
 
     receipt.update(method_decision(receipt, method_family if declared else None))
     if declared:
@@ -635,29 +635,28 @@ def _sample_envelope_family(ws, require_family: str | None = None,
     """
     del require_family
     try:
-        from rlvr import q_cells, state as rlvr_state, strategy_store
+        from rlvr import q_cells, state as rlvr_state
+        from method_families import candidate_support
 
-        store = strategy_store.PosteriorStrategyStore(ws)
+        prior = candidate_support(ws)
+        if not prior:
+            return "", None
         fingerprint = rlvr_state.signature_hash(rlvr_state.snapshot(ws))
+        from rlvr import dts_stream  # noqa: PLC0415 — lazy leaf
+        rng = dts_stream.decision_draw(ws, seed=seed).rng
         if _scheduler_uniform():
-            prior, source, sources = strategy_store._current_candidate_support(store)
-            if not prior:
-                return "", None
-            from rlvr import dts_stream  # noqa: PLC0415 — lazy leaf
-            rng = dts_stream.decision_draw(ws, seed=seed).rng
             receipt = q_cells.sample_method_family(
-                fingerprint, {family: 1.0 for family in prior},
+                fingerprint, {family: 1.0 for family in sorted(prior)},
                 q_cells.InMemoryStore(()), rng=rng)
             receipt["scheduler"] = SCHEDULER_UNIFORM
-            receipt["prior_source"] = source
+            receipt["prior_source"] = "registry"
             receipt["candidate_sources"] = {
-                family: [tag for tag in tags if not tag.endswith("_weight")]
-                for family, tags in sources.items()}
+                family: ["registry"] for family in prior}
         else:
-            kwargs = {"arm_context": _DISPATCH_ARM_CONTEXT}
-            if seed is not None:
-                kwargs["seed"] = seed
-            receipt = store.method_sample(fingerprint, **kwargs)
+            from rlvr.policy import Policy
+            receipt = Policy(store=q_cells.InMemoryStore(()), rng=rng).sample(
+                fingerprint, candidates={f: 1.0 for f in sorted(prior)},
+                arm_context=_DISPATCH_ARM_CONTEXT)
         if receipt is None:
             return "", None
         return str(receipt["family"]), receipt
@@ -692,7 +691,7 @@ def _launch_dispatch(ctx: RunContext, claim: str, dispatched: set[str]
     # declared proposal when the run carries one, else the DTS-sampled
     # draw (W4, issue 462) — the sampled family rides the envelope AND
     # the stream records it with its sampler receipt.
-    from rlvr.strategy_store import method_constraint_violation
+    from rlvr.policy import method_constraint_violation
     from claims_store import mint_dispatch_id
     from method_families import validate_method_family
 
@@ -908,12 +907,11 @@ def _settle_dispatch_outcome(ctx: RunContext, claim: str,
                  "facts_citing": _n_facts})
             # #545 WS2: the cross-task store row — keyed by the
             # dispatch's arm_key, holdout-filtered BEFORE append
-            # (strategy_store.append_store_row), fail-open telemetry
+            # (the posterior bank append face), fail-open telemetry
             # (a store failure never breaks settlement)
             try:
-                _ss = _load_repo_module(ctx.repo, "rlvr.strategy_store")
-                _ss.append_store_row(
-                    str(ctx.ws),
+                _ss = _load_repo_module(ctx.repo, "rlvr.posterior_bank")
+                _ss.PosteriorBank(str(ctx.ws)).append_store_row(
                     method_family=str(res.get("method_family") or ""),
                     status=str(act.outcome),
                     credit=credit,

@@ -20,7 +20,7 @@ for p in (str(ROOT), str(SCRIPTS)):
 
 from e2e import checkpoints, llm_faces, model  # noqa: E402
 from rlvr import q_cells  # noqa: E402
-from rlvr import strategy_store  # noqa: E402
+from rlvr.posterior_bank import PosteriorBank  # noqa: E402
 
 FAMILY = "static-decompile"
 
@@ -113,7 +113,7 @@ def test_settle_unmatched_dispatch_writes_no_store_row(
         llm_faces.ActRecord(claim="C-404", mode="auto", outcome="TIMEOUT",
                             detail={}),
         set(), {"acts": []})
-    assert strategy_store.load_rows(ws) == [], \
+    assert PosteriorBank(ws).load_rows() == [], \
         "unmatched settlements never fabricate store rows"
 
 

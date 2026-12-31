@@ -1,31 +1,26 @@
 # -*- coding: utf-8 -*-
-"""tests/test_knowledge_family_move_1004.py — the knowledge family move
-(issue 1004 R2c), updated workspace-local by issue-1005 (cross-project
-learning off).
+"""tests/test_knowledge_family_move_1004.py — the knowledge family move,
+updated workspace-local by the cross-project-off ruling.
 
-The posterior store (strategy_store), the DTS Bernoulli store
-(posteriors), the degeneracy breaker's read face (signal_guard), the
-feature-conditioned prior table (feature_prior + the feature_mining
-CLI), and the MARL negative-knowledge store (marl) keep their IO on the
+The posterior bank (posterior_bank.PosteriorBank), the degeneracy breaker's
+read face (signal_guard), and the feature-conditioned prior table
+(feature_prior + the feature_mining CLI) keep their IO on the
 consolidated knowledge family (``consolidated_ledger.append/read``) —
-ONE live file per WORKSPACE (``<ws>/runs/posterior/knowledge-store.jsonl``),
-the consolidated append's flock is the ONE guard, and no face resolves a
-store outside its workspace (the env override is honored only when it
-points inside; an outside path is refused loud and the workspace default
-is used).
+ONE live file per WORKSPACE
+(``<ws>/runs/posterior/knowledge-store.jsonl``), the consolidated
+append's flock is the ONE guard, and no face resolves a store outside
+its workspace (the env override is honored only when it points inside;
+an outside path is refused loud and the workspace default is used).
 
 Pins defined here:
 
-  1. API compatibility  store_root / append_row / append_store_row /
-     append_workspace_credit_row / load_rows / warm_pools / record /
-     read / fold / check_degeneracy / recent_credits /
+  1. API compatibility  store_root / workspace_id_of /
+     PosteriorBank.append_store_row / append_workspace_credit_row /
+     load_rows / warm_pools / check_degeneracy / recent_credits /
      freeze_if_degenerate / default_table_path / load_table /
-     table_rows / pools_for_candidates / mine_run / mine /
-     neg_store_path / signature_class / read_negatives /
-     record_negative / negative_pools / broadcast_solution signatures
-     unchanged (ws takes the lead position where a store path is
-     needed); rows land in the workspace's family file carrying their
-     EXISTING registered stamps.
+     table_rows / pools_for_candidates / mine_run / mine signatures
+     unchanged; rows land in the workspace's family file carrying
+     their EXISTING registered stamps.
   2. Lock pin           only the consolidated ``.knowledge-store.lock``
      (under the workspace's store root) appears on disk.
   3. Workspace-local pin  two DIFFERENT workspaces read DIFFERENT files
@@ -78,21 +73,19 @@ SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 import rlvr.consolidated_ledger as cl  # noqa: E402
-import rlvr.marl as marl  # noqa: E402
-import rlvr.strategy_store as ss  # noqa: E402
 import feature_mining as fm  # noqa: E402
 import rlvr.feature_prior as fp  # noqa: E402
 import rlvr.learning_seal as seal  # noqa: E402
+from rlvr.posterior_bank import PosteriorBank  # noqa: E402
 import rlvr.signal_guard as sg  # noqa: E402
 from rlvr import crystallize as crystallize_mod  # noqa: E402
 
 POSTERIOR_STAMP = "posterior-store/1"
-MARL_STAMP = "marl-negative/1"
 FEATURE_STAMP = "feature-table/1"
 STORE_ENV = "KUNGLAO_POSTERIOR_STORE"
 
-#: the knowledge legacy rels whose writers are retired (the literal
-#: tripwire list — unchanged by issue-1005)
+#: the knowledge legacy rels no production writer names (the literal
+#: tripwire list — unchanged by the cross-project-off ruling)
 KNOWLEDGE_LEGACY_RELS = (
     "posterior-store.jsonl",        # pre-move guarded root
     "marl-negative.jsonl",          # pre-move guarded root
@@ -152,17 +145,35 @@ def _donor_bank_row(credit: float, claim: str = "",
     return row
 
 
+def _bank_row(ws, **kw) -> dict:
+    """One bank append through the real face (asserts it landed)."""
+    out = PosteriorBank(ws).append_store_row(**kw)
+    assert out["appended"] is True, out
+    return out
+
+
 # ---------- 1. API compatibility ----------
 
 class TestApiCompatibility:
     def test_public_signatures_unchanged(self):
+        faces = {
+            "rlvr.consolidated_ledger": cl,
+            "rlvr.posterior_bank.PosteriorBank": PosteriorBank,
+            sg.__name__: sg,
+            fp.__name__: fp,
+            fm.__name__: fm,
+        }
         expect = {
-            (ss.__name__, "store_root"): ["ws"],
-            (ss.__name__, "append_row"): ["ws", "row"],
-            (ss.__name__, "append_store_row"): ["ws"],
-            (ss.__name__, "append_workspace_credit_row"): ["ws"],
-            (ss.__name__, "load_rows"): ["ws"],
-            (ss.__name__, "warm_pools"): ["ws", "families"],
+            ("rlvr.consolidated_ledger", "store_root"): ["ws"],
+            ("rlvr.consolidated_ledger", "workspace_id_of"): ["ws"],
+            ("rlvr.consolidated_ledger", "append"): ["ws", "family", "row"],
+            ("rlvr.consolidated_ledger", "read"): ["ws", "family"],
+            ("rlvr.posterior_bank.PosteriorBank", "append_store_row"):
+                ["method_family", "status", "credit"],
+            ("rlvr.posterior_bank.PosteriorBank", "append_workspace_credit_row"):
+                ["method_family", "status", "credit"],
+            ("rlvr.posterior_bank.PosteriorBank", "load_rows"): [],
+            ("rlvr.posterior_bank.PosteriorBank", "warm_pools"): ["families"],
             (sg.__name__, "check_degeneracy"): ["credits"],
             (sg.__name__, "recent_credits"): ["ws"],
             (sg.__name__, "freeze_if_degenerate"): ["ws", "credits"],
@@ -173,58 +184,47 @@ class TestApiCompatibility:
                 ["feature_table", "features", "families"],
             (fm.__name__, "mine_run"): ["root", "run_dir"],
             (fm.__name__, "mine"): ["roots", "out"],
-            (marl.__name__, "neg_store_path"): ["ws"],
-            (marl.__name__, "signature_class"): ["ws"],
-            (marl.__name__, "read_negatives"): ["ws"],
-            (marl.__name__, "record_negative"): ["ws"],
-            (marl.__name__, "negative_pools"): ["ws", "families"],
-            (marl.__name__, "broadcast_solution"): ["ws"],
         }
         checked = 0
         for (mod, name), params in expect.items():
-            func = getattr({ss.__name__: ss,
-                            sg.__name__: sg, fp.__name__: fp,
-                            fm.__name__: fm,
-                            marl.__name__: marl}[mod], name)
+            func = getattr(faces[mod], name)
             got = [p for p in inspect.signature(func).parameters]
-            # positional prefix pinned (keyword-only extras allowed —
-            # the API-compat contract is about the call faces, not
-            # private keyword knobs)
+            # strip the class-face receiver, then pin the positional
+            # prefix (keyword-only extras allowed — the API-compat
+            # contract is about the call faces, not private keyword
+            # knobs)
+            if got and got[0] in ("self", "cls"):
+                got = got[1:]
             assert got[:len(params)] == params, \
                 f"{mod}.{name}{got} != {params} prefix"
             checked += 1
         assert checked == len(expect)
 
     def test_append_store_row_keywords_unchanged(self):
-        """append_store_row / record_negative / broadcast_solution keep
-        their keyword faces byte-compatible (the settlement hook and
-        the broadcast face are production callers)."""
-        for func in (ss.append_store_row, ss.append_workspace_credit_row):
+        """append_store_row / append_workspace_credit_row keep their
+        keyword faces byte-compatible (the settlement hook and the
+        credit-series writer are production callers)."""
+        for func in (PosteriorBank.append_store_row,
+                     PosteriorBank.append_workspace_credit_row):
             kw = list(inspect.signature(func).parameters)
             for name in ("method_family", "status", "credit"):
                 assert name in kw, (func.__name__, name)
-        for name in ("method_family", "agent_type", "tool_chain",
-                     "features", "claim_ref", "step_ref"):
+        for name in ("method_family", "status", "credit", "claim",
+                     "dispatch_id", "credit_kind"):
             assert name in inspect.signature(
-                marl.record_negative).parameters, name
-        for name in ("method_family", "credit", "agent_type", "claim",
-                     "answer"):
-            assert name in inspect.signature(
-                marl.broadcast_solution).parameters, name
+                PosteriorBank.append_workspace_credit_row).parameters, name
 
     def test_store_row_lands_in_the_workspace_family_file(
             self, tmp_path, monkeypatch):
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        out = ss.append_store_row(ws, method_family="graph", status="ok",
-                                  credit=1.0)
-        assert out["appended"] is True
+        _bank_row(ws, method_family="graph", status="ok", credit=1.0)
         rows = _family_rows(ws)
         assert len(rows) == 1
-        assert rows[0]["schema"] == POSTERIOR_STAMP == ss.STORE_SCHEMA
+        assert rows[0]["schema"] == POSTERIOR_STAMP == PosteriorBank.SCHEMA
         assert rows[0]["method_family"] == "graph"
-        assert rows[0]["workspace_id"] == ss.workspace_id_of(ws)
-        # the legacy rel is NOT written by production code anymore
+        assert rows[0]["workspace_id"] == cl.workspace_id_of(ws)
+        # the legacy rels are NOT written by production code anymore
         assert not (ws / "posterior-store.jsonl").exists()
         assert not (ws / "runs" / "posterior-store.jsonl").exists()
 
@@ -232,38 +232,17 @@ class TestApiCompatibility:
                                                 monkeypatch):
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path, "ws-a")
-        out = ss.append_workspace_credit_row(
-            ws, method_family="graph", status="ROUND_CREDIT", credit=1.0,
+        out = PosteriorBank(ws).append_workspace_credit_row(
+            method_family="graph", status="ROUND_CREDIT", credit=1.0,
             claim="C-1", credit_kind="step")
         assert out["appended"] is True
         rows = _family_rows(ws)
         assert len(rows) == 1
         assert rows[0]["schema"] == POSTERIOR_STAMP
-        assert rows[0]["workspace_id"] == ss.workspace_id_of(ws)
+        assert rows[0]["workspace_id"] == cl.workspace_id_of(ws)
         assert rows[0]["credit_kind"] == "step"
         # the ws-local legacy rel is NOT written by production anymore
         assert not (ws / "runs" / "posterior-store.jsonl").exists()
-
-    def test_marl_row_lands_in_family_file(self, tmp_path, monkeypatch):
-        monkeypatch.delenv(STORE_ENV, raising=False)
-        ws = _ws(tmp_path)
-        out = marl.record_negative(ws, method_family="frida",
-                                   agent_type="worker",
-                                   features={"lane": "apk"})
-        assert out["appended"] is True
-        rows = _family_rows(ws)
-        assert len(rows) == 1
-        assert rows[0]["schema"] == MARL_STAMP == marl.NEG_SCHEMA
-        assert rows[0]["method_family"] == "frida"
-        assert not (ws / "marl-negative.jsonl").exists()
-
-    def test_neg_store_path_is_the_workspace_family_file(
-            self, tmp_path, monkeypatch):
-        monkeypatch.delenv(STORE_ENV, raising=False)
-        ws = _ws(tmp_path)
-        assert marl.neg_store_path(ws) == cl.family_path(ws, "knowledge")
-        assert marl.neg_store_path(ws) == \
-            ws / "runs" / "posterior" / "knowledge-store.jsonl"
 
     def test_workspace_less_store_faces_refuse(self, tmp_path,
                                                monkeypatch):
@@ -277,8 +256,9 @@ class TestApiCompatibility:
         except ValueError:
             pass
         assert cl.read(None, "knowledge") == []
-        out = ss.append_store_row(None, method_family="graph",
-                                  status="ok", credit=1.0)
+        out = PosteriorBank(None).append_store_row(method_family="graph",
+                                                   status="ok",
+                                                   credit=1.0)
         assert out["appended"] is False
 
 
@@ -289,18 +269,22 @@ class TestSingleGuardLock:
             self, tmp_path, monkeypatch):
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        ss.append_store_row(ws, method_family="graph", status="ok",
-                            credit=1.0)
-        ss.append_workspace_credit_row(ws, method_family="graph",
-                                       status="ROUND_CREDIT", credit=0.5)
-        marl.record_negative(ws, method_family="frida")
+        _bank_row(ws, method_family="graph", status="ok", credit=1.0)
+        PosteriorBank(ws).append_workspace_credit_row(
+            method_family="graph", status="ROUND_CREDIT", credit=0.5,
+            credit_kind="step")
+        # a third writer, another module: the mined feature table rides
+        # the same family append
+        mining = _mine_root(tmp_path)
+        fm.mine([mining], fm.default_out(ws), family_face=True,
+                workspace=ws)
         # the consolidated append's lock is the ONE guard, under the
         # workspace's store root
         assert (ws / "runs" / "posterior" / ".knowledge-store.lock") \
             .exists()
         # no per-module lock rel ever appears
         for lock in ("runs/.posterior-store.lock", ".marl-negative.lock",
-                     "runs/.marl-negative.lock"):
+                     "runs/.marl-negative.lock", ".feature-table.lock"):
             assert not (ws / lock).exists(), lock
 
 
@@ -314,14 +298,13 @@ class TestWorkspaceLocal:
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws_a = _ws(tmp_path, "ws-a")
         ws_b = _ws(tmp_path, "ws-b")
-        ss.append_store_row(ws_a, method_family="graph", status="ok",
-                            credit=1.0)
+        _bank_row(ws_a, method_family="graph", status="ok", credit=1.0)
         assert cl.read(ws_b, "knowledge",
                        schema_prefix="posterior-store") == []
-        assert ss.load_rows(ws_b) == []
-        assert ss.warm_pools(ws_b, ["graph"]) == {}
+        assert PosteriorBank(ws_b).load_rows() == []
+        assert PosteriorBank(ws_b).warm_pools(["graph"]) == {}
         # the writer's own workspace sees it (the bank population)
-        assert len(ss.load_rows(ws_a)) == 1
+        assert len(PosteriorBank(ws_a).load_rows()) == 1
 
     def test_staged_donor_rows_feed_the_warm_faces_own_rows_do_not(
             self, tmp_path, monkeypatch):
@@ -330,14 +313,15 @@ class TestWorkspaceLocal:
         the only rows that warm; the workspace's own rows never pool."""
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        ss.append_store_row(ws, method_family="graph", status="ok",
-                            credit=1.0)                     # own row
+        _bank_row(ws, method_family="graph", status="ok",
+                  credit=1.0)                     # own row
         _write_rows(cl.family_path(ws, "knowledge"),
                     [_family_rows(ws)[0], _donor_bank_row(0.5)])
-        pools = ss.warm_pools(ws, ["graph"])
+        pools = PosteriorBank(ws).warm_pools(["graph"])
         assert pools["graph"].rows == 1, \
             "only the foreign-stamped donor row warms"
-        assert ss.warm_pools(_ws(tmp_path, "other"), ["graph"]) == {}
+        assert PosteriorBank(_ws(tmp_path, "other")).warm_pools(
+            ["graph"]) == {}
 
     def test_degeneracy_series_stays_workspace_isolated(
             self, tmp_path, monkeypatch):
@@ -351,9 +335,9 @@ class TestWorkspaceLocal:
         ws_a = _ws(tmp_path, "ws-a")
         ws_b = _ws(tmp_path, "ws-b")
         for _ in range(5):
-            ss.append_workspace_credit_row(ws_b, method_family="graph",
-                                           status="ROUND_CREDIT",
-                                           credit=0.25, credit_kind="step")
+            PosteriorBank(ws_b).append_workspace_credit_row(
+                method_family="graph", status="ROUND_CREDIT",
+                credit=0.25, credit_kind="step")
         assert sg.recent_credits(ws_a) == []
         assert sg.recent_credits(ws_b) == [0.25] * 5
         # ws B's signal is dead; ws A's is not
@@ -363,8 +347,7 @@ class TestWorkspaceLocal:
             is False
         # the bank face's rows (same workspace, no credit_kind)
         # never enter the series
-        ss.append_store_row(ws_b, method_family="graph", status="ok",
-                            credit=0.25)
+        _bank_row(ws_b, method_family="graph", status="ok", credit=0.25)
         assert sg.recent_credits(ws_b) == [0.25] * 5
 
 
@@ -373,10 +356,9 @@ class TestWorkspaceLocal:
 class TestSealInterplay:
     def test_store_row_sealed_before_the_family_append(
             self, tmp_path, monkeypatch):
-        """The store seals at write TODAY — the workspace-local move
-        keeps the seal: sign_row happens BEFORE the family append, and
-        the sealed row read back from the family file passes
-        trusted_rows."""
+        """The store seals at write — the family move keeps the seal:
+        sign_row happens BEFORE the family append, and the sealed row
+        read back from the family file passes trusted_rows."""
         key = tmp_path / "learning.key"
         key.write_bytes(b"k" * 48)
         monkeypatch.setattr(seal, "KEY_PATH", key)
@@ -384,18 +366,7 @@ class TestSealInterplay:
         assert seal.armed() is True
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        out = ss.append_row(ws, {"schema": ss.STORE_SCHEMA,
-                                 "ts": "2026-11-08T00:00:00Z",
-                                 "workspace_id": "ws-a",
-                                 "arm_key": "graph",
-                                 "method_family": "graph",
-                                 "feature_key": "none",
-                                 "fingerprint": None, "status": "ok",
-                                 "credit": 1.0, "censored": False,
-                                 "facts_citing": 0, "propensity": None,
-                                 "phi_delta": None,
-                                 "provenance": {"dispatch_id": ""}})
-        assert out["appended"] is True
+        _bank_row(ws, method_family="graph", status="ok", credit=1.0)
         rows = _family_rows(ws)
         assert len(rows) == 1 and "seal" in rows[0]
         ok, why = seal.verify_row(rows[0])
@@ -403,7 +374,7 @@ class TestSealInterplay:
         kept = seal.trusted_rows(rows, op="test.knowledge-family-move")
         assert kept == rows
         # the load face (trusted_rows inside) keeps the sealed row
-        assert len(ss.load_rows(ws)) == 1
+        assert len(PosteriorBank(ws).load_rows()) == 1
 
     def test_forged_family_row_dropped_by_the_read_face(
             self, tmp_path, monkeypatch):
@@ -414,9 +385,9 @@ class TestSealInterplay:
         assert seal.armed() is True
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        assert ss.append_store_row(ws, method_family="graph",
-                                   status="ok", credit=1.0)["appended"]
-        forged = {"schema": ss.STORE_SCHEMA, "ts": "2026-01-01T00:00:00Z",
+        _bank_row(ws, method_family="graph", status="ok", credit=1.0)
+        forged = {"schema": PosteriorBank.SCHEMA,
+                  "ts": "2026-01-01T00:00:00Z",
                   "workspace_id": "evil", "arm_key": "graph",
                   "method_family": "graph", "feature_key": "none",
                   "fingerprint": None, "status": "ok", "credit": 0.0,
@@ -426,7 +397,7 @@ class TestSealInterplay:
         family = cl.family_path(ws, "knowledge")
         with family.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(forged) + "\n")
-        kept = ss.load_rows(ws)
+        kept = PosteriorBank(ws).load_rows()
         assert len(kept) == 1 and kept[0]["workspace_id"] != "evil"
 
 
@@ -437,26 +408,30 @@ class TestPrefixDiscipline:
             self, tmp_path, monkeypatch):
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        ss.append_store_row(ws, method_family="graph", status="ok",
-                            credit=1.0)
-        marl.record_negative(ws, method_family="frida")
+        _bank_row(ws, method_family="graph", status="ok", credit=1.0)
+        mining = _mine_root(tmp_path)
+        fm.mine([mining], fm.default_out(ws), family_face=True,
+                workspace=ws)
         posteriors = cl.read(ws, "knowledge",
                              schema_prefix="posterior-store")
-        negatives = cl.read(ws, "knowledge", schema_prefix="marl-negative")
+        features = cl.read(ws, "knowledge", schema_prefix="feature-table")
         assert [r["schema"] for r in posteriors] == [POSTERIOR_STAMP]
-        assert [r["schema"] for r in negatives] == [MARL_STAMP]
+        assert [r["schema"] for r in features] == [FEATURE_STAMP]
 
     def test_liveness_counts_the_knowledge_family(
             self, tmp_path, monkeypatch):
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        ss.append_store_row(ws, method_family="graph", status="ok",
-                            credit=1.0)
-        marl.record_negative(ws, method_family="frida")
+        _bank_row(ws, method_family="graph", status="ok", credit=1.0)
+        mining = _mine_root(tmp_path)
+        fm.mine([mining], fm.default_out(ws), family_face=True,
+                workspace=ws)
         counts = cl.liveness(ws)
         assert counts["knowledge:posterior-store/1"] == 1
-        assert counts["knowledge:marl-negative/1"] == 1
-        assert counts["knowledge:feature-table/1"] == 0
+        assert counts["knowledge:feature-table/1"] == 1
+        # the registered tombstone stamp has no writer yet — a dead
+        # schema reads 0, never silently absent
+        assert counts["knowledge:revocation/1"] == 0
 
 
 # ---------- 6. the workspace-store resolution ----------
@@ -470,10 +445,10 @@ class TestStoreRootResolution:
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
         assert cl.family_path(ws, "knowledge") == \
-            ss.store_root(ws) / "knowledge-store.jsonl"
+            cl.store_root(ws) / "knowledge-store.jsonl"
         inside = ws / "runs" / "alt-root"
         monkeypatch.setenv(STORE_ENV, str(inside))
-        assert ss.store_root(ws) == inside
+        assert cl.store_root(ws) == inside
         assert cl.family_path(ws, "knowledge") == \
             inside / "knowledge-store.jsonl"
 
@@ -484,10 +459,10 @@ class TestStoreRootResolution:
         never read or write a store outside its workspace."""
         monkeypatch.setenv(STORE_ENV, str(tmp_path / "outside-store"))
         ws = _ws(tmp_path)
-        assert ss.store_root(ws) == ws / "runs" / "posterior"
+        assert cl.store_root(ws) == ws / "runs" / "posterior"
         assert not (tmp_path / "outside-store").exists()
-        assert ss.append_store_row(ws, method_family="graph",
-                                   status="ok", credit=1.0)["appended"]
+        assert PosteriorBank(ws).append_store_row(
+            method_family="graph", status="ok", credit=1.0)["appended"]
         assert list((tmp_path / "outside-store").glob("*")) == [] \
             if (tmp_path / "outside-store").exists() else True
         assert _family_rows(ws)
@@ -548,8 +523,7 @@ class TestMinerFamilyFace:
             self, tmp_path, monkeypatch):
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        ss.append_store_row(ws, method_family="graph", status="ok",
-                            credit=1.0)
+        _bank_row(ws, method_family="graph", status="ok", credit=1.0)
         mining = _mine_root(tmp_path)
         fm.mine([mining], fm.default_out(ws),
                 family_face=True, workspace=ws)
@@ -584,9 +558,7 @@ class TestReadFacesRide:
         spec.loader.exec_module(lg)
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        assert ss.append_store_row(ws, method_family="graph",
-                                   status="ok",
-                                   credit=1.0)["appended"]
+        _bank_row(ws, method_family="graph", status="ok", credit=1.0)
         fp_spec = next(f for f in lg.load_fingerprints()["fingerprints"]
                        if f["id"] == "rl-posterior-moved")
         ok, detail = lg.evaluate_fingerprint(ws, fp_spec)
@@ -619,7 +591,7 @@ def _synthetic_family_file() -> Path:
 _WRITE_METHODS = {"open", "write_text", "write_bytes", "unlink",
                   "replace", "rename", "touch", "mkdir"}
 # sanctioned legacy-face machinery: the migration core reads/moves the
-# legacy rels and the retire CLI extends it — both retire in the
+# legacy rels and the retire CLI extends it — both are confined to the
 # schema-cutover / retire-CLI slices.
 _MIGRATION_FACES = ("rlvr/consolidated_ledger.py",
                     "consolidate_ledgers.py")
@@ -668,7 +640,7 @@ class TestNoLegacyWrites:
             + "\n".join(offenders))
 
 
-# ---------- 10. the review-fix pins (population + isolation + revoke) ----------
+# ---------- 10. the population pins (population + isolation + revoke) ----------
 
 class TestPopulationContract:
     """The family file co-locates three posterior-store/1 populations
@@ -685,12 +657,11 @@ class TestPopulationContract:
         consumer."""
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        ss.append_workspace_credit_row(ws, method_family="graph",
-                                       status="ROUND_CREDIT", credit=1.0,
-                                       claim="C-1", credit_kind="step")
-        ss.append_store_row(ws, method_family="graph", status="ok",
-                            credit=0.5)
-        rows = ss.load_rows(ws)
+        PosteriorBank(ws).append_workspace_credit_row(
+            method_family="graph", status="ROUND_CREDIT", credit=1.0,
+            claim="C-1", credit_kind="step")
+        _bank_row(ws, method_family="graph", status="ok", credit=0.5)
+        rows = PosteriorBank(ws).load_rows()
         assert [r.get("credit_kind") for r in rows] == [None]
         assert rows[0]["status"] == "ok"
         # the credit rows still ride the file for their own reader
@@ -706,9 +677,9 @@ class TestPopulationContract:
         one."""
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        ss.append_workspace_credit_row(ws, method_family="frida",
-                                       status="ROUND_CREDIT", credit=0.5,
-                                       claim="C-3", credit_kind="step")
+        PosteriorBank(ws).append_workspace_credit_row(
+            method_family="frida", status="ROUND_CREDIT", credit=0.5,
+            claim="C-3", credit_kind="step")
         from rlvr.crystallize import _broadcast_duplicate
         assert _broadcast_duplicate(ws, "C-3", "frida") is False
 
@@ -720,15 +691,15 @@ class TestPopulationContract:
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
         for credit in (0.1, 0.2, 0.3, 0.4, 0.5):
-            ss.append_workspace_credit_row(
-                ws, method_family="graph", status="ROUND_CREDIT",
+            PosteriorBank(ws).append_workspace_credit_row(
+                method_family="graph", status="ROUND_CREDIT",
                 credit=credit, claim=f"C-{credit}", credit_kind="step")
-        assert ss.warm_pools(ws, ["graph"]) == {}
+        assert PosteriorBank(ws).warm_pools(["graph"]) == {}
         # exactly one foreign-stamped BANK row moves the pool — and
         # only by its mass
         _write_rows(cl.family_path(ws, "knowledge"),
                     _family_rows(ws) + [_donor_bank_row(1.0)])
-        pools = ss.warm_pools(ws, ["graph"])
+        pools = PosteriorBank(ws).warm_pools(["graph"])
         assert pools["graph"].rows == 1
 
 
@@ -739,19 +710,20 @@ class TestRevokeScoping:
     def test_revoke_touches_only_its_own_workspace(
             self, tmp_path, monkeypatch):
         """A revoke from workspace A never touches workspace B's store
-        (the stores are different FILES now — the collision concern is
+        (the stores are different FILES — the collision concern is
         structurally gone; the pin is the surviving neighbor)."""
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws_a = _ws(tmp_path, "ws-a")
         ws_b = _ws(tmp_path, "ws-b")
         for ws in (ws_a, ws_b):
-            ss.append_store_row(ws, method_family="frida", status="ok",
-                                credit=1.0, claim="C-1")
-            ss.append_workspace_credit_row(
-                ws, method_family="frida", status="ROUND_CREDIT",
+            _bank_row(ws, method_family="frida", status="ok",
+                      credit=1.0, claim="C-1")
+            PosteriorBank(ws).append_workspace_credit_row(
+                method_family="frida", status="ROUND_CREDIT",
                 credit=0.5, claim="C-1", credit_kind="step")
         out = crystallize_mod.revoke_claim(ws_a, "C-1")
         assert out["broadcasts_removed"] == 1
+        assert out["negatives_removed"] == 0
         # ws B's file is untouched — both of its rows survive
         b_rows = _family_rows(ws_b)
         assert len(b_rows) == 2
@@ -773,9 +745,9 @@ class TestRevokeScoping:
         population (credit-kind rows survive every revoke)."""
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        ss.append_workspace_credit_row(ws, method_family="frida",
-                                       status="ROUND_CREDIT", credit=0.5,
-                                       claim="C-1", credit_kind="step")
+        PosteriorBank(ws).append_workspace_credit_row(
+            method_family="frida", status="ROUND_CREDIT", credit=0.5,
+            claim="C-1", credit_kind="step")
         out = crystallize_mod.revoke_claim(ws, "C-1")
         assert out["broadcasts_removed"] == 0
         assert [r for r in _family_rows(ws)
@@ -793,11 +765,11 @@ class TestRevokeScoping:
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
         for i in range(3):
-            ss.append_store_row(ws, method_family="frida", status="ok",
-                                credit=1.0, claim="C-gone")
+            _bank_row(ws, method_family="frida", status="ok",
+                      credit=1.0, claim="C-gone")
         for i in range(4):
-            ss.append_store_row(ws, method_family="graph", status="ok",
-                                credit=0.1, claim=f"C-keep-{i}")
+            _bank_row(ws, method_family="graph", status="ok",
+                      credit=0.1, claim=f"C-keep-{i}")
         events: list[str] = []
         real_lock = cl.family_lock
 
@@ -836,7 +808,7 @@ class TestBreakerSeriesSealed:
         assert seal.armed() is True
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        forged = _credit_row(ss.workspace_id_of(ws), 0.25, "C-1")
+        forged = _credit_row(cl.workspace_id_of(ws), 0.25, "C-1")
         forged.pop("seal", None)
         _write_rows(cl.family_path(ws, "knowledge"), [forged])
         assert sg.recent_credits(ws, 5) == []

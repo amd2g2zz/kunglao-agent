@@ -57,8 +57,9 @@ for p in (str(ROOT), str(SCRIPTS)):
 import settle_round_credit as src  # noqa: E402
 from rlvr import consolidated_ledger as cl  # noqa: E402
 from rlvr import crystallize  # noqa: E402
-from rlvr import marl  # noqa: E402
 from rlvr import q_cells as qc  # noqa: E402
+from rlvr import posterior_bank  # noqa: E402
+from rlvr.posterior_bank import PosteriorBank  # noqa: E402
 
 FAM = "upx-unpack"
 
@@ -143,8 +144,8 @@ def _refuse_experience_appends(monkeypatch) -> None:
     monkeypatch.setattr(cl, "append", _refused)
 
 
-def _seed_negative(ws: Path, claim: str) -> None:
-    """One derived class-negative attributed to ``claim`` (the derived
+def _seed_broadcast(ws: Path, claim: str) -> None:
+    """One derived broadcast attributed to ``claim`` (the derived
     knowledge a flip must revoke), through the REAL write face."""
     qc.append_observation(ws, "eeee00000000", FAM, None,
                           source="dispatch", claim=claim, agent="analyst",
@@ -152,13 +153,19 @@ def _seed_negative(ws: Path, claim: str) -> None:
                           arm_key_col=qc.arm_key(
                               FAM, "facts_snapshot", "none", 0))
     out = crystallize.crystallize_settlement(
-        ws, claim=claim, step_id="step-1", outcome="blocked")
-    assert out["negative"] is True, out
+        ws, claim=claim, step_id="step-1", outcome="completed",
+        step_credit=0.8)
+    assert out["broadcast"] is True, out
 
 
-def _neg_rows(ws) -> list[dict]:
-    return [r for r in marl.read_negatives(ws)
-            if str(r.get("claim_ref") or "")]
+def _derived_rows(ws) -> list[dict]:
+    """The claim-attributed posterior rows in the knowledge family file
+    — the population the discovery/revoke face operates on (the bank
+    population; the credit-series rows are breaker telemetry, never
+    derived knowledge)."""
+    return [r for r in
+            cl.read(ws, "knowledge", schema_prefix="posterior-store")
+            if str(r.get("claim") or "") and not r.get("credit_kind")]
 
 
 def _events(ws: Path, action: str) -> list[dict]:
@@ -279,7 +286,7 @@ def test_revoke_failure_is_loud_and_retries_next_pass(
                          "answers_question": "q2"}])
     _arm_case(ws, "case-q2", "q2")
     _observe(ws, "case-q2", "C-1", True)
-    _seed_negative(ws, "C-1")
+    _seed_broadcast(ws, "C-1")
     _flip_register(ws, "C-1", "q2", "REFUTED")
 
     def _boom(*_a, **_k):
@@ -289,13 +296,13 @@ def test_revoke_failure_is_loud_and_retries_next_pass(
     out1 = src.reconcile_case_settlements(ws)
     assert out1["case_amendments"] == 1, out1      # the flip landed
     assert len(_amendment_rows(ws)) == 1
-    assert len(_neg_rows(ws)) == 1                 # derived row survived
+    assert len(_derived_rows(ws)) == 1             # derived row survived
     assert out1.get("case_revocations_error"), out1   # the LOUD face
 
     # the store heals: the next pass re-attempts and completes
     monkeypatch.undo()
     out2 = src.reconcile_case_settlements(ws)
-    assert _neg_rows(ws) == [], out2
+    assert _derived_rows(ws) == [], out2
     assert out2.get("revoked_claims") == ["C-1"], out2
     assert not out2.get("case_revocations_error"), out2
     assert out2["case_amendments"] == 0            # no double-apply
@@ -306,12 +313,12 @@ def test_revoke_success_is_idempotent_second_pass(tmp_path):
                          "answers_question": "q2"}])
     _arm_case(ws, "case-q2", "q2")
     _observe(ws, "case-q2", "C-1", True)
-    _seed_negative(ws, "C-1")
+    _seed_broadcast(ws, "C-1")
     _flip_register(ws, "C-1", "q2", "REFUTED")
 
     out1 = src.reconcile_case_settlements(ws)
     assert out1["case_amendments"] == 1, out1
-    assert _neg_rows(ws) == []
+    assert _derived_rows(ws) == []
     assert out1.get("revoked_claims") == ["C-1"], out1
 
     rows_before = _amendment_rows(ws)
@@ -405,7 +412,7 @@ def test_run_surfaces_the_revocation_error(tmp_path, monkeypatch):
                          "answers_question": "q2"}])
     _arm_case(ws, "case-q2", "q2")
     _observe(ws, "case-q2", "C-1", True)
-    _seed_negative(ws, "C-1")
+    _seed_broadcast(ws, "C-1")
     _flip_register(ws, "C-1", "q2", "REFUTED")
 
     def _boom(*_a, **_k):
@@ -541,15 +548,13 @@ def test_stale_family_row_is_discovered_and_retried(
     _arm_case(ws, "case-q2", "q2")
     _observe(ws, "case-q2", "C-1", True)
     _flip_register(ws, "C-1", "q2", "REFUTED")
-    from rlvr.strategy_store import workspace_id_of
 
     store = cl.family_path(ws, "knowledge")
     store.parent.mkdir(parents=True, exist_ok=True)
-    store.write_text(json.dumps({
-        "schema": "marl-negative/1", "ts": "2026-11-17T00:00:00Z",
-        "signature_class": "unknown", "agent_type": None,
-        "method_family": "upx-unpack", "tool_chain": "upx", "fails": 1,
-        "workspace_id": workspace_id_of(ws), "claim_ref": "C-1", "step_ref": "step-1"}) + "\n",
+    store.write_text(json.dumps(
+        PosteriorBank._build_store_row(
+            ws, method_family=FAM, status="proven", credit=0.8,
+            claim="C-1", dispatch_id="step-1")) + "\n",
         encoding="utf-8")
 
     def _boom(*_a, **_k):
@@ -568,7 +573,7 @@ def test_stale_family_row_is_discovered_and_retried(
     assert not out2.get("case_revocations_error"), out2
     # the stale derived row is gone; the revocation tombstone remains as
     # the durable record
-    assert cl.read(ws, "knowledge", schema_prefix="marl-negative") == []
+    assert cl.read(ws, "knowledge", schema_prefix="posterior-store") == []
 
 
 # ---------- 8. mixed land/refuse counts per entry ----------------------------
@@ -621,12 +626,13 @@ def test_mixed_land_and_refuse_counts_per_entry(tmp_path, monkeypatch):
 # ---------- 9. ownership: what a correction may remove -----------------------
 
 def _unattributed_negative(ws: Path, binding: str) -> bytes:
-    """One stale negative for C-1 whose workspace binding cannot be
+    """One stale derived row for C-1 whose workspace binding cannot be
     confirmed, in hand-written bytes (the form a preserved row keeps)."""
     identity = {"legacy basename": ws.name, "malformed": "old-name",
                 "non-string": 42}.get(binding)
     stamp = "" if identity is None else f', "workspace_id":{json.dumps(identity)}'
-    return f'{{ "schema":"marl-negative/1", "claim_ref":"C-1"{stamp} }}\r\n\n'.encode()
+    return (f'{{ "schema":"posterior-store/1", "method_family":'
+            f'"{FAM}", "claim":"C-1"{stamp} }}\r\n\n').encode()
 
 
 @pytest.mark.parametrize("binding", UNCONFIRMED_BINDINGS)
@@ -647,9 +653,12 @@ def test_unattributed_negative_is_preserved_and_reported_across_passes(
     store.parent.mkdir(parents=True, exist_ok=True)
     stale = _unattributed_negative(ws, binding)
     store.write_bytes(stale)
-    _seed_negative(ws, "C-9")
+    _seed_broadcast(ws, "C-9")
     unrelated = store.read_bytes()[len(stale):]
-    _seed_negative(ws, "C-1")
+    bank = posterior_bank.PosteriorBank(ws)
+    bank.append_raw_row(bank._build_store_row(
+        ws, method_family=FAM, status="proven", credit=0.8,
+        claim="C-1", dispatch_id="step-1"))
 
     passes = [src.reconcile_case_settlements(ws) for _ in range(2)]
 
@@ -676,7 +685,8 @@ def test_negative_bound_to_another_workspace_is_never_revoked(tmp_path):
     _flip_register(ws, "C-1", "q2", "REFUTED")
     store = cl.family_path(ws, "knowledge")
     store.parent.mkdir(parents=True, exist_ok=True)
-    foreign = (json.dumps({"schema": "marl-negative/1", "claim_ref": "C-1",
+    foreign = (json.dumps({"schema": "posterior-store/1",
+                           "method_family": FAM, "claim": "C-1",
                            "workspace_id": "aaaaaaaaaaaa"}) + "\n").encode()
     store.write_bytes(foreign)
 
@@ -693,8 +703,9 @@ def test_negative_bound_to_another_workspace_is_never_revoked(tmp_path):
 
 def _completing_mission_with_unattributed_knowledge(tmp_path: Path) -> Path:
     """A mission the production Stop can complete, whose claim also has
-    a stale negative with no workspace binding: C-001 was observed red on
-    its armed case and now reads PROVEN, so a correction is pending."""
+    a stale derived row with no workspace binding: C-001 was observed
+    red on its armed case and now reads PROVEN, so a correction is
+    pending."""
     from test_producer_attribution_1005 import FAM_WORKER, FID1, _mint, _write_fact
     from test_production_terminal_1005 import terminal_workspace
 
@@ -708,8 +719,9 @@ def _completing_mission_with_unattributed_knowledge(tmp_path: Path) -> Path:
     _observe(ws, "case-pq1", "C-001", False)
     store = cl.family_path(ws, "knowledge")
     store.parent.mkdir(parents=True, exist_ok=True)
-    store.write_text(json.dumps({"schema": "marl-negative/1", "claim_ref": "C-001"}) + "\n",
-                     encoding="utf-8")
+    store.write_text(json.dumps(
+        {"schema": "posterior-store/1", "method_family": FAM,
+         "claim": "C-001"}) + "\n", encoding="utf-8")
     return ws
 
 
@@ -762,13 +774,14 @@ def test_unavailable_revocation_is_reported_once_across_stops(tmp_path):
 # ---------- 11. an unreadable knowledge store through the real entry ---------
 
 def _stale_negative_in_the_family_file(tmp_path) -> tuple[Path, Path, bytes]:
-    """A pending correction whose stale negative sits in the knowledge
-    family file. Returns the workspace, that file and its bytes."""
+    """A pending correction whose derived broadcast sits in the
+    knowledge family file. Returns the workspace, that file and its
+    bytes."""
     ws = _ws(tmp_path, [{"id": "C-1", "status": "PROVEN",
                          "answers_question": "q2"}])
     _arm_case(ws, "case-q2", "q2")
     _observe(ws, "case-q2", "C-1", True)
-    _seed_negative(ws, "C-1")
+    _seed_broadcast(ws, "C-1")
     _flip_register(ws, "C-1", "q2", "REFUTED")
     target = cl.family_path(ws, "knowledge")
     return ws, target, target.read_bytes()
@@ -802,8 +815,8 @@ def test_unreadable_knowledge_is_reported_and_kept_by_the_settlement_entry(
     kept = [json.loads(ln) for ln in target.read_text(encoding="utf-8")
             .splitlines() if ln.strip()]
     assert [r for r in kept
-            if r.get("schema") == "marl-negative/1"
-            and r.get("claim_ref") == "C-1"], kept
+            if r.get("schema") == "posterior-store/1"
+            and r.get("claim") == "C-1"], kept
 
 
 def test_next_settlement_revokes_knowledge_that_was_unreadable(tmp_path, monkeypatch):
@@ -815,7 +828,7 @@ def test_next_settlement_revokes_knowledge_that_was_unreadable(tmp_path, monkeyp
     out = src.run(ws)
 
     assert (out["case_amendments"], out.get("case_observations_error")) == (0, None)
-    assert _neg_rows(ws) == [] and len(_amendment_rows(ws)) == 1
+    assert _derived_rows(ws) == [] and len(_amendment_rows(ws)) == 1
 
 
 # ---------- 12. the knowledge lock ------------------------------------------
@@ -843,11 +856,12 @@ def test_knowledge_append_is_refused_while_the_lock_is_unavailable(tmp_path, mon
 
 def test_knowledge_revoke_is_refused_while_the_lock_is_unavailable(tmp_path, monkeypatch):
     import platform_matrix
-    from rlvr.strategy_store import workspace_id_of
+    from rlvr.consolidated_ledger import workspace_id_of
 
     ws, store = _knowledge_store(tmp_path)
     store.write_bytes((json.dumps({
-        "schema": "marl-negative/1", "claim_ref": "C-1",
+        "schema": "posterior-store/1", "method_family": FAM,
+        "claim": "C-1",
         "workspace_id": workspace_id_of(ws)}) + "\n").encode())
     before = store.read_bytes()
     monkeypatch.setattr(platform_matrix, "fd_lock", lambda fd: "unlocked-noop")
@@ -874,7 +888,7 @@ def _competing_knowledge_writer(ws, mode, reading, contended):
             return lines
 
         crystallize.knowledge_lines = pause_inside_rewrite
-        assert crystallize.revoke_claim(ws, "C-1")["negatives_removed"] == 1
+        assert crystallize.revoke_claim(ws, "C-1")["broadcasts_removed"] == 1
     else:
         lock = platform_matrix.fd_lock
 
@@ -899,7 +913,7 @@ def _competing_knowledge_writer(ws, mode, reading, contended):
 def test_knowledge_append_waits_for_inflight_rewrite(tmp_path):
     import multiprocessing
     ws = _ws(tmp_path, [{"id": "C-1", "status": "PROVEN", "answers_question": "q2"}])
-    _seed_negative(ws, "C-1")
+    _seed_broadcast(ws, "C-1")
     ctx = multiprocessing.get_context("spawn")
     reading, contended = ctx.Event(), ctx.Event()
     revoke, append = [ctx.Process(target=_competing_knowledge_writer,
@@ -926,7 +940,7 @@ def test_knowledge_append_waits_for_inflight_rewrite(tmp_path):
 
 def _correction_with_a_seeded_question(tmp_path) -> tuple[Path, list[Path]]:
     """A pending correction, a question already in the ledger and a
-    derived negative for the claim. Returns the workspace and the three
+    derived broadcast for the claim. Returns the workspace and the three
     files a refused pass must leave alone."""
     import plan_epistemics
     from posteriors_case import LEDGER_REL
@@ -935,7 +949,7 @@ def _correction_with_a_seeded_question(tmp_path) -> tuple[Path, list[Path]]:
     plan_epistemics.seed_situational_pqs(ws, [
         {"boundary_type": "epistemic", "answers_question": "q-other",
          "candidates": {"first": 1, "second": 1}}], {})
-    _seed_negative(ws, "C-1")
+    _seed_broadcast(ws, "C-1")
     return ws, [ws / LEDGER_REL, cl.family_path(ws, "experience"),
                 cl.family_path(ws, "knowledge")]
 

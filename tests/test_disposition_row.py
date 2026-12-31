@@ -650,16 +650,13 @@ def test_two_writers_create_one_row(tmp_path):
 
 # ---------- the vocabulary and the ledger liveness are registry-pinned ----------
 
-def test_strategic_vocabulary_matches_the_action_registry():
+def test_strategic_vocabulary_matches_the_route_declaration():
     # Arrange
-    from action_space import ACTIONS, STRATEGIC
+    from rlvr import route_declaration
 
-    # Act
-    registered = {spec.name.split(".", 1)[1].upper()
-                  for spec in ACTIONS.values() if spec.level == STRATEGIC}
-
-    # Assert
-    assert registered == set(disposition.STRATEGIC_ACTIONS)
+    # Act + Assert
+    assert set(route_declaration.STRATEGIC_ACTIONS) \
+        == set(disposition.STRATEGIC_ACTIONS)
 
 
 def test_liveness_reports_the_native_disposition_schema(tmp_path):

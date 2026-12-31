@@ -1211,7 +1211,7 @@ def _bank_q_cell_credit(ws, row: dict,
     claim-latest fallback and names the degradation on the credit row.
     The bank result carries the matched row's ``arm_key``/``fingerprint``
     so the SAME settled credit keys the cross-task posterior store row
-    (rlvr.strategy_store.append_store_row) without a second scan — the
+    (the posterior bank append face) without a second scan — the
     store's write face exists for exactly this call and had no live
     caller. Telemetry posture: fail-open, a banked-credit failure is one
     rate-limited WARN and never breaks settlement (the determinism wall
@@ -1274,7 +1274,7 @@ def _bank_q_cell_credit(ws, row: dict,
             # bank matched (the rollout key) and ONLY its own share —
             # a multi-producer round never double-counts the claim's
             # value across the cross-task store
-            _bank_strategy_store_row(
+            _bank_posterior_row(
                 ws, {**row, "dispatch_id": target, "r": value,
                      "credited": list(g["credited"])}, one)
         return bank
@@ -1284,7 +1284,7 @@ def _bank_q_cell_credit(ws, row: dict,
         return None
 
 
-def _bank_strategy_store_row(ws, row: dict, bank: dict) -> None:
+def _bank_posterior_row(ws, row: dict, bank: dict) -> None:
     """Append the settled dispatch's cross-task store row, keyed by the
     dispatch's own arm key/fingerprint the Q bank returned. The honest
     gap (unmatched dispatch, no banked credit) writes nothing — the same
@@ -1296,9 +1296,9 @@ def _bank_strategy_store_row(ws, row: dict, bank: dict) -> None:
     try:
         if not (bank.get("matched") and bank.get("appended")):
             return
-        from rlvr import strategy_store as _store  # noqa: PLC0415
-        _store.append_store_row(
-            ws,
+        from rlvr import posterior_bank as _store  # noqa: PLC0415
+        _store.PosteriorBank(ws).append_store_row(
+
             method_family=str(bank.get("method_family") or ""),
             status=BAND_ROUND_CREDIT,
             credit=row["r"],

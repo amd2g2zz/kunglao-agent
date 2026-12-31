@@ -122,40 +122,46 @@ def _ledger(ws):
 
 def test_bank_writes_the_cross_task_store_row(tmp_path):
     """The bank keys a cross-task store row from the matched dispatch row:
-    the write face had no live caller before this wire, so the store file
-    never existed and compose's sampler stayed store-blind."""
+    the settled dispatch's own arm key/fingerprint key the row the
+    posterior bank's store face appends (status names the settlement
+    band; the credit-series rows the breaker owns are a different
+    population)."""
     import settle_round_credit as src
-    from rlvr import strategy_store
+    from rlvr import consolidated_ledger as cl
+    from rlvr import posterior_bank
     ws = _case_ws(tmp_path, [{"id": "C-9", "status": "REFUTED"}])
     src.run(ws)
-    rows = [r for r in strategy_store.load_rows(ws)
-            if str((r.get("provenance") or {}).get("dispatch_id")) == _did(ws, "C-9")]
+
+    def _bank_rows(w):
+        return [r for r in posterior_bank.PosteriorBank(w).load_rows()
+                if str((r.get("provenance") or {}).get("dispatch_id"))
+                == _did(w, "C-9")]
+
+    rows = _bank_rows(ws)
     assert len(rows) == 1, "the settled dispatch must key exactly one row"
     row = rows[0]
     assert row["method_family"] == "static-symbolic"
     assert row["arm_key"] == "static-symbolic|facts_snapshot|none|0"
     assert row["status"] == "ROUND_CREDIT"
-    assert row["workspace_id"] == strategy_store.workspace_id_of(ws)
+    assert row["workspace_id"] == cl.workspace_id_of(ws)
     # the replay adds no second row (the first-settlement clock)
     src.run(ws)
-    again = [r for r in strategy_store.load_rows(ws)
-             if str((r.get("provenance") or {}).get("dispatch_id")) == _did(ws, "C-9")]
-    assert len(again) == 1
+    assert len(_bank_rows(ws)) == 1
 
 
 def test_unmatched_dispatch_writes_no_store_row(tmp_path):
     """No pending dispatch row -> no banked credit -> no store row: the
     honest gap, never a fabricated bucket. (issue-1004 R2c: the
     credit-series row the bridge writes in this scenario is EXCLUDED
-    from ``load_rows`` — the breaker's face, not store knowledge — so
-    the pin holds at its original strength: the store read returns
-    exactly nothing.)"""
+    from ``load_rows`` — the breaker's face, not store
+    knowledge — so the pin holds at its original strength: the store
+    read returns exactly nothing.)"""
     import settle_round_credit as src
-    from rlvr import strategy_store
+    from rlvr import posterior_bank
     ws = _ws(tmp_path, [{"id": "C-9", "status": "REFUTED"}])
     out = src.run(ws)
     assert out["settled"] == 1  # the ledger row still settles
-    assert strategy_store.load_rows(ws) == []
+    assert posterior_bank.PosteriorBank(ws).load_rows() == []
 
 
 def test_case_settlement_leg_updates_linked_case_posteriors(tmp_path):

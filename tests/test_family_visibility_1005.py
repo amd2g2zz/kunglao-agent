@@ -60,24 +60,14 @@ def _ws(tmp_path: Path, *, quarantine: int = 3) -> Path:
     return ws
 
 
-def test_family_vocabulary_reads_health_and_triage(tmp_path) -> None:
-    ws = _ws(tmp_path)
+def test_family_vocabulary_reads_health(tmp_path) -> None:
+    ws = _ws(tmp_path, quarantine=0)
     face = ch.family_vocabulary(ws)
     health = face["method_family_health"]
-    triage = face["method_family_triage"]
     assert isinstance(health["never_fills"], list)
     assert health["attributed_rows"] == 0, "no dispatch rows in this fixture"
-    cands = triage["promotion_candidates"]
-    assert [c["detail"] for c in cands] == ["vm-dispatch"]
-    assert cands[0]["count"] == 3
-    assert triage["promotion_min"] == 3
-
-
-def test_triage_below_threshold_is_not_a_candidate(tmp_path) -> None:
-    ws = _ws(tmp_path, quarantine=2)
-    triage = ch.family_vocabulary(ws)["method_family_triage"]
-    assert triage["quarantine_rows"] == 2
-    assert triage["promotion_candidates"] == []
+    # the quarantine/triage face is gone with the open vocabulary
+    assert "method_family_triage" not in face
 
 
 def test_assess_stays_lean(tmp_path) -> None:
@@ -112,8 +102,7 @@ def test_health_cli_json_carries_the_vocabulary(tmp_path, monkeypatch,
                          "--families"])
     ch.main()
     out = json.loads(capsys.readouterr().out)
-    assert out["method_family_triage"]["promotion_candidates"][0]["detail"] \
-        == "vm-dispatch"
+    assert "method_family_triage" not in out
     assert "never_fills" in out["method_family_health"]
 
 
@@ -126,8 +115,7 @@ def test_health_cli_human_surfaces_promotion_candidates(tmp_path,
     ch.main()
     text = capsys.readouterr().out
     assert "family vocabulary:" in text
-    assert "promotion candidate" in text
-    assert "vm-dispatch" in text
+    assert "promotion candidate" not in text
 
 
 def test_router_health_merges_the_vocabulary(tmp_path, capsys) -> None:
@@ -139,7 +127,6 @@ def test_router_health_merges_the_vocabulary(tmp_path, capsys) -> None:
     kunglao.cmd_health(SimpleNamespace(workspace=str(ws)))
     text = capsys.readouterr().out
     assert "family vocabulary:" in text
-    assert "vm-dispatch" in text
 
 
 def test_router_health_surfaces_an_unavailable_registry(tmp_path,
@@ -171,4 +158,4 @@ def test_family_vocabulary_degrades_explicitly(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(mf, "family_health", _boom)
     face = ch.family_vocabulary(_ws(tmp_path))
     assert "registry torn" in face["method_family_health"]["unavailable"]
-    assert "registry torn" in face["method_family_triage"]["unavailable"]
+    assert "method_family_triage" not in face

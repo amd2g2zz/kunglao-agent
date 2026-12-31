@@ -32,7 +32,7 @@ files:
   scripts/_hooks_path.py: 5
   scripts/_scriptlib.py: 3
   scripts/acceptance_check.py: 12
-  scripts/action_space.py: 9
+  scripts/action_space.py: 5
   scripts/active_intervention.py: 2
   scripts/adversarial_loop.py: 3
   scripts/anomaly_detector.py: 8
@@ -154,7 +154,6 @@ files:
   scripts/instrument_menu.py: 15
   scripts/intake_battery.py: 6
   scripts/intake_promise.py: 12
-  scripts/intelligent_scheduling.py: 1
   scripts/jadx_exec.py: 21
   scripts/kunglao-decide.py: 11
   scripts/kunglao-init.py: 282
@@ -181,7 +180,7 @@ files:
   scripts/mcp_probe.py: 36
   scripts/mcp_repair.py: 1
   scripts/mechanism_scheduler.py: 24
-  scripts/method_families.py: 8
+  scripts/method_families.py: 7
   scripts/migrate_facts.py: 12
   scripts/mission_ledger.py: 27
   scripts/mission_stall.py: 10
@@ -232,7 +231,7 @@ files:
   scripts/rlvr/action_params.py: 7
   scripts/rlvr/attribution.py: 4
   scripts/rlvr/commit_semantics.py: 2
-  scripts/rlvr/compose.py: 16
+  scripts/rlvr/compose.py: 14
   scripts/rlvr/consolidated_ledger.py: 1
   scripts/rlvr/crystallize.py: 1
   scripts/rlvr/episode_pool.py: 5
@@ -244,7 +243,6 @@ files:
   scripts/rlvr/key_freeze.py: 2
   scripts/rlvr/learning_seal.py: 11
   scripts/rlvr/ledger.py: 3
-  scripts/rlvr/marl.py: 2
   scripts/rlvr/meta_arms.py: 7
   scripts/rlvr/meta_context.py: 3
   scripts/rlvr/obstacles.py: 3
@@ -255,7 +253,7 @@ files:
   scripts/rlvr/posteriors.py: 7
   scripts/rlvr/prediction_ledger.py: 6
   scripts/rlvr/priors.py: 18
-  scripts/rlvr/q_cells.py: 136
+  scripts/rlvr/q_cells.py: 116
   scripts/rlvr/recipe_arms.py: 28
   scripts/rlvr/reward.py: 10
   scripts/rlvr/reward_signal.py: 2
@@ -269,7 +267,6 @@ files:
   scripts/rlvr/state.py: 24
   scripts/rlvr/step_credit.py: 5
   scripts/rlvr/step_ledger.py: 11
-  scripts/rlvr/strategy_store.py: 24
   scripts/rlvr/termination.py: 1
   scripts/rlvr/triples.py: 15
   scripts/rlvr/winrate.py: 14

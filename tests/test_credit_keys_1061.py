@@ -21,12 +21,9 @@ for p in (SCRIPTS,):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-import state_signature as ssig  # noqa: E402
 from rlvr import credit_keys as ck  # noqa: E402
-from rlvr import key_freeze  # noqa: E402
 from rlvr import ledger as rl  # noqa: E402
 from rlvr import q_cells  # noqa: E402
-from rlvr import strategy_store as store_mod  # noqa: E402
 from rlvr import triples as tp  # noqa: E402
 
 TS = "2026-01-01T00:00:00Z"
@@ -142,7 +139,9 @@ def test_dispatch_row_key_joins_the_dispatch_face(tmp_path):
     assert by_did.arm_key == row["arm_key"]
     assert by_did.method_family == FAM
     assert by_did.signature_hash == by_claim.signature_hash
-    assert by_did.signature_hash == q_cells.task_open_signature(ws)
+    # the ONE learning key: the dispatch write side keys its rows at
+    # the scenario signature
+    assert by_did.signature_hash == q_cells.scenario_signature(ws)
 
 
 def test_dispatch_row_key_falls_back_to_the_banked_row(tmp_path):
@@ -161,19 +160,21 @@ def test_dispatch_row_key_falls_back_to_the_banked_row(tmp_path):
     assert key.method_family == FAM
 
 
-def test_task_open_signature_face_matches_the_freeze_face(tmp_path):
-    """The public signature face IS the freeze face: frozen doc wins,
-    absent doc falls back to the fresh snapshot hash."""
+def test_learning_key_is_the_scenario_signature(tmp_path):
+    """The learning key's ONE address is the scenario signature: the
+    dispatch write side and the learner draw both resolve it, and a
+    state change that moves a scenario dim (a fact landing moves the
+    fact bucket) re-keys the posterior."""
     ws = _ws(tmp_path)
-    live = ssig.signature_hash(ssig.snapshot(ws))
-    assert q_cells.task_open_signature(ws) == live
-
-    # Act: freeze
-    anchor = key_freeze.task_signature(ws)
-
-    # Assert
-    assert anchor is not None
-    assert q_cells.task_open_signature(ws) == anchor
+    base = q_cells.scenario_signature(ws)
+    assert base == q_cells.scenario_signature(ws)
+    (ws / "facts").mkdir()
+    (ws / "facts" / "F001.md").write_text(
+        "---\nid: F001\nclaim: C-1\nstatus: OPEN\n---\nbody\n",
+        encoding="utf-8")
+    moved = q_cells.scenario_signature(ws)
+    assert moved != base, (
+        "the scenario key must move when a scenario dim moves")
 
 
 def test_settlement_row_signals_carry_dispatch_arm_key(tmp_path):
@@ -237,15 +238,12 @@ def test_learner_read_addresses_the_banked_cell(tmp_path):
     workspace state moved past the task-open anchor (the frozen anchor
     must win over the live snapshot hash)."""
     ws = _ws(tmp_path)
-    anchor = key_freeze.task_signature(ws)
-    assert anchor is not None
+    anchor = q_cells.scenario_signature(ws)
     dispatch = _dispatch_row(ws, "d0d0d0d0d0d0")
     _bank_one(ws, "d0d0d0d0d0d0", 1.0)
     _bank_one(ws, "d0d0d0d0d0d0", -1.0)
-    # drift the live state past the anchor
-    (ws / "runs" / "drift.bin").write_bytes(b"drift")
 
-    # Act: the production learner draw at the frozen task anchor
+    # Act: the production learner draw at the scenario key
     prior = {FAM: 1.0}
     from rlvr import dts_stream
     before = dts_stream.DecisionStream(ws).load()["decisions"]
@@ -254,37 +252,11 @@ def test_learner_read_addresses_the_banked_cell(tmp_path):
         "the learner draw rides the continuous decision stream"
 
     # Assert: receipt cell == extracted cell at the frozen anchor
-    fold_view = q_cells.micro_fold(q_cells.JSONLQStore(ws))
+    fold_view = q_cells.fold(q_cells.JSONLQStore(ws))
     alpha, beta = q_cells.cell_posterior(
         fold_view, anchor, FAM, arm_key=dispatch["arm_key"])
     cand = receipt["candidates"][FAM]
     assert cand["arm_key"] == dispatch["arm_key"]
-    assert cand["alpha"] == alpha and cand["beta"] == beta
-
-
-def test_reconcile_declaration_draws_at_the_frozen_anchor(tmp_path):
-    """The reconcile face (the gate's own draw) reads the frozen task
-    anchor too: the banked cell moves its posterior after live-state
-    drift."""
-    ws = _ws(tmp_path)
-    anchor = key_freeze.task_signature(ws)
-    dispatch = _dispatch_row(ws, "d0d0d0d0d0d0")
-    _bank_one(ws, "d0d0d0d0d0d0", 1.0)
-    _bank_one(ws, "d0d0d0d0d0d0", -1.0)
-    (ws / "runs" / "drift.bin").write_bytes(b"drift")
-
-    # Act
-    from rlvr.strategy_store import reconcile_declaration
-    view = reconcile_declaration(ws, None,
-                                 arm_context=_arm_ctx(dispatch))
-
-    # Assert
-    receipt_cands = view["candidates"]
-    assert receipt_cands, "no candidates on the reconcile view"
-    cand = receipt_cands[FAM]
-    fold_view = q_cells.micro_fold(q_cells.JSONLQStore(ws))
-    alpha, beta = q_cells.cell_posterior(fold_view, anchor, FAM,
-                                         arm_key=dispatch["arm_key"])
     assert cand["alpha"] == alpha and cand["beta"] == beta
 
 
@@ -295,9 +267,10 @@ def test_propensity_lands_on_the_read_key(tmp_path):
     arm."""
     ws = _ws(tmp_path)
     dispatch = _dispatch_row(ws, "d0d0d0d0d0d0")
-    from rlvr.strategy_store import reconcile_declaration
-    view = reconcile_declaration(ws, FAM,
-                                 arm_context=_arm_ctx(dispatch))
+    receipt = ck.learner_draw(ws, {FAM: 1.0}, arm_context=_arm_ctx(dispatch))
+    assert receipt is not None
+    from rlvr.policy import method_decision
+    view = method_decision(receipt, FAM)
 
     # Assert
     cand = view["candidates"][FAM]
@@ -325,8 +298,9 @@ def test_warm_pool_excludes_unattributable_rows(tmp_path):
     _store_rows(ws, [good, unkeyed, inconsistent])
 
     # Act
-    pools = store_mod.warm_pools(ws, [FAM])
-    excluded = store_mod.warm_exclusions(ws, [FAM])
+    from rlvr.posterior_bank import PosteriorBank
+    pools = PosteriorBank(ws).warm_pools([FAM])
+    excluded = PosteriorBank(ws).warm_exclusions([FAM])
 
     # Assert: only the good row's tempered mass pools
     pool = pools.get(FAM)

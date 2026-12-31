@@ -173,7 +173,7 @@ class SeamMixin:
         row = q_cells.append_observation(
             self._ws, self._sig, family, injected, source="settlement",
             claim=claim, dispatch_id=dispatch_id,
-            arm_key_col=arm_key(family), credit_kind="step",
+            arm_key_col=arm_key(family),
             reason="loop913-dispatch-settlement",
             ts=self._clock.tick())
         banked = float(row["row"]["credit"])

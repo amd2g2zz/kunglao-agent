@@ -64,7 +64,9 @@ LEGACY_RELS = (
 )
 
 #: the moved writers' stamps — the series that predate the consolidation
-#: and now live (only) inside the family files
+#: and now live (only) inside the family files (the marl-negative stamp
+#: is retired with its writer — no writer exists, so it is not expected
+#: in the registry)
 MOVED_WRITER_STAMPS = {
     "experience": ("transition/1", "q-cell-obs/1", "step-record/1",
                    "step-record/2", "evidence-item/1",
@@ -73,7 +75,7 @@ MOVED_WRITER_STAMPS = {
                    "cost-event/1", "settlement-wire/1"),
     "telemetry": ("intervention/1", "prediction-ledger/1",
                   "situation/1", "strategy-log/1"),
-    "knowledge": ("posterior-store/1", "marl-negative/1",
+    "knowledge": ("posterior-store/1",
                   "feature-table/1"),
 }
 

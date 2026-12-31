@@ -257,11 +257,12 @@ class RepeatMissBenchmark:
         live workspace state), restore the probed state byte-for-byte so
         the round itself re-draws the identical family, then rule — fail
         iff that family is in the scenario's dead set."""
+        from rlvr.policy import Policy
         from rlvr.state import signature_hash, snapshot
-        from rlvr.strategy_store import PosteriorStrategyStore
         snap = {rel: self._read_ws_file(ws, rel) for rel in _PROBE_STATE_RELS}
-        receipt = PosteriorStrategyStore(ws).method_sample(
-            signature_hash(snapshot(ws)))
+        receipt = Policy(ws, seed=self.seed).sample(
+            signature_hash(snapshot(ws)),
+            decision_id="bench-probe")
         family = str((receipt or {}).get("family") or "")
         for rel, data in snap.items():
             self._write_ws_file(ws, rel, data)

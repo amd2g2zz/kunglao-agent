@@ -860,16 +860,6 @@ def _stale_warn_act(workspace: Path, items: list, sig: str) -> None:
              f"runs dir mkdir skipped: {type(exc).__name__}: {exc}")
     reason = "stale-plan-on-new-evidence: " + ",".join(items)
     try:
-        import planning_actions
-        # the registry's canonical, level-namespaced action name
-        planning_actions.record(ws, "policy.replan",
-                                step_ref=f"stale-plan-warn:{sig[:16]}",
-                                detail=reason)
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError) as exc:  # attribution is fail-open
-        warn("_stale_warn_act",
-             f"attribution skipped: {type(exc).__name__}: {exc}")
-    try:
         import plan_stages
         stages = plan_stages.load(ws).get("stages") or []
         if stages:

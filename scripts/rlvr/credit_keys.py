@@ -18,7 +18,7 @@ counted rows the fold itself refuses. The factory is the ONE join:
     with an explicit ``arm_key``/``arm_key_none_reason`` witness pair
     for the ledger lint.
   - ``learner_draw(...)``  the production sampler entry: the draw runs
-    at ``q_cells.task_open_signature(ws)`` (the SAME freeze face the
+    at ``rlvr.state.scenario_signature(ws)`` (the SAME learning key the
     dispatch write side uses) with the envelope's arm context, so the
     propensity and the candidate cells address the keyed cell the bank
     wrote.
@@ -198,16 +198,16 @@ def settlement_witness(key: DispatchRowKey | None) -> dict:
 
 def learner_draw(ws: str | Path, candidates_with_llm_prior, *,
                  arm_context: dict | None = None) -> dict | None:
-    """THE production sampler entry: one DTS draw at the task-open
-    frozen signature (``q_cells.task_open_signature`` — the SAME freeze
-    face the dispatch write side keys its rows with) and the supplied
-    arm context, so the draw's candidate cells and the propensity that
-    lands on them address the keyed cell the bank wrote. None = the
-    caller's contract (an empty prior draws nothing). The draw rides the
-    workspace's continuous decision stream (two draws in the same round
-    never replay)."""
+    """THE production sampler entry: one DTS draw at the scenario
+    signature (``rlvr.state.scenario_signature`` — the SAME learning
+    key the dispatch write side keys its rows with, so the draw's
+    candidate cells and the propensity that lands on them address the
+    keyed cell the bank wrote). None = the caller's contract (an empty
+    prior draws nothing). The draw rides the workspace's continuous
+    decision stream (two draws in the same round never replay)."""
     from rlvr import dts_stream  # noqa: PLC0415 — lazy stream leaf
-    sig = q_cells.task_open_signature(ws)
+    from rlvr import state as _state  # noqa: PLC0415 — lazy key face
+    sig = _state.scenario_signature(ws)
     return q_cells.sample_method_family(
         sig, candidates_with_llm_prior, q_cells.JSONLQStore(ws),
         rng=dts_stream.decision_draw(ws).rng,

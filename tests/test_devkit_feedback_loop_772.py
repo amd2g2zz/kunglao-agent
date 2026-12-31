@@ -83,7 +83,7 @@ def test_posterior_sentinel_is_family_level(lg, tmp_path, monkeypatch):
     knowledge family file (workspace-local since issue-1005 — each case
     gets its own workspace, so the evaluations stay independent).
     """
-    import rlvr.strategy_store as ss772
+    from rlvr import posterior_bank as pb772
     spec = next(f for f in lg.load_fingerprints()["fingerprints"]
                 if f["id"] == "rl-posterior-moved")
 
@@ -97,7 +97,7 @@ def test_posterior_sentinel_is_family_level(lg, tmp_path, monkeypatch):
 
     # case-level movement: the row carries NO arm attribution
     def _bare(ws):
-        ss772.append_row(ws, {
+        pb772.PosteriorBank(ws).append_raw_row({
             "schema": "posterior-store/1", "ts": "2026-11-09T00:00:00Z",
             "workspace_id": "ws", "arm_key": "", "method_family": "",
             "feature_key": "none", "fingerprint": None, "status": "ok",
@@ -107,8 +107,8 @@ def test_posterior_sentinel_is_family_level(lg, tmp_path, monkeypatch):
 
     # the one arm-keyed row: family-level movement
     def _keyed(ws):
-        ss772.append_store_row(ws, method_family="static", status="ok",
-                               credit=1.0, claim="C-002")
+        pb772.PosteriorBank(ws).append_store_row(
+            method_family="static", status="ok", credit=1.0, claim="C-002")
 
     _seed_and_check("bare", _bare, False)
     _seed_and_check("keyed", _keyed, True)

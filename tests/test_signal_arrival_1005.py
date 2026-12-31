@@ -45,7 +45,8 @@ import _rl_e2e as H
 import claims_store
 import kunglao_log
 import policy_state
-from rlvr import compose, consolidated_ledger, priors, q_cells, strategy_store
+from rlvr import compose, consolidated_ledger, priors, q_cells
+from rlvr.policy import method_decision
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "rlvr" / "signal_arrival.py"
@@ -165,7 +166,7 @@ def _arrived(tmp_path: Path, *, first_dispatch_receipt: bool = True) -> dict:
     ws = H.build_workspace(tmp_path, seed=0, n_claims=4)
     kunglao_log.set_warn_workspace(ws)  # warns land in THIS run log
     priors.seed_intake_prior(ws, families=FAMILIES)
-    view = strategy_store.method_decision(
+    view = method_decision(
         {"family": "static-triage",
          "candidates": {"static-triage": {"weight": 0.6},
                         "dynamic-trace": {"weight": 0.4}}}, None)

@@ -8,7 +8,7 @@ X / is leading with family Y". This module owns the rendering of ONE
 digest line over surfaces that already exist — no new stores:
 
     RL: lead=<method_lead|none>(<age>) last-settle=<anchor:band|none> round=<n>
-       [ growth=[mint.claim:n mint.oracle:n negative.recorded:n] ]
+       [ growth=[mint.claim:n mint.oracle:n] ]
 
 Sources (both read-only):
   - the strategy object IN FORCE — the latest versioned tick file the
@@ -20,10 +20,10 @@ Sources (both read-only):
     settled row's ``anchor:band`` (the claim:outcome pair), or the
     explicit ``none`` when the ledger holds no settlement yet;
   - the loop's event registry (``runs/.event-loop.json``): the
-    growth-loop event counts (``mint.claim`` / ``mint.oracle`` /
-    ``negative.recorded`` — the growth-loop card's "growth events visible
-    in the RL digest line" acceptance). The segment renders ONLY when at
-    least one growth event exists (no growth -> the line is
+    growth-loop event counts (``mint.claim`` / ``mint.oracle`` — the
+    growth-loop card's "growth events visible in the RL digest line"
+    acceptance). The segment renders ONLY when at least one growth event
+    exists (no growth -> the line is
     byte-identical to the pre-growth-loop template); kinds sort
     alphabetically, counts are the registry-window totals (the 200-row
     cap is the window).
@@ -86,10 +86,10 @@ RATE_LIMIT_MINUTES = 30
 #: The user-visible line prefix every consumer/test pins on.
 LINE_PREFIX = "RL:"
 #: The growth-loop event kinds the digest line counts (the growth-loop
-#: card: mint/negative activity appears on the operator line, not only in
+#: card: mint activity appears on the operator line, not only in
 #: ``runs/.event-loop.json``). Alphabetical order == the segment's
 #: render order.
-GROWTH_KINDS = ("mint.claim", "mint.oracle", "negative.recorded")
+GROWTH_KINDS = ("mint.claim", "mint.oracle")
 
 
 def _now(now: datetime | None = None) -> datetime:

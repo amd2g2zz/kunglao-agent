@@ -157,21 +157,27 @@ def test_validate_rejects_missing_or_blank():
 
 
 def test_validate_rejects_unregistered_token():
+    """The vocabulary is OPEN at the grammar: a grammar-valid token is a
+    legal arm; only a grammar-invalid value refuses."""
     ok, msg = mf.validate_method_family('crypto-magic')
+    assert ok and msg == ''
+    ok, msg = mf.validate_method_family('Crypto-Magic')
     assert not ok
-    assert 'unregistered' in msg
-    assert 'other(' in msg, 'guidance must name the escape hatch'
+    assert 'grammar' in msg
 
 
 def test_validate_rejects_bare_other():
-    """other without its one-line detail is a vocabulary dodge."""
+    """other without parens is an ordinary token (grammar-valid); the
+    parenthesised free-text escape never matches the grammar."""
     ok, msg = mf.validate_method_family('other')
+    assert ok, msg
+    ok, _msg = mf.validate_method_family('other(bogus)')
     assert not ok
-    assert 'one-line' in msg
+    assert 'grammar' in _msg
 
 
-def test_validate_accepts_other_with_one_line():
-    ok, _msg = mf.validate_method_family('other(neat uncode trick)')
+def test_validate_accepts_a_well_formed_new_token():
+    ok, _msg = mf.validate_method_family('neat-uncode-trick')
     assert ok
 
 
@@ -186,18 +192,17 @@ def test_validate_rejects_malformed_other():
     assert not ok
 
 
-def test_parse_other_detail_roundtrip():
-    assert mf.parse_other_detail('other(neat trick)') == 'neat trick'
-    assert mf.parse_other_detail('static-decompile') is None
-
-
-def test_registry_corruption_is_fail_closed(monkeypatch, tmp_path):
-    """A registry the validator cannot read must not wave tokens through."""
+def test_registry_grammar_independent(monkeypatch, tmp_path):
+    """The open vocabulary is grammar-gated: an unreadable registry
+    cannot wave an ill-formed token through, and it cannot block a
+    well-formed one (the enumeration faces degrade instead)."""
     def _boom():
         raise mf.RegistryError('registry unreadable')
     monkeypatch.setattr(mf, 'load_registry', _boom)
-    ok, msg = mf.validate_method_family('static-decompile')
-    assert not ok and 'unreadable' in msg
+    ok, msg = mf.validate_method_family('Crypto-Magic')
+    assert not ok and 'unavailable' in msg
+    ok, _ = mf.validate_method_family('custom-smt-trace')
+    assert ok
 
 
 # ---------------------------------------------------------------------------
@@ -222,20 +227,25 @@ def test_pre_check_passes_missing_method_family_on_the_honest_gap(
 def test_pre_check_rejects_unregistered_token(tmp_path, capsys):
     ws = tmp_path / 'ws'
     rc = sinks.pre_check(
-        _dispatch_payload(_full_prompt(family='crypto-magic')),
+        _dispatch_payload(_full_prompt(family='Crypto-Magic')),
         _min_paths(ws))
     assert rc == 2
     err = _stderr(capsys)
     assert 'REJECT methodfamily' in err
-    assert 'unregistered' in err
+    assert 'grammar' in err
 
 
-def test_pre_check_rejects_bare_other(tmp_path, capsys):
+def test_pre_check_accepts_a_well_formed_new_token(tmp_path, capsys):
+    """The open vocabulary at the gate: an unregistered but grammar-valid
+    token is a legal arm."""
+    from rlvr import q_cells
     ws = tmp_path / 'ws'
-    rc = sinks.pre_check(_dispatch_payload(_full_prompt(family='other')),
-                         _min_paths(ws))
-    assert rc == 2
-    assert 'one-line' in _stderr(capsys)
+    rc = sinks.pre_check(
+        _dispatch_payload(_full_prompt(family='custom-smt-trace')),
+        _min_paths(ws))
+    assert rc == 0, _stderr(capsys)
+    rows = q_cells.JSONLQStore(ws).observations()
+    assert rows and rows[0]['method_family'] == 'custom-smt-trace'
 
 
 def test_pre_check_accepts_registered_token_and_records_usage(tmp_path, capsys):
@@ -258,20 +268,16 @@ def test_pre_check_accepts_registered_token_and_records_usage(tmp_path, capsys):
     assert rows[0]['source'] == 'dispatch'
 
 
-def test_pre_check_accepts_other_and_quarantines(tmp_path, capsys):
-    """ALLOW face for the escape hatch: the one-line reason lands in the
-    quarantine (runs/method-family-quarantine.jsonl) for triage."""
+def test_pre_check_rejects_the_parenthesised_escape(tmp_path, capsys):
+    """No quarantine route exists: other(<one-line>) fails the token
+    grammar and the gate rejects it — a new approach is a new token."""
     ws = tmp_path / 'ws'
     rc = sinks.pre_check(
         _dispatch_payload(_full_prompt(family='other(neat uncode trick)')),
         _min_paths(ws))
-    assert rc == 0, _stderr(capsys)
-    q = [json.loads(ln) for ln in
-         (ws / 'runs' / 'method-family-quarantine.jsonl').read_text(
-             encoding='utf-8').splitlines() if ln.strip()]
-    assert len(q) == 1
-    assert q[0]['detail'] == 'neat uncode trick'
-    assert q[0]['claim'] == 'C-001'
+    assert rc == 2
+    assert 'grammar' in _stderr(capsys)
+    assert not (ws / 'runs' / 'method-family-quarantine.jsonl').exists()
 
 
 def test_v0_prose_marker_stays_undeclared(tmp_path, capsys):
@@ -307,15 +313,22 @@ def test_non_dispatch_prompts_are_not_gated(tmp_path, capsys):
     assert q_cells.JSONLQStore(ws).observations() == []
 
 
-def test_registry_outage_rejects_fail_closed(tmp_path, capsys, monkeypatch):
-    """Owner ruling 2026-09-28 posture: a gate that cannot see must not
-    wave the action through — registry unreadable -> REJECT."""
+def test_registry_outage_leaves_the_grammar_gate_intact(tmp_path,
+                                                        capsys,
+                                                        monkeypatch):
+    """The open vocabulary is grammar-gated, not registry-gated: an
+    unreadable registry neither waves an ill-formed token through nor
+    blocks a well-formed one."""
     def _boom():
         raise mf.RegistryError('registry unreadable')
     monkeypatch.setattr(mf, 'load_registry', _boom)
     ws = tmp_path / 'ws'
     rc = sinks.pre_check(
-        _dispatch_payload(_full_prompt(family='static-decompile')),
+        _dispatch_payload(_full_prompt(family='custom-smt-trace')),
+        _min_paths(ws))
+    assert rc == 0, _stderr(capsys)
+    rc = sinks.pre_check(
+        _dispatch_payload(_full_prompt(family='Bad_Token')),
         _min_paths(ws))
     assert rc == 2
     assert 'REJECT methodfamily' in _stderr(capsys)
@@ -366,34 +379,6 @@ def _write_quarantine(ws: Path, details: list[str]) -> None:
                  encoding='utf-8')
 
 
-def test_triage_reports_frequencies_and_promotion_candidates(tmp_path):
-    ws = tmp_path / 'ws'
-    _write_quarantine(ws, ['unicorn-emulation', 'unicorn-emulation',
-                           'unicorn-emulation', 'one-off probe'])
-    report = mf.triage(ws)
-    freqs = {row['detail']: row['count'] for row in report['frequencies']}
-    assert freqs['unicorn-emulation'] == 3
-    assert freqs['one-off probe'] == 1
-    candidates = [c['detail'] for c in report['promotion_candidates']]
-    assert 'unicorn-emulation' in candidates
-    assert 'one-off probe' not in candidates
-
-
-def test_triage_never_auto_promotes(tmp_path):
-    """NO auto-promote: triage is advisory — the registry bytes are
-    identical before and after (promotion is a reviewed diff)."""
-    ws = tmp_path / 'ws'
-    _write_quarantine(ws, ['unicorn-emulation'] * 5)
-    before = mf.REGISTRY_PATH.read_bytes()
-    mf.triage(ws)
-    assert mf.REGISTRY_PATH.read_bytes() == before
-    assert 'unicorn-emulation' not in mf.registered_tokens()
-
-
-# ---------------------------------------------------------------------------
-# E. replay re-index (EMBEDDED fixture: >= 3 cells with n >= 3)
-# ---------------------------------------------------------------------------
-
 def _seed_dispatch(ws: Path, cell: str, family: str,
                    claim: str | None = None) -> None:
     """One dispatch observation row (#804 usage merge: the usage-ledger
@@ -408,90 +393,17 @@ def _seed_dispatch(ws: Path, cell: str, family: str,
                                    family, 'facts_snapshot', 'none', 1))
 
 
-def test_reindex_embedded_fixture_three_cells_n3(tmp_path):
-    """Embedded compact fixture (no /kunglao-wt dependency): three cells,
-    three dispatches each, plus one legacy log face counted as
-    unattributed (honest gap, never fabricated)."""
-    root = tmp_path / 'campaign'
-    for cell in ('C-001', 'C-002', 'C-003'):
-        ws = root / f'ws-{cell}'
-        for _ in range(3):
-            _seed_dispatch(ws, cell, 'static-decompile', claim=cell)
-    # legacy face: a unified-log dispatch row WITHOUT method_family
-    legacy = root / 'ws-legacy' / 'runs' / 'logs'
-    legacy.mkdir(parents=True, exist_ok=True)
-    (legacy / 'kunglao-2026-09-22.jsonl').write_text(json.dumps({
-        'action': 'dispatch', 'actor': 'hook:worker_budget', 'claim': 'C-009',
-        'detail': 'tier=1 tools=grep agent=w1 (#461 linkage)'}) + '\n',
-        encoding='utf-8')
-    # indexed face: a unified-log dispatch row WITH method_family (replay)
-    replay = root / 'ws-replay' / 'runs' / 'logs'
-    replay.mkdir(parents=True, exist_ok=True)
-    (replay / 'kunglao-2026-09-23.jsonl').write_text(json.dumps({
-        'action': 'dispatch', 'actor': 'hook:worker_budget', 'claim': 'C-010',
-        'detail': 'tier=1 tools=node agent=web-re-worker '
-                  'method_family=obfuscation-peeling'}) + '\n',
-        encoding='utf-8')
-
-    report = mf.reindex(root)
-    cells = {c['cell']: c['n'] for c in report['cells']}
-    assert sum(1 for n in cells.values() if n >= 3) >= 3, cells
-    assert cells['C-001'] == 3
-    assert report['unattributed'] == 1, 'legacy row must be counted, not fabricated'
-    fams = {f['family']: f['count'] for f in report['families']}
-    assert fams['obfuscation-peeling'] == 1
-
-
-def test_reindex_empty_root_is_honest_zero(tmp_path):
-    report = mf.reindex(tmp_path / 'nothing')
-    assert report['cells'] == []
-    assert report['unattributed'] == 0
-
-
-# ---------------------------------------------------------------------------
-# F. health signals rendered at the existing Q/report surface
-# ---------------------------------------------------------------------------
-
-def test_health_never_fills(tmp_path):
-    """Registered vocabulary with zero usage is dead weight — surfaced."""
-    ws = tmp_path / 'ws'
-    _seed_dispatch(ws, 'C-001', 'static-decompile')
-    health = mf.family_health(ws)
-    used = {'static-decompile'}
-    assert health['never_fills']
-    assert set(health['never_fills']) == mf.registered_tokens() - used
-
-
-def test_health_dominates_all(tmp_path):
-    ws = tmp_path / 'ws'
-    for i in range(1, 10):
-        _seed_dispatch(ws, f'C-00{i}', 'static-decompile')
-    _seed_dispatch(ws, 'C-010', 'dynamic-trace')
-    health = mf.family_health(ws)
-    assert health['dominates_all']['family'] == 'static-decompile'
-    ws2 = tmp_path / 'ws2'
-    for i in (1, 2):
-        _seed_dispatch(ws2, f'C-00{i}', 'static-decompile')
-    for _ in range(2):
-        _seed_dispatch(ws2, 'C-003', 'dynamic-trace')
-    assert mf.family_health(ws2)['dominates_all'] is None
-
-
-def test_health_other_share_persistent(tmp_path):
+def test_health_reports_grammar_open_faces(tmp_path):
     ws = tmp_path / 'ws'
     for i in (1, 2, 3):
-        _seed_dispatch(ws, f'C-00{i}', 'other(gap reason)')
+        _seed_dispatch(ws, f'C-00{i}', 'custom-smt-trace')
     for i in range(4, 13):
         _seed_dispatch(ws, f'C-00{i}', 'static-decompile')
     health = mf.family_health(ws)
-    assert health['other_share_persistent'] is not None
-    # NOT persistent: same share concentrated in ONE cell
-    ws2 = tmp_path / 'ws2'
-    for _ in range(3):
-        _seed_dispatch(ws2, 'C-001', 'other(gap reason)')
-    for i in range(2, 12):
-        _seed_dispatch(ws2, f'C-00{i}', 'static-decompile')
-    assert mf.family_health(ws2)['other_share_persistent'] is None
+    assert 'other_share_persistent' not in health
+    assert health['dominates_all'] is None
+    # the open-vocab arm counts toward the vocabulary health
+    assert health['attributed_rows'] == 12
 
 
 def test_q_report_renders_family_health(tmp_path):

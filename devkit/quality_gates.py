@@ -327,8 +327,8 @@ def _gate4_branch_changed_files() -> list[str]:
     if not mb:
         return []
     r2 = subprocess.run(
-        ["git", "diff", "--name-only", "--diff-filter=d", mb, "HEAD", "--",
-         *GATE4_SOURCE_ROOTS],
+        ["git", "diff", "--cached", "--name-only", "--diff-filter=d", mb,
+         "--", *GATE4_SOURCE_ROOTS],
         cwd=REPO_ROOT, capture_output=True, text=True)
     if r2.returncode != 0:
         return []

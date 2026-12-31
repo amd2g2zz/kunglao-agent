@@ -56,8 +56,7 @@ def recent_credits(ws: Path, n: int = DEGENERATE_WINDOW) -> list[float]:
     file widened the forgery blast radius — the wall moves with it);
     unarmed, rows pass (the notice lives on the write face)."""
     from rlvr import learning_seal as _seal  # noqa: PLC0415 — lazy
-    from rlvr import strategy_store as _ss  # noqa: PLC0415 — the id face
-    mine = _ss.workspace_id_of(ws)
+    mine = _cl.workspace_id_of(ws)
     rows = [rec for rec in
             _cl.read(ws, "knowledge", schema_prefix="posterior-store")
             if isinstance(rec, dict)

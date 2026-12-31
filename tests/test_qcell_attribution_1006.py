@@ -34,7 +34,6 @@ import pytest
 
 from rlvr import consolidated_ledger as cl
 from rlvr import q_cells
-from rlvr import strategy_store as ss
 
 SIG = "44480d5e686b"
 DISPATCHED = "red-team-verification"
@@ -164,7 +163,9 @@ def test_fold_excludes_inconsistent_rows_and_reports(tmp_path):
                                source="settlement", arm_key_col=ARM)
     view = q_cells.fold(q_cells.JSONLQStore(ws), gamma=1.0)
     (cell,) = list(view.cells.values())
-    assert cell.success == pytest.approx(0.8)
+    # the coherent row banks its image p = (0.8+1)/3; the incoherent
+    # row banks nothing
+    assert cell.success == pytest.approx(0.6)
     assert view.inconsistent == 1, (
         "the incoherent credit row must be excluded AND counted")
 
@@ -175,7 +176,7 @@ def test_marked_override_rows_stay_admissible(tmp_path):
              family_override=True, override_source="agent-reasoning")
     view = q_cells.fold(q_cells.JSONLQStore(ws), gamma=1.0)
     (cell,) = list(view.cells.values())
-    assert cell.success == pytest.approx(0.7)
+    assert cell.success == pytest.approx((0.7 + 1.0) / 3.0)
     assert view.inconsistent == 0
 
 
@@ -192,7 +193,9 @@ def test_calibration_operands_mirror_the_fold_exclusion(tmp_path):
     assert q_cells.step_credit_totals(ws, "d-1") == (0.0, 0)
     fold_view = q_cells.fold(q_cells.JSONLQStore(ws), gamma=1.0)
     assert fold_view.cells == {}
-    assert fold_view.inconsistent == 2
+    # only the outcome-kind row can even reach the attribution check:
+    # the bookkeeping row is refused at admission (never a counted gap)
+    assert fold_view.inconsistent == 1
 
 
 def test_calibration_operands_count_marked_override_rows(tmp_path):
@@ -250,8 +253,10 @@ def test_settlement_credit_banks_into_the_dispatched_arm(tmp_path):
     assert q_cells.banked_mass(ws, "d-1") == (0.8, 0.2, 1)
     view = q_cells.fold(q_cells.JSONLQStore(ws), gamma=1.0)
     (cell,) = list(view.cells.values())
-    assert cell.success == pytest.approx(0.8)
-    assert view.inconsistent == 1  # the pending dispatch row only
+    # the settled row banks its image p = (0.8+1)/3; the incoherent
+    # pending dispatch row stays the excluded, counted gap
+    assert cell.success == pytest.approx(0.6)
+    assert view.inconsistent == 1
 
 
 def test_amendment_is_idempotent_with_a_legacy_incoherent_dispatch(tmp_path):
@@ -268,28 +273,10 @@ def test_amendment_is_idempotent_with_a_legacy_incoherent_dispatch(tmp_path):
         assert again["appended"] is False
     view = q_cells.fold(q_cells.JSONLQStore(ws), gamma=1.0)
     (cell,) = list(view.cells.values())
-    assert cell.success == pytest.approx(0.8)
-    assert cell.failure == pytest.approx(0.2)
+    # the settled row banks its image p = (0.5+1)/3; the amendment row
+    # is audit-only (the corrected target rides the ledger row)
+    assert cell.success == pytest.approx(0.5)
+    assert cell.failure == pytest.approx(0.5)
     assert view.inconsistent == 1
-
-
-
-
-
-
-def test_reconcile_declaration_carries_round_lead(tmp_path):
-    ws = _ws(tmp_path)
-    for fam in ("static-decompile", "dynamic-trace"):
-        q_cells.append_observation(ws, SIG, fam, None, source="dispatch",
-                                   claim=f"seed-{fam}")
-    d = ws / "runs" / "round-strategy"
-    d.mkdir(parents=True)
-    (d / "tick-0007.yaml").write_text(
-        "schema: round-strategy/1\n"
-        "tick: 7\n"
-        "dispatch:\n"
-        "  method_lead: obfuscation-peeling\n", encoding="utf-8")
-    view = ss.reconcile_declaration(ws, "static-decompile")
-    assert view["round_lead"] == "obfuscation-peeling"
 
 

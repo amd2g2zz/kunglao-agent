@@ -33,7 +33,7 @@ for p in (str(ROOT), str(SCRIPTS)):
         sys.path.insert(0, p)
 
 from rlvr import q_cells  # noqa: E402
-from rlvr import strategy_store  # noqa: E402
+from rlvr.posterior_bank import PosteriorBank  # noqa: E402
 
 
 AK = "hypothesis-falsification|facts_snapshot|none|0"
@@ -50,25 +50,21 @@ def _row(sig, credit, phi_delta=None):
 
 
 def test_equal_credit_rows_separated_by_phi_delta():
-    """The #548 shape: censored-with-facts (+Φ) vs clean failure (−Φ) at
-    the same banked credit — the fold must rank the state-moving row
-    stronger. gamma=1.0 (the exact-count calibration face) keeps the
-    masses directly checkable."""
-    sig = "aaaa0000aaaa"
-    censored = _row(sig, 0.5, phi_delta=0.2)   # moved the state forward
-    clean = _row(sig, 0.5, phi_delta=-0.05)    # moved it backward
-    view = q_cells.fold(q_cells.InMemoryStore([clean, censored]), gamma=1.0)
-    cell = view.cells[(sig, AK)]
+    """The #548 shape survives as the warm-pool READ face: the
+    tiebroken credit separates equal-credit rows by their Φ movement —
+    the tiebreak lives on the consumption face (the posterior bank's warm
+    pools), never in the posterior fold (the one update rule has no phi
+    term)."""
     w_tb = q_cells.PHI_TIEBREAK_WEIGHT
-    assert cell.success == pytest.approx(0.5 + w_tb * 0.2 + 0.5 - w_tb * 0.05)
-    assert cell.failure == pytest.approx(2.0 - cell.success)
-    # and the same two rows WITHOUT phi_delta fold as a plain tie
-    plain = q_cells.fold(q_cells.InMemoryStore(
-        [_row(sig, 0.5), _row(sig, 0.5)]),
-        gamma=1.0).cells[(sig, AK)]
-    assert plain.success == pytest.approx(1.0)
-    assert cell.success > plain.success, \
-        "the phi_delta tiebreaker must break the equal-credit tie upward " \
+    assert q_cells.tiebroken_credit(0.5, 0.2) \
+        == pytest.approx(0.5 + w_tb * 0.2)
+    assert q_cells.tiebroken_credit(0.5, -0.05) \
+        == pytest.approx(0.5 - w_tb * 0.05)
+    assert q_cells.tiebroken_credit(0.5, None) == pytest.approx(0.5)
+    moved = q_cells.tiebroken_credit(0.5, 0.2)
+    plain = q_cells.tiebroken_credit(0.5, None)
+    assert moved > plain, \
+        "the phi_delta tiebreaker breaks the equal-credit tie upward " \
         "for the state-moving row"
 
 
@@ -83,12 +79,9 @@ def test_rows_without_phi_delta_are_bit_identical():
 
 
 def test_tiebreaker_never_pushes_credit_past_the_rail():
-    sig = "cccc0000cccc"
-    view = q_cells.fold(q_cells.InMemoryStore([_row(sig, 1.0, 0.9)]),
-                        gamma=1.0)
-    cell = view.cells[(sig, AK)]
-    assert cell.success == 1.0 and cell.failure == 0.0, \
-        "the clamp holds: effective credit stays in [0, 1]"
+    effective = q_cells.tiebroken_credit(1.0, 0.9)
+    assert effective == 1.0, "the clamp holds: effective credit in [0, 1]"
+    assert q_cells.tiebroken_credit(0.0, -0.9) == 0.0
 
 
 def test_non_numeric_phi_delta_fails_open_to_zero(tmp_path):
@@ -105,8 +98,8 @@ def test_store_rows_carry_phi_delta_and_pools_apply_it(
     phi_delta and the warm-pool masses use the tiebroken credit."""
     ws = tmp_path / "ws"
     ws.mkdir()
-    strategy_store.append_row(ws, {
-        "schema": strategy_store.STORE_SCHEMA,
+    PosteriorBank(ws).append_raw_row({
+        "schema": PosteriorBank.SCHEMA,
         "ts": "2026-10-07T00:00:00Z",
         "workspace_id": "ws-donor",
         "arm_key": "kdf-chain-reconstruction|facts_snapshot|none|1",
@@ -121,9 +114,9 @@ def test_store_rows_carry_phi_delta_and_pools_apply_it(
         "phi_delta": 0.2,
         "provenance": {"dispatch_id": "C-004"},
     })
-    rows = strategy_store.load_rows(ws)
+    rows = PosteriorBank(ws).load_rows()
     assert rows[0]["phi_delta"] == 0.2
-    pools = strategy_store.warm_pools(ws, [
+    pools = PosteriorBank(ws).warm_pools([
         "kdf-chain-reconstruction"])
     pool = pools["kdf-chain-reconstruction"]
     from rlvr import meta_arms  # noqa: PLC0415

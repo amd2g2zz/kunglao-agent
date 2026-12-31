@@ -225,12 +225,12 @@ class TestProjectionChainFields:
     def test_health_frozen_flag_tracks_the_degenerate_series(
             self, tmp_path):
         import policy_state
-        from rlvr import strategy_store as ss
+        from rlvr import posterior_bank as pb
         ws = _bare_ws(tmp_path)
         _dispatch(ws)
         for _ in range(5):
-            out = ss.append_workspace_credit_row(
-                ws, method_family="aes-kdf", status="SETTLED_GREEN",
+            out = pb.PosteriorBank(ws).append_workspace_credit_row(
+                method_family="aes-kdf", status="SETTLED_GREEN",
                 credit=0.5, claim="C-001", dispatch_id="d-b2",
                 credit_kind="step")
             assert out["appended"] is True
@@ -240,8 +240,8 @@ class TestProjectionChainFields:
                          .read_text(encoding="utf-8"))
         assert doc["health"]["frozen"] is True
         # the flag vanishes when the condition resolves (a distinct credit)
-        out = ss.append_workspace_credit_row(
-            ws, method_family="aes-kdf", status="SETTLED_GREEN",
+        out = pb.PosteriorBank(ws).append_workspace_credit_row(
+            method_family="aes-kdf", status="SETTLED_GREEN",
             credit=1.0, claim="C-001", dispatch_id="d-b2",
             credit_kind="step")
         assert out["appended"] is True

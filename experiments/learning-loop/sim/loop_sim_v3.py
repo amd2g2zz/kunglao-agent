@@ -207,15 +207,15 @@ def _bank_settled_credit(ws, ctx: dict, sig: str, family: str,
                          scramble: bool) -> dict | None:
     """The settlement → fold spine: the settled dispatch credit lands
     as ONE q-cell-obs row at the family's arm key (source=settlement,
-    credit_kind=step — exactly the shape the fold admits). The E1c
-    scramble misattributes the row to the ring's next family: the
-    memory face is FED but fed the WRONG family."""
+    kindless — exactly the shape the fold admits as an outcome row).
+    The E1c scramble misattributes the row to the ring's next family:
+    the memory face is FED but fed the WRONG family."""
     if scramble:
         family = ring_next(family)
     row = q_cells.append_observation(
         ws, sig, family, credit, source="settlement", claim=claim,
         dispatch_id=dispatch_id, arm_key_col=arm_key(family),
-        credit_kind="step", reason="v3-dispatch-settlement",
+        reason="v3-dispatch-settlement",
         ts=ctx["clock"].tick())
     banked = float(row["row"]["credit"])
     if banked != credit:

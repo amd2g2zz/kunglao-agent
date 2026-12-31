@@ -18,8 +18,7 @@ The contract pinned here:
       shape), never per-evaluation;
   G2  a signature change re-arms: a new failure file (new warn items) or a
       new plan version (the mechanical re-render) buys one fresh escalate;
-  G3  the escalate path IS the act face: the replan remedy is recorded in
-      the planning-action ledger, the stage review records the replan
+  G3  the escalate path IS the act face: the stage review records the replan
       verdict when a stage model exists (fail-open when it does not), and
       the mechanical re-derive re-renders the plan face from the timeline
       projection (never model-authored content);
@@ -57,7 +56,6 @@ import dual_gate  # noqa: E402
 import event_taxonomy as et  # noqa: E402
 import kunglao_log  # noqa: E402
 import plan_drift_detector as pdd  # noqa: E402
-import planning_actions  # noqa: E402
 
 STATE_FILE = "runs/plan-drift-warn-state.json"
 STALE_ACTION = "stale_plan_on_new_evidence"
@@ -150,9 +148,17 @@ def _suppressed_rounds(ws: Path) -> list[int]:
             if json.loads(r["detail"]).get("suppressed")]
 
 
-def _replan_rows(ws: Path) -> list[dict]:
-    return [r for r in planning_actions.read_actions(ws)
-            if r.get("action") == "policy.replan"]
+def _replan_acts(ws: Path) -> list[dict]:
+    """The replan act rounds: one entry per distinct escalated signature
+    whose act face named the mechanical replan (the escalate decision
+    record, deduped across the per-item warn rows)."""
+    seen: dict[str, dict] = {}
+    for r in _stale_rows(ws):
+        d = json.loads(r["detail"])
+        if not d.get("suppressed") and d.get("act") == "replan" \
+                and d.get("sig"):
+            seen[d["sig"]] = r
+    return list(seen.values())
 
 
 def _state(ws: Path) -> dict:
@@ -215,7 +221,7 @@ class TestRearm:
         assert json.loads(esc[1]["detail"])["act"] == "replan"
         assert json.loads(esc[1]["detail"])["items"] == \
             ["failure:C-1", "failure:C-2"]
-        assert len(_replan_rows(ws)) == 2  # the replan budget reset
+        assert len(_replan_acts(ws)) == 2  # the replan budget reset
         assert _suppressed_rounds(ws) == []
 
     def test_rearm_via_plan_version_only_when_warns_persist(self, tmp_path):
@@ -238,7 +244,7 @@ class TestRearm:
         assert pdd.check(ws, active_only=True) == 0
         assert len(_escalates(ws)) == 2
         assert _suppressed_rounds(ws) == [3]
-        assert len(_replan_rows(ws)) == 2
+        assert len(_replan_acts(ws)) == 2
 
 
 # =====================================================================
@@ -246,13 +252,6 @@ class TestRearm:
 # =====================================================================
 
 class TestActFace:
-    def test_replan_attributed_with_step_ref(self, tmp_path):
-        ws = _mk_warn_ws(tmp_path, t_evidence=T_FAR, pre_rendered=True)
-        pdd.check(ws, active_only=True)
-        rows = _replan_rows(ws)
-        assert len(rows) == 1
-        assert rows[0]["step_ref"].startswith("stale-plan-warn:")
-
     def test_stage_model_records_replan_verdict(self, tmp_path):
         ws = _mk_warn_ws(tmp_path, t_evidence=T_FAR, pre_rendered=True)
         (ws / "runs").mkdir(exist_ok=True)
@@ -280,7 +279,7 @@ class TestActFace:
         ws = _mk_warn_ws(tmp_path, t_evidence=T_FAR, pre_rendered=True)
         assert not (ws / "runs" / "plan-stages.yaml").exists()
         assert pdd.check(ws, active_only=True) == 0
-        assert len(_replan_rows(ws)) == 1
+        assert len(_replan_acts(ws)) == 1
         import timeline_face
         assert timeline_face.plan_is_rendered(ws)
 
@@ -298,7 +297,7 @@ class TestReplanCap:
             pdd.check(ws, active_only=True)
         # three mechanical replans, then the cap: the fourth escalate is
         # the operator lane, not another replan
-        assert len(_replan_rows(ws)) == dual_gate.MAX_REPLANS == 3
+        assert len(_replan_acts(ws)) == dual_gate.MAX_REPLANS == 3
         sig_rows = _event_rows(ws, "signal_gate_escalate")
         assert len(sig_rows) == 1
         detail = json.loads(sig_rows[0]["detail"])
@@ -311,7 +310,7 @@ class TestReplanCap:
         # past the cap the stable face suppresses, forever quiet per window
         pdd.check(ws, active_only=True)
         pdd.check(ws, active_only=True)
-        assert len(_replan_rows(ws)) == 3
+        assert len(_replan_acts(ws)) == 3
         assert len(_event_rows(ws, "signal_gate_escalate")) == 1
 
     def test_cap_constant_mirrors_dual_gate(self):

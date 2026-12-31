@@ -3,8 +3,8 @@
 """rlvr/dispatch_selection.py — the claim-level DTS selection law.
 
 The chain decision has two axes: which claim (WHAT) and which method
-family (HOW). The family axis is the sampler's draw at the task-open
-anchor (``PosteriorStrategyStore.method_sample``). This module is the
+family (HOW). The family axis is the policy's draw at the scenario
+signature (``rlvr.policy.Policy.sample``). This module is the
 WHAT axis, and it obeys the same law the L1 planner states:
 
     for every dispatchable claim:
@@ -21,7 +21,7 @@ WHAT axis, and it obeys the same law the L1 planner states:
         never an independent redraw)
 
 The cell is the CLAIM's own cell: the γ-discounted masses the A1
-selection fold (``q_cells.selection_fold``) banks for this claim's
+single fold (``q_cells.fold``) banks for this claim's
 settled reward rows at the (task-open anchor, family) address. The feed
 is the macro reward (completion + verified milestones − quadrant-gated cost) —
 scalar ladder and judge rows are audit-only here. A claim with no rows
@@ -184,38 +184,17 @@ def _cost_value(row: dict) -> float | None:
 
 
 def claim_cell_mass(rows, anchor, family) -> dict:
-    """The claim's selection masses at ``(anchor, family)``: the A1
-    selection fold over the claim's own rows, summed over the cells whose
-    family part is ``family`` and whose signature is the task-open
-    anchor. The feed is A1 reward rows only (``source: a1``) — the scalar
-    ladder and judge rows are audit-only and never score a claim. The
-    signed reward banks as positive/negative mass (a zero reward banks
-    nothing). Untried -> all zero (the wide Beta(1,1))."""
+    """The claim's selection masses at ``(anchor, family)``: the SINGLE
+    posterior fold over the claim's own rows, summed over the cells
+    whose family part is ``family`` and whose signature is the anchor.
+    Every admitted outcome row banks under the one update rule —
+    p = (r+1)/3 mapped mass, γ-discounted — so a constant positive
+    reward stream raises the mean toward its p and a failure stream
+    lowers it (no advantage transform: the relative-advantage
+    derivation measured on dev is retired, the nonstationarity lives in
+    the γ recency weight). Untried -> all zero (the wide Beta(1,1))."""
     fam = _family_token(family)
-    # the relative-advantage consumption face: the claim's rows price as
-    # DEVIATIONS from the claim's own mean (>= 3 a1 rows) — the
-    # selection question is above/below its own baseline. The row-level
-    # fold variant (selection_fold_rows) returns per-row (credit,
-    # γ-weight) pairs; the advantage masses are computed ARITHMETICALLY
-    # from those pairs — the sealed rows are never altered (tamper-evident
-    # seal rejects altered copies), the fold itself stays ABSOLUTE (the
-    # revival/death pricing reads it), and the advantage lives only in
-    # this derivation (one store, per-consumer derivations).
-    import runtime_switches  # noqa: PLC0415 — the switch leaf
-    relative = runtime_switches.get_bool("KUNGLAO_RELATIVE_ADVANTAGE")
-    feed_rows = list(rows or ())
-    fold_view = q_cells.selection_fold(q_cells.InMemoryStore(feed_rows))
-    adv_success = adv_failure = 0.0
-    if relative:
-        pairs = q_cells.selection_fold_rows(
-            q_cells.InMemoryStore(feed_rows))
-        credits = [c for c, _w in pairs]
-        if len(credits) >= 3:
-            mean = sum(credits) / len(credits)
-            for c, w in pairs:
-                adv = c - mean
-                adv_success += w * max(adv, 0.0)
-                adv_failure += w * max(-adv, 0.0)
+    fold_view = q_cells.fold(q_cells.InMemoryStore(list(rows or ())))
     success = failure = 0.0
     pending = 0
     for (sig, action), cell in fold_view.cells.items():
@@ -226,11 +205,6 @@ def claim_cell_mass(rows, anchor, family) -> dict:
         success += cell.success
         failure += cell.failure
         pending += cell.n_pending
-    # the advantage masses REPLACE the absolute masses when derived (the
-    # relative question is above/below the claim's own baseline); a
-    # too-few-rows cell keeps the absolute masses (relative to nothing)
-    if relative and len(credits) >= 3:
-        success, failure = adv_success, adv_failure
     return {"success": success, "failure": failure, "n_pending": pending}
 
 

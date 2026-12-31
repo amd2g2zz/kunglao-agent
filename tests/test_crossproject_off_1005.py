@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
 """tests/test_crossproject_off_1005.py — the cross-project-off pins
-(issue-1005, owner ruling 2026-11-14: no cross-project learning — a
-wrongly-recalled foreign memory derails the run).
+(owner ruling: no cross-project learning — a wrongly-recalled foreign
+memory derails the run).
 
 The property the replay check R9 names, pinned synthetically:
 
   a. with no env override, every learning-store path resolved by
-     strategy_store / consolidated_ledger / marl /
-     failure_analysis_gate resolves INSIDE the workspace;
+     posterior_bank.PosteriorBank / consolidated_ledger / failure_analysis_gate
+     resolves INSIDE the workspace;
   b. with KUNGLAO_POSTERIOR_STORE set OUTSIDE the workspace, the
      production faces refuse loud (the named reason rides the warn) and
      touch NOTHING at the refused path;
@@ -38,8 +38,7 @@ for p in (str(ROOT), str(SCRIPTS)):
 import failure_analysis_gate as fag  # noqa: E402
 import feature_mining as fm  # noqa: E402
 import rlvr.consolidated_ledger as cl  # noqa: E402
-import rlvr.marl as marl  # noqa: E402
-import rlvr.strategy_store as ss  # noqa: E402
+from rlvr.posterior_bank import PosteriorBank  # noqa: E402
 
 STORE_ENV = "KUNGLAO_POSTERIOR_STORE"
 
@@ -58,14 +57,13 @@ def _tree(tmp: Path) -> set[str]:
 # ---------- (a) every store resolves inside the workspace ----------
 
 class TestEveryStoreResolvesInside:
-    def test_strategy_store_faces(self, tmp_path, monkeypatch):
+    def test_knowledge_store_faces(self, tmp_path, monkeypatch):
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        root = ss.store_root(ws)
+        root = cl.store_root(ws)
         assert root == ws / "runs" / "posterior"
         assert root.resolve().is_relative_to(ws.resolve())
         assert cl.family_path(ws, "knowledge").is_relative_to(ws)
-        assert marl.neg_store_path(ws).is_relative_to(ws)
 
     def test_reliability_store_inside(self, tmp_path, monkeypatch):
         from rlvr import source_reliability as sr
@@ -102,7 +100,7 @@ class TestEveryStoreResolvesInside:
         same file — one store, one resolution."""
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        assert ss.store_root(ws) / "knowledge-store.jsonl" == \
+        assert cl.store_root(ws) / "knowledge-store.jsonl" == \
             cl.family_path(ws, "knowledge")
 
 
@@ -114,7 +112,7 @@ class TestOutsideOverrideRefused:
         outside = tmp_path / "outside-store"
         monkeypatch.setenv(STORE_ENV, str(outside))
         ws = _ws(tmp_path)
-        root = ss.store_root(ws)
+        root = cl.store_root(ws)
         assert root == ws / "runs" / "posterior", \
             "the refused override must fall back INSIDE the workspace"
         assert not outside.exists(), "nothing is touched at the refused path"
@@ -124,9 +122,11 @@ class TestOutsideOverrideRefused:
         outside = tmp_path / "outside-store"
         monkeypatch.setenv(STORE_ENV, str(outside))
         ws = _ws(tmp_path)
-        assert ss.append_store_row(ws, method_family="graph",
-                                   status="ok", credit=1.0)["appended"]
-        assert marl.record_negative(ws, method_family="frida")["appended"]
+        assert PosteriorBank(ws).append_store_row(
+            method_family="graph", status="ok", credit=1.0)["appended"]
+        assert PosteriorBank(ws).append_workspace_credit_row(
+            method_family="frida", status="ROUND_CREDIT", credit=0.5,
+            credit_kind="step")["appended"]
         assert cl.append(ws, "knowledge", {"schema": "posterior-store/1",
                                            "workspace_id": "x"})
         # nothing landed outside; everything landed inside
@@ -140,7 +140,7 @@ class TestOutsideOverrideRefused:
         ws = _ws(tmp_path)
         inside = ws / "runs" / "eval-arm-store"
         monkeypatch.setenv(STORE_ENV, str(inside))
-        assert ss.store_root(ws) == inside
+        assert cl.store_root(ws) == inside
         assert cl.family_path(ws, "knowledge") == \
             inside / "knowledge-store.jsonl"
 
@@ -228,12 +228,12 @@ class TestSettlePassStaysInside:
         ws_b = tmp_path / "b" / "proj"
         for ws in (ws_a, ws_b):
             ws.mkdir(parents=True)
-        assert ss.workspace_id_of(ws_a) != ss.workspace_id_of(ws_b)
-        assert ss.workspace_id_of(ws_a) == ss.workspace_id_of(ws_a)
-        ss.append_store_row(ws_a, method_family="graph", status="ok",
-                            credit=1.0)
-        ss.append_store_row(ws_b, method_family="graph", status="ok",
-                            credit=0.5)
+        assert cl.workspace_id_of(ws_a) != cl.workspace_id_of(ws_b)
+        assert cl.workspace_id_of(ws_a) == cl.workspace_id_of(ws_a)
+        PosteriorBank(ws_a).append_store_row(method_family="graph",
+                                             status="ok", credit=1.0)
+        PosteriorBank(ws_b).append_store_row(method_family="graph",
+                                             status="ok", credit=0.5)
         assert _ws_rows(ws_a)[0]["credit"] == 1.0
         assert _ws_rows(ws_b)[0]["credit"] == 0.5
 
@@ -249,7 +249,7 @@ class TestReviewRoundRegressions:
         outside.mkdir()
         (ws / "runs" / "posterior").symlink_to(outside)
         with pytest.raises(ValueError, match="resolves outside"):
-            ss.store_root(ws)
+            cl.store_root(ws)
         assert not list(outside.iterdir()), \
             "the escape target was never touched"
 
@@ -257,8 +257,8 @@ class TestReviewRoundRegressions:
             self, tmp_path, monkeypatch):
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        ss.append_store_row(ws, method_family="graph", status="ok",
-                            credit=1.0)
+        PosteriorBank(ws).append_store_row(method_family="graph",
+                                           status="ok", credit=1.0)
         family = cl.family_path(ws, "knowledge")
         before = family.read_text(encoding="utf-8")
         rc = fm.main(["--out", str(family), "--workspace", str(ws),
@@ -272,8 +272,8 @@ class TestReviewRoundRegressions:
             self, tmp_path, monkeypatch):
         monkeypatch.delenv(STORE_ENV, raising=False)
         ws = _ws(tmp_path)
-        ss.append_store_row(ws, method_family="graph", status="ok",
-                            credit=1.0)
+        PosteriorBank(ws).append_store_row(method_family="graph",
+                                           status="ok", credit=1.0)
         family = cl.family_path(ws, "knowledge")
         with pytest.raises(ValueError, match="carrier"):
             fm.main(["--out", str(family), str(tmp_path / "empty-root")])

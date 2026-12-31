@@ -191,7 +191,7 @@ class AssertionMixin:
                      and not isinstance(r.get("cost_t"), bool)
                      and float(r.get("cost_t")) >= 0.0]
         positive = [r for r in with_cost if float(r["cost_t"]) > 0.0]
-        anchor = q_cells.task_open_signature(self.ws)
+        anchor = q_cells.scenario_signature(self.ws)
         families = sorted({str(r.get("method_family") or "")
                            for r in rows if r.get("method_family")})
         priors = {fam: dispatch_selection.family_cost_prior(
@@ -332,7 +332,7 @@ class AssertionMixin:
                 clone.ws, title="a9 untried control",
                 answers_question="pq2", status="OPEN")
             control = str(control_row.get("id") or "")
-            anchor = q_cells.task_open_signature(clone.ws)
+            anchor = q_cells.scenario_signature(clone.ws)
             found = None
             for seed in range(1, 501):
                 with_credit = dispatch_selection.select_claims(

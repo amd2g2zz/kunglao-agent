@@ -341,7 +341,7 @@ def test_build_slice_posterior_reads_the_anchor_cell_families(tmp_path):
     # carries its full weight) and one at a different signature (not the
     # anchor's cell)
     ws = _ws(tmp_path)
-    anchor = q_cells.task_open_signature(ws)
+    anchor = q_cells.scenario_signature(ws)
     _observation(ws, "0123456789ab", "dynamic-trace", 1.0,
                  "2026-12-10T01:00:00Z", "C-002", "d-2")
     _observation(ws, anchor, "static-decompile", 0.0,
@@ -355,6 +355,8 @@ def test_build_slice_posterior_reads_the_anchor_cell_families(tmp_path):
     # banks pure failure mass)
     cells = slice_doc["posterior"]["anchor_cell"]
     assert set(cells) == {"static-decompile"}
+    # the fixture's 0.0 credit banks the a1 row at the rail floor:
+    # image p = 0 -> pure failure mass
     assert cells["static-decompile"] == {"success": 0.0, "failure": 1.0,
                                          "n_pending": 0}
     assert slice_doc["posterior"]["families_observed"] == 1
@@ -363,7 +365,7 @@ def test_build_slice_posterior_reads_the_anchor_cell_families(tmp_path):
 def test_build_slice_posterior_family_list_is_bounded(tmp_path):
     # Arrange
     ws = _ws(tmp_path)
-    anchor = q_cells.task_open_signature(ws)
+    anchor = q_cells.scenario_signature(ws)
     total = dctx.POSTERIOR_CAP + 1
     for i in range(total):
         _observation(ws, anchor, f"family-{i:02d}", 0.0,
@@ -472,7 +474,7 @@ def test_build_slice_is_a_pure_read_of_the_existing_stores(tmp_path):
     assert first == second
     assert first["schema"] == dctx.SLICE_SCHEMA
     assert first["claim"] == "C-002"
-    assert first["anchor"] == q_cells.task_open_signature(ws)
+    assert first["anchor"] == q_cells.scenario_signature(ws)
 
 
 # ------------------------------------------------ input boundary: refuse loudly
@@ -492,32 +494,26 @@ def test_build_slice_refuses_invalid_claim_names_loudly(tmp_path, bad):
 # --------------------------------------------- D4: the anchor dimension table
 
 def test_anchor_dimension_table_matches_the_signature_face(tmp_path):
-    # Arrange — the ACTUAL serialized signature vs an independent
-    # reconstruction from the snapshot's own faces (never a call into
-    # signature_str — that would be a mirror, not a pin)
+    # Arrange — the ACTUAL serialized scenario key vs an independent
+    # reconstruction from the scenario snapshot's own faces (never a
+    # call into scenario_str — that would be a mirror, not a pin)
     ws = _ws(tmp_path)
-    snap = ssig.snapshot(ws)
+    snap = ssig.scenario_snapshot(ws)
 
     # Act — the reconstruction the documented table names, in the
-    # table's order, from the snapshot's faces
-    chain = snap.get("chain")
+    # table's order, from the scenario snapshot's faces
     tokens = (snap.get("probe") or {}).get("tokens") or []
+    kinds = (snap.get("obstacles") or {}).get("kinds") or ()
     belief = snap.get("belief") or {}
     reconstruction: list[tuple[str, str]] = [
-        ("fc", str((snap.get("facts") or {}).get("bucket", 0))),
-        ("fv", str((snap.get("facts") or {}).get("verified", 0))),
-        ("cp", str((snap.get("claims") or {}).get("pattern") or "-")),
-        ("bg", str((snap.get("budget") or {}).get("bucket", 0))),
-        ("ch", "-" if not chain else f"{chain['k']}/{chain['n']}"),
-        ("ph", str(snap.get("phase") or "-")),
-        ("ob", str((snap.get("obstacles") or {}).get("kinds") or "-")),
         ("pf", ",".join(str(t) for t in sorted(tokens)) or "-"),
+        ("ob", ",".join(str(k) for k in sorted(kinds)) or "-"),
+        ("fc", str((snap.get("facts") or {}).get("bucket", 0))),
         ("bf", "u" if belief.get("declared_unknown") else "-"),
-        ("sd", "-"),
     ]
-    expected = ssig.SCHEMA + "".join(
+    expected = ssig.SCENARIO_SCHEMA + "".join(
         f"|{name}={value}" for name, value in reconstruction)
-    actual = ssig.signature_str(snap)
+    actual = ssig.scenario_str(snap)
 
     # Assert — adding/removing/reordering a hashed dimension changes
     # one of the two sides and this pin fails naming the drift; changing
@@ -528,7 +524,7 @@ def test_anchor_dimension_table_matches_the_signature_face(tmp_path):
         f"reconstructed dimension face "
         f"{['schema'] + [name for name, _ in reconstruction]}")
     assert actual == expected, (
-        f"the signature face serialized {actual!r} but the documented "
+        f"the scenario face serialized {actual!r} but the documented "
         f"table builds {expected!r} — a hashed dimension changed; "
         "changing them is a design change (re-keys every cell)")
 

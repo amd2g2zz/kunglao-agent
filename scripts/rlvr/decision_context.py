@@ -49,23 +49,19 @@ Bounded by construction: every list field carries an explicit cap
 constant; counts stay honest (the full aggregate, never the truncated
 list's length).
 
-THE ANCHOR DIMENSION TABLE (D4) — the state dimensions hashed by the
-task-open signature (``q_cells.task_open_signature``; the freeze face
-mints from the same string). Changing a dimension re-keys every cell
-and is a design change. Pinned by
+THE ANCHOR DIMENSION TABLE (D4) — the scenario dimensions hashed by
+the learning key's ONE address (``rlvr.state.scenario_signature``; the
+dispatch write side and the learner draw resolve the same key). NO
+exact counters: the key must move within a task without re-keying on
+every step's counts. Changing a dimension re-keys every cell and is a
+design change. Pinned by
 ``tests/test_decision_context_slice.py::test_anchor_dimension_table_matches_the_signature_face``.
 
-    schema  the signature protocol constant (``state-sig/2``)
-    fc      fact count bucket          (``rlvr.state.fact_face`` count)
-    fv      verified fact count        (certified terminal facts)
-    cp      claim status pattern        (per-status counts, status-sorted)
-    bg      budget fraction bucket      (``tuition_curve.cost_state``)
-    ch      chain progress k/n         (``rlvr.state.chain_progress``)
-    ph      phase                       (``rlvr.state.phase``)
-    ob      obstacle kinds              (``rlvr.state.obstacle_face``)
+    schema  the scenario protocol constant (``scenario-sig/1``)
     pf      probe tokens                (sorted, comma-joined)
+    ob      obstacle kinds              (the closed ``rlvr.obstacles`` enum)
+    fc      fact count bucket          (``rlvr.state.fact_bucket`` edges)
     bf      belief declared-unknown      (``rlvr.belief``)
-    sd      sides                       (reserved side-trajectory dim, constant ``-``)
 
 Input boundary: an invalid claim name refuses loudly (ValueError) —
 an invalid name never yields a silent empty slice. Read faces are
@@ -109,22 +105,16 @@ OPEN_CHAINS_CAP = 12
 #: most recent reject reasons listed (``count`` carries the honest total)
 REJECTS_RECENT_CAP = 5
 
-#: D4 — the anchor dimension table: what the task-open signature hashes.
-#: Pinned against the signature string's part list by the test; changing
-#: an entry (or the face's parts) is a design change — it re-keys every
-#: learning cell.
+#: D4 — the anchor dimension table: what the scenario signature (the
+#: learning key's ONE address) hashes. Pinned against the scenario
+#: string's part list by the test; changing an entry (or the face's
+#: parts) is a design change — it re-keys every learning cell.
 ANCHOR_DIMENSIONS: tuple[tuple[str, str], ...] = (
-    ("schema", "the signature protocol constant (state-sig/2)"),
+    ("schema", "the scenario protocol constant (scenario-sig/1)"),
+    ("pf", "probe tokens (sorted, comma-joined)"),
+    ("ob", "obstacle kinds (the closed rlvr.obstacles enum)"),
     ("fc", "fact count bucket"),
-    ("fv", "verified fact count (certified terminal facts)"),
-    ("cp", "claim status pattern"),
-    ("bg", "budget fraction bucket"),
-    ("ch", "chain progress k/n"),
-    ("ph", "phase"),
-    ("ob", "obstacle kinds"),
-    ("pf", "probe tokens"),
     ("bf", "belief declared-unknown"),
-    ("sd", "sides (reserved side-trajectory dim, constant '-')"),
 )
 
 
@@ -338,7 +328,7 @@ def _posterior_face(ws: Path, anchor: str) -> dict:
     families: dict[str, dict] = {}
     try:
         from rlvr import q_cells  # noqa: PLC0415 — lazy (import-clean face)
-        fold = q_cells.selection_fold(q_cells.default_store(Path(ws)))
+        fold = q_cells.fold(q_cells.default_store(Path(ws)))
         for (_sig, action), cell in fold.cells.items():
             if str(_sig) != str(anchor):
                 continue
@@ -467,8 +457,8 @@ def build_slice(ws, claim) -> dict:
     field — a slice is telemetry, never a gate)."""
     ws_p = Path(ws)
     name = _validate_claim(claim)
-    from rlvr import q_cells  # noqa: PLC0415 — lazy (import-clean face)
-    anchor = str(q_cells.task_open_signature(ws_p) or "")
+    from rlvr import state as _state  # noqa: PLC0415 — lazy (import-clean face)
+    anchor = str(_state.scenario_signature(ws_p))
     return {
         "schema": SLICE_SCHEMA,
         "claim": name,

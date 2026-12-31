@@ -315,11 +315,12 @@ class TestBoundedRewardConsumer:
         # the 2.01 never enters the Beta mass
         assert doc["alpha"] == 2.0 and doc["beta"] == 1.0
 
-    def test_strategy_store_decay_excludes_provenance_rows(self, tmp_path):
-        """The γ-ladder EMA is a [0,1]-only consumer: it must not clamp
-        2.01 into a maximum outcome. Provenance rows leave the ladder
-        and are reported by ``decayed_exclusions()``."""
-        from rlvr import strategy_store
+    def test_policy_store_decay_excludes_provenance_rows(self, tmp_path):
+        """The γ ladder over the settled stream is a [0,1]-only consumer:
+        it must not clamp 2.01 into a maximum outcome. A provenance row
+        sits outside the settled stream — unit weight, and the bounded
+        read reports the exclusion instead of a reward."""
+        from rlvr.policy import PolicyStore
         ws = tmp_path / "ws"
         ws.mkdir()
         rl.record(ws, kind="task", anchor="C-001", signals=[])
@@ -328,12 +329,12 @@ class TestBoundedRewardConsumer:
             ws, DISPATCHES,
             [_artifact("F004-a", cited=True), _artifact("F005-b", cited=True),
              _artifact("F006-c"), _artifact("F007-d")], waste=[], now=TS)
-        store = strategy_store.PosteriorStrategyStore(ws)
+        store = PolicyStore(ws)
         # the excluded row keeps the unit default weight, never an outcome
         assert store.decayed_weight("round_credit/C-005") == 1.0
         # the bounded row still rides the ladder
         assert store.decayed_weight("task/C-001") == 1.0
-        excluded = store.decayed_exclusions()
+        excluded = rs.bounded_reward_rows(ws)["excluded"]
         assert [e["rollout_id"] for e in excluded] == \
             ["round_credit/C-005"]
         assert excluded[0]["rail"] == rl.REWARD_RAIL_PROVENANCE

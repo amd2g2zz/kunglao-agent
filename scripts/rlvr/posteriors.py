@@ -6,7 +6,7 @@ Retirement note: the (state, arm) Bernoulli row store that once lived
 here (schema ``posterior-store/1``; record/read/fold/PosteriorView over
 ``knowledge-store.jsonl``) is removed — its write face never had a
 production caller, and the credit-to-arm learning loop settled on the
-selection_fold/q_cells channel. The γ schedule and the prior constants
+q_cells fold channel. The γ schedule and the prior constants
 are the module's live faces; every consumer imports the schedule, none
 imports the store.
 

@@ -65,8 +65,9 @@ def test_unkeyed_pending_row_banks_no_pending_count():
 
 def test_keyed_row_still_folds_exactly():
     """Regression guard: the keyed (arm_key-carrying) consumption face is
-    unchanged — the same row WITH the key banks full mass."""
-    rows = [_row("cccc00000000", "static-symbolic", 1.0,
+    unchanged — the same row WITH the key banks full image mass (the
+    rail-top reward maps to p = 1.0)."""
+    rows = [_row("cccc00000000", "static-symbolic", 2.0,
                  arm_key="static-symbolic|facts_snapshot|none|0")]
     fold = q_cells.fold(q_cells.InMemoryStore(rows), gamma=1.0)
     cell = fold.cells[("cccc00000000",

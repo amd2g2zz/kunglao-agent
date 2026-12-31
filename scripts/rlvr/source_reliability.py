@@ -25,7 +25,7 @@ the per-item credit face (theta when labeled, 1.0 when not: "weighted
 ... if available"); the composition itself lives in ``rlvr.step_credit``.
 
 Store: append-only ``source-reliability.jsonl`` under the WORKSPACE's
-own store root (strategy_store.store_root(ws) — cross-project learning
+own store root (rlvr.consolidated_ledger.store_root(ws) — cross-project learning
 is off, the env override applies under the same inside-workspace rule
 as the posterior store). Reads tolerate a missing or dirty store;
 writes are loud-result dicts through the shared append primitive and
@@ -66,8 +66,8 @@ def store_path(ws) -> Path:
     about a tool's reliability stays in that workspace; the env
     override applies under the same inside-workspace rule as the
     posterior store)."""
-    from rlvr import strategy_store as _ss  # noqa: PLC0415 — lazy
-    return _ss.store_root(ws) / STORE_REL
+    from rlvr import consolidated_ledger as _cl2  # noqa: PLC0415 — lazy
+    return _cl2.store_root(ws) / STORE_REL
 
 
 # --------------------------------------------------------------- labels

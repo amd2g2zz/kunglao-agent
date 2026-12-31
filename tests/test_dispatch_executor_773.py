@@ -27,13 +27,14 @@ for p in (str(ROOT), str(SCRIPTS), str(HOOKS)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-import rlvr.strategy_store as _ss_preinit  # noqa: E402,F401
+import rlvr.policy as _policy_preinit  # noqa: E402,F401
+import rlvr.q_cells as _qc_preinit  # noqa: E402,F401
 
-# Pin the WORKTREE rlvr.strategy_store into sys.modules BEFORE
-# dispatch_gate's import graph runs — its load_hooks_lib face can insert
-# the deployed skill root into sys.path, and a stale rlvr from that root
-# would answer reconciliation with the cold gap (the exact wrong verdict
-# this suite exists to catch).
+# Pin the WORKTREE rlvr faces into sys.modules BEFORE dispatch_gate's
+# import graph runs — its load_hooks_lib face can insert the deployed
+# skill root into sys.path, and a stale rlvr from that root would answer
+# the gate's q_cells / policy faces with the deployed store (the exact
+# wrong verdict this suite exists to catch).
 
 
 def _load(name: str, base: Path):
@@ -51,12 +52,6 @@ def dg():
 @pytest.fixture
 def sinks():
     return _load("worker_budget_sinks", HOOKS)
-
-
-@pytest.fixture
-def ss():
-    return _load("strategy_store",
-                 SCRIPTS / "rlvr")
 
 
 def _bare_ws(tmp_path: Path) -> Path:
@@ -77,27 +72,20 @@ DECLARED = ('{"kunglao_dispatch": {"version": 1, "claim": "C-001", '
 UNDECLARED = "dispatch C-001 per the ranked plan"
 
 
-def test_reconciliation_cold_returns_gap(tmp_path, ss):
-    ws = _bare_ws(tmp_path)
-    gap = ss.reconcile_declaration(ws, None)
-    assert gap["sampled_family"] is gap["propensity"] is gap["prior_source"] is None
-    assert not gap.get("actual_method_family")
-
-
 def test_undeclared_dispatch_ignores_the_store_draw(
         sinks, tmp_path, capsys, monkeypatch):
-    """The wiring pin: the strategy store's draw has NO voice at the
-    gate — an undeclared dispatch stays unspecified (no family adopted,
-    none fabricated) even when the store holds material, and nothing
-    leaks onto the envelope's stdout channel."""
+    """The wiring pin: the gate owns NO draw face to be fooled with —
+    monkeypatching the policy sampler cannot make an undeclared dispatch
+    adopt a family, and nothing leaks onto the envelope's stdout
+    channel."""
     ws = _bare_ws(tmp_path)
-    import rlvr.strategy_store
+    import rlvr.policy
     monkeypatch.setattr(
-        rlvr.strategy_store.PosteriorStrategyStore, "method_sample",
-        lambda self, fingerprint, arm_context=None: {
+        rlvr.policy.Policy, "sample",
+        lambda self, state, **_k: {
             "family": "static-decompile",
-                                   "prior_source": "store",
-                                   "candidates": {"static-decompile": {"weight": 1}}})
+            "prior_source": "store",
+            "candidates": {"static-decompile": {"weight": 1}}})
     paths = {"workspace": str(ws)}
     rc, value, _view = sinks._method_family_gate(
         paths, UNDECLARED, "C-001", "kunglao-worker", 1, [])

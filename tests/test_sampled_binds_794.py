@@ -163,24 +163,3 @@ def test_cold_sampler_still_fails_open(tmp_path, capsys):
     assert rc == 0, capsys.readouterr().err
 
 
-def test_other_escape_keeps_the_quarantine_face(tmp_path, capsys):
-    """The #432 off-registry escape is a triage face, not a bind-contract
-    declaration — it keeps passing (and quarantining) even when sampler
-    material exists."""
-    ws = tmp_path / 'ws'
-    _seed_history(ws, 'static-decompile')
-    rc = sinks.pre_check(
-        _dispatch_payload(_full_prompt('other(neat uncode trick)')),
-        _min_paths(ws))
-    assert rc == 0, capsys.readouterr().err
-    q = ws / 'runs' / 'method-family-quarantine.jsonl'
-    assert q.is_file() and 'neat uncode trick' in q.read_text(
-        encoding='utf-8')
-
-
-
-
-
-
-
-

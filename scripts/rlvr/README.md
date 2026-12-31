@@ -323,10 +323,6 @@ read as a reward. `scalar.scalar_observations` already filters
 
 Two more converted faces:
 
-- `rlvr.strategy_store.PosteriorStrategyStore` — the γ-ladder EMA reads
-  only bounded-rail rows; non-bounded rows are excluded and named by
-  `decayed_exclusions()` (`{rollout_id, kind, rail, reward}`), never
-  clamped into a maximum outcome.
 - `scripts/decision_view.py` `just_settled` — the display face carries
   `reward_rail` next to `reward`, so a `2.01` is labelled `provenance`.
 
@@ -402,7 +398,6 @@ the one-line pointer (name — the docstring's opening line):
 - `parking` — rlvr/parking.py — the PARKED claim state + the minimal escrow stub
   (#955 link 3, escrow_design: #667): provisional mass -> runs/parked-mass.jsonl,
   register status via the ws_yaml single-writer seam, park/unpark round trip.
-- `marl` — marl.py — the MARL knowledge-transfer protocol (#705).
 - `meta_arms` — meta_arms.py — the #524 P0 learning structure: 12 families -> 3 meta-arms,
 - `ecpo` — ecpo.py — the ECPO-style sampler calibration: low-n Beta arms shrink to their
   context mean; a noisy anchor falls back to the macro (A1) reward mean.
@@ -451,19 +446,17 @@ the one-line pointer (name — the docstring's opening line):
   loop-facing call site (`e2e/checkpoints._tick_prelude`) refuses the idle
   circuit breaker unless the checker passes (refusal recorded as
   `stop_refused`).
-- `strategic_action` — rlvr/strategic_action.py — the recorded route choice
-  (#988): one `strategic-action/1` row per episode (FIGHT/BYPASS/INVEST
-  derived from the action_space STRATEGIC registry) carrying its propensity,
-  written through the unified experience ledger + the
-  `strategic_action_recorded` event; an absent action reads as SURRENDER.
-  The same module owns the dispatch-DECLARATION face (issue-1005 S5): the
-  dispatch gate's ALLOW tail appends one declaration row per dispatch —
+- `route_declaration` — rlvr/route_declaration.py — the dispatch route
+  declaration face: the dispatch gate's ALLOW tail appends one
+  `strategic-action/1` declaration row per dispatch —
   `{claim, route, propensity, declared, trace_id, ts}`, a declared route
   or the explicit gap (`declared: false`, `route: null`) — APPEND history,
-  last row is the live face; `absence_disposition` maps the gap toward
-  SURRENDER through the disposition algebra's own vocabulary, and
-  `disposition_fields` speaks both faces of the stamp.
-- `strategy_store` — strategy_store.py — the REAL compose store adapter (kernel W2-T4 seam,
+  last row is the live face.
+- `policy` — rlvr/policy.py — THE agent policy: one Beta posterior, one
+  update rule, one seedable draw (the sampled-argmax law), the only
+  update path (`observe`), and the compose seam store (`PolicyStore`:
+  the γ ladder over the settled stream + the cell population at the
+  scenario).
 - `verification_debt` — rlvr/verification_debt.py — the verification-debt face (deterministic).
 
 New modules: add the file, add the `from . import` line in

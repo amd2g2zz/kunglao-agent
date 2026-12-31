@@ -16,23 +16,22 @@ mode is a silent face:
                     produced instrument runs the cadence instead of
                     starving it. Injection: a broken client source is
                     refused fail-closed (nothing lands, nothing arms).
-  mint-claim        the action vocabulary gains policy.mint_claim; the
-                    machine face mints arbitrary model-proposed unknowns
-                    (pq_id idempotent, entropy fields at mint); the
+  mint-claim        the machine face mints arbitrary model-proposed
+                    unknowns (pq_id idempotent, entropy fields at mint); the
                     trigger surface computes the un-minted pending set
                     (zero unknowns -> zero minting, the idempotent RED).
                     Injection: a proposed unknown without a real
                     competitor set (fewer than two candidates) is refused.
-  mint-oracle       the vocabulary gains orchestration.mint_oracle; the
-                    model authors the case YAML (the quantified verification 4-tuple), the
+  mint-oracle       the model authors the case YAML (the quantified
+                    verification 4-tuple), the
                     machine validates and arms, never auto-minting.
                     Injections: a counterfeit-coin clause is refused with
                     the class named; the case_vacuous separation path is
                     driven with two distinct greening clients.
-  negative emit     a claim resolving NEGATIVE/REFUTED records ONE
-                    class-level dead end attributed to the claim (the
-                    pools the sampler reads). Injection: a claim that
-                    never dispatched writes nothing (the honest gap).
+  negative emit     a claim whose method failed lands ONE class-level
+                    dead end attributed to the claim (the pools the
+                    sampler reads). Injection: a claim that never
+                    dispatched writes nothing (the honest gap).
   curation floor    a candidate card/lesson needs >=2 independent
                     observations before it promotes into the injection
                     bank / lessons library (the rc4 minimal rule; the
@@ -56,10 +55,8 @@ for p in (SCRIPTS, ROOT / "tests"):
         sys.path.insert(0, str(p))
 
 from _factories import write_claims_register  # noqa: E402
-import action_space  # noqa: E402
-import claims_store as cs  # noqa: E402
 from rlvr import crystallize  # noqa: E402
-from rlvr import marl  # noqa: E402
+from rlvr import q_cells  # noqa: E402
 
 FAM = "upx-unpack"
 
@@ -206,12 +203,6 @@ class TestClientProducer:
 # ---------------------------------------------------------------------------
 
 class TestMintClaimAction:
-    def test_vocabulary_registers_mint_claim(self):
-        spec = action_space.get("policy.mint_claim")
-        assert spec.level == "policy"
-        assert spec.settleable is True
-        assert any("plan_epistemics" in r for r in spec.references)
-
     def test_pending_mint_is_zero_without_unknowns(self, tmp_path):
         """Idempotent RED: no situational unknown -> nothing pending ->
         zero minting (the register never grows spuriously)."""
@@ -367,13 +358,6 @@ def _authored_case(group_arm: str = "H-901") -> dict:
 
 
 class TestMintOracleAction:
-    def test_vocabulary_registers_mint_oracle(self):
-        spec = action_space.get("orchestration.mint_oracle")
-        assert spec.level == "orchestration"
-        assert spec.settleable is False
-        assert any("oracle_case_admission" in r
-                   or "mint_oracle" in r for r in spec.references)
-
     def test_judgeable_subgoal_without_case_is_pending(self, tmp_path):
         """Trigger: a claim whose promotion gate passed (positive
         terminal) with an answers_question no armed case targets is a
@@ -578,49 +562,42 @@ def moc_stub_mint(ws: Path) -> dict:
 # ---------------------------------------------------------------------------
 
 class TestNegativeKnowledgeEmit:
-    def test_refuted_claim_records_one_class_dead_end(self, tmp_path):
-        """A claim resolving REFUTED lands ONE attributed class-level
-        dead end in the store the sampler reads; NEGATIVE resolves the
-        same way."""
+    def test_failed_method_records_one_class_dead_end(self, tmp_path):
+        """A claim's failed method lands ONE attributed class-level dead
+        end in the store the sampler reads (negative credit, the claim
+        on the row, the dead end of record)."""
         ws = _ws(tmp_path)
         write_claims_register(ws, [{"id": "C-1", "status": "IN_PROGRESS"}])
         _dispatch_row(ws, "C-1")
 
         # Act
-        res = cs.apply(ws, "C-1", "settle_refuted", actor="replay")
+        res = crystallize.crystallize_settlement(
+            ws, claim="C-1", step_id="step-1", outcome="failed")
 
         # Assert
-        assert res.ok and res.to_status == "REFUTED"
-        rows = [r for r in marl.read_negatives(ws)
-                if r.get("claim_ref") == "C-1"]
+        assert res["negative"] is True, res
+        rows = [r for r in q_cells.settlement_rows(ws)
+                if str(r.get("claim") or "") == "C-1"
+                and isinstance(r.get("credit"), (int, float))
+                and float(r["credit"]) < 0.0]
         assert len(rows) == 1
-        assert rows[0]["method_family"] == FAM
-        assert rows[0]["step_ref"] == "claim-terminal"
+        assert q_cells.family_of_action(
+            str(rows[0].get("arm_key") or "")) == FAM
+        assert rows[0]["dispatch_id"] == "step-1"
 
     def test_negative_claim_lands_in_the_dead_end_pool(self, tmp_path):
-        """Acceptance: the NEGATIVE terminal feeds the pools the sampler
-        reads (failure mass on the family)."""
-        ws = _ws(tmp_path)
-        write_claims_register(ws, [{"id": "C-1", "status": "PARTIAL"}])
-        _dispatch_row(ws, "C-1")
-
-        cs.apply(ws, "C-1", "settle_negative", actor="replay")
-
-        pools = marl.negative_pools(ws, [FAM])
-        assert FAM in pools
-        assert pools[FAM].failure > 0.0
-
-    def test_negative_emit_replay_is_idempotent(self, tmp_path):
-        """The face is replay-safe: two invocations write one row."""
+        """Acceptance: the failed method's dead end feeds the pools the
+        sampler reads (failure mass on the family cell)."""
         ws = _ws(tmp_path)
         _dispatch_row(ws, "C-1")
 
-        crystallize.crystallize_claim_terminal(ws, "C-1", "REFUTED")
-        crystallize.crystallize_claim_terminal(ws, "C-1", "REFUTED")
+        crystallize.crystallize_settlement(
+            ws, claim="C-1", step_id="step-1", outcome="failed")
 
-        rows = [r for r in marl.read_negatives(ws)
-                if r.get("claim_ref") == "C-1"]
-        assert len(rows) == 1
+        cell = q_cells.fold(q_cells.default_store(ws), gamma=1.0).cells.get(
+            (q_cells.scenario_signature(ws), FAM), None)
+        assert cell is not None
+        assert cell.failure > 0.0
 
     def test_undispatched_claim_writes_nothing(self, tmp_path):
         """Injection (the honest gap): a claim that never dispatched has
@@ -628,11 +605,12 @@ class TestNegativeKnowledgeEmit:
         ws = _ws(tmp_path)
         write_claims_register(ws, [{"id": "C-9", "status": "IN_PROGRESS"}])
 
-        res = cs.apply(ws, "C-9", "settle_refuted", actor="replay")
+        res = crystallize.crystallize_settlement(
+            ws, claim="C-9", step_id="step-9", outcome="failed")
 
-        assert res.ok
-        assert not [r for r in marl.read_negatives(ws)
-                    if r.get("claim_ref") == "C-9"]
+        assert res["negative"] is False and res["reason"] == "no-method"
+        assert not [r for r in q_cells.settlement_rows(ws)
+                    if str(r.get("claim") or "") == "C-9"]
 
 
 # ---------------------------------------------------------------------------

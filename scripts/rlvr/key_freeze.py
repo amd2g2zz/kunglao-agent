@@ -37,8 +37,6 @@ task doc:
   same-family task freeze the SAME key and their evidence accumulates
   in one fold (the RED pin: family-repeatable across runs). Re-freeze
   returns the mint-once entry unchanged — frozen means frozen.
-- ``other(...)`` free-text escapes are REFUSED at the boundary (the
-  panel quarantine: they fragment cells without learning value).
 - Alignment: issue-800's dispatch-ledger owns the rollout identity (the
   dispatch id); this doc owns the CELL key and duplicates nothing the
   ledger already keys. issue-807's INV-003 made the family the live
@@ -86,12 +84,6 @@ FROZEN_REL = "runs/learning-key.json"
 FROZEN_SCHEMA = "learning-key/1"
 CHURN_SCHEMA = "fingerprint-churn/1"
 
-#: the issue-797 quarantine (the panel scope addition): other(...) free-text
-#: escapes fragment cells without learning value — refused at the freeze
-#: boundary. Dependency-light mirror of method_families.OTHER (lazy
-#: single-source below; the local fallback keeps partial deployments
-#: honest — the declared_family precedent).
-_OTHER_TOKEN = "other"
 
 
 # ---------------------------------------------------------------------------
@@ -177,24 +169,20 @@ def frozen_key(ws, method_family: str) -> str | None:
     return str(key) if key else None
 
 
-def _refuse_other_escape(family: str) -> None:
-    """The issue-797 quarantine boundary: bare ``other`` and the free-text
-    ``other(...)`` escape never freeze a learning key (they fragment
-    cells without learning value — method_families quarantines the
-    dispatch rows; the freeze face refuses the key)."""
-    token = _OTHER_TOKEN
-    try:  # single-source the token when the sibling is importable
-        from method_families import OTHER  # noqa: PLC0415
-        token = OTHER
-    except ImportError as _exc:
-        print(f"[kunglao-agent] key_freeze WARN (fail-open): "
-              f"optional import unavailable ({_exc}) — family check "
-              f"degrades to the token face", file=sys.stderr)
-    if family == token or family.startswith(token):
+def _validate_family(method_family) -> str:
+    """The freeze boundary's family validation (fail fast): a non-empty
+    TOKEN_RE-valid token — the grammar IS the open-vocabulary gate, a
+    new approach is a new token, never a free-text escape."""
+    family = str(method_family or "").strip()
+    if not family:
+        raise ValueError("method_family must be a non-empty token")
+    from method_families import TOKEN_RE  # noqa: PLC0415 — the grammar
+    if not TOKEN_RE.fullmatch(family):
         raise ValueError(
-            f"other(...) escapes never freeze a learning key (the #797 "
-            f"quarantine — they fragment cells without learning value): "
-            f"{family!r}")
+            f"method_family {family!r} does not match the token grammar "
+            f"^[a-z][a-z0-9-]{{2,39}}$ — a new approach is a new token, "
+            "never a free-text escape")
+    return family
 
 
 def freeze_task_key(ws, method_family: str, *,
@@ -211,13 +199,10 @@ def freeze_task_key(ws, method_family: str, *,
     the same-family task in ANY run freezes the SAME key (the
     family-repeatable RED pin; cross-run accumulation follows in the
     fold). The first freeze of a task also snaps the task anchor (task
-    open). Boundary: an empty family or an ``other(...)`` escape is
-    refused (ValueError, nothing written). None = the doc could not be
+    open). Boundary: an empty family is refused (ValueError, nothing
+    written). None = the doc could not be
     persisted (the honest gap — never a key that would not stick)."""
-    family = str(method_family or "").strip()
-    if not family:
-        raise ValueError("method_family must be a non-empty token")
-    _refuse_other_escape(family)
+    family = _validate_family(method_family)
     doc = _load(ws)
     if doc is None:
         doc = _mint_doc(ws)

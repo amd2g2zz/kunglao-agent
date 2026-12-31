@@ -494,9 +494,9 @@ class TestExistingFacesUntouched:
     -> playbook view, recall_inject -> read face) are DECLARATIONS this
     card pins as unchanged — P2 does the rewiring."""
 
-    def test_strategy_store_face_intact(self):
-        from rlvr import strategy_store  # noqa: PLC0415
-        assert callable(strategy_store.PosteriorStrategyStore.method_sample)
+    def test_policy_draw_face_intact(self):
+        from rlvr.policy import Policy  # noqa: PLC0415
+        assert callable(Policy.sample) and callable(Policy.observe)
 
     def test_lessons_cbm_face_intact(self):
         import lessons_telemetry  # noqa: PLC0415

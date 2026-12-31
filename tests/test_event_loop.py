@@ -464,7 +464,10 @@ def test_chain_decision_binds_the_next_claim_and_family(tmp_path, monkeypatch):
     plan = event_loop.chain_decision(ws, st)
     assert plan is not None and plan["schema"] == "chain-decision/1"
     assert plan["claim"] == "C-002"  # the terminal claim never surfaces
-    assert plan["family"] in ("static-decompile", "dynamic-trace")
+    # the draw rides the OPEN candidate support (registered families,
+    # observed arms, declared arms)
+    from method_families import candidate_support
+    assert plan["family"] in candidate_support(ws)
 
 
 def test_chain_decision_carries_no_trajectory_history(tmp_path):
@@ -494,8 +497,7 @@ def test_chain_decision_cold_start_samples_the_registry(tmp_path):
     plan = event_loop.chain_decision(ws, st)
     assert plan is not None
     import method_families
-    assert plan["family"] in method_families.registered_tokens(ws)
-    assert plan["receipt"]["prior_source"] == "cold_registry"
+    assert plan["family"] in method_families.candidate_support(ws)
 
 
 def test_decide_chain_records_and_executes_the_run_chain_step(
@@ -562,36 +564,38 @@ def test_chain_decision_persisted_before_the_dispatch_step(tmp_path):
     doc = seen["doc"]
     assert doc["schema"] == "chain-decision-pending/1"
     assert doc["claim"] == "C-002"
-    assert doc["family"] in ("static-decompile", "dynamic-trace")
+    from method_families import candidate_support
+    assert doc["family"] in candidate_support(ws)
     assert doc["decision_id"].startswith("cd-")
     assert doc["consumed_by"] is None
     from rlvr import q_cells
-    assert doc["signature"] == q_cells.task_open_signature(ws)
+    assert doc["signature"] == q_cells.scenario_signature(ws)
 
 
-def test_chain_decision_draws_at_the_task_open_signature(tmp_path, monkeypatch):
-    """The decision samples at the task-open frozen anchor — the cell the
-    learning bank keys — never a fresh state snapshot hash."""
+def test_chain_decision_draws_at_the_scenario_signature(tmp_path, monkeypatch):
+    """The decision samples at the scenario learning key — the ONE cell
+    address the dispatch write side keys — never a fresh full-snapshot
+    hash (exact counters would re-key every step)."""
     ws = _decision_ws(tmp_path)
-    from rlvr import key_freeze
     from rlvr import state as ssig
-    anchor = key_freeze.task_signature(ws)
-    assert anchor
-    # drift the state AFTER the task opened: a fresh snapshot hash moves,
-    # the frozen anchor does not
+    # drift first, then read the key: the scenario face is LIVE (a fact
+    # landing moves the fact bucket and re-keys the next decision) —
+    # and it is COARSE: it differs from the full snapshot hash, whose
+    # exact counters would re-key every step
     (ws / "facts").mkdir(exist_ok=True)
     (ws / "facts" / "F001.md").write_text("# F001\nstatus: DRAFT\n",
                                           encoding="utf-8")
+    anchor = ssig.scenario_signature(ws)
     fresh = ssig.signature_hash(ssig.snapshot(ws))
     assert fresh != anchor
     seen: dict = {}
-    from rlvr.strategy_store import PosteriorStrategyStore
+    from rlvr.policy import Policy
 
-    def fake_sample(self, fingerprint, arm_context=None, **_kw):
+    def fake_sample(self, fingerprint, **_kw):
         seen["fp"] = fingerprint
         return {"family": "static-decompile", "prior_source": "store"}
 
-    monkeypatch.setattr(PosteriorStrategyStore, "method_sample", fake_sample)
+    monkeypatch.setattr(Policy, "sample", fake_sample)
     st = event_loop.LoopState(ws)
     st.dispatchable = 1
     plan = event_loop.chain_decision(ws, st)
@@ -822,7 +826,8 @@ def test_decide_prints_the_run_chain_plan_and_records_the_decision_faces(
         .read_text(encoding="utf-8"))
     assert pending["schema"] == "chain-decision-pending/1"
     assert pending["claim"] == "C-002" and pending["consumed_by"] is None
-    assert pending["family"] in ("static-decompile", "dynamic-trace")
+    from method_families import candidate_support
+    assert pending["family"] in candidate_support(ws)
     assert pending["decision_context"]["schema"] == "decision-context-slice/1"
     rows = _chain_decision_rows(ws)
     assert rows and rows[-1]["action"] == "chain_decision"
