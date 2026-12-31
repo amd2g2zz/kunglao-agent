@@ -145,13 +145,6 @@ _ENTRIES: tuple[tuple, ...] = (
      "flat-scheduler switch; exact uniform flattens the learned prior "
      "at the production sampling entries (checkpoints.py envelope "
      "sampler scheduler face and the loop's chain decision)"),
-    ("KUNGLAO_EVAL_SCHEDULER", "str", "", "learning", "operator",
-     "scripts/bench_repeat_miss.py",
-     "benchmark-only bare-arm ablation: exact uniform flattens the "
-     "repeat-miss benchmark's bare arm (the learning benchmark's "
-     "no-learning arm) — a separate switch from the production "
-     "scheduler face so a benchmark run never reads or restores the "
-     "production sampling configuration"),
     # ------------------------------------------------------------ ops
     ("KUNGLAO_WG_DEBUG", "bool", False, "ops", "operator",
      "hooks/write_guard.py", "write-guard debug lines; exact 1 enables"),

@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import sys
 
-import pytest  # noqa: E402
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,12 +42,6 @@ def _run(tmp_path: Path, tag: str) -> tuple[dict, bytes]:
     return doc, out_json.read_bytes()
 
 
-@pytest.mark.xfail(reason="the probe re-seated on Policy.sample is not yet "
-                         "byte-reproducible across processes: the open "
-                         "candidate support iterates in hash order and the "
-                         "Policy draw couples to its own Random — the probe "
-                         "needs re-derivation on the segment-2 sampling face "
-                         "(the three non-byte-identity pins stay green)")
 def test_same_seed_replay_is_byte_identical(tmp_path: Path) -> None:
     """Two same-seed runs serialize to identical bytes."""
     _, first = _run(tmp_path, "replay-a")

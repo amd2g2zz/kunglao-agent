@@ -15,7 +15,7 @@ strictly wrong move and the metric isolates exactly that error:
           restored to its opening bytes before every round, so the
           posterior never accumulates; the other learned faces
           (negative pools, termination) stay live
-  bare    the shipped no-learning ablation — ``KUNGLAO_EVAL_SCHEDULER=uniform``
+  bare    the shipped no-learning ablation — ``KUNGLAO_SCHEDULER=uniform``
           (the same public switch the mock-round harness's ablation and
           the e2e envelope sampler read): draws ride a flat prior over
           an empty cell store and the learned extras are withheld
@@ -85,7 +85,7 @@ BENCHMARK_FAMILIES = ("static-decompile", "dynamic-trace",
                       "hypothesis-falsification")
 
 #: the scheduler switch the bare arm sets (the harness ablation's own face)
-SCHEDULER_ENV = "KUNGLAO_EVAL_SCHEDULER"
+SCHEDULER_ENV = "KUNGLAO_SCHEDULER"
 SCHEDULER_UNIFORM = "uniform"
 
 ARMS = ("loop", "frozen", "bare")

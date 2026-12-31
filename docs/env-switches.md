@@ -14,7 +14,7 @@ and safety direction. Effective values may be steered per run; the
 run actually steers (the active-overrides face). Raw reads outside the
 registry are allowlisted below; anything else fails closed.
 
-Declared switches: 85 (6 host environment facts, 10 raw-read allowlist names).
+Declared switches: 84 (6 host environment facts, 10 raw-read allowlist names).
 
 ## supply — knowledge/context supply faces
 
@@ -53,7 +53,6 @@ silence defaults OFF: an arm that forgets to declare a learning switch would sil
 | `KUNGLAO_PREDICT_BEFORE_TRY` | bool | `False` | arm | `scripts/intake_promise.py` | feature-conditioned prior activation; OFF unless an arm declares it |
 | `KUNGLAO_PLAYBOOK` | bool | `False` | operator | `scripts/eval_loop_runner.py` | eval-only; reader: eval_loop_runner's family-playbook session block (the warm-vs-cold A/B read and write legs); exact 1 enables |
 | `KUNGLAO_SCHEDULER` | str | `` | operator | `scripts/e2e/checkpoints.py` | flat-scheduler switch; exact uniform flattens the learned prior at the production sampling entries (checkpoints.py envelope sampler scheduler face and the loop's chain decision) |
-| `KUNGLAO_EVAL_SCHEDULER` | str | `` | operator | `scripts/bench_repeat_miss.py` | benchmark-only bare-arm ablation: exact uniform flattens the repeat-miss benchmark's bare arm (the learning benchmark's no-learning arm) — a separate switch from the production scheduler face so a benchmark run never reads or restores the production sampling configuration |
 
 ## ops — timeouts, paths, host configuration
 
