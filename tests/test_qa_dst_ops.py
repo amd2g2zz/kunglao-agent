@@ -1105,16 +1105,16 @@ class TestExactKwargsPassThrough:
         h.vars["dispatch_id"] = "d-2"
         seen = {}
 
-        def fake_row(ws, **kw):
-            seen["ws"] = ws
+        def fake_row(self, **kw):
+            seen["bank_ws"] = self.ws
             seen.update(kw)
-            return {"credit": 0.3}
-        import rlvr.strategy_store as ss
-        monkeypatch.setattr(ss, "append_store_row", fake_row)
+            return {"appended": True, "reason": None, "credit": 0.3}
+        import rlvr.posterior_bank as ss
+        monkeypatch.setattr(ss.PosteriorBank, "append_store_row", fake_row)
         d = runner.op_posterior_update({"claim": "C-1", "credit": 0.3,
                                         "status": "settled",
                                         "family": "osint"})
-        assert seen == {"ws": h.ws, "method_family": "osint",
+        assert seen == {"bank_ws": h.ws, "method_family": "osint",
                         "status": "settled", "credit": 0.3,
                         "claim": "C-1", "dispatch_id": "d-2",
                         "ts": "2026-12-25T00:00:00Z"}

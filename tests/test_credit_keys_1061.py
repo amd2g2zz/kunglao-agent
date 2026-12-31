@@ -26,7 +26,6 @@ from rlvr import credit_keys as ck  # noqa: E402
 from rlvr import key_freeze  # noqa: E402
 from rlvr import ledger as rl  # noqa: E402
 from rlvr import q_cells  # noqa: E402
-from rlvr import strategy_store as store_mod  # noqa: E402
 from rlvr import triples as tp  # noqa: E402
 
 TS = "2026-01-01T00:00:00Z"
@@ -263,30 +262,6 @@ def test_learner_read_addresses_the_banked_cell(tmp_path):
     assert cand["alpha"] == alpha and cand["beta"] == beta
 
 
-def test_reconcile_declaration_draws_at_the_scenario_key(tmp_path):
-    """The reconcile face (the gate's own draw) reads the scenario
-    learning key: the banked cell moves its posterior."""
-    ws = _ws(tmp_path)
-    anchor = q_cells.scenario_signature(ws)
-    dispatch = _dispatch_row(ws, "d0d0d0d0d0d0")
-    _bank_one(ws, "d0d0d0d0d0d0", 1.0)
-    _bank_one(ws, "d0d0d0d0d0d0", -1.0)
-
-    # Act
-    from rlvr.strategy_store import reconcile_declaration
-    view = reconcile_declaration(ws, None,
-                                 arm_context=_arm_ctx(dispatch))
-
-    # Assert
-    receipt_cands = view["candidates"]
-    assert receipt_cands, "no candidates on the reconcile view"
-    cand = receipt_cands[FAM]
-    fold_view = q_cells.fold(q_cells.JSONLQStore(ws))
-    alpha, beta = q_cells.cell_posterior(fold_view, anchor, FAM,
-                                         arm_key=dispatch["arm_key"])
-    assert cand["alpha"] == alpha and cand["beta"] == beta
-
-
 def test_propensity_lands_on_the_read_key(tmp_path):
     """The declared family's propensity is its share under the SAME
     keyed draw the learner read: the propensity pairs with the family
@@ -294,9 +269,10 @@ def test_propensity_lands_on_the_read_key(tmp_path):
     arm."""
     ws = _ws(tmp_path)
     dispatch = _dispatch_row(ws, "d0d0d0d0d0d0")
-    from rlvr.strategy_store import reconcile_declaration
-    view = reconcile_declaration(ws, FAM,
-                                 arm_context=_arm_ctx(dispatch))
+    receipt = ck.learner_draw(ws, {FAM: 1.0}, arm_context=_arm_ctx(dispatch))
+    assert receipt is not None
+    from rlvr.policy import method_decision
+    view = method_decision(receipt, FAM)
 
     # Assert
     cand = view["candidates"][FAM]
@@ -324,8 +300,9 @@ def test_warm_pool_excludes_unattributable_rows(tmp_path):
     _store_rows(ws, [good, unkeyed, inconsistent])
 
     # Act
-    pools = store_mod.warm_pools(ws, [FAM])
-    excluded = store_mod.warm_exclusions(ws, [FAM])
+    from rlvr.posterior_bank import PosteriorBank
+    pools = PosteriorBank(ws).warm_pools([FAM])
+    excluded = PosteriorBank(ws).warm_exclusions([FAM])
 
     # Assert: only the good row's tempered mass pools
     pool = pools.get(FAM)

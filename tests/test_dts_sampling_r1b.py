@@ -44,7 +44,7 @@ from rlvr import dispatch_selection as ds  # noqa: E402
 from rlvr import dts_stream  # noqa: E402
 from rlvr import priors  # noqa: E402
 from rlvr import q_cells as qc  # noqa: E402
-from rlvr import strategy_store  # noqa: E402
+from rlvr.policy import Policy  # noqa: E402
 
 FAM = "static-decompile"
 FAM_RUN = "dynamic-trace"
@@ -377,30 +377,26 @@ class TestFrozenMarkerDisposal:
 class TestMethodSampleStream:
     def test_method_sample_advances_within_a_round(self, tmp_path):
         ws = _ws(tmp_path)
-        store = strategy_store.PosteriorStrategyStore(ws)
-        first = store.method_sample(_anchor(ws))
-        second = store.method_sample(_anchor(ws))
-        assert first is not None and second is not None
-        assert first != second, (
+        policy = Policy(ws, seed=1)
+        first = policy.sample(_anchor(ws), decision_id="d1")
+        second = policy.sample(_anchor(ws), decision_id="d2")
+        assert first["candidates"] != second["candidates"], (
             "two decisions in one round must not replay the same family "
             "draw")
-        assert first["family"] in ("static-decompile", "dynamic-trace")
+        assert first["family"] in first["candidates"]
 
     def test_same_state_fresh_workspace_replays_the_first_decision(
             self, tmp_path):
         a = _ws(tmp_path / "a")
         b = _ws(tmp_path / "b")
-        ra = strategy_store.PosteriorStrategyStore(a).method_sample(
-            _anchor(a))
-        rb = strategy_store.PosteriorStrategyStore(b).method_sample(
-            _anchor(b))
+        ra = Policy(a, seed=5).sample(_anchor(a), decision_id="d1")
+        rb = Policy(b, seed=5).sample(_anchor(b), decision_id="d1")
         assert ra == rb
 
     def test_explicit_seed_pins_the_family_draw(self, tmp_path):
         ws = _ws(tmp_path)
-        store = strategy_store.PosteriorStrategyStore(ws)
-        a = store.method_sample(_anchor(ws), seed=5)
-        b = store.method_sample(_anchor(ws), seed=5)
+        a = Policy(ws, seed=5).sample(_anchor(ws), decision_id="d1")
+        b = Policy(ws, seed=5).sample(_anchor(ws), decision_id="d1")
         assert a == b
 
 

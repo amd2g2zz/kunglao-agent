@@ -8,10 +8,9 @@ still existed) and stays green forever after as the anti-regrowth pin.
 
 Deferred by design (NOT in this card's lists): ``rlvr/meta_context``
 (reward_signal's rubric-trigger feature assembler, segment 3),
-``rlvr/meta_arms`` (dies with marl/strategy_store, segment 2),
-``rlvr/disposition`` / ``rlvr/interruption`` / ``rlvr/route_ledger`` /
-``rlvr/strategic_action`` (live vocabulary consumers: stopping,
-dispatch_reject, strategic_action, strategic_action's own importers), and
+``rlvr/meta_arms`` (the tempering constant survives on the posterior
+bank's warm face), ``rlvr/disposition`` / ``rlvr/interruption`` /
+``rlvr/route_ledger`` (live vocabulary consumers), and
 the q_cells ``judge_bonus`` bank constants (fold unification, segment 2).
 """
 from __future__ import annotations
@@ -39,6 +38,12 @@ RETIRED_MODULES = (
     "scripts/rlvr/meta_retrieval.py",
     "scripts/rlvr/signal_binding.py",
     "scripts/rlvr/policy_compare.py",
+    "scripts/rlvr/strategy_store.py",
+    "scripts/rlvr/marl.py",
+    "scripts/planning_actions.py",
+    "scripts/rlvr/strategic_action.py",
+    "scripts/intelligent_scheduling.py",
+    "scripts/scheduling_selection.py",
 )
 
 #: names whose word must vanish from production python entirely
@@ -82,6 +87,26 @@ RETIRED_WORDS = (
     # the learning key is the scenario signature: the frozen task-open
     # anchor face is gone from every production read/write
     "task_open_signature",
+    # one posterior: the compose store adapter and its seven weighting
+    # layers left the draw; the open support and the Policy class carry
+    # the selection now
+    "strategy_store",
+    "marl",
+    "PosteriorStrategyStore",
+    "method_sample",
+    "method_sample_golden",
+    "reconcile_declaration",
+    "_current_candidate_support",
+    "read_negatives",
+    "record_negative_knowledge",
+    "crystallize_claim_terminal",
+    # the policy tier, the strategic episode face and the scheduling
+    # layer left the vocabulary with their recording faces
+    "planning_actions",
+    "intelligent_scheduling",
+    "scheduling_selection",
+    "actuate_distill",
+    "plan_segment",
 )
 
 _SCAN_DIRS = ("scripts", "hooks")

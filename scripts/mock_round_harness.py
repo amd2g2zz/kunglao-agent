@@ -11,9 +11,8 @@ receives an explicit round-fixed clock, never a wall clock).
 The harness is a CLIENT of the shipped public faces (harness-as-client:
 the gate measures the shipped behavior, not test doubles):
 
-  selection  rlvr.strategy_store.StrategyStore.method_sample
-             (the shipped ablation switch KUNGLAO_SCHEDULER=uniform is
-             the learning-OFF face)
+  selection  rlvr.policy.Policy.sample (the shipped ablation switch
+             KUNGLAO_SCHEDULER=uniform is the learning-OFF face)
   dispatch   claims_store.begin_dispatch/commit_dispatch +
              rlvr.launch_stash.record_launch +
              rlvr.q_cells.record_dispatch_observation
@@ -406,19 +405,27 @@ def _growth_faces(ws: Path, round_no: int,
     return growth
 
 
+def _negative_pooled(ws: Path, family: str) -> bool:
+    """The fold's failure mass at (scenario, family) — the pool read."""
+    from rlvr import q_cells
+    fold = q_cells.fold(q_cells.default_store(ws), gamma=1.0)
+    cell = fold.cells.get((q_cells.scenario_signature(ws), family))
+    return bool(cell is not None and cell.failure > 0.0)
+
+
 def _negative_pool_face(unit: Path, out: Path, round_no: int) -> dict:
     """The S5 negative face (the growth-loop acceptance,
-    assertion three): a
-    dispatched claim settling NEGATIVE lands ONE class-level dead end
-    in the pools the method-family sampler reads
-    (claims_store._record_negative_knowledge -> crystallize ->
-    marl.record_negative; the read-back is marl.negative_pools — the
-    sampler's own duck type). Runs in a DEDICATED micro-workspace: a
-    refuted settlement banks a rule-out success into the family arm,
-    which would pollute the measurement workspace's S2 mass
-    progression. No assertion here is skipped on failure — a broken
-    emit is exactly what the growth face exists to catch."""
-    from rlvr import marl
+    assertion three): a dispatched claim settling NEGATIVE lands ONE
+    scenario-keyed dead-end step reward in the q_cells settlement rows
+    the posterior fold banks (rlvr.crystallize writes the row through
+    ``observe_step_reward``; the read-back is
+    ``q_cells.settlement_rows`` — the fold's own substrate). Runs in a
+    DEDICATED micro-workspace: a refuted settlement banks a rule-out
+    success into the family arm, which would pollute the measurement
+    workspace's S2 mass progression. No assertion here is skipped on
+    failure — a broken emit is exactly what the growth face exists to
+    catch."""
+    from rlvr import q_cells
     import plan_epistemics
 
     ws = seed_workspace(unit, out / "ws-negpool")
@@ -446,25 +453,32 @@ def _negative_pool_face(unit: Path, out: Path, round_no: int) -> dict:
                 "reason": f"park refused: {parked.get('reason')}"}
     _rule(ws, claim, "fail")
     settle = _settle(ws, claim, round_no, "fail")
-    to = (settle.get("claim_transition") or {}).get("to") or ""
-    rows = [r for r in marl.read_negatives(ws)
-            if str(r.get("claim_ref") or "") == claim]
-    pools = marl.negative_pools(ws, [family])
+    rows = [r for r in q_cells.settlement_rows(ws)
+            if str(r.get("claim") or "") == claim
+            and isinstance(r.get("credit"), (int, float))
+            and float(r["credit"]) < 0.0]
     return {"claim": claim, "family": family,
             "settled": bool(settle.get("settled")),
-            "transition_to": str(to), "row": bool(rows),
-            "pool": bool(pools)}
+            "transition_to": str((settle.get("claim_transition") or {})
+                                 .get("to") or ""),
+            "row": bool(rows),
+            "pool": _negative_pooled(ws, family)}
 
 
 # ------------------------------------------------------------- selection
 
 def _select(ws: Path) -> dict | None:
     """The next-round selection face (the S2/S3 observable): the
-    sampler receipt's family draw + the candidate weight vector."""
+    sampler receipt's family draw + the candidate weight vector. An
+    empty candidate support is the honest None (the sampler's own
+    contract), never a fabricated draw."""
     from rlvr.state import signature_hash, snapshot
-    from rlvr.strategy_store import PosteriorStrategyStore
-    receipt = PosteriorStrategyStore(ws).method_sample(signature_hash(
-        snapshot(ws)))
+    from rlvr.policy import Policy
+    try:
+        receipt = Policy(ws).sample(signature_hash(snapshot(ws)),
+                                    decision_id="mock-harness-select")
+    except ValueError:
+        return None
     if receipt is None:
         return None
     return {"family": str(receipt.get("family") or ""),

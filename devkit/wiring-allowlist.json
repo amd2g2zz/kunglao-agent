@@ -48,8 +48,8 @@
       "issue": "#1267"
     },
     {
-      "symbol": "scripts/rlvr/policy.py::Policy",
-      "rationale": "the segment-2 policy face: the class is the contraction target the loop wires in the NEXT segment (the chain environment hosts policy.sample/observe at the settle point); this segment delivers the class + its pins, no production caller exists yet by design (wired-alongside, deletions come later)",
+      "symbol": "scripts/rlvr/policy.py::method_decision",
+      "rationale": "the loop's ChainEnvironment (segment 3) consumes method_decision through a LAZY in-function import — the static call graph cannot see across the lazy seam (the documented GitNexus blind spot); the caller is the #1303 environment's run_chain dispatch, cut in segment 3",
       "issue": "#1302"
     }
   ]

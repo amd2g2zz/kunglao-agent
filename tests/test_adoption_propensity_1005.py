@@ -3,11 +3,9 @@ conditional probability under the exact selection law; declared,
 overridden and flat-scheduler rows keep the honest unknown face."""
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
-from rlvr import priors, strategy_store
+from rlvr.policy import method_decision
 
 
 def _adoption_receipt(**overrides) -> dict:
@@ -23,7 +21,7 @@ def test_adoption_row_stamps_the_draws_exact_conditional_weight():
     receipt = _adoption_receipt()
 
     # Act
-    view = strategy_store.method_decision(receipt, None)
+    view = method_decision(receipt, None)
 
     # Assert
     assert view["method_source"] == "sampled-adoption"
@@ -36,7 +34,7 @@ def test_declared_row_keeps_the_unknown_face():
     receipt = _adoption_receipt()
 
     # Act
-    view = strategy_store.method_decision(receipt, "b")
+    view = method_decision(receipt, "b")
 
     # Assert
     assert view["method_source"] == "declared"
@@ -49,7 +47,7 @@ def test_override_row_keeps_the_unknown_face():
     receipt = _adoption_receipt()
 
     # Act
-    view = strategy_store.method_decision(receipt, "a")
+    view = method_decision(receipt, "a")
 
     # Assert
     assert view["method_source"] == "override"
@@ -62,7 +60,7 @@ def test_flat_scheduler_adoption_never_carries_the_learned_law_token():
     receipt = _adoption_receipt(scheduler="uniform")
 
     # Act
-    view = strategy_store.method_decision(receipt, None)
+    view = method_decision(receipt, None)
 
     # Assert
     assert view["method_source"] == "sampled-adoption"
@@ -91,40 +89,6 @@ def test_flat_scheduler_adoption_never_carries_the_learned_law_token():
     {"family": None, "candidates": {"a": {"weight": 1.0}}},
 ])
 def test_unreconstructable_adoption_keeps_the_old_row_bytes(receipt):
-    view = strategy_store.method_decision(receipt, None)
+    view = method_decision(receipt, None)
     assert view["propensity"] is None
     assert view["probability_source"] == "unknown"
-
-
-def _mk_ws(root: Path) -> Path:
-    ws = root
-    (ws / "runs").mkdir(parents=True)
-    (ws / "task_spec.yaml").write_text(
-        "family: native-signature\nlane: binary\n"
-        "verification_method: replay-evidence\n"
-        "constraints:\n  dynamic_re: allowed\n"
-        "primary_questions:\n  - id: PQ1\n    q: derive the result\n"
-        "    candidates: [static-decompile, dynamic-trace]\n",
-        encoding="utf-8")
-    (ws / "claim-register.yaml").write_text(
-        "claims:\n  - id: C-001\n    status: OPEN\n"
-        "    answers_question: PQ1\n", encoding="utf-8")
-    assert priors.seed_intake_prior(
-        ws, families=["static-decompile", "dynamic-trace"])
-    return ws
-
-
-def test_production_reconcile_adoption_view_carries_the_exact_law(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    # Arrange
-    ws = _mk_ws(tmp_path / "case")
-    monkeypatch.setenv("KUNGLAO_POSTERIOR_STORE", str(tmp_path / "isolated"))
-
-    # Act
-    view = strategy_store.reconcile_declaration(ws, None)
-
-    # Assert
-    assert view["method_source"] == "sampled-adoption"
-    assert view["propensity"] == view["sampled_conditional_weight"]
-    assert view["propensity"] > 0
-    assert view["probability_source"] == "selection_law_exact"

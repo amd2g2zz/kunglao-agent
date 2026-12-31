@@ -30,12 +30,17 @@ for p in (str(ROOT), str(SCRIPTS), str(HOOKS)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-# Pin the WORKTREE rlvr.strategy_store before the sinks module's
-# _path_hygiene bootstrap can insert a deployed scripts root.
-import rlvr.strategy_store as _ss_preinit  # noqa: E402,F401
+# Pin the WORKTREE rlvr faces before the sinks module's _path_hygiene
+# bootstrap can insert a deployed scripts root — a stale rlvr from that
+# root would answer the gate's faces with the deployed store, not this
+# tree's posterior.
+import rlvr.policy as _policy_preinit  # noqa: E402,F401
+import rlvr.q_cells as _qc_preinit  # noqa: E402,F401
 import mock_round_harness as mh  # noqa: E402 — scripts/ root module
 import strategy_sections  # noqa: E402 — scripts/ root module
+from rlvr import dts_stream  # noqa: E402
 from rlvr import rollout_chain as _rc  # noqa: E402
+from rlvr.policy import Policy  # noqa: E402
 
 DTS_DOC = Path("runs") / ".dts-stream.json"
 
@@ -97,9 +102,10 @@ def test_readonly_faces_leave_the_draw_stream_untouched(tmp_path, sinks,
     the hook ALLOW path advance the persisted decision counter by
     exactly zero draws."""
     ws = mh.seed_workspace(mh.fixture_unit(), tmp_path / "unit")
-    store = _ss_preinit.PosteriorStrategyStore(ws)
-    assert store.method_sample("aa0000000001").get("family") is not None
-    assert store.method_sample("aa0000000002").get("family") is not None
+    # the production draw face establishes the stream baseline: two
+    # continuous draws advance the counter exactly two positions
+    dts_stream.decision_draw(ws)
+    dts_stream.decision_draw(ws)
     position = _stream_position(ws)
     assert position >= 2
 
@@ -107,6 +113,8 @@ def test_readonly_faces_leave_the_draw_stream_untouched(tmp_path, sinks,
     from rlvr import compose
     assert compose.load_cards(ws) == []
     assert strategy_sections.render(ws) == ""
+    assert Policy(ws, seed=1).sample(
+        "aa0000000001", decision_id="d-1")["family"]
 
     # the hook ALLOW path on a synthetic claim ws: no pending decision
     # (legacy path) and with one (the gate records the decision but
@@ -131,9 +139,9 @@ def test_same_seed_replays_the_same_draw_sequence(tmp_path):
     draws = {}
     for name in ("ws1", "ws2"):
         ws = mh.seed_workspace(mh.fixture_unit(), tmp_path / name)
-        store = _ss_preinit.PosteriorStrategyStore(ws)
-        draws[name] = [store.method_sample(f"{i:012x}",
-                                           seed=20261230)["family"]
+        policy = Policy(ws, seed=20261230)
+        draws[name] = [policy.sample(f"{i:012x}",
+                                     decision_id=f"d-{i}")["family"]
                        for i in range(3)]
     assert draws["ws1"] == draws["ws2"]
 

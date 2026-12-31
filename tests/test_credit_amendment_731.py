@@ -46,7 +46,7 @@ if str(SCRIPTS) not in sys.path:
 import settle_round_credit as src  # noqa: E402
 from rlvr import consolidated_ledger as cl  # noqa: E402
 from rlvr import q_cells as qc  # noqa: E402
-from rlvr import strategy_store as ss  # noqa: E402
+from rlvr.policy import PolicyStore  # noqa: E402
 
 FAM = "static-symbolic"
 AK = f"{FAM}|facts_snapshot|none|0"  # #804 regen: keyed shape
@@ -432,7 +432,7 @@ def test_settle_pass_repair_never_reenters_banked(tmp_path, monkeypatch):
 
 def test_repair_never_refires_the_store_writer(tmp_path, monkeypatch):
     """The missed-bank repair rides the q-cell faces DIRECTLY: the
-    strategy-store writer must never fire from a reconcile."""
+    posterior bank writer must never fire from a reconcile."""
     ws = _ws(tmp_path, claims=[{"id": "C-9", "status": "REFUTED"}])
     _dispatch(ws, "C-9")
     _fail_bank_appends(monkeypatch)
@@ -444,7 +444,7 @@ def test_repair_never_refires_the_store_writer(tmp_path, monkeypatch):
     def _boom(*a, **k):  # noqa: ANN002, ANN003
         raise AssertionError("store writer re-fired from the repair")
 
-    monkeypatch.setattr(scalar_mod, "_bank_strategy_store_row", _boom)
+    monkeypatch.setattr(scalar_mod, "_bank_posterior_row", _boom)
     out2 = src.run(ws)
     assert out2.get("amended") == 1
 
@@ -465,7 +465,7 @@ def test_cell_count_excludes_amendments(tmp_path):
     """A correction is not a new observation: the n_min evidence gate
     must not count amendment rows."""
     ws = _ws(tmp_path)
-    store = ss.PosteriorStrategyStore(ws)
+    store = PolicyStore(ws)
     qc.append_observation(ws, "sig", FAM, 0.7, source="settlement", arm_key_col=AK,
                           claim="C-1", dispatch_id="C-1")
     qc.append_observation(ws, "sig", FAM, -0.2,

@@ -3,8 +3,8 @@
 """rlvr/dispatch_selection.py — the claim-level DTS selection law.
 
 The chain decision has two axes: which claim (WHAT) and which method
-family (HOW). The family axis is the sampler's draw at the task-open
-anchor (``PosteriorStrategyStore.method_sample``). This module is the
+family (HOW). The family axis is the policy's draw at the scenario
+signature (``rlvr.policy.Policy.sample``). This module is the
 WHAT axis, and it obeys the same law the L1 planner states:
 
     for every dispatchable claim:

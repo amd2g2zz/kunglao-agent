@@ -44,7 +44,7 @@ import convergence_check as cc  # noqa: E402
 import rlvr.consolidated_ledger as consolidated_ledger  # noqa: E402
 import rlvr.dispatch_reject as dispatch_reject  # noqa: E402
 import rlvr.disposition as disposition  # noqa: E402
-import rlvr.strategic_action as strategic_action  # noqa: E402
+import rlvr.route_declaration as route_declaration  # noqa: E402
 
 TS = "2026-11-05T12:00:00Z"
 STAMP = "dispatch-reject/1"
@@ -188,7 +188,7 @@ class TestGateRejectWritesTheRow:
         ws = _stuck_ws(root)
         prompt = ENVELOPE % '"mcp__external__boom"'
         assert _run_gate(root, ws, prompt).returncode == 2
-        assert _experience_rows(ws, strategic_action.SCHEMA) == []
+        assert _experience_rows(ws, route_declaration.SCHEMA) == []
 
     def test_an_allowed_dispatch_still_writes_no_reject_row(
             self, tmp_path) -> None:
@@ -337,10 +337,11 @@ class TestDecideConsumesTheRow:
         ws = _stuck_ws(tmp_path)
         _seed_reject(ws, n=dispatch_reject.REJECT_RETRY_MAX,
                      base_ts="2026-11-05T12:00:00Z")
-        decl = strategic_action.build_declaration_row(
+        decl = route_declaration.build_declaration_row(
             claim="C-1", route="FIGHT", propensity=0.5, declared=True,
             trace_id="tr-m-1", ts="2026-11-05T13:00:00Z")
-        assert strategic_action.append_declaration(ws, decl)["appended"] is True
+        assert route_declaration.append_declaration(ws, decl)[
+            "appended"] is True
         d = cc.decide(ws, emit_snapshot=False)
         assert d["decision"] == "DISPATCH_VERIFIER", d["action"]
 

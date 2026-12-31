@@ -239,8 +239,6 @@ files:
     r1: 4
   scripts/intake_promise.py:
     r1: 3
-  scripts/intelligent_scheduling.py:
-    r1: 1
   scripts/jadx_exec.py:
     r1: 14
   scripts/kunglao-decide.py:
@@ -408,8 +406,6 @@ files:
     r1: 8
   scripts/rlvr/ledger.py:
     r1: 1
-  scripts/rlvr/marl.py:
-    r1: 1
   scripts/rlvr/meta_arms.py:
     r1: 5
   scripts/rlvr/meta_context.py:
@@ -454,8 +450,6 @@ files:
     r1: 4
   scripts/rlvr/step_ledger.py:
     r1: 7
-  scripts/rlvr/strategy_store.py:
-    r1: 13
   scripts/rlvr/triples.py:
     r1: 3
   scripts/rlvr/winrate.py:
@@ -837,8 +831,6 @@ files:
     r1: 3
   tests/test_crypto_tool.py:
     r1: 2
-  tests/test_crystallization_686.py:
-    r1: 1
   tests/test_dead_code_removal.py:
     r1: 12
   tests/test_dead_letter.py:
@@ -1213,8 +1205,6 @@ files:
     r1: 1
   tests/test_intake_promise_813.py:
     r1: 7
-  tests/test_intelligent_scheduling_685.py:
-    r1: 1
   tests/test_intent_aware_completion.py:
     r1: 2
   tests/test_invocation_hygiene_lint_818.py:
@@ -1299,8 +1289,6 @@ files:
     r1: 1
   tests/test_machine_check_contract.py:
     r1: 6
-  tests/test_marl_architecture_705.py:
-    r1: 4
   tests/test_max_retries_604.py:
     r1: 2
   tests/test_mcp_env_e2e.py:
@@ -1600,8 +1588,6 @@ files:
   tests/test_rl_wiring_518.py:
     r1: 4
   tests/test_rlvr_p0_524.py:
-    r1: 3
-  tests/test_rlvr_termination_461.py:
     r1: 1
   tests/test_roi_settlement_49.py:
     r1: 2
@@ -1651,8 +1637,6 @@ files:
     r1: 1
   tests/test_scan_waiting_902.py:
     r1: 2
-  tests/test_scheduler_switch_production_1005.py:
-    r1: 1
   tests/test_scorer_authority.py:
     r1: 9
   tests/test_script_discipline.py:
@@ -1977,9 +1961,6 @@ files:
     r1: 1
   tests/test_ws2_tiebreaker_545.py:
     r1: 3
-  tests/test_ws2_warm_start_545.py:
-    r1: 5
-    r2: 1
   tests/test_ws3_compose_lead_544.py:
     r1: 1
     r2: 1

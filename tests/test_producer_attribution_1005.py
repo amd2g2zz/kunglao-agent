@@ -33,7 +33,7 @@ for p in (str(ROOT), str(SCRIPTS)):
 
 import claims_store  # noqa: E402
 import settle_round_credit as src  # noqa: E402
-from rlvr import q_cells, strategy_store  # noqa: E402
+from rlvr import q_cells  # noqa: E402
 from _dispatch_fixture import mint_dispatches  # noqa: E402
 
 FAM_WORKER = "static-decompile"
@@ -323,7 +323,8 @@ def test_multi_producer_store_rows_never_double_count(tmp_path):
     out = src.run(ws)
     assert out["settled"] == 1, out
 
-    store = [r for r in strategy_store.load_rows(ws)
+    from rlvr.posterior_bank import PosteriorBank
+    store = [r for r in PosteriorBank(ws).load_rows()
              if str((r.get("provenance") or {}).get("dispatch_id"))
              in (did_a, did_b)]
     assert len(store) == 2, store

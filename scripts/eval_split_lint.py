@@ -99,7 +99,7 @@ def _scan_posterior_store(paths: list[Path],
     """#545: the schema-aware posterior-store face. Every scalar VALUE
     inside a ``posterior-store/1`` row is checked against the holdout
     unit-ids — a store row carrying a holdout unit-id means the
-    write-face filter (rlvr.strategy_store.append_row, filter BEFORE
+    write-face filter (the posterior bank append face, filter BEFORE
     append) was bypassed, so the violation names the row. Since
     issue-1004 R2c the live rows land in the knowledge family file
     (``knowledge-store.jsonl``) — the only scanned face since the

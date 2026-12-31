@@ -420,10 +420,9 @@ class OpRunner:
     def op_posterior_update(self, spec: dict) -> dict:
         """The real posterior-store bank face (the settlement hook's
         write): one settled credit row into the knowledge family."""
-        from rlvr import strategy_store
+        from rlvr import posterior_bank
         claim = self.h.var(spec.get("claim"))
-        row = strategy_store.append_store_row(
-            ws=self.h.ws,
+        row = posterior_bank.PosteriorBank(self.h.ws).append_store_row(
             method_family=str(spec.get("family") or "static_recovery"),
             status=str(spec.get("status") or "settled"),
             credit=spec.get("credit"),

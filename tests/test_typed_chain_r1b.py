@@ -121,15 +121,16 @@ class TestTypedChainSteps:
         assert [r["action"] for r in pa["actions"]] == \
             [r["action"] for r in pb["actions"]]
 
-    def test_distill_is_choosable(self, tmp_path):
+    def test_operator_steps_are_choosable(self, tmp_path):
         seen = set()
         for seed in range(32):
             ws = _decision_ws(tmp_path / f"d{seed}")
             plan = _decide(ws, seed=seed)
             seen |= {r["action"] for r in plan["actions"]}
-        assert "orchestration.distill" in seen, (
-            "distill must be selectable by the typed sequence draw")
         assert "orchestration.verify" in seen
+        assert any(a.startswith("operator.") for a in seen), (
+            "the drawn operator steps must be selectable by the sequence "
+            "draw")
         assert all(a in action_space.ACTIONS for a in seen)
 
     def test_the_hardcoded_lifecycle_tuple_is_gone(self):
@@ -244,11 +245,10 @@ class TestCompilerEdgeBranches:
     def test_operator_pool_follows_the_claim_category(self):
         s = chain_compiler.TypedStepSampler(random.Random(0))
         pool = s.operator_pool({"statement": "持久化 autorun 注册表"})
-        assert pool == ["operator.observe", "operator.derive",
-                        "orchestration.distill"]
+        assert pool == ["operator.observe", "operator.derive"]
         default = s.operator_pool({})
         assert default == ["operator.observe", "operator.derive",
-                           "operator.search", "orchestration.distill"]
+                           "operator.search"]
         assert all(a in action_space.ACTIONS for a in default)
 
     def test_sequence_length_arms(self):
@@ -268,8 +268,7 @@ class TestCompilerEdgeBranches:
                                None) == "facts_snapshot"
         assert cc._param_class(chain_compiler.DISPATCH_ACTION,
                                {"context_recipe": "rec"}) == "rec"
-        assert cc._param_class(chain_compiler.DISTILL_ACTION,
-                               None) == "distill-budget"
+        assert cc._param_class("operator.observe", None) == "default"
         assert cc._param_class(chain_compiler.VERIFY_ACTION,
                                None) == "default"
         assert cc._param_class("operator.observe", None) == "default"

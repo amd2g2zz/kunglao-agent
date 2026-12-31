@@ -55,7 +55,7 @@ import yaml
 from kunglao_log import warn
 
 from . import consolidated_ledger
-from . import strategic_action
+from . import route_declaration
 
 #: the row's schema stamp (the unified-ledger attribution contract)
 SCHEMA = "dispatch-reject/1"
@@ -270,7 +270,7 @@ def _allow_ts_by_claim(ws, history_max: int = REJECT_HISTORY_MAX
     the allow evidence — the ALLOW tail writes one per passing
     dispatch). Claims with no declaration face never recover here."""
     allow: dict[str, str] = {}
-    for row in strategic_action.declaration_rows(ws, history_max):
+    for row in route_declaration.declaration_rows(ws, history_max):
         claim = _nonempty_str(row.get("claim"))
         ts = _nonempty_str(row.get("ts"))
         if claim and ts and ts > allow.get(claim, ""):

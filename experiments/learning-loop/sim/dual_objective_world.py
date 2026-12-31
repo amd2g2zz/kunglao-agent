@@ -165,8 +165,21 @@ COST_DEAD = 0.5
 #: posterior has COLLAPSED — the Beta lower bound (mean - LOWER_SD
 #: standard deviations) below the abandon threshold. An arm whose
 #: optimistic bound still clears the threshold is RACED, not abandoned.
+#: Under the image scale (p = (r+1)/3) the threshold is the maximal-
+#: margin separator between the two calibrated bounds at one stretch
+#: (s = STRETCH = 6):
+#:   pure-failure arm (every step banks r = -1 -> p = 0):
+#:     Beta(1 + s*0, 1 + s*1) = Beta(1, 7)
+#:     lower = 1/8 - sqrt(7/576) ~= 0.014760   (collapse MUST trigger)
+#:   neutral arm (every step banks r = 0 -> p = 1/3, the do-nothing
+#:   image):
+#:     Beta(1 + s/3, 1 + 2s/3) = Beta(3, 5)
+#:     lower = 3/8 - sqrt(15/576) ~= 0.213626  (collapse must NOT trigger)
+#: the threshold is the midpoint of those two bounds (0.114193); a
+#: neutral arm only
+#: loses the race by ranking, never by elimination.
 LOWER_SD = 1.0
-ABANDON_THRESHOLD = 0.03
+ABANDON_THRESHOLD = 0.114193
 
 #: the world's one situation signature (same task, different direction
 #: hypotheses — the fold keys the arms by it)

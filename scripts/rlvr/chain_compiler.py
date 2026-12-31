@@ -42,7 +42,6 @@ CHAIN_PLAN_SCHEMA = "chain-plan/1"
 DISPATCH_ACTION = "orchestration.dispatch"
 VERIFY_ACTION = "orchestration.verify"
 CLOSE_ACTION = "orchestration.close_loop"
-DISTILL_ACTION = "orchestration.distill"
 #: the operator-step pool fallback when the claim category declares none
 DEFAULT_OPERATOR_ACTIONS = ("operator.observe", "operator.derive")
 #: the operator-step length arm (the length-tier axis of the option)
@@ -121,8 +120,6 @@ class TypedStepSampler:
         category = action_space.classify_claim_action(row)
         pool = list(action_space.CATEGORY_OPERATOR_ACTIONS.get(
             category, DEFAULT_OPERATOR_ACTIONS))
-        if DISTILL_ACTION not in pool:
-            pool.append(DISTILL_ACTION)
         return [a for a in dict.fromkeys(pool)
                 if a in action_space.ACTIONS]
 
@@ -351,8 +348,6 @@ class ChainCompiler:
         if action == DISPATCH_ACTION:
             return str(_route_field(route, "context_recipe")
                        or "facts_snapshot")
-        if action == DISTILL_ACTION:
-            return "distill-budget"
         return "default"
 
     def _read_targets(self, env: Mapping[str, Any]) -> tuple[Any, str]:

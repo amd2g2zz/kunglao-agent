@@ -25,8 +25,8 @@ dispatch row is the honest gap (a rate-limited warn, never a fabricated
 bucket).
 
 Two further legs ride the SAME pass (the live-seam wiring): the bank's
-matched arm_key/fingerprint key a cross-task posterior-store row
-(rlvr.strategy_store), the settled claim's decisive status records one
+matched arm_key/fingerprint key a cross-task posterior-store row (the
+posterior bank append face), the settled claim's decisive status records one
 Bernoulli observation per linked oracle case in the posterior ledger the
 ranker prices claims from, and the episode-tier amendment
 (rlvr.scalar.settle_workspace_scalars) revives the experience-tuple /
@@ -314,10 +314,10 @@ def _revoke_derived_rows(ws: Path, claim: str, revoked: list[str]) -> None:
 
 def _pending_revoke_claims(ws: Path, claims: list[str]) -> tuple[list[str], list[str]]:
     """Find owned and ambiguous matches in the same sources used by revoke."""
-    from rlvr import consolidated_ledger as cl, crystallize, strategy_store
+    from rlvr import consolidated_ledger as cl, crystallize
 
     want = set(claims)
-    mine = strategy_store.workspace_id_of(ws)
+    mine = cl.workspace_id_of(ws)
     owned, ambiguous = set(), set()
     if not want:
         return [], []
@@ -748,7 +748,7 @@ def _bridge_pool_admission(ws: Path, banked: list[str]) -> dict:
     ``posterior-store/1`` credit row to the knowledge family file
     (issue-1004 R2c; the series' only face since the issue-1004 R3
     schema cutover) via
-    ``strategy_store.append_workspace_credit_row``: the degeneracy
+    The posterior bank's ``append_workspace_credit_row``: the degeneracy
     breaker's series (rlvr.signal_guard.recent_credits) and the
     rl-posterior-moved fingerprint count exactly these rows. Counts and
     credits are never normalized away (the signal contract's
@@ -760,7 +760,7 @@ def _bridge_pool_admission(ws: Path, banked: list[str]) -> dict:
     try:
         from rlvr import ledger as rl  # noqa: PLC0415 — lazy
         from rlvr import q_cells as _qc  # noqa: PLC0415
-        from rlvr import strategy_store as _ss  # noqa: PLC0415
+        from rlvr import posterior_bank as _pb  # noqa: PLC0415
         from rlvr.scalar import BAND_ROUND_CREDIT  # noqa: PLC0415
 
         fam_by_claim = _qc.usage_family_map(ws)
@@ -782,8 +782,8 @@ def _bridge_pool_admission(ws: Path, banked: list[str]) -> dict:
             fam = fam_by_claim.get(cid, "")
             res = _qc.observe_step_credit(ws, cid, credit,
                                           method_family=fam or None)
-            row = _ss.append_workspace_credit_row(
-                ws, method_family=fam, status=BAND_ROUND_CREDIT,
+            row = _pb.PosteriorBank(ws).append_workspace_credit_row(
+                method_family=fam, status=BAND_ROUND_CREDIT,
                 credit=credit, claim=cid, dispatch_id=cid,
                 credit_kind="step")
             if res.get("appended") and row.get("appended"):

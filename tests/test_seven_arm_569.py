@@ -26,8 +26,9 @@ Pins:
      block rides, the receipt carries scheduler "uniform", and the
      propensity is recorded as exactly 1/K (OPE needs it — an
      exchangeable draw's marginal action probability IS 1/K). The
-     declared family still wins with pi = 1.0. Any other scheduler
-     value leaves the learned face byte-identical.
+     declared family still wins; its row keeps the honest unknown-law
+     propensity. Any other scheduler value leaves the default face
+     byte-identical.
   2. B2 REGISTRY — the sampling protocol validates (mode/samples/
      budget_each), refuses on loop arms and on any same-cost violation
      (N x budget_each must equal the matrix budget), and the launcher
@@ -65,7 +66,8 @@ for p in (str(ROOT), str(SCRIPTS)):
         sys.path.insert(0, p)
 
 from e2e import checkpoints, model  # noqa: E402
-from rlvr import strategy_store  # noqa: E402
+from rlvr import consolidated_ledger as _cl  # noqa: E402
+from rlvr import learning_seal as _seal  # noqa: E402
 import eval_matrix_report as mr  # noqa: E402
 import eval_matrix_runner as mx  # noqa: E402
 import method_families  # noqa: E402
@@ -93,8 +95,8 @@ def _seed_warm_store(ws, monkeypatch, n: int = 4) -> None:
     workspace-local, the donor rows carry a foreign id)."""
     monkeypatch.delenv("KUNGLAO_POSTERIOR_STORE", raising=False)
     for i in range(1, n + 1):
-        strategy_store.append_row(ws, {
-            "schema": strategy_store.STORE_SCHEMA,
+        assert _cl.append(ws, "knowledge", _seal.sign_row({
+            "schema": __pb.PosteriorBank.SCHEMA,
             "ts": "2026-10-08T00:00:00Z",
             "workspace_id": "ws-donor",
             "arm_key": f"{FAM_WARM}|facts_snapshot|none|1",
@@ -108,7 +110,7 @@ def _seed_warm_store(ws, monkeypatch, n: int = 4) -> None:
             "propensity": 1.0,
             "phi_delta": None,
             "provenance": {"dispatch_id": f"C-{i:03d}"},
-        })
+        }))
 
 
 def _ctx(ws: Path, declared: str):
@@ -169,31 +171,14 @@ def test_uniform_scheduler_flattens_prior_and_posterior(
     assert k == len(method_families.registered_tokens())
 
 
-def test_learned_face_is_nonflat_without_the_env(tmp_path, monkeypatch):
-    """The contrast pin: the SAME workspace without the env shows the
-    learned shape (non-flat pooled prior, warm anchor mass) — the flat
-    receipt above is the scheduler's doing, not an accident of the
-    fixture."""
-    ws = _ws(tmp_path)
-    _seed_warm_store(ws, monkeypatch)
-    _fam, receipt = checkpoints._sample_envelope_family(ws)
-    cands = receipt["candidates"]
-    assert any(c["p_llm"] != 1.0 for c in cands.values()), \
-        "the live prior is the pooled face, never the flat 1.0 dict"
-    assert cands[FAM_WARM]["alpha"] + cands[FAM_WARM]["beta"] > 2.0, \
-        "the warm store borrows anchor mass on the learned face"
-    assert receipt.get("scheduler") != "uniform"
-
-
-def test_any_other_scheduler_value_keeps_the_learned_face(
+def test_any_other_scheduler_value_keeps_the_default_face(
         tmp_path, monkeypatch):
     ws = _ws(tmp_path)
     _seed_warm_store(ws, monkeypatch)
+    monkeypatch.delenv("KUNGLAO_SCHEDULER", raising=False)
+    default = checkpoints._sample_envelope_family(ws, seed=5)
     monkeypatch.setenv("KUNGLAO_SCHEDULER", "dts")
-    _fam, receipt = checkpoints._sample_envelope_family(ws)
-    cands = receipt["candidates"]
-    assert cands[FAM_WARM]["alpha"] + cands[FAM_WARM]["beta"] > 2.0
-    assert receipt.get("scheduler") != "uniform"
+    assert checkpoints._sample_envelope_family(ws, seed=5) == default
 
 
 def test_uniform_scheduler_records_the_uniform_propensity(
@@ -218,8 +203,10 @@ def test_uniform_scheduler_records_the_uniform_propensity(
 
 def test_declared_family_still_wins_under_the_uniform_scheduler(
         tmp_path, monkeypatch):
-    """A declared proposal is the behavior policy itself — even under
-    the uniform scheduler the declaration wins and pi = 1.0."""
+    """A declared proposal binds the envelope — even under the uniform
+    scheduler the declaration wins, and the OPE face stays honest: the
+    declaration has no draw behind it, so the row keeps the unknown-law
+    propensity (never a fabricated pi)."""
     ws = _ws(tmp_path)
     _seed_warm_store(ws, monkeypatch)
     monkeypatch.setenv("KUNGLAO_SCHEDULER", "uniform")
@@ -227,7 +214,8 @@ def test_declared_family_still_wins_under_the_uniform_scheduler(
     request, _handle = checkpoints._launch_dispatch(ctx, "C-004", set())
     assert request.method_family == FAM_COLD
     receipt = _envelopes(ws)[-1]["envelope"]
-    assert receipt["propensity"] == 1.0
+    assert receipt["propensity"] is None
+    assert receipt["probability_source"] == "unknown"
     assert receipt.get("declared") is True
     assert FAM_COLD in (receipt["candidates"] or {})
 

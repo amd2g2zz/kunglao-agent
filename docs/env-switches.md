@@ -53,7 +53,7 @@ silence defaults OFF: an arm that forgets to declare a learning switch would sil
 |---|---|---|---|---|---|
 | `KUNGLAO_PREDICT_BEFORE_TRY` | bool | `False` | arm | `scripts/intake_promise.py` | feature-conditioned prior activation; OFF unless an arm declares it |
 | `KUNGLAO_PLAYBOOK` | bool | `False` | operator | `scripts/eval_loop_runner.py` | eval-only; reader: eval_loop_runner's family-playbook session block (the warm-vs-cold A/B read and write legs); exact 1 enables |
-| `KUNGLAO_SCHEDULER` | str | `` | operator | `scripts/rlvr/strategy_store.py` | flat-scheduler switch; exact uniform flattens the learned prior at the production sampling entry (rlvr strategy_store method_sample/reconcile_declaration) and at the e2e envelope sampler (checkpoints.py scheduler face) |
+| `KUNGLAO_SCHEDULER` | str | `` | operator | `scripts/e2e/checkpoints.py` | flat-scheduler switch; exact uniform flattens the learned prior at the production sampling entries (the e2e envelope sampler scheduler face and the loop's chain decision) |
 
 ## ops — timeouts, paths, host configuration
 
@@ -76,7 +76,7 @@ no polarity rule; the default is documented per switch
 | `KUNGLAO_SDK_BUDGET_USD` | str | `` | operator | `scripts/eval_sdk_session.py` | SDK session budget |
 | `KUNGLAO_SDK_MAX_TURNS` | str | `` | operator | `scripts/eval_sdk_session.py` | SDK session max turns |
 | `KUNGLAO_SOLO_CAP_S` | float | `0.0` | operator | `scripts/eval_sdk_session.py` | solo-act wall cap |
-| `KUNGLAO_POSTERIOR_STORE` | str | `` | operator | `scripts/rlvr/strategy_store.py` | posterior-store root override (honored only inside the workspace) |
+| `KUNGLAO_POSTERIOR_STORE` | str | `` | operator | `scripts/rlvr/consolidated_ledger.py` | posterior-store root override (honored only inside the workspace) |
 | `KUNGLAO_EVAL_SEED_STORE` | str | `` | operator | `scripts/eval_loop_runner.py` | eval arm seed: dir copied INTO the workspace store at init |
 | `KUNGLAO_EVAL_ROUND_SEED` | int | `0` | operator | `scripts/rlvr/q_cells.py` | eval matrix round seed anchor; the frozen (unit, round) pairing anchor mixed into the q-cells seed hash when positive (absent = byte-identical) |
 | `KUNGLAO_EVAL_STORE_EXPORT` | str | `` | operator | `scripts/eval_loop_runner.py` | eval arm export: dir the workspace store is copied to at run end |

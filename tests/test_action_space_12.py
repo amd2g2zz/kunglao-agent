@@ -40,15 +40,9 @@ import priority_ratio as pr  # noqa: E402
 # ---------- 1. registry completeness ----------
 
 EXPECTED_OPERATORS = {"observe", "trace", "hook", "emulate", "derive",
-                      "verify", "search", "ask", "plan_segment"}
-EXPECTED_ORCHESTRATION = {"dispatch", "verify", "deepen", "osint", "expand",
-                          "distill", "mint_oracle",
-                          # the scheduling five: the wake decision is an
-                          # action (the cron-watchdog demotion card)
-                          "sleep", "wake_on", "probe", "close_loop", "none"}
-EXPECTED_POLICY = {"mint_arm", "split_claim", "supersede", "park",
-                   "rewire_deps", "replan", "mint_claim"}
-EXPECTED_STRATEGIC = {"fight", "bypass", "invest"}
+                      "search", "ask"}
+EXPECTED_ORCHESTRATION = {"dispatch", "verify", "close_loop"}
+EXPECTED_COUNT = len(EXPECTED_OPERATORS) + len(EXPECTED_ORCHESTRATION)
 
 
 def test_registry_holds_exactly_the_issue_vocabulary():
@@ -56,13 +50,15 @@ def test_registry_holds_exactly_the_issue_vocabulary():
         return {s.name.split(".", 1)[1]
                 for s in aspace.actions_of(level)}
     assert _bare(aspace.OPERATOR) == EXPECTED_OPERATORS
-    # replan moved to the policy tier (candidate-set controls own it)
     assert _bare(aspace.ORCHESTRATION) == EXPECTED_ORCHESTRATION
-    assert _bare(aspace.POLICY) == EXPECTED_POLICY
-    assert _bare(aspace.STRATEGIC) == EXPECTED_STRATEGIC
-    # keys are level-namespaced: both vocabularies carry a verify
-    assert "operator.verify" in aspace.ACTIONS
+    assert len(aspace.ACTIONS) == EXPECTED_COUNT
+    # the recompute pass is the verification face: carried by derive
+    assert "operator.derive" in aspace.ACTIONS
     assert "orchestration.verify" in aspace.ACTIONS
+    # the chain skeleton resolves through the registry (the compiler's
+    # step-spec face reads these)
+    for token in ("orchestration.dispatch", "orchestration.close_loop"):
+        assert token in aspace.ACTIONS
 
 
 @pytest.mark.parametrize("name", sorted(aspace.ACTIONS))
@@ -71,10 +67,7 @@ def test_every_action_carries_full_metadata(name):
     # cost constant: strictly positive — except the null action, whose
     # whole point is doing nothing at cost 0 (the do-nothing baseline)
     assert isinstance(spec.cost, (int, float))
-    if name == "orchestration.none":
-        assert spec.cost == 0.0
-    else:
-        assert spec.cost > 0
+    assert spec.cost > 0
     # precondition: non-empty statement
     assert isinstance(spec.precondition, str) and spec.precondition.strip()
     # proof-power metadata: non-empty statement
@@ -99,35 +92,6 @@ def test_estimator_signature_shape():
     sig = aspace.DeltaEstimator.SIGNATURE
     assert "estimate_delta_v" in sig
     assert "signals" in sig and "history" in sig
-
-
-# ---------- 2. strategic layer ----------
-
-def test_bypass_references_the_deferred_machinery():
-    """BYPASS = defer: DEFERRED + wake_condition via the negative-exit
-    machinery (scripts/infeasible_proposal.py file_proposal/wake). The
-    registry REFERENCES it; it does NOT build new semantics."""
-    spec = aspace.ACTIONS["strategic.bypass"]
-    text = " ".join([spec.precondition, spec.proof_power, spec.consumer]
-                    + list(spec.references))
-    assert "DEFERRED" in text
-    assert "wake_condition" in text
-    assert "infeasible_proposal" in text
-
-
-def test_invest_references_tool_creation():
-    """INVEST = build capability first (rule-14 tool creation), then
-    return — referenced as precondition metadata."""
-    spec = aspace.ACTIONS["strategic.invest"]
-    text = " ".join([spec.precondition, spec.proof_power, spec.consumer]
-                    + list(spec.references))
-    assert "tools/_INDEX" in text or "rule 14" in text.lower()
-
-
-def test_fight_is_push_through():
-    spec = aspace.ACTIONS["strategic.fight"]
-    text = " ".join([spec.precondition, spec.proof_power, spec.consumer])
-    assert "obstacle" in text.lower()
 
 
 # ---------- 3. byte-equivalence: the zero-behavior-change baseline ----------

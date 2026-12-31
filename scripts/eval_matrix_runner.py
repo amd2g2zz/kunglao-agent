@@ -603,7 +603,7 @@ def child_argv(plan: RunPlan, *, budget_usd: float, wall_cap_s: float,
 #: on the machine read 0. Below the floor a "warm" arm is cold with a
 #: warm label, and the B4-B3 comparison reads a null as "learning does
 #: not help". The count is the child's own admission face
-#: (``strategy_store.warm_row_exclusion_reason``), never a raw line
+#: (the posterior bank's ``warm_row_exclusion_reason``), never a raw line
 #: count.
 WARM_ADMISSIBLE_FLOOR = 4
 
@@ -611,22 +611,22 @@ WARM_ADMISSIBLE_FLOOR = 4
 def _admissible_warm_rows(warm_source: Path) -> int:
     """The child's own admission face, as a count: the staged store file
     (top level — the materialization layout) is loaded through the REAL
-    read face (``strategy_store.load_rows`` over a temp workspace whose
+    read face (the posterior bank's ``load_rows`` over a temp workspace whose
     store root holds the same bytes — the load the child itself
     performs) and only rows surviving the warm admission predicate
     count. An unreadable read face refuses (the count is unknowable,
     never assumed zero)."""
     try:
-        from rlvr import strategy_store as _ss  # noqa: PLC0415 — lazy
+        from rlvr import posterior_bank as _pb  # noqa: PLC0415 — lazy
         with tempfile.TemporaryDirectory(prefix="warm-adm-") as td:
             probe = Path(td) / "ws"
             (probe / "runs" / "posterior").mkdir(parents=True)
             shutil.copy2(Path(warm_source) / FAMILY_STORE_FILE,
                          probe / "runs" / "posterior" / FAMILY_STORE_FILE)
-            rows = _ss.load_rows(probe)
+            rows = _pb.PosteriorBank(probe).load_rows()
         return sum(1 for r in rows
                    if isinstance(r, dict)
-                   and _ss.warm_row_exclusion_reason(r) is None)
+                   and _pb.PosteriorBank.warm_row_exclusion_reason(r) is None)
     except (ImportError, OSError, ValueError, KeyError, TypeError,
             AttributeError) as exc:
         # refuse, never guess (narrowed: the rlvr import + the staging

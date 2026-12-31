@@ -43,6 +43,7 @@ appends refuse loudly (ONE warn) but never raise into a producer.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from contextlib import contextmanager
@@ -60,7 +61,7 @@ REVOCATION_SCHEMA = "revocation/1"
 
 #: family -> consolidated file (all ws-relative — the knowledge family
 #: is workspace-local too: every learning store resolves inside the
-#: workspace, under strategy_store.WS_STORE_REL)
+#: workspace, under WS_STORE_REL)
 CONSOLIDATED: dict[str, str] = {
     "experience": "runs/experience.jsonl",
     "settlement": "runs/settlement.jsonl",
@@ -72,9 +73,17 @@ CONSOLIDATED: dict[str, str] = {
 }
 
 #: the knowledge family's file name (resolved under the workspace's
-#: store root — rel-based read faces resolve it through
-#: strategy_store.store_root)
+#: store root — rel-based read faces resolve it through store_root)
 KNOWLEDGE_REL = "knowledge-store.jsonl"
+
+#: the workspace-local store root rel (store_root(ws) resolves here;
+#: rel-based faces — source_reliability, the devkit ``@knowledge/``
+#: ledger prefix — resolve their files under this dir)
+WS_STORE_REL = "runs/posterior"
+
+#: the store root's env override (honored only when it points inside
+#: the workspace)
+STORE_ENV = "KUNGLAO_POSTERIOR_STORE"
 
 #: family -> every registered stamp. Two origins, one contract:
 #:   - schemas BORN in a consolidated file (no pre-consolidation series);
@@ -165,10 +174,9 @@ NATIVE_SCHEMAS: dict[str, tuple[str, ...]] = {
                   "policy-decision-receipt/1"),
     # issue-1004 R2c: the posterior store's three populations (the
     # cross-task bank rows, the ws-local credit series, the DTS rows —
-    # one stamp), the negative-knowledge rows, and the mined feature
-    # table all live in the knowledge family file
-    "knowledge": ("posterior-store/1", "marl-negative/1",
-                  "feature-table/1",
+    # one stamp), and the mined feature table all live in the knowledge
+    # family file
+    "knowledge": ("posterior-store/1", "feature-table/1",
                   # the revocation tombstone (the revoke face's durable
                   # record; the retire path reconciles against it)
                   REVOCATION_SCHEMA),
@@ -185,29 +193,71 @@ REGISTERED: dict[str, tuple[str, ...]] = {
 
 NO_SCHEMA = "(no-schema)"
 
-#: the store root's env override (mirrors strategy_store.STORE_ENV —
-#: the resolver single source is strategy_store.store_root; the override
-#: is honored only when it points inside the workspace)
-STORE_ENV = "KUNGLAO_POSTERIOR_STORE"
+
+def _inside(child: Path, parent: Path) -> bool:
+    """Whether ``child`` is ``parent`` itself or lives under it
+    (both real-path resolved; non-existent tails resolve lexically)."""
+    c = child.expanduser().resolve()
+    p = parent.expanduser().resolve()
+    return c == p or p in c.parents
+
+
+def store_root(ws) -> Path:
+    """The learning-store root — resolves INSIDE the workspace
+    (``<ws>/runs/posterior``). The declared switch override
+    (KUNGLAO_POSTERIOR_STORE) is honored ONLY when it points inside the
+    workspace (an eval arm relocating the store deeper within its own
+    staged workspace); an override outside the workspace is REFUSED
+    loud — the owner ruling keeps every learning store
+    workspace-local, so a run can never read or write another
+    project's memory — and the workspace-local default is used
+    instead (nothing is touched at the refused path)."""
+    import runtime_switches  # noqa: PLC0415 — leaf face, import-light
+    ws_root = Path(ws).expanduser().resolve()
+    default = ws_root / WS_STORE_REL
+    env = runtime_switches.get_str(STORE_ENV).strip()
+    if env:
+        override = Path(env).expanduser()
+        if _inside(override, ws_root):
+            return override.resolve()
+        warn("consolidated_ledger.store_root",
+             f"{STORE_ENV}={env} points outside workspace {ws_root} — "
+             f"refused (cross-project learning is off, every learning "
+             f"store must resolve inside the workspace); using {default}")
+    resolved_default = default.resolve()
+    if not _inside(resolved_default, ws_root):
+        raise ValueError(
+            f"{default} resolves outside workspace {ws_root} (a symlink "
+            f"may be planted at the store root) — refused: every "
+            f"learning store must resolve inside the workspace")
+    return resolved_default
+
+
+def workspace_id_of(ws) -> str:
+    """The cross-task identity of a workspace: a digest over the
+    resolved absolute path (stable across the workspace's lifetime,
+    same-named workspaces in different parents never collide — the
+    former ``Path(ws).name`` identity aliased them). Same length
+    convention as the feature key (12 hex)."""
+    return hashlib.sha256(
+        str(Path(ws).expanduser().resolve()).encode("utf-8")).hexdigest()[:12]
 
 
 def family_path(ws, family: str) -> Path:
     """The consolidated file for one family. Every family is
     workspace-relative: the knowledge family lives under the
     workspace's own store root (cross-project off — a run touches no
-    learning store outside its workspace), delegated to
-    ``strategy_store.store_root(ws)`` (the single root resolver — an
-    inside-workspace env override moves the family file with it). A
-    workspace-less knowledge resolution cannot name a store and fails
-    loud (the rootless shared-root faces retired with cross-project
-    learning)."""
+    learning store outside its workspace), resolved by
+    ``store_root(ws)`` (the single root resolver — an inside-workspace
+    env override moves the family file with it). A workspace-less
+    knowledge resolution cannot name a store and fails loud (the
+    rootless shared-root faces retired with cross-project learning)."""
     if ws is None and family == "knowledge":
         raise ValueError(
             "knowledge family requires a workspace — cross-project "
             "learning is off, the store cannot resolve outside one")
     if family == "knowledge":
-        from rlvr import strategy_store as _ss  # noqa: PLC0415 — lazy (cycle)
-        return _ss.store_root(ws) / KNOWLEDGE_REL
+        return store_root(ws) / KNOWLEDGE_REL
     return Path(ws) / CONSOLIDATED[family]
 
 

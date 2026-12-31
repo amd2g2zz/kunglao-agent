@@ -34,8 +34,8 @@ fact, #594/#596 per-claim fallback, #103 dirty-value tolerance):
   faces (the round-seeded `thompson/{base}/{cid}` Beta re-draw and the
   Beta(1,1) unlinked fallback) simulated exploration while doing none of
   its work: nothing fed the draw back, nothing learned from it. Real
-  exploration lives in the strategy sampler (method_sample) — and at
-  this face only as the deterministic periodic coverage promotion
+  exploration lives in the policy's draw (the scenario-keyed sampler)
+  — and at this face only as the deterministic periodic coverage promotion
   (EXPLORE_EVERY_N_ROUNDS, default 0 = off): when enabled, every Nth
   round promotes the best unlinked/lowest-attempts claim, labeled
   `exploration_arm` in feeds, never conflated with the value column.

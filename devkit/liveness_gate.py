@@ -59,14 +59,14 @@ def _resolve_ledger(ws: Path, ledger: str) -> Path | None:
 def _knowledge_ledger(ws: Path, rel: str) -> Path:
     """The knowledge family's workspace-local face (the ``@knowledge/``
     ledger prefix — the store root is the WORKSPACE's, the single
-    source is ``rlvr.strategy_store.store_root(ws)``; on an import
+    source is ``rlvr.consolidated_ledger.store_root(ws)``; on an import
     failure the ws-relative default mirror applies — never a second
     resolver logic). The workspace-less guard lives in store_root's
     contract."""
     try:
         sys.path.insert(0, str(SCRIPTS))
-        from rlvr import strategy_store  # noqa: PLC0415 — lazy (devkit)
-        return strategy_store.store_root(ws) / rel
+        from rlvr import consolidated_ledger  # noqa: PLC0415 — lazy (devkit)
+        return consolidated_ledger.store_root(ws) / rel
     except (ImportError, OSError, ValueError) as exc:
         print(f"liveness: knowledge root unavailable ({exc!r}) — "
               f"workspace-local mirror", file=sys.stderr)

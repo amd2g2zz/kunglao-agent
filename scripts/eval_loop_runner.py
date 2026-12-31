@@ -1670,7 +1670,7 @@ def runner_settlement_face(ws: Path, *, task: dict, verdict: str,
     drives) keyed by a session-stable id, then settles the graded
     credit through ``scalar._bank_q_cell_credit`` — the same handler a
     worker settlement uses, so the Q-cell bank AND the cross-task store
-    row (rlvr.strategy_store.append_store_row) land exactly as they do
+    row (the posterior bank append face) land exactly as they do
     in the multi-session topology.
 
     Credit semantics (the ladder limitation, named): the #433 ladder's

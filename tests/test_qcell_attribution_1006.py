@@ -34,7 +34,6 @@ import pytest
 
 from rlvr import consolidated_ledger as cl
 from rlvr import q_cells
-from rlvr import strategy_store as ss
 
 SIG = "44480d5e686b"
 DISPATCHED = "red-team-verification"
@@ -279,25 +278,5 @@ def test_amendment_is_idempotent_with_a_legacy_incoherent_dispatch(tmp_path):
     assert cell.success == pytest.approx(0.5)
     assert cell.failure == pytest.approx(0.5)
     assert view.inconsistent == 1
-
-
-
-
-
-
-def test_reconcile_declaration_carries_round_lead(tmp_path):
-    ws = _ws(tmp_path)
-    for fam in ("static-decompile", "dynamic-trace"):
-        q_cells.append_observation(ws, SIG, fam, None, source="dispatch",
-                                   claim=f"seed-{fam}")
-    d = ws / "runs" / "round-strategy"
-    d.mkdir(parents=True)
-    (d / "tick-0007.yaml").write_text(
-        "schema: round-strategy/1\n"
-        "tick: 7\n"
-        "dispatch:\n"
-        "  method_lead: obfuscation-peeling\n", encoding="utf-8")
-    view = ss.reconcile_declaration(ws, "static-decompile")
-    assert view["round_lead"] == "obfuscation-peeling"
 
 

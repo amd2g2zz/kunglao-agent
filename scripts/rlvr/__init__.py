@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """rlvr — the RLVR package surface.
 
-The real consumption shape is submodule-direct (``from rlvr.marl import
-record_negative``): this ``__init__`` keeps one ``from . import`` line
-per submodule (so ``rlvr.<submodule>`` resolves after a bare
-``import rlvr``) and ``__all__`` enumerates exactly the submodule names
-with at least one external consumer — enforced by
+The real consumption shape is submodule-direct (``from rlvr.q_cells
+import observe_step_reward``): this ``__init__`` keeps one ``from .
+import`` line per submodule (so ``rlvr.<submodule>`` resolves after a
+bare ``import rlvr``) and ``__all__`` enumerates exactly the submodule
+names with at least one external consumer — enforced by
 tests/test_rlvr_facade_756.py (drift IS a test failure). Design:
 ``scripts/rlvr/README.md``.
 
@@ -52,7 +52,6 @@ from . import key_freeze
 from . import launch_stash
 from . import ledger
 from . import learning_seal
-from . import marl
 from . import meta_arms
 from . import obstacles
 from . import parking
@@ -95,8 +94,7 @@ from . import step_ledger
 from . import step_record
 from . import step_settle
 from . import stopping
-from . import strategic_action
-from . import strategy_store
+from . import route_declaration
 from . import terminal_delivery
 from . import termination
 from . import timeout_triage
@@ -150,7 +148,6 @@ __all__ = [
     "launch_stash",
     "ledger",
     "learning_seal",
-    "marl",
     "meta_arms",
     "obstacles",
     "parking",
@@ -189,8 +186,7 @@ __all__ = [
     "step_record",
     "step_settle",
     "stopping",
-    "strategic_action",
-    "strategy_store",
+    "route_declaration",
     "terminal_delivery",
     "termination",
     "timeout_triage",

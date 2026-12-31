@@ -90,7 +90,7 @@ def test_continuous_credit_and_censoring(tmp_path):
         "- id: C-005\n  status: OPEN\n", encoding="utf-8")
     # two facts cite the claim -> a DISPATCHED act banks 1.0; a TIMEOUT
     # (with the same facts) banks 0.0 — a censored outcome takes the
-    # failure floor (#601 4-L1: no success mass from an unobserved act)
+    # failure floor: no success mass from an unobserved act
     from _factories import write_certified_fact
     for fid in ("F001", "F002"):
         write_certified_fact(ws, fid, "C-004")
@@ -123,7 +123,7 @@ def test_continuous_credit_and_censoring(tmp_path):
     assert settled[-1].get("fingerprint"), "fp rides the settlement row"
 
     # TIMEOUT path: censored flag on the posterior row, failure-floor
-    # credit (#601 4-L1) — facts keep their progress face through Φ
+    # credit — facts keep their progress face through Φ
     from _factories import write_certified_fact
     for fid in ("F003", "F004"):  # facts citing C-005
         write_certified_fact(ws, fid, "C-005")

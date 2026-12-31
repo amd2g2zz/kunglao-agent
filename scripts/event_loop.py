@@ -1807,7 +1807,8 @@ def _has_open_chain(ws: Path | str) -> bool:
 
 def _cold_start_receipt(ws: Path | str,
                         state_fp: str,
-                        seed: int | None = None) -> dict | None:
+                        seed: int | None = None,
+                        candidates=None) -> dict | None:
     """The cold-start draw: with no declared candidate support, sample
     over the registered method-family vocabulary under the wide
     Beta(1,1) — exploration is the prior, never a fabricated score.
@@ -1816,20 +1817,24 @@ def _cold_start_receipt(ws: Path | str,
     import method_families
     from rlvr import q_cells
     from rlvr import dts_stream
-    registered = sorted(method_families.registered_tokens(ws))
-    if not registered:
-        return None
+    if candidates:
+        arms = {f: 1.0 for f in sorted(candidates)}
+    else:
+        registered = sorted(method_families.registered_tokens(ws))
+        if not registered:
+            return None
+        arms = {f: 1.0 for f in registered}
     rng = dts_stream.decision_draw(ws, seed=seed).rng
     return q_cells.sample_method_family(
-        state_fp, {f: 1.0 for f in registered},
-        q_cells.InMemoryStore(), rng=rng)
+        state_fp, arms, q_cells.InMemoryStore(), rng=rng)
 
 
 def _chain_plan(ws, state_fp: str, claim: str, family: str,
                 receipt: dict, selection: dict,
                 seed: int | None = None,
                 agent: str | None = None,
-                current_fp: str = "") -> dict:
+                current_fp: str = "",
+                decision_id: str | None = None) -> dict:
     """The decision's plan record + sampled arms + signal -> prompt
     binding. A binding fault is ONE warn; the decision still stands."""
     from rlvr import decision_context  # noqa: PLC0415 — lazy (cycle-clean)
@@ -1838,7 +1843,7 @@ def _chain_plan(ws, state_fp: str, claim: str, family: str,
         ws, claim, family, seed=seed, agent=agent)
     plan = decision_context.attach_to_plan(ws, claim, {
         "schema": CHAIN_DECISION_SCHEMA,
-        "decision_id": "cd-" + uuid.uuid4().hex[:12],
+        "decision_id": decision_id or "cd-" + uuid.uuid4().hex[:12],
         "claim": claim, "family": family,
         "signature": state_fp, "state_fp": current_fp,
         "receipt": receipt,
@@ -1849,6 +1854,32 @@ def _chain_plan(ws, state_fp: str, claim: str, family: str,
     if skill_arm is not None:
         plan["skill_arm"] = skill_arm
     return plan
+
+
+def _chain_receipt(ws: Path | str, decision_id: str, *,
+                   seed: int | None = None) -> tuple[str, dict | None]:
+    """The chain decision's family draw: the policy's sampled-argmax at
+    the scenario signature, or the flat draw (the uniform scheduler arm,
+    or the honest empty support -> the registered vocabulary under the
+    wide prior). Receipt None only when nothing is drawable."""
+    from rlvr import q_cells
+    from rlvr.policy import Policy, scheduler_uniform
+    from method_families import candidate_support
+    # the decision keys the SAME cell the learning bank keys
+    state_fp = q_cells.scenario_signature(ws)
+    support = candidate_support(ws)
+    flat = scheduler_uniform()
+    if flat or not support:
+        receipt = _cold_start_receipt(ws, state_fp, seed=seed,
+                                      candidates=support)
+        if receipt is not None:
+            receipt["prior_source"] = "cold_registry"
+            if flat:
+                receipt["scheduler"] = "uniform"
+    else:
+        receipt = Policy(ws, seed=seed).sample(
+            state_fp, decision_id=decision_id)
+    return state_fp, receipt
 
 
 def chain_decision(ws: Path | str, state: LoopState,
@@ -1873,17 +1904,9 @@ def chain_decision(ws: Path | str, state: LoopState,
     """
     if int(state.dispatchable or 0) <= 0:
         return None
-    from rlvr import q_cells
     from rlvr import dispatch_selection
-    from rlvr.strategy_store import PosteriorStrategyStore
-    # the decision keys the SAME cell the learning bank keys
-    state_fp = q_cells.scenario_signature(ws)
-    receipt = PosteriorStrategyStore(Path(ws)).method_sample(
-        state_fp, seed=seed)
-    if receipt is None:
-        receipt = _cold_start_receipt(ws, state_fp, seed=seed)
-        if receipt is not None:
-            receipt["prior_source"] = "cold_registry"
+    decision_id = "cd-" + uuid.uuid4().hex[:12]
+    state_fp, receipt = _chain_receipt(ws, decision_id, seed=seed)
     if receipt is None:
         return None
     family = str(receipt.get("family") or "")
@@ -1898,7 +1921,8 @@ def chain_decision(ws: Path | str, state: LoopState,
         ws, claim, family, state_fp, current_fp, selection, receipt,
         schema=CHAIN_DECISION_SCHEMA) or _chain_plan(
             ws, state_fp, claim, family, receipt, selection,
-            seed=seed, agent=agent, current_fp=current_fp)
+            seed=seed, agent=agent, current_fp=current_fp,
+            decision_id=decision_id)
 
 
 def _persist_chain_decision(ws: Path | str, plan: dict) -> None:

@@ -9,8 +9,8 @@ be the authoritative declared family" and "A pending decision SHALL have
 a bounded lifecycle".
 
 The face under test is the real ``worker_budget_sinks._method_family_gate``
-(the pre_check chokepoint); only the sampler reconciliation is stubbed so
-the dispatch-time draw is deterministic. Fixtures are synthetic.
+(the pre_check chokepoint); the gate records what was declared — the
+policy owns the draw, the gate never samples. Fixtures are synthetic.
 """
 from __future__ import annotations
 
@@ -29,9 +29,10 @@ for p in (str(ROOT), str(SCRIPTS), str(HOOKS)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-# Pin the WORKTREE rlvr.strategy_store into sys.modules before the sinks
+# Pin the WORKTREE rlvr submodules into sys.modules before the sinks
 # module's _path_hygiene bootstrap can insert a deployed scripts root.
-import rlvr.strategy_store as _ss_preinit  # noqa: E402,F401
+import rlvr.q_cells as _qc_preinit  # noqa: E402,F401
+import rlvr.policy as _pol_preinit  # noqa: E402,F401
 
 
 def _load(name: str, base: Path):
@@ -72,26 +73,6 @@ def _prompt(family: str | None = None, claim: str = "C-001") -> str:
     return ('```json\n'
             + json.dumps({"kunglao_dispatch": dispatch})
             + '\n```\nfacts-snapshot: 1 facts\n')
-
-
-class _Sampler:
-    """The dispatch-time draw stand-in — ``reconcile_declaration``'s
-    contract shape (actual = declared or sampled, deviates recorded)."""
-
-    def __init__(self, sampled: str = "dynamic-trace", propensity: float = 0.6):
-        self.sampled = sampled
-        self.propensity = propensity
-        self.calls: list[str | None] = []
-
-    def __call__(self, ws, declared, arm_meta=None):
-        self.calls.append(declared)
-        deviates = bool(declared and declared != self.sampled)
-        return {"sampled_family": self.sampled, "propensity": self.propensity,
-                "prior_source": "store", "deviates": deviates,
-                "actual_method_family": declared or self.sampled,
-                "method_source": ("override" if deviates
-                                  else "declared" if declared
-                                  else "sampled-adoption")}
 
 
 def _gate(sinks, ws: Path, prompt: str, dispatch_id: str = "d-1"):

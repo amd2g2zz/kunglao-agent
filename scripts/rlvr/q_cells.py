@@ -1078,7 +1078,7 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
     #705 MARL: ``arm_context`` may carry an ``agent_type`` (the 5th arm
     key dim) so each worker type samples from its OWN cell, and
     ``negative_pools`` ({family → duck-typed pool} of CLASS-LEVEL dead
-    ends, rlvr.marl.negative_pools) adds failure mass to the anchor
+    ends) adds failure mass to the anchor
     face under the same SHRINK_CAP — candidates with contributing
     negative rows carry an additive ``negative_knowledge`` receipt
     block. Both absent = the pre-#705 sampler, byte-identical."""
@@ -1342,7 +1342,10 @@ def _coerce_credit(credit, credit_kind, failure_delta):
     """The append boundary's credit validation: verdict credits
     clamp into [0,1] (the #429 §4 rail — the boundary never trusts
     input), a "step_calibration" credit is taken SIGNED with finite-only
-    validation (the clawback's job is to be negative), an A1 reward row
+    validation (the clawback's job is to be negative), the "step_reward"
+    kind is taken SIGNED verbatim over the reward rail [-1, 2] (the
+    write entry validates the rail; the one update rule maps p=(r+1)/3),
+    an A1 reward row
     takes the signed episode reward verbatim (the macro signal is
     R = completion + milestones − quadrant-gated cost in [-1, 2]), a "signed_step"
     micro credit takes the signed sigmoid value and enforces the
@@ -1352,7 +1355,8 @@ def _coerce_credit(credit, credit_kind, failure_delta):
     kind = str(credit_kind or "")
     is_calibration = kind in SIGNED_CREDIT_KINDS
     is_signed = is_calibration or kind in (CREDIT_KIND_A1_REWARD,
-                                           CREDIT_KIND_SIGNED_STEP)
+                                           CREDIT_KIND_SIGNED_STEP,
+                                           CREDIT_KIND_STEP_REWARD)
     credit_out = None
     if credit is not None:
         if isinstance(credit, bool) or not isinstance(credit, (int, float)):

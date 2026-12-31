@@ -33,7 +33,7 @@ for p in (str(ROOT), str(SCRIPTS)):
         sys.path.insert(0, p)
 
 from rlvr import q_cells  # noqa: E402
-from rlvr import strategy_store  # noqa: E402
+from rlvr.posterior_bank import PosteriorBank  # noqa: E402
 
 
 AK = "hypothesis-falsification|facts_snapshot|none|0"
@@ -52,7 +52,7 @@ def _row(sig, credit, phi_delta=None):
 def test_equal_credit_rows_separated_by_phi_delta():
     """The #548 shape survives as the warm-pool READ face: the
     tiebroken credit separates equal-credit rows by their Φ movement —
-    the tiebreak lives on the consumption face (strategy_store's warm
+    the tiebreak lives on the consumption face (the posterior bank's warm
     pools), never in the posterior fold (the one update rule has no phi
     term)."""
     w_tb = q_cells.PHI_TIEBREAK_WEIGHT
@@ -98,8 +98,8 @@ def test_store_rows_carry_phi_delta_and_pools_apply_it(
     phi_delta and the warm-pool masses use the tiebroken credit."""
     ws = tmp_path / "ws"
     ws.mkdir()
-    strategy_store.append_row(ws, {
-        "schema": strategy_store.STORE_SCHEMA,
+    PosteriorBank(ws).append_raw_row({
+        "schema": PosteriorBank.SCHEMA,
         "ts": "2026-10-07T00:00:00Z",
         "workspace_id": "ws-donor",
         "arm_key": "kdf-chain-reconstruction|facts_snapshot|none|1",
@@ -114,9 +114,9 @@ def test_store_rows_carry_phi_delta_and_pools_apply_it(
         "phi_delta": 0.2,
         "provenance": {"dispatch_id": "C-004"},
     })
-    rows = strategy_store.load_rows(ws)
+    rows = PosteriorBank(ws).load_rows()
     assert rows[0]["phi_delta"] == 0.2
-    pools = strategy_store.warm_pools(ws, [
+    pools = PosteriorBank(ws).warm_pools([
         "kdf-chain-reconstruction"])
     pool = pools["kdf-chain-reconstruction"]
     from rlvr import meta_arms  # noqa: PLC0415

@@ -416,112 +416,17 @@ class TestSamplerFloor:
 
 
 class TestHostWiring:
-    def test_strategy_store_termination_kwargs_fail_open(self, tmp_path, monkeypatch):
-        from rlvr import strategy_store
-
+    def test_verdicts_survive_a_hostile_snapshot(self, tmp_path):
         _record_deaths(tmp_path, "detection_trigger", FAM, 1)
-        store = strategy_store.PosteriorStrategyStore(tmp_path)
-        # zero registry rows -> {} (no kwarg); >=1 row -> a mapping
-        kw = store._termination_kwargs()
-        assert isinstance(kw, dict)
+        # a hostile snapshot shape degrades to the no-present-kinds
+        # branch (the base cell), never a raise
+        out = term.verdicts(tmp_path, [FAM], snap={"ob": 42})
+        assert isinstance(out, dict)
 
-        # any failure -> {} (fail-open, never breaks method_lead)
-        def _boom(*a, **k):
-            raise RuntimeError("verdicts exploded")
-
-        monkeypatch.setattr(term, "verdicts", _boom)
-        assert store._termination_kwargs() == {}
-
-    def test_strategy_store_zero_registry_no_kwarg(self, tmp_path):
-        from rlvr import strategy_store
-
-        store = strategy_store.PosteriorStrategyStore(tmp_path)
-        assert store._termination_kwargs() == {}
-
-    def test_envelope_host_threads_verdicts_source_pin(self):
-        """The envelope delegates both learning inputs through the store.
-
-        #545 optional sampler kwargs follow the shared store call edge.
-        """
-        sources = [
-            (ROOT / "scripts" / "e2e" / "checkpoints.py").read_text(encoding="utf-8"),
-            (SCRIPTS / "rlvr" / "strategy_store.py").read_text(encoding="utf-8"),
-        ]
-        functions = {
-            node.name: node
-            for source in sources
-            for node in ast.walk(ast.parse(source))
-            if isinstance(node, ast.FunctionDef)
-        }
-
-        def calls(name):
-            return {
-                ast.unparse(node.func)
-                for node in ast.walk(functions[name])
-                if isinstance(node, ast.Call)
-            }
-
-        assert "store.method_sample" in calls("_sample_envelope_family")
-        assert {"self._termination_kwargs", "self._feature_prior_kwargs",
-                "q_cells.sample_method_family"} <= calls("method_sample")
-        assert "_term.verdicts" in calls("_termination_kwargs")
-        assert {"_fp.features_from_workspace", "_fp.family_table_rows"} <= calls(
-            "_feature_prior_kwargs")
-        sampler_call = next(
-            node for node in ast.walk(functions["method_sample"])
-            if isinstance(node, ast.Call)
-            and ast.unparse(node.func) == "q_cells.sample_method_family")
-        assert any(keyword.arg is None and ast.unparse(keyword.value) == "kwargs"
-                   for keyword in sampler_call.keywords)
-
-    def test_envelope_host_applies_real_verdicts_and_feature_pool(self, tmp_path, monkeypatch):
-        from e2e import checkpoints
-        from rlvr import feature_prior, priors
-
-        monkeypatch.setenv("KUNGLAO_POSTERIOR_STORE", str(tmp_path / "isolated"))
-        monkeypatch.delenv("KUNGLAO_SCHEDULER", raising=False)
-        monkeypatch.setenv(feature_prior.FLAG_ENV, "1")
-        (tmp_path / "task_spec.yaml").write_text(
-            "family: native-signature\nconstraints:\n  dynamic_re: allowed\n")
-        assert priors.seed_intake_prior(tmp_path, families=[FAM, FAM2])
-        _record_deaths(tmp_path, "detection_trigger", FAM, 2)
-        features = {"lane": "static", "project_type": "linux"}
-        table = [{"features": features, "outcomes": [{
-            "method_family_or_claim_source": FAM2, "act_result": "landed",
-            "settled": False, "credit": None}]}]
-        monkeypatch.setattr(feature_prior, "features_from_workspace", lambda _ws: features)
-        monkeypatch.setattr(feature_prior, "family_table_rows", lambda _ws: table)
-
-        _, receipt = checkpoints._sample_envelope_family(tmp_path, seed=7)
-        assert receipt is not None
-        dead = receipt["candidates"][FAM]
-        learned = receipt["candidates"][FAM2]
-        assert dead["death"]["dead"] is True
-        assert dead["death"]["weight_multiplier"] == term.ARM_FLOOR
-        assert dead["weight"] > 0
-        assert learned["feature_prior"]["rows"] == 1
-        assert learned["feature_prior"]["pool_success"] == 1.0
-        assert learned["alpha"] > learned["beta"]
-        assert learned["arm_key"].startswith(FAM2 + "|facts_snapshot|none|1")
-
-        monkeypatch.setattr(term, "verdicts", lambda *_args, **_kwargs: {})
-        _, without_death = checkpoints._sample_envelope_family(
-            tmp_path, seed=7)
-        no_death = without_death["candidates"][FAM]
-        assert "death" not in no_death
-        assert abs(dead["weight"] / no_death["weight"] - term.ARM_FLOOR) < 1e-12
-        monkeypatch.setenv(feature_prior.FLAG_ENV, "0")
-        _, without_features = checkpoints._sample_envelope_family(
-            tmp_path, seed=7)
-        assert "feature_prior" not in without_features["candidates"][FAM2]
+    def test_verdicts_empty_registry_is_an_empty_mapping(self, tmp_path):
+        assert term.verdicts(tmp_path, [FAM]) == {}
 
 
-# ===========================================================================
-# CLI face
-# ===========================================================================
-
-
-class TestCli:
     def test_report_subcommand_prints_the_receipt(self, tmp_path, capsys):
         _record_deaths(tmp_path, "detection_trigger", FAM, 2)
         rc = term.main(["report", str(tmp_path)])

@@ -334,9 +334,7 @@ def _liveness(inventory: list[str], facts: dict[str, dict],
 
     Dispatch witnesses are the roots. An import edge propagates liveness only
     from an ALREADY-live importer (scripts/relib_audit.py's "wired transitively"
-    rule) — a module whose sole consumer is itself unwired stays unwired, which
-    is what keeps scripts/scheduling_selection.py from being cleared by
-    scripts/intelligent_scheduling.py.
+    rule) — a module whose sole consumer is itself unwired stays unwired.
     """
     live: Liveness = {}
     for rel in inventory:

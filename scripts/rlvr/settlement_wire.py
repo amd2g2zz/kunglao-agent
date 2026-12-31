@@ -625,9 +625,9 @@ def _bank_settled_verdict(ws: Path, claim: str, res: dict, *,
         # The claim-terminal rollout-return leg was retired with the
         # frozen trajectory-credit layer.
         try:
-            from rlvr import strategy_store as _store  # noqa: PLC0415
-            _store.append_store_row(
-                ws, method_family=str(bank.get("method_family") or ""),
+            from rlvr import posterior_bank as _store  # noqa: PLC0415
+            _store.PosteriorBank(ws).append_store_row(
+                method_family=str(bank.get("method_family") or ""),
                 status=str(settlement.get("band") or "TRAJECTORY"),
                 credit=value, dispatch_id=target, claim=str(claim),
                 arm_key=bank.get("arm_key"),

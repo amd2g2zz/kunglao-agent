@@ -997,7 +997,7 @@ def _strategic_declared_face(ws) -> dict | None:
     keeps its pre-change shape. Fail-open: telemetry never blocks the
     gate (one rate-limited warn)."""
     try:
-        from rlvr import strategic_action as _sa  # noqa: PLC0415 — lazy
+        from rlvr import route_declaration as _sa  # noqa: PLC0415 — lazy
         row = _sa.latest_declaration(ws)
         if row is None:
             return None
@@ -1139,7 +1139,7 @@ def _method_family_gate(paths: dict, prompt: str, cid: str | None,
         mf_value, ws=paths.get('workspace'))
     if not mf_ok:
         return (_reject('methodfamily', mf_msg, paths, claim=cid), None, None)
-    from rlvr.strategy_store import method_constraint_violation  # noqa: PLC0415
+    from rlvr.policy import method_constraint_violation  # noqa: PLC0415
     restriction = method_constraint_violation(paths.get('workspace'), mf_value)
     if restriction:
         return (_reject('methodfamily', restriction + '; sampler propensity cannot authorize it', paths, claim=cid), None, None)

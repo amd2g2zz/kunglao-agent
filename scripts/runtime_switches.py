@@ -141,11 +141,10 @@ _ENTRIES: tuple[tuple, ...] = (
      "eval-only; reader: eval_loop_runner's family-playbook session block "
      "(the warm-vs-cold A/B read and write legs); exact 1 enables"),
     ("KUNGLAO_SCHEDULER", "str", "", "learning", "operator",
-     "scripts/rlvr/strategy_store.py",
+     "scripts/e2e/checkpoints.py",
      "flat-scheduler switch; exact uniform flattens the learned prior "
-     "at the production sampling entry (rlvr strategy_store "
-     "method_sample/reconcile_declaration) and at the e2e envelope "
-     "sampler (checkpoints.py scheduler face)"),
+     "at the production sampling entries (checkpoints.py envelope "
+     "sampler scheduler face and the loop's chain decision)"),
     # ------------------------------------------------------------ ops
     ("KUNGLAO_WG_DEBUG", "bool", False, "ops", "operator",
      "hooks/write_guard.py", "write-guard debug lines; exact 1 enables"),
@@ -201,7 +200,7 @@ _ENTRIES: tuple[tuple, ...] = (
     ("KUNGLAO_SOLO_CAP_S", "float", 0.0, "ops", "operator",
      "scripts/eval_sdk_session.py", "solo-act wall cap"),
     ("KUNGLAO_POSTERIOR_STORE", "str", "", "ops", "operator",
-     "scripts/rlvr/strategy_store.py",
+     "scripts/rlvr/consolidated_ledger.py",
      "posterior-store root override (honored only inside the workspace)"),
     ("KUNGLAO_EVAL_SEED_STORE", "str", "", "ops", "operator",
      "scripts/eval_loop_runner.py",

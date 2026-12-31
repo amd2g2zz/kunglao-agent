@@ -67,6 +67,6 @@ def test_authoring_adds_no_policy_action():
     chain — the closed action vocabulary gains no authoring arm."""
     import action_space
     names = set(action_space.ACTIONS)
-    assert len(names) == 31, "the closed vocabulary is unchanged (9+12+7+3)"
+    assert len(names) == 10, "the chain-operator vocabulary is unchanged"
     assert not [n for n in names
                 if "skill" in n or "author" in n], sorted(names)

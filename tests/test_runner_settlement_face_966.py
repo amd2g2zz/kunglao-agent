@@ -41,9 +41,9 @@ SCRIPTS = ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+from rlvr import consolidated_ledger as cl  # noqa: E402
 from rlvr import q_cells  # noqa: E402
 from rlvr import scalar as rl_scalar  # noqa: E402
-from rlvr import strategy_store  # noqa: E402
 
 import eval_loop_runner as lr  # noqa: E402
 
@@ -51,9 +51,10 @@ import eval_loop_runner as lr  # noqa: E402
 # ---- fixtures --------------------------------------------------------------
 @pytest.fixture(autouse=True)
 def _store_env(monkeypatch, tmp_path):
-    """Every test gets an isolated cross-task store root (the env var
-    the store's own write face resolves at call time)."""
-    monkeypatch.setenv(strategy_store.STORE_ENV, str(tmp_path / "store"))
+    """The env override the store root resolves at call time — pointed
+    OUTSIDE the workspace here, so the refused path is exercised and the
+    store stays at its workspace-local default."""
+    monkeypatch.setenv(cl.STORE_ENV, str(tmp_path / "store"))
 
 
 def _task() -> dict:

@@ -40,12 +40,12 @@ assert_cards_allowed plus the validator's exact-section-set rule.
 Store seam: ALL learned arithmetic (DTS-sampled method lead, γ decay
 weights, cell population) belongs to the posterior store (issue 428,
 parallel work stream). compose sees it only through the
-StrategyStore protocol; since issue 462 W3 the seam is REAL —
-``load_store`` returns ``rlvr.strategy_store.PosteriorStrategyStore``
-over the landed q_cells/posteriors faces, and a store failure
-propagates loudly (compose is the decision single-point: fail-closed,
-never a silent fake policy — the former silent IdentityStore degrade is
-closed; IdentityStore survives as an explicit test/experiment stub only).
+StrategyStore protocol; the seam is REAL — ``load_store`` returns
+``rlvr.policy.PolicyStore`` over the single q_cells posterior, and a
+store failure propagates loudly (compose is the decision single-point:
+fail-closed, never a silent fake policy — the former silent
+IdentityStore degrade is closed; IdentityStore survives as an explicit
+test/experiment stub only).
 """
 from __future__ import annotations
 
@@ -149,13 +149,13 @@ class IdentityStore:
 
 
 def load_store(ws) -> StrategyStore:
-    """THE real store seam (issue 462 W3): the PosteriorStrategyStore
-    over the landed learned-state faces (rlvr.q_cells + rlvr.posteriors
-    + the settled ledger). The former silent IdentityStore degrade is
+    """THE real store seam: the PolicyStore over the single posterior
+    store (rlvr.q_cells — the fold's γ weights and the cell population
+    at the scenario). The former silent IdentityStore degrade is
     CLOSED — any failure propagates loudly (compose is the decision
     single-point: fail-closed, never a silent fake policy)."""
-    from rlvr.strategy_store import PosteriorStrategyStore  # noqa: PLC0415
-    return PosteriorStrategyStore(Path(ws))
+    from rlvr.policy import PolicyStore  # noqa: PLC0415
+    return PolicyStore(Path(ws))
 
 
 # ------------------------------------------------------------- canonical

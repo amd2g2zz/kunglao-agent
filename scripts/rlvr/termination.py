@@ -69,7 +69,7 @@ pre-change kernel, not just its draws.
 
 ## Consumers (both production sampler hosts, fail-open)
 
-strategy_store.method_lead (the advisory compose lead) and
+the compose round lead (the advisory compose lead) and
 e2e/checkpoints._sample_envelope_family (the envelope sampler — the
 action-selection site) compute verdicts(ws, prior.keys()) inside a
 fail-open try/except and thread them into q_cells.sample_method_family
