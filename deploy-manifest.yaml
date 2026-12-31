@@ -235,7 +235,7 @@ files:
   - src: scripts/bench_repeat_miss.py
     dest: .claude/scripts/bench_repeat_miss.py
     kind: scaffold
-    sha256: 57a3a3393707c1d3cf5e90da22d2e158a450fbe1da233a8dee1904c1422143e7
+    sha256: d1bd3f7715181c858bb2e5ebd851032452e15ad9c584ac729a8979e0adb8d9de
   - src: scripts/bench_runner.py
     dest: .claude/scripts/bench_runner.py
     kind: scaffold
@@ -555,7 +555,7 @@ files:
   - src: scripts/event_loop.py
     dest: .claude/scripts/event_loop.py
     kind: scaffold
-    sha256: d4b54f74668def861ec32d784a72d980cf68277714696e48595e8360ac15d3bc
+    sha256: 7441979c50cd0ecbfa800596c251ba8a1bedb2a44da9fb35064556328b0f64a6
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
@@ -863,7 +863,7 @@ files:
   - src: scripts/mock_round_harness.py
     dest: .claude/scripts/mock_round_harness.py
     kind: scaffold
-    sha256: 447e58d6114930c75fca8c933cd6490964b68b87c4b7f01ec30a8b3e36cc95d5
+    sha256: 0ed345a8ccbc78c572dfea73fecac8f05aa939534895d029d88dd8d5f27f79f5
   - src: scripts/normalize_trace.py
     dest: .claude/scripts/normalize_trace.py
     kind: scaffold
@@ -1095,7 +1095,7 @@ files:
   - src: scripts/rl_digest.py
     dest: .claude/scripts/rl_digest.py
     kind: scaffold
-    sha256: 193d9b3f7359759d97582dd364e6fe158a5041f7f5346995eb90b0b43ae1c27e
+    sha256: 00250f4e744a3cea0cb3445ec7d16a51c1e0e5889eac12796dbbc37e63c242b9
   - src: scripts/roi_settlement.py
     dest: .claude/scripts/roi_settlement.py
     kind: scaffold
@@ -1119,7 +1119,7 @@ files:
   - src: scripts/runtime_switches.py
     dest: .claude/scripts/runtime_switches.py
     kind: scaffold
-    sha256: 7da30b315fd3b63154e324bd0a29a189c6a263e336e5f69508e286371dc1dcd7
+    sha256: b7f04fbe064b988cc64bbc1582d319d253a0765d3d90bfbfdf6a5bc9789e1926
   - src: scripts/scalar_settlement.py
     dest: .claude/scripts/scalar_settlement.py
     kind: scaffold
