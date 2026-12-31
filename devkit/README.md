@@ -16,6 +16,7 @@ devkit/
 ├── production_shapes/        ← 合成生产形态夹具(shape-only,严禁原始日志入仓)
 ├── reports/                  ← 工具产出的证据报告(#807 测试清单/删除台账)
 ├── pass_rate_metric.py       ← CI metric 提取
+├── ci_shards.py              ← CI integration 层分片(pytest --collect-only 轮转分组;release-check 的 integration-split 作业消费)
 ├── install_git_hooks.py      ← 把 githooks/ 部署到 .git/hooks/
 ├── chain_acceptance.py       ← #1079 链状态读侧校验器(closeout accepted 必带 merge_sha;触发点=下一链启动与每段「接」,非常驻)
 ├── wiring_gate.py           ← wiring reachability: new public scripts/hooks symbols must reach a production entrypoint

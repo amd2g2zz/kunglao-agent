@@ -165,6 +165,12 @@ def pytest_collection_modifyitems(config, items):
             entry["dual"] += 1
         if getattr(module, "__file__", None):
             entry["path"] = module.__file__
+    dump = os.environ.get("KUNGLAO_DUMP_CENSUS")
+    if dump:
+        import json
+        with open(dump, "w", encoding="utf-8") as fh:
+            json.dump({name: {"tier": e["tier"], "items": e["items"]}
+                       for name, e in census.items()}, fh, indent=1)
 
 
 @pytest.fixture
