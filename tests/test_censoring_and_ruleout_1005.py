@@ -248,9 +248,9 @@ def test_rule_out_sign_success_for_verified_pending_for_unverified(
     assert set(out["pending_no_mass"]) == {"C-2"}
     # the C-2 side booked nothing on any posterior face (the C-1 success
     # store row is the producer arm's own bank and is expected)
-    from rlvr import strategy_store
+    from rlvr.posterior_bank import PosteriorBank
     assert _posterior_state(ws)["posteriors"] == before["posteriors"]
-    assert not [r for r in strategy_store.load_rows(ws)
+    assert not [r for r in PosteriorBank(ws).load_rows()
                 if str((r.get("provenance") or {}).get("dispatch_id"))
                 == did_a2], "an unverified rule-out keys no store row"
 

@@ -43,7 +43,6 @@ for p in (SCRIPTS, SCRIPTS.parent / "tests", ROOT / "hooks"):
 
 from rlvr import launch_stash as ir  # noqa: E402
 from rlvr import q_cells as qc  # noqa: E402
-from rlvr import step_credit as step_credit_module  # noqa: E402
 from rlvr import step_settle as sg  # noqa: E402
 
 T0 = datetime(2026, 10, 15, 8, 0, 0, tzinfo=timezone.utc)

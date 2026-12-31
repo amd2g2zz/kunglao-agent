@@ -64,6 +64,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import shutil
 import sys
 from datetime import datetime, timedelta, timezone
@@ -406,11 +407,15 @@ def _growth_faces(ws: Path, round_no: int,
 
 
 def _negative_pooled(ws: Path, family: str) -> bool:
-    """The fold's failure mass at (scenario, family) — the pool read."""
+    """The fold's failure mass at (scenario, family) — the family-grain
+    pool read (the sampler's own ``arm_key=None`` cell_posterior face:
+    every sub-cell arm_key of the family at the scenario signature)."""
     from rlvr import q_cells
     fold = q_cells.fold(q_cells.default_store(ws), gamma=1.0)
-    cell = fold.cells.get((q_cells.scenario_signature(ws), family))
-    return bool(cell is not None and cell.failure > 0.0)
+    sig = q_cells.scenario_signature(ws)
+    failure = sum(float(c.failure) for (s, ak), c in fold.cells.items()
+                  if s == sig and q_cells.family_of_action(ak) == family)
+    return failure > 0.0
 
 
 def _negative_pool_face(unit: Path, out: Path, round_no: int) -> dict:
@@ -467,16 +472,28 @@ def _negative_pool_face(unit: Path, out: Path, round_no: int) -> dict:
 
 # ------------------------------------------------------------- selection
 
-def _select(ws: Path) -> dict | None:
+def _select(ws: Path, seed: int | None = None) -> dict | None:
     """The next-round selection face (the S2/S3 observable): the
     sampler receipt's family draw + the candidate weight vector. An
     empty candidate support is the honest None (the sampler's own
-    contract), never a fabricated draw."""
+    contract), never a fabricated draw. ``seed`` pins the draw (same
+    seed + same state = the same receipt — the replay wall); the
+    uniform scheduler face rides the flat prior over the open support
+    on an empty store (the learned state never influences selection)."""
     from rlvr.state import signature_hash, snapshot
-    from rlvr.policy import Policy
+    from rlvr.policy import Policy, scheduler_uniform
+    from rlvr import q_cells
     try:
-        receipt = Policy(ws).sample(signature_hash(snapshot(ws)),
-                                    decision_id="mock-harness-select")
+        fp = signature_hash(snapshot(ws))
+        if scheduler_uniform():
+            from method_families import candidate_support
+            receipt = q_cells.sample_method_family(
+                fp, {f: 1.0 for f in sorted(candidate_support(ws))},
+                q_cells.InMemoryStore(()),
+                rng=random.Random(seed))
+        else:
+            receipt = Policy(ws, seed=seed).sample(
+                fp, decision_id="mock-harness-select")
     except ValueError:
         return None
     if receipt is None:
@@ -653,7 +670,7 @@ def run_round(ws: Path, step: dict, *, round_no: int, seed: int,
     hooks for this round."""
     faults = faults or set()
     receipt: dict[str, Any] = {}
-    selection = _select(ws)
+    selection = _select(ws, seed=seed)
     receipt["selection"] = selection
     family = selection["family"] if selection and selection.get("family") \
         else SCENARIO_FAMILIES[0]

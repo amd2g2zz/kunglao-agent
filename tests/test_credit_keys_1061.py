@@ -21,9 +21,7 @@ for p in (SCRIPTS,):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-import state_signature as ssig  # noqa: E402
 from rlvr import credit_keys as ck  # noqa: E402
-from rlvr import key_freeze  # noqa: E402
 from rlvr import ledger as rl  # noqa: E402
 from rlvr import q_cells  # noqa: E402
 from rlvr import triples as tp  # noqa: E402

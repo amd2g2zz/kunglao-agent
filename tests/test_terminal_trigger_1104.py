@@ -412,7 +412,7 @@ class TestQCellSettlementBank:
         the workspace-local store face, cross-project off), readable by
         the prior feed without a second scan."""
         from rlvr import consolidated_ledger as cl
-        from rlvr import strategy_store as _store
+        from rlvr.posterior_bank import PosteriorBank
         ws = _ws(tmp_path, [{"id": "C-1", "status": "OPEN"}])
         (ws / "task_spec.yaml").write_text("mission: qbank-1104\n",
                                            encoding="utf-8")
@@ -422,7 +422,7 @@ class TestQCellSettlementBank:
         qrows = cl.read(ws, "experience", schema_prefix="q-cell-obs")
         assert any(str(r.get("source")) == "settlement" for r in qrows), \
             qrows
-        rows = _store.load_rows(ws)
+        rows = PosteriorBank(ws).load_rows()
         keyed = [r for r in rows
                  if str((r.get("provenance") or {}).get("dispatch_id")
                         or "") == did]
