@@ -203,20 +203,31 @@ def settled_mass_by_signature(ws) -> dict[str, dict[str, tuple[float, float]]]:
 def _absorb_observation(mass: dict[str, dict[str, list[float]]],
                         row: dict) -> None:
     """Fold ONE settled step-credit observation into the replay mass —
-    the exact admission rules the fold face applies (step-kind rows
-    only; the information band banks no mass; γ = GAMMA = 1.0 makes
-    every weight exactly 1.0)."""
-    if row.get("credit") is None:
+    the exact admission rules and the one update rule the fold face
+    applies (settled outcome rows only, keyed, kindless or an outcome
+    kind; the information band banks no mass; the credit maps through
+    p = (r+1)/3; γ = GAMMA = 1.0 makes every weight exactly 1.0)."""
+    if str(row.get("source") or "") not in q_cells.OUTCOME_SOURCES:
         return
-    if str(row.get("credit_kind") or "") != "step":
+    if not str(row.get("arm_key") or "").strip():
+        return  # an unkeyed row is the fold's gap counter, never mass
+    if str(row.get("schema") or "") != q_cells.OBS_SCHEMA:
         return
-    credit = float(row["credit"])
+    credit = row.get("credit")
+    if isinstance(credit, bool) or not isinstance(credit, (int, float)):
+        return
+    kind = str(row.get("credit_kind") or "")
+    if kind and kind not in q_cells.OUTCOME_CREDIT_KINDS:
+        return
+    credit = float(credit)
     if 0.0 < credit <= q_cells.OBSERVATION_BAND_CEIL:
         return  # the information option banks no mass
     fam_mass = mass.setdefault(str(row["signature_hash"]), {})
-    cell = fam_mass.setdefault(str(row["method_family"]), [0.0, 0.0])
-    cell[0] += credit
-    cell[1] += 1.0 - credit
+    cell = fam_mass.setdefault(
+        q_cells.family_of_action(str(row["arm_key"])), [0.0, 0.0])
+    p = min(1.0, max(0.0, (credit + 1.0) / 3.0))
+    cell[0] += p
+    cell[1] += 1.0 - p
 
 
 def _ingest_action(pending: dict[str, dict[str, Any]],

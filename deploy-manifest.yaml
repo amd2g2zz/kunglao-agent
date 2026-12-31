@@ -235,7 +235,7 @@ files:
   - src: scripts/bench_repeat_miss.py
     dest: .claude/scripts/bench_repeat_miss.py
     kind: scaffold
-    sha256: 4b626230f5355923caca941805b7ddc7b38d17f8a7b9a8ea7af4942c3e604b88
+    sha256: 57a3a3393707c1d3cf5e90da22d2e158a450fbe1da233a8dee1904c1422143e7
   - src: scripts/bench_runner.py
     dest: .claude/scripts/bench_runner.py
     kind: scaffold
@@ -1119,7 +1119,7 @@ files:
   - src: scripts/runtime_switches.py
     dest: .claude/scripts/runtime_switches.py
     kind: scaffold
-    sha256: b7f04fbe064b988cc64bbc1582d319d253a0765d3d90bfbfdf6a5bc9789e1926
+    sha256: 7da30b315fd3b63154e324bd0a29a189c6a263e336e5f69508e286371dc1dcd7
   - src: scripts/scalar_settlement.py
     dest: .claude/scripts/scalar_settlement.py
     kind: scaffold
@@ -1363,7 +1363,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: 65f94af6474fe18baed22f2a3b3ebb67991040f909a9d254ad3198a4f612e609
+    sha256: a169eadce9a38458cee6a10a37006bf8cecc81d44df2c3d4d2c0af5018b57f48
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold
@@ -1747,7 +1747,7 @@ files:
   - src: scripts/hygiene_baseline.yaml
     dest: .claude/scripts/hygiene_baseline.yaml
     kind: scaffold
-    sha256: b750fc1ebef0e3945b1b2fa85f1600081d48bdc75a0742f0d130dedf26b77efc
+    sha256: caa8da24ba618fd440a2a828896636f204a6615a925c7f1346df56ee2ea105d6
   - src: scripts/mechanisms.yaml
     dest: .claude/scripts/mechanisms.yaml
     kind: scaffold

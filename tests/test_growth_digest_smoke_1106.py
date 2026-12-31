@@ -188,28 +188,6 @@ class TestGrowthRoundSmoke:
         line = rl_digest.render(ws, now=NOW)
         assert line.endswith("growth=[mint.claim:1 mint.oracle:1]"), line
 
-    def test_negative_path_lands_negative_recorded_in_digest(
-            self, tmp_path):
-        """The negative path: a refuted settlement records the class-
-        level dead end (``negative.recorded``) and the digest segment
-        carries it the same way."""
-        import rl_digest
-        from rlvr import crystallize, q_cells
-        ws = _ws(tmp_path)
-        write_claims_register(ws, [{"id": "C-1", "status": "IN_PROGRESS"}])
-        q_cells.append_observation(
-            ws, "eeee00000000", FAM, None, source="dispatch", claim="C-1",
-            agent="analyst", tools=["upx"],
-            arm_key_col=q_cells.arm_key(FAM, "facts_snapshot", "none", 0))
-
-        crystallize.crystallize_claim_terminal(ws, "C-1", "REFUTED")
-
-        kinds = [e["kind"] for e in _events(ws)]
-        assert "negative.recorded" in kinds, kinds
-        _write_strategy(ws, tick=3)
-        line = rl_digest.render(ws, now=NOW)
-        assert line.endswith("growth=[negative.recorded:1]"), line
-
 
 # ------------------------------------------------- the digest face pins
 

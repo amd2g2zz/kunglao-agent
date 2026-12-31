@@ -60,6 +60,8 @@ from . import playbook_distill
 from . import pool_indexer
 from . import pool_scheduler
 from . import posteriors
+from . import policy
+from . import posterior_bank
 from . import pricing
 from . import prediction_ledger
 from . import priors
@@ -154,6 +156,8 @@ __all__ = [
     "playbook",
     "playbook_distill",
     "posteriors",
+    "policy",
+    "posterior_bank",
     "pricing",
     "prediction_ledger",
     "priors",

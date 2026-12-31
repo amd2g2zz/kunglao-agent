@@ -42,12 +42,13 @@ RLVR_SUBMODULES = frozenset({
 #: ``hooks/round_closure.py`` fires the online engine at round close;
 #: ``tools/auxiliary/hybrid_distill.py`` is the collection kernel that
 #: imports the four rlvr faces; ``scripts/eval_loop_runner.py`` calls the
-#: terminal playbook distillation.
+#: terminal playbook distillation. ``scripts/action_space.py`` narrates
+#: the distill seam but stopped importing the engine — the consumer
+#: truth is the import graph, never a comment.
 LIVE_CONSUMERS: dict[str, set[str]] = {
     "online_distill": {
         "hooks/round_closure.py",
         "scripts/script_harvest.py",
-        "scripts/action_space.py",
     },
     "distill_schema": {
         "tools/auxiliary/hybrid_distill.py",

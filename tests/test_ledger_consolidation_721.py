@@ -200,5 +200,23 @@ def test_knowledge_family_rides_the_workspace_store_root(
     ws = tmp_path / "ws"
     p = cl.family_path(ws, "knowledge")
     assert p == ws / "runs" / "posterior" / "knowledge-store.jsonl"
-    from rlvr import strategy_store as ss  # noqa: PLC0415 — the pin
-    assert p == ss.store_root(ws) / "knowledge-store.jsonl"
+    # the store face that survived the strategy-store retirement is the
+    # posterior bank — one substrate, one path: a row the bank appends
+    # lands exactly on the knowledge family file
+    from rlvr import posterior_bank as pb
+
+    bank = pb.PosteriorBank(ws)
+    out = bank.append_store_row(method_family="static-decompile",
+                                status="ROUND_CREDIT", credit=0.5,
+                                arm_key="static-decompile|facts_snapshot|"
+                                        "none|0")
+    assert out["appended"] is True
+    rows = [r for r in cl.read(ws, "knowledge",
+                               schema_prefix="posterior-store")]
+    assert len(rows) == 1
+    assert rows[0]["method_family"] == "static-decompile"
+    assert "credit_kind" not in rows[0]  # bank rows are store knowledge
+    # ...and the bank read returns exactly that population (the
+    # credit-series rows are the only exclusion)
+    assert [r["method_family"] for r in bank.load_rows()] \
+        == ["static-decompile"]

@@ -41,7 +41,6 @@ silence defaults ON: a missing guard is the failure it exists to prevent
 | `KUNGLAO_NOOP_BREAKER_N` | int | `6` | operator | `scripts/mechanism_scheduler.py` | consecutive noop ticks before the heartbeat breaker trips |
 | `KUNGLAO_CRASHED_STOP_N` | int | `3` | operator | `scripts/e2e/checkpoints.py` | consecutive crashed acts before the loop stops |
 | `KUNGLAO_LIVENESS_WS` | str | `` | operator | `devkit/quality_gates.py` | liveness workspace; unset -> the documented loud local SKIP, set-but-invalid -> the gate failure path |
-| `KUNGLAO_RELATIVE_ADVANTAGE` | bool | `True` | operator | `scripts/rlvr/dispatch_selection.py` | claim_cell_mass prices the claim's rows as deviations from the claim's own mean (>= 3 rows) - credit as a relative advantage (#1241) |
 | `KUNGLAO_CREDIT_AUTHORITY_K` | int | `25` | operator | `scripts/rlvr/q_cells.py` | settled rounds below which the LLM prior dominates the family draw (#1241) |
 | `KUNGLAO_CREDIT_AUTHORITY_M` | int | `10` | operator | `scripts/rlvr/q_cells.py` | rounds span over which credit authority ramps from the prior to the theta (#1241) |
 
@@ -53,7 +52,8 @@ silence defaults OFF: an arm that forgets to declare a learning switch would sil
 |---|---|---|---|---|---|
 | `KUNGLAO_PREDICT_BEFORE_TRY` | bool | `False` | arm | `scripts/intake_promise.py` | feature-conditioned prior activation; OFF unless an arm declares it |
 | `KUNGLAO_PLAYBOOK` | bool | `False` | operator | `scripts/eval_loop_runner.py` | eval-only; reader: eval_loop_runner's family-playbook session block (the warm-vs-cold A/B read and write legs); exact 1 enables |
-| `KUNGLAO_SCHEDULER` | str | `` | operator | `scripts/e2e/checkpoints.py` | flat-scheduler switch; exact uniform flattens the learned prior at the production sampling entries (the e2e envelope sampler scheduler face and the loop's chain decision) |
+| `KUNGLAO_SCHEDULER` | str | `` | operator | `scripts/e2e/checkpoints.py` | flat-scheduler switch; exact uniform flattens the learned prior at the production sampling entries (checkpoints.py envelope sampler scheduler face and the loop's chain decision) |
+| `KUNGLAO_EVAL_SCHEDULER` | str | `` | operator | `scripts/bench_repeat_miss.py` | benchmark-only bare-arm ablation: exact uniform flattens the repeat-miss benchmark's bare arm (the learning benchmark's no-learning arm) — a separate switch from the production scheduler face so a benchmark run never reads or restores the production sampling configuration |
 
 ## ops — timeouts, paths, host configuration
 

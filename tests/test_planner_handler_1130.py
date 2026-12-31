@@ -1,17 +1,16 @@
 # -*- coding: utf-8 -*-
 """tests/test_planner_handler_1130.py — the chain-boundary planner
-handler + the growth loop's loop-side wiring + the A-grid detectors +
-the recoverable-suppression N-faces.
+handler + the growth loop's loop-side wiring + the A-grid detectors.
 
 Pinned contracts:
-  - chain.terminal / the alarm kinds / negative.recorded are DECLARED
-    taxonomy kinds (four fields); the planner handler rows RESOLVE (the
-    manifest gate is green) and monitor.stale is no longer in the
-    declared-unhandled set;
+  - chain.terminal and the alarm kinds are DECLARED taxonomy kinds
+    (four fields); the planner handler rows RESOLVE (the manifest gate
+    is green) and monitor.stale is no longer in the declared-unhandled
+    set;
   - the planner body writes the complete reasoning to plan.md (why
-    stopped / current state / hypotheses+priorities / tasks), records
-    the settleable planning actions, and mints candidate arms through
-    the guarded faces — minted arms are dispatchable and sampled;
+    stopped / current state / hypotheses+priorities / tasks) and mints
+    candidate arms through the guarded faces — minted arms are
+    dispatchable and sampled (no planning-action ledger is written);
   - the reasoning layer is structurally sampler-blind: the handler
     context exposes no α/β face and the handler body leaves the
     posterior untouched;
@@ -22,12 +21,8 @@ Pinned contracts:
   - A8: any zero = fail-loud (alarm event first, then the raise);
   - A9/A10/A11: detector findings emit their taxonomy alarms ONCE per
     signature (in-process dedupe) and the alarm handler responds;
-  - the N-faces: context-conditional suppression (match full, mismatch
-    weak), decay, positive-evidence restoration, the exploration floor
-    (the least-tried legal arm guaranteed after an authorized stall),
-    and the planner exclusion inheriting the same check;
   - the growth-loop emissions: mint.claim / mint.oracle / chain.terminal
-    / negative.recorded land in the loop's event stream.
+    land in the loop's event stream.
 
 All fixtures SYNTHETIC (privacy rule).
 """
@@ -98,20 +93,11 @@ def _write_fact(ws: Path, fid: str, status: str, title: str,
     return f
 
 
-def _usage(ws: Path, claim: str) -> None:
-    """The dispatch observation row the negative faces read."""
-    from rlvr import q_cells
-    q_cells.append_observation(
-        ws, "eeee00000000", FAM, None, source="dispatch", claim=claim,
-        agent="analyst", tools=["upx"],
-        arm_key_col=q_cells.arm_key(FAM, "facts_snapshot", "none", 0))
-
-
 # ------------------------------------------------------- taxonomy/manifest
 
 class TestTaxonomyAndManifest:
     def test_new_kinds_declared_with_four_fields(self):
-        for kind in ("chain.terminal", "negative.recorded",
+        for kind in ("chain.terminal",
                      "loop.spine-dead", "loop.repeat-signature",
                      "loop.spend-yield", "loop.stale-plan"):
             spec = event_loop.taxonomy(kind)
@@ -142,18 +128,16 @@ class TestTaxonomyAndManifest:
         event_loop.emit(ws, "chain.terminal",
                         {"chain": "rl-1", "terminal": "failed",
                          "claim": "C-001"})
-        event_loop.emit(ws, "negative.recorded", {"family": FAM})
         kinds = {e["kind"] for e in _events(ws)}
         assert kinds == {"loop.repeat-signature", "loop.spend-yield",
                          "loop.stale-plan", "loop.spine-dead",
-                         "chain.terminal", "negative.recorded"}
+                         "chain.terminal"}
 
 
 # ------------------------------------------------------------ the planner
 
 class TestPlannerBody:
-    def test_monitor_stale_handler_writes_plan_and_records_actions(
-            self, tmp_path):
+    def test_monitor_stale_handler_writes_the_plan(self, tmp_path):
         ws = _bind(_ws(tmp_path))
         ctx = event_loop.HandlerContext(
             {"kind": "monitor.stale", "ts": "t0",
@@ -168,8 +152,9 @@ class TestPlannerBody:
                         "history (selective distillation)",
                         "hypotheses + priorities", "## tasks"):
             assert section in plan, section
-        assert receipt["replan_row"]["action"] == "policy.replan"
-        assert (ws / "runs" / "planning-actions.jsonl").is_file()
+        assert receipt["plan"].endswith("plan.md")
+        assert not (ws / "runs" / "planning-actions.jsonl").exists(), \
+            "the planning-action ledger face is gone; the plan is the record"
 
     def test_chain_terminal_payload_rides_the_why_stopped_section(
             self, tmp_path):
@@ -255,10 +240,6 @@ class TestPlannerBody:
         assert {str(c.get("answers_question")) for c in arms} == {"q_mode"}
         assert all(str(c.get("status")).upper() == "OPEN"
                    for c in arms), "minted arms are OPEN and sampleable"
-        rows = (ws / "runs" / "planning-actions.jsonl").read_text(
-            encoding="utf-8").splitlines()
-        assert any('"policy.mint_arm"' in ln.replace("'", '"')
-                   for ln in rows)
 
     def test_obstacle_sibling_refusal_is_explicit_not_silent(
             self, tmp_path):
@@ -311,17 +292,6 @@ class TestLoopFaces:
 
         kinds = [e["kind"] for e in _events(ws)]
         assert "chain.terminal" in kinds
-
-    def test_negative_settlement_emits_negative_recorded(self, tmp_path):
-        from rlvr import crystallize
-        ws = _ws(tmp_path)
-        write_claims_register(ws, [{"id": "C-1", "status": "IN_PROGRESS"}])
-        _usage(ws, "C-1")
-
-        crystallize.crystallize_claim_terminal(ws, "C-1", "REFUTED")
-
-        kinds = [e["kind"] for e in _events(ws)]
-        assert "negative.recorded" in kinds
 
     def test_run_loop_consumes_chain_terminal_through_the_planner(
             self, tmp_path, monkeypatch):
@@ -576,91 +546,3 @@ class TestDetectorGrid:
         assert "mint.oracle" in kinds
 
 
-# --------------------------------------------------- the N-faces (marl)
-
-class TestRecoverableSuppression:
-    def _record(self, ws, *, agent=None, chain=None, decay_days=30):
-        import rlvr.marl as marl
-        return marl.record_negative(
-            ws, method_family=FAM, agent_type=agent,
-            tool_chain=chain.split("|") if chain else None,
-            claim_ref="C-1", step_ref="claim-terminal",
-            decay_days=decay_days)
-
-    def test_n1_context_match_full_mismatch_weak(self, tmp_path):
-        import rlvr.marl as marl
-        ws = _ws(tmp_path)
-        _usage(ws, "C-1")
-        self._record(ws, agent="analyst", chain="upx")
-
-        full = marl.negative_pools(
-            ws, [FAM], context={"agent_type": "analyst",
-                                "tool_chain": "upx"})
-        weak = marl.negative_pools(
-            ws, [FAM], context={"agent_type": "verifier",
-                                "tool_chain": "upx"})
-        legacy = marl.negative_pools(ws, [FAM])
-
-        assert full[FAM].failure > 0
-        assert 0 < weak[FAM].failure < full[FAM].failure, \
-            "a context-mismatched dead end is the weak share"
-        assert legacy[FAM].failure == full[FAM].failure, \
-            "no context keeps the pre-change posture"
-
-    def test_n2_decay_expires_the_bet(self, tmp_path):
-        import rlvr.marl as marl
-        ws = _ws(tmp_path)
-        _usage(ws, "C-1")
-        self._record(ws, decay_days=0)
-
-        assert marl.negative_pools(ws, [FAM]) == {}, \
-            "an expired bet no longer suppresses"
-        assert marl.suppression_strength(ws, FAM) == 0.0
-
-    def test_n4_positive_broadcast_restores(self, tmp_path):
-        import rlvr.marl as marl
-        ws = _ws(tmp_path)
-        _usage(ws, "C-1")
-        self._record(ws)
-        assert marl.suppression_strength(ws, FAM) == 1.0
-
-        marl.broadcast_solution(ws, method_family=FAM, credit=0.9,
-                                claim="C-9")
-
-        assert marl.suppression_strength(ws, FAM) == 0.0, \
-            "the validated escape cancels the suppression"
-        assert marl.negative_pools(ws, [FAM]) == {}
-        restores = [r for r in marl.read_negatives(ws)
-                    if str(r.get("schema")) == "marl-negative-restore/1"]
-        assert restores and restores[0]["source"] == "C-9"
-
-    def test_n4_restore_is_idempotent_per_claim(self, tmp_path):
-        import rlvr.marl as marl
-        ws = _ws(tmp_path)
-        _usage(ws, "C-1")
-        self._record(ws)
-        marl.broadcast_solution(ws, method_family=FAM, credit=0.9,
-                                claim="C-9")
-        marl.broadcast_solution(ws, method_family=FAM, credit=0.8,
-                                claim="C-9")
-        restores = [r for r in marl.read_negatives(ws)
-                    if str(r.get("schema")) == "marl-negative-restore/1"]
-        assert len(restores) == 1
-
-    def test_n5_planner_exclusion_inherits_the_context_check(
-            self, tmp_path):
-        import rlvr.marl as marl
-        ws = _ws(tmp_path)
-        _usage(ws, "C-1")
-        self._record(ws, agent="analyst")
-
-        # full suppression at the planner's own (matching) context
-        assert marl.suppression_strength(
-            ws, FAM, context={"agent_type": "analyst"}) == 1.0
-        # a family suppressed only under a MISMATCHED context stays
-        # eligible for re-proposal (weak, not full)
-        assert marl.suppression_strength(
-            ws, FAM, context={"agent_type": "verifier"}) \
-            == marl.NEGATIVE_WEAK_SHARE
-        # undated legacy rows under no context keep the full posture
-        assert marl.suppression_strength(ws, FAM) == 1.0

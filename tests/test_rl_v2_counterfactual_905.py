@@ -105,7 +105,11 @@ def test_snapshot_is_start_of_rollout_not_final_state(tmp_path):
     drawn = [st.family for st in first_dead.steps]
     assert set(second_dead.snapshot) == set(drawn)
     for fam, mass in second_dead.snapshot.items():
-        assert mass == (0.0, float(drawn.count(fam)))
+        # the mapped-mass fold: each unverified step's r_t = 0 banks
+        # p = 1/3 success + 2/3 failure — one mapped observation per
+        # drawn step, never a raw count
+        n = drawn.count(fam)
+        assert mass == pytest.approx((n / 3.0, 2.0 * n / 3.0))
     for st, dp in zip(second_dead.steps, second_dead.profile):
         # a family the first rollout never drew prices at the wide
         # prior (the replay's (0, 0) fallback) — exactly 0.5

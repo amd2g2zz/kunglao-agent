@@ -190,15 +190,16 @@ def test_sharpened_posterior_exploits_banked_successes(tmp_path):
     _bank(ws, FAM_B, 0.0)
     # exact-mass face: the constant gamma = 1 calibration fold (the
     # shipped default is the adaptive schedule — decayed masses would
-    # not match the closed-form shrinkage arithmetic)
+    # not match the closed-form shrinkage arithmetic). The one update
+    # rule maps each settled reward through p = (r+1)/3, so 12 settled
+    # wins bank 12·(2/3) success + 12·(1/3) failure mass and the
+    # untaught-signature grain carries no anchor (no other signatures).
     receipt = _assign(ws, EQUAL_RANKS, gamma=1.0)
-    # exact shrunk posteriors (leave-one-out anchor, SHRINK_CAP 8;
-    # anchor mean m = (1+12)/(2+12) = 13/14):
     a, b = receipt["candidates"][FAM_A], receipt["candidates"][FAM_B]
-    assert a["alpha"] == pytest.approx(1.0 + 8 * 13 / 14, abs=1e-9)
-    assert a["beta"] == pytest.approx(1.0 + 8 * 1 / 14, abs=1e-9)
-    assert b["alpha"] == pytest.approx(1.0 + 8 * 1 / 14, abs=1e-9)
-    assert b["beta"] == pytest.approx(1.0 + 8 * 13 / 14, abs=1e-9)
+    assert a["alpha"] == pytest.approx(1.0 + 12 * 2 / 3, abs=1e-9)
+    assert a["beta"] == pytest.approx(1.0 + 12 * 1 / 3, abs=1e-9)
+    assert b["alpha"] == pytest.approx(1.0 + 12 * 1 / 3, abs=1e-9)
+    assert b["beta"] == pytest.approx(1.0 + 12 * 2 / 3, abs=1e-9)
     targets = _mc_targets(ws, EQUAL_RANKS)
     counts = _distribution(ws, EQUAL_RANKS, n=2000)
     freq = {f: c / 2000 for f, c in counts.items()}
@@ -214,17 +215,20 @@ def test_same_situation_banked_failures_move_the_sampled_method(tmp_path):
     """The measurability acceptance pin: the SAME situation (same
     ranking data) sampled over an empty ledger vs a ledger where one
     family has banked failures — the sampled method CHANGES,
-    statistically, under the ledger-content-derived seed. The top-ranked
-    family is dethroned: banked failures cost it the lead."""
+    statistically, under the ledger-content-derived seed. With equal
+    ranking data the banked-failure family sinks below both untaught
+    arms (the mapped-mass fold banks each zero-credit row as 1/3
+    success + 2/3 failure, so the demotion is statistical, not the raw
+    dethroning a count fold produced)."""
     empty = tmp_path / "ws-empty"
     banked = tmp_path / "ws-banked"
     _bank(banked, FAM_A, 0.0)
-    before = _distribution(empty, RANKS)
-    after = _distribution(banked, RANKS)
-    assert max(before, key=before.get) == FAM_A
-    assert max(after, key=after.get) == FAM_B      # rank 2 takes the lead
-    drop = before[FAM_A] / N_DRAWS - after[FAM_A] / N_DRAWS
-    assert drop > 0.15, (before, after)
+    before = _distribution(empty, EQUAL_RANKS)
+    after = _distribution(banked, EQUAL_RANKS)
+    assert min(after, key=after.get) == FAM_A      # the failure bank sinks
+    assert after[FAM_A] < before[FAM_A]            # and the draw moved
+    spread_empty = (max(before.values()) - min(before.values())) / N_DRAWS
+    assert spread_empty < 0.05                     # the empty ledger is flat
 
 
 # ------------------------------------------------- 4. fail-closed boundary
@@ -391,12 +395,16 @@ def test_probe_evidence_moves_the_next_assignment(tmp_path):
                                  budget=Budget(wall_s=600.0, max_calls=8))
     _record(probed, plan)
     # posterior level (deterministic): the probe's family sharpened UP
-    # (exact masses at the constant gamma = 1 calibration fold)
+    # (exact masses at the constant gamma = 1 calibration fold — 12
+    # probe rows bank p·n mass under the one update rule's p = (r+1)/3
+    # image of the probe credit ceiling)
     fold_view = q_cells.fold(q_cells.default_store(probed), gamma=1.0)
     a, b = q_cells.cell_posterior(fold_view, SIG, FAM_B)
-    assert a == pytest.approx(1.0 + 8 * 10 / 14, abs=1e-9)
-    assert b == pytest.approx(1.0 + 8 * 4 / 14, abs=1e-9)
-    assert a / (a + b) > 0.6
+    assert a == pytest.approx(1.0 + 12 * (prober.PROBE_CREDIT_CEIL + 1) / 3,
+                              abs=1e-9)
+    assert b == pytest.approx(1.0 + 12 * (2.0 - prober.PROBE_CREDIT_CEIL) / 3,
+                              abs=1e-9)
+    assert a / (a + b) > 0.5
     # assignment level: same ranking data, the probed family is sampled
     # MORE after its banked probe evidence (seed-controlled draws)
     before = _distribution(empty, RANKS)
@@ -476,5 +484,5 @@ def test_assign_under_threaded_seed_state_moves_with_evidence(tmp_path):
         gamma=1.0, rng=q_cells.q_cells_seed_state(banked)[0])
     assert r_empty["candidates"][FAM_A]["alpha"] == 1.0
     assert r_banked["candidates"][FAM_A]["beta"] == pytest.approx(
-        1.0 + 8 * 13 / 14, abs=1e-9)
+        1.0 + 12 * 2 / 3, abs=1e-9)
     assert math.isfinite(r_banked["candidates"][FAM_A]["theta"])

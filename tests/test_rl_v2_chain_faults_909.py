@@ -208,8 +208,13 @@ def test_credit_flow_end_to_end_across_laps(tmp_path):
     cell = fold_view.cells.get((SIG, chain.arm_key(chain.TRACKED)))
     assert cell is not None or not tracked
     if cell is not None:
-        assert cell.success == pytest.approx(sum(tracked))
-        assert cell.success + cell.failure == pytest.approx(float(len(tracked)))
+        # the one update rule maps each banked row through p = (r+1)/3 —
+        # success carries the mapped mass, and mapped success + mapped
+        # failure is exactly one observation per banked row
+        assert cell.success == pytest.approx(
+            sum((c + 1.0) / 3.0 for c in tracked))
+        assert cell.success + cell.failure \
+            == pytest.approx(float(len(tracked)))
 
 
 def test_belief_coherence_snapshot_equals_prefix_reconstruction(tmp_path):
@@ -353,14 +358,17 @@ def test_fault_out_of_rail_credit_clamped_and_flagged(tmp_path):
         assert flag["clamped"] is True
         assert flag["injected"] == chain.OUT_OF_RAIL_CREDIT
         assert flag["banked"] == pytest.approx(1.0)
-    # the folded cells carry exactly the CLAMPED mass per family
+    # the folded cells carry exactly the CLAMPED mass per family — the
+    # one update rule's p = (r+1)/3 image of every banked (clamped)
+    # credit
     expected: dict[str, float] = {}
     for lap_rec in report["per_lap"]:
         for st in lap_rec["rollouts"][0]["steps"]:
             if st.get("banked_credit") is None:
                 continue
             key = chain.arm_key(st["family"])
-            expected[key] = expected.get(key, 0.0) + st["banked_credit"]
+            credit = st["banked_credit"]
+            expected[key] = expected.get(key, 0.0) + (credit + 1.0) / 3.0
     fold_view = q_cells.fold(q_cells.default_store(ws), gamma=chain.GAMMA)
     assert expected
     for key, total in expected.items():

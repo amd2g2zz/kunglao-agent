@@ -341,6 +341,18 @@ def _deviation_ws(tmp_path):
     return ws
 
 
+def _deviation_draw(ws, candidates):
+    """One policy draw over the declared candidate set, projected through
+    the reconciliation view the dispatch gate consumes."""
+    from rlvr import state as rlvr_state
+    from rlvr.policy import Policy, method_decision
+
+    sig = rlvr_state.signature_hash(rlvr_state.snapshot(ws))
+    receipt = Policy(ws, seed=7).sample(
+        sig, candidates=list(candidates), decision_id="dec-792")
+    return receipt, method_decision
+
+
 def test_out_of_support_declaration_is_never_a_recorded_deviation(tmp_path):
     """R2 acceptance pin: a declared family OUTSIDE the sampler's support
     keeps the honest store face — conditional sampler weight 0.0 and an
@@ -351,9 +363,9 @@ def test_out_of_support_declaration_is_never_a_recorded_deviation(tmp_path):
     6/16 propensity-0.0 deviation rows can never re-emerge). This pins
     the store face the record consumes; the gate face is pinned by
     tests/test_sampled_binds_794.py."""
-    from rlvr import strategy_store as ss
     ws = _deviation_ws(tmp_path)
-    view = ss.reconcile_declaration(ws, FAM_B)
+    receipt, project = _deviation_draw(ws, [FAM_A, FAM_C])
+    view = project(receipt, FAM_B)
     assert view["deviates"] is True
     assert view["sampled_family"] in {FAM_A, FAM_C}
     assert view["conditional_sampler_weight"] == 0.0, (
@@ -371,19 +383,17 @@ def test_recorded_deviation_to_in_support_arm_carries_positive_propensity(
     every deviation reaches the usage row and the sample_deviation
     event, and the in-support arm is the shape whose weight the
     conditional view explains."""
-    from rlvr import strategy_store as ss
-    from rlvr import state as rlvr_state
     ws = _deviation_ws(tmp_path)
-    receipt = ss.PosteriorStrategyStore(ws).method_sample(
-        rlvr_state.signature_hash(rlvr_state.snapshot(ws)), seed=7)
+    receipt, project = _deviation_draw(ws, [FAM_A, FAM_C])
     sampled = str(receipt["family"])
     probs = {str(f): float((c or {}).get("selection_probability") or 0.0)
              for f, c in (receipt.get("candidates") or {}).items()}
     other = next(f for f in (FAM_A, FAM_C) if f != sampled)
-    view = ss.reconcile_declaration(ws, other, seed=7)
+    view = project(receipt, other)
     assert view["deviates"] is True
+    assert view["sampled_family"] == sampled
     assert view["propensity"] is None
-    assert view["supported"] is True
+    assert other in receipt["candidates"]
     assert view["conditional_sampler_weight"] is not None and view["conditional_sampler_weight"] > 0.0, (
         f"recorded deviation with propensity {view['conditional_sampler_weight']!r}")
     assert view["conditional_sampler_weight"] == pytest.approx(
@@ -393,15 +403,12 @@ def test_recorded_deviation_to_in_support_arm_carries_positive_propensity(
 def test_in_support_declaration_propensity_unchanged(tmp_path):
     """A supported declaration keeps its conditional weight; the external
     behavior probability remains unknown."""
-    from rlvr import strategy_store as ss
-    from rlvr import state as rlvr_state
     ws = _deviation_ws(tmp_path)
-    receipt = ss.PosteriorStrategyStore(ws).method_sample(
-        rlvr_state.signature_hash(rlvr_state.snapshot(ws)), seed=7)
+    receipt, project = _deviation_draw(ws, [FAM_A, FAM_C])
     sampled = str(receipt["family"])
     probs = {str(f): float((c or {}).get("selection_probability") or 0.0)
              for f, c in (receipt.get("candidates") or {}).items()}
-    view = ss.reconcile_declaration(ws, sampled, seed=7)
+    view = project(receipt, sampled)
     assert view["deviates"] is False
     assert view["propensity"] is None
     assert view["conditional_sampler_weight"] > 0.0
@@ -461,23 +468,20 @@ def test_fixture_deviation_face_replays_propensity_positive(tmp_path):
     fx = _rank_fixture()
     material = fx["shape"]["deviation_face_material"]
     from rlvr import q_cells
-    from rlvr import strategy_store as ss
-    from rlvr import state as rlvr_state
     ws = tmp_path / "ws"
     (ws / "runs").mkdir(parents=True)
     for fam in material["history_families"]:
         q_cells.record_dispatch_observation(
             ws, "envelope", envelope_meta={"method_family": fam},
             claim="C-9")
-    receipt = ss.PosteriorStrategyStore(ws).method_sample(
-        rlvr_state.signature_hash(rlvr_state.snapshot(ws)), seed=7)
+    receipt, project = _deviation_draw(ws, material["history_families"])
     sampled = str(receipt["family"])
     declared = next(f for f in material["history_families"]
                     if f != sampled)
-    view = ss.reconcile_declaration(ws, declared, seed=7)
+    view = project(receipt, declared)
     assert view["deviates"] is True
+    assert view["sampled_family"] == sampled
     assert view["propensity"] is None
-    assert view["supported"] is True
     assert view["conditional_sampler_weight"] > 0.0
     assert fx["expectations"].get("deviation-propensity-positive") == "PASS"
 

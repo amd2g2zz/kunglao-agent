@@ -232,12 +232,6 @@ EVENTS: dict[str, dict] = {
                        "(solved/failed/censored) — the planner handler's "
                        "response trigger",
     },
-    "negative.recorded": {
-        "severity": "warn", "payload_schema": ["family"],
-        "producer": "scripts/rlvr/crystallize.py",
-        "description": "a class-level dead end recorded from a negative "
-                       "settlement (the pools the sampler reads)",
-    },
     # -- the A-grid detector alarms (the planner response face) ---------------
     "loop.spine-dead": {
         "severity": "critical", "payload_schema": ["zeros"],

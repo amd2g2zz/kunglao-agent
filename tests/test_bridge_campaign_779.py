@@ -169,7 +169,6 @@ def test_campaign_replay_four_metrics(tmp_path):
     the four metrics on the ledger evidence."""
     import posteriors_case as po
     import settle_round_credit as src
-    from rlvr import strategy_store as ss
 
     ws = _build_campaign_ws(tmp_path)
     out = src.run(ws)
@@ -191,7 +190,14 @@ def test_campaign_replay_four_metrics(tmp_path):
     # (the #691 reconciliation triple rides the observation row since
     # the #804 usage merge)
     from rlvr import q_cells as qc779
-    view = ss.reconcile_declaration(ws, UNITS[1][2])
+    from rlvr import state as rlvr_state
+    from rlvr.policy import Policy, method_decision
+
+    anchor = rlvr_state.signature_hash(rlvr_state.snapshot(ws))
+    declared = UNITS[1][2]
+    receipt = Policy(ws, seed=7).sample(
+        anchor, candidates=[declared], decision_id="dec-779-campaign")
+    view = method_decision(receipt, declared)
     assert view["sampled_family"], "the sampler never exited"
     qc779.append_observation(ws, "cccc00000010", UNITS[1][2], None,
                              source="dispatch", claim="C-win-l1",

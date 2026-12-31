@@ -689,8 +689,6 @@ files:
   tests/test_case_bank_49.py:
     r1: 3
     r2: 1
-  tests/test_case_prior_779.py:
-    r1: 15
   tests/test_challenge_ledger_818.py:
     r1: 1
   tests/test_challenge_ledger_909.py:

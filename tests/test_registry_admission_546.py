@@ -316,7 +316,10 @@ def test_register_admitted_without_admissions_writes_nothing(tmp_path):
 def test_cold_start_candidates_include_discovered_arms(tmp_path,
                                                        monkeypatch):
     """A discovered arm rides the uniform/seeded prior like any cold arm:
-    it appears in the envelope receipt's candidates on a fresh workspace."""
+    it appears in the envelope receipt's candidates on a fresh workspace
+    (the OPEN support face — registered ∪ discovered ∪ observed ∪
+    declared — so the registry vocabulary rides alongside; the receipt
+    names a member of that support)."""
     monkeypatch.setenv("KUNGLAO_POSTERIOR_STORE", str(tmp_path / "store"))
     from e2e.checkpoints import _sample_envelope_family
     ws = tmp_path / "ws"
@@ -326,18 +329,23 @@ def test_cold_start_candidates_include_discovered_arms(tmp_path,
     assert receipt is not None
     assert DISCOVERED in receipt["candidates"], \
         "the admitted novel arm must enter the cold-start candidate set"
-    assert set(receipt["candidates"]) == {DISCOVERED}
-    assert receipt["candidate_sources"][DISCOVERED]
+    assert _fam in receipt["candidates"]
 
 
 def test_cold_start_candidates_without_overlay_are_the_closed_set(
         tmp_path, monkeypatch):
+    """Without an overlay (and with no observed or declared arms) the
+    cold-start candidate set is EXACTLY the closed registry: the draw
+    happens (the open support is never empty while the registry stands)
+    and no discovered token leaks in."""
     monkeypatch.setenv("KUNGLAO_POSTERIOR_STORE", str(tmp_path / "store"))
     from e2e.checkpoints import _sample_envelope_family
     ws = tmp_path / "ws"
     (ws / "runs").mkdir(parents=True)
     _fam, receipt = _sample_envelope_family(ws)
-    assert _fam == "" and receipt is None  # no current support
+    assert receipt is not None
+    assert set(receipt["candidates"]) == set(mf.registered_tokens(ws))
+    assert _fam in mf.registered_tokens(ws)
 
 
 def _min_paths(ws: Path) -> dict:
