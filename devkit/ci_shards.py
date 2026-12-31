@@ -24,7 +24,7 @@ Usage:
     uv run python devkit/ci_shards.py --shards 3
     uv run python devkit/ci_shards.py --out-dir <dir>
 
-Output: one ``.ci-shard-<i>.txt`` manifest per shard under the output
+Output: one ``ci-shard-<i>.txt`` manifest per shard under the output
 directory (default: the tests root), plus a machine-readable JSON
 summary on stdout (human chatter goes to stderr):
 
@@ -43,7 +43,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 _COLLECT_ARGS = ("--collect-only", "-q")
-_MANIFEST_TEMPLATE = ".ci-shard-{}.txt"
+_MANIFEST_TEMPLATE = "ci-shard-{}.txt"
 _DEFAULT_SHARDS = 3
 
 
