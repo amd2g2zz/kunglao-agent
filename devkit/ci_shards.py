@@ -58,6 +58,12 @@ def _is_test_module(path: str) -> bool:
     return name.startswith("test_") or name.endswith("_test.py")
 
 
+#: whole-tree surfaces that must never ride a shard: explicit arg files
+#: bypass --ignore, and the tier census asserts over the FULL collection
+#: (the aggregate job runs it once against a complete collect).
+EXCLUDED_MODULES = frozenset({"tests/test_tier_census.py"})
+
+
 def _module_files(collect_output: str, tests_root: str) -> tuple[str, ...]:
     """Extract unique test module file paths from ``--collect-only -q``.
 
@@ -74,6 +80,11 @@ def _module_files(collect_output: str, tests_root: str) -> tuple[str, ...]:
             continue
         module = line.split("::", 1)[0]
         if not module.endswith(".py") or not module.startswith(prefix):
+            continue
+        if module in EXCLUDED_MODULES:
+            # --ignore cannot drop explicitly-named arg files, so the
+            # whole-tree surfaces this splitter must not hand out are
+            # excluded here instead.
             continue
         if _is_test_module(module):
             modules.add(module)
