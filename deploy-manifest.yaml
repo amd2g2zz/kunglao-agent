@@ -235,7 +235,7 @@ files:
   - src: scripts/bench_repeat_miss.py
     dest: .claude/scripts/bench_repeat_miss.py
     kind: scaffold
-    sha256: b6a9c8bb81a1555f454ccf89b04fa736fdfdcf9b8002ca915bb11e3142d2d0b6
+    sha256: 4b626230f5355923caca941805b7ddc7b38d17f8a7b9a8ea7af4942c3e604b88
   - src: scripts/bench_runner.py
     dest: .claude/scripts/bench_runner.py
     kind: scaffold
