@@ -20,6 +20,7 @@ one out of the gate chain. This module pins that invariant:
 from __future__ import annotations
 
 import ast
+import json
 import re
 import sys
 from pathlib import Path
@@ -143,3 +144,29 @@ def test_fast_modules_exist_in_collection(request):
         f"fast census suspiciously small: {len(seen_fast)} modules")
     missing = sorted(_tiers.FAST_MODULES - set(census))
     assert not missing, f"fast modules absent from collection: {missing[:10]}"
+
+
+# ---- CLI: the full-collection census check for the sharded CI aggregate ---
+# The two collection-surface tests above can only pass on a full-suite
+# run; the sharded integration legs run module subsets, so the aggregate
+# job records the census once over the WHOLE tree (KUNGLAO_DUMP_CENSUS
+# handled by the root conftest) and re-asserts the same invariant here.
+
+def _main(argv):
+    census = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
+    disk = sorted(p.stem for p in TESTS_DIR.glob("test_*.py"))
+    unaccounted = sorted(
+        name for name in disk if name not in census
+        and not _module_declines_collection(TESTS_DIR / f"{name}.py"))
+    assert not unaccounted, (
+        f"{len(unaccounted)} test modules on disk never reached collection: "
+        f"{unaccounted[:10]}")
+    missing_fast = sorted(_tiers.FAST_MODULES - set(census))
+    assert not missing_fast, (
+        f"fast modules absent from collection: {missing_fast[:10]}")
+    print(f"census ok: {len(census)} modules, "
+          f"fast {len(_tiers.FAST_MODULES)}")
+
+
+if __name__ == "__main__":
+    sys.exit(_main(sys.argv[1:]) or 0)

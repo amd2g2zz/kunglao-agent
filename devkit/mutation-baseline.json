@@ -57,8 +57,10 @@
       "tests/test_convergence_health_crash_3.py"
     ],
     "e2e_only": [
+      "devkit/ci_shards.py",
       "devkit/experiments/ope_randomized_1034.py",
       "devkit/gc/code_gc.py",
+      "devkit/hygiene_battery.py",
       "devkit/liveness_gate.py",
       "devkit/mutation_baseline.py",
       "devkit/quality_gates.py",
@@ -71,6 +73,7 @@
       "scripts/acceptance_check.py",
       "scripts/action_space.py",
       "scripts/arms_policy.py",
+      "scripts/bench_repeat_miss.py",
       "scripts/broad_except_lint.py",
       "scripts/claims_store.py",
       "scripts/convergence_check.py",

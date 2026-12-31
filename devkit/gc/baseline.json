@@ -2,7 +2,7 @@
   "schema": "gc-baseline/1",
   "legs": {
     "code": 163,
-    "doc": 556,
+    "doc": 579,
     "spec": 0,
     "test": 0,
     "worktree": 44,
