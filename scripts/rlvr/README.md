@@ -116,6 +116,10 @@ scripts/rlvr/
 │                        #   cold default the family cost table; the
 │                        #   dispatch-selection/1 receipt carries every
 │                        #   candidate's drawn value/cost
+├── regret.py            # the belief-regret scoreboard (#1290) —
+│                        #   receipt ledger append + per-decision belief
+│                        #   regret / calibration error + the pure
+│                        #   regret-curve read projection
 └── README.md            # this document
 ```
 
@@ -457,6 +461,17 @@ the one-line pointer (name — the docstring's opening line):
   update path (`observe`), and the compose seam store (`PolicyStore`:
   the γ ladder over the settled stream + the cell population at the
   scenario).
+- `regret` — rlvr/regret.py — the belief-regret scoreboard (#1290):
+  `ReceiptLedger` appends every `dispatch-selection/1` receipt whole
+  into the telemetry family (`dispatch-selection-receipt/1` row stamp,
+  decision_id + seed + code version) so a superseded pending decision
+  stays joinable; `BeliefRegretEstimator` computes per-decision belief
+  regret E[max u] − E[u_chosen] (u = theta·factor, paired seeded draws
+  of the receipt's shrunk (alpha, beta); cold cells read Beta(1,1)) and
+  the chosen predicted mean; `RegretCurve` is the pure read projection
+  joining the receipt ledger to the raw settlement rows
+  (`q_cells.settlement_rows`) through the chain ledger by decision_id —
+  byte-identical JSON, cold and warm curves reported separately.
 - `verification_debt` — rlvr/verification_debt.py — the verification-debt face (deterministic).
 
 New modules: add the file, add the `from . import` line in

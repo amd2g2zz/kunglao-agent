@@ -70,6 +70,7 @@ from . import prompt_templates
 from . import q_cells
 from . import recipe_arms
 from . import recall_ledger
+from . import regret
 from . import reward
 from . import reward_signal
 from . import rollout_timer
@@ -166,6 +167,7 @@ __all__ = [
     "q_cells",
     "recall_ledger",
     "recipe_arms",
+    "regret",
     "reward",
     "reward_signal",
     "rubric",
