@@ -347,6 +347,7 @@ e2e_only = ["devkit/quality_gates.py",
             "scripts/rlvr/meta_context.py",
             "scripts/rlvr/playbook.py",
             "scripts/rlvr/pricing.py",
+            "scripts/rlvr/regret.py",
             "scripts/rlvr/scalar.py"]
 pytest_add_cli_args_test_selection = ["tests/test_env_governance_1274.py",
                                       "tests/test_runtime_switches_985.py",
