@@ -472,19 +472,22 @@ def cmd_seal_verdict_write(args) -> int:
     """The harness-written settlement verdict face: read the verdict doc
     JSON on stdin, mint the channel seal over it, and land it at the
     canonical verdict path. The ONLY sanctioned writer of
-    runs/settlement-verdict-<claim>.json — a ruling that bypasses this
+    runs/settlement-verdict-<step>.json — a ruling that bypasses this
     face is refused at the settlement read face on an armed channel.
+    The landing walls are structural only (schema/claim/step/identity);
+    the IDENTITY semantics live in the gate — the CLI itself books
+    nothing (settlement writes converge on rlvr.settlement_gate.settle).
     The receipt names the path and the sealed/unsealed mint state; the
     doc never echoes back. Exit 0 = landed; exit 1 = refused (non-JSON
     stdin or a landing-wall miss — the reason prints on stderr)."""
-    from rlvr import settlement_wire as wire
+    from rlvr import settlement_gate as wire
     try:
         doc = json.loads(sys.stdin.read() or "")
     except ValueError as exc:
         print(f"verdict-write: stdin is not JSON: {exc}", file=sys.stderr)
         return 1
     try:
-        out = wire.write_sealed_verdict(args.workspace, args.claim, doc)
+        out = wire.write_sealed_verdict(args.workspace, args.step, doc)
     except ValueError as exc:
         print(f"verdict-write: refused: {exc}", file=sys.stderr)
         return 1
@@ -637,10 +640,10 @@ def main() -> int:
     p_vw = seal_sub.add_parser(
         "verdict-write",
         help="the sanctioned settlement-verdict writer: seal the doc on "
-             "stdin and land it at runs/settlement-verdict-<claim>.json "
+             "stdin and land it at runs/settlement-verdict-<step>.json "
              "(the only writer the armed settlement face accepts)")
     p_vw.add_argument("workspace", nargs="?", default=".")
-    p_vw.add_argument("claim")
+    p_vw.add_argument("step")
     p_vw.set_defaults(func=cmd_seal_verdict_write)
 
     args = ap.parse_args()

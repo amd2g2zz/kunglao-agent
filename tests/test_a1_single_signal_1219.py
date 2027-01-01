@@ -38,7 +38,6 @@ for _p in (SCRIPTS, SCRIPTS.parent / "hooks"):
         sys.path.insert(0, str(_p))
 
 import event_loop  # noqa: E402
-import settle_round_credit as src  # noqa: E402
 from rlvr import dispatch_selection  # noqa: E402
 from rlvr import ecpo  # noqa: E402
 from rlvr import q_cells as qc  # noqa: E402
@@ -74,16 +73,20 @@ def _fact(ws: Path, name: str, claim: str) -> None:
 
 
 def _verification(ws: Path, claim: str, word: str = "verified") -> None:
-    p = ws / "runs" / f"verification-{claim}.md"
+    # the ONE canonical record surface (verify single record)
+    p = ws / "runs" / f"verify-redteam-{claim}.md"
     p.write_text(f"verifier-identity: checker-a\nverdict: {word}\n",
                  encoding="utf-8")
 
 
 def _redteam(ws: Path, claim: str,
              identity: str = "kunglao-redteam") -> None:
+    # the redteam helper and the verification helper name the SAME
+    # canonical surface now — the machine-parseable verdict line wins
     p = ws / "runs" / f"verify-redteam-{claim}.md"
-    p.write_text("RED-TEAM VERDICT: CONFIRMED\n"
-                 f"verifier-identity: {identity}\n", encoding="utf-8")
+    p.write_text("RED-TEAM VERDICT\nverdict: CONFIRMED\n"
+                 f"verifier-identity: {identity}\n"
+                 f"claim: {claim}\n", encoding="utf-8")
 
 
 def _dispatch(ws: Path, claim: str, family: str = FAM,
@@ -136,7 +139,7 @@ def test_settle_claim_reward_banks_the_a1_row(tmp_path):
     # quadrant gate (owner ruling 2026-11-19): a full return is never
     # dragged by cost — r stays 1.0 whatever the cost term is
     assert block["r"] == pytest.approx(1.0)
-    assert row["evidence_refs"] == ["runs/verification-C-001.md"]
+    assert row["evidence_refs"] == ["runs/verify-redteam-C-001.md"]
 
 
 def test_negative_finding_is_a_completed_outcome(tmp_path):
@@ -206,21 +209,14 @@ def test_one_stop_banks_one_a1_row_across_the_two_settle_legs(tmp_path):
         "two legs")
 
 
-def test_round_credit_pass_runs_the_a1_leg(tmp_path, monkeypatch):
+def test_the_a1_leg_banks_one_row_per_settled_claim(tmp_path):
+    """The A1 face (settle_claim_reward) is the only macro-reward write:
+    one row per settled claim episode."""
     ws = _ws(tmp_path)
     _verification(ws, "C-001")
     _dispatch(ws, "C-001")
-    import rlvr.scalar as scalar_mod
-
-    def _fake_settle(ws_, dispatches, artifacts, waste):
-        return {"settled": 1, "banked": ["C-001"], "amended": [],
-                "untraced": [], "unattributed_waste": 0}
-
-    monkeypatch.setattr(scalar_mod, "settle_round_credit", _fake_settle)
-    out = src._round_credit_pass(
-        ws, [{"dispatch_id": "C-001", "round": 1, "status": "PROVEN"}],
-        dry_run=False)
-    assert out["a1_rewards"] == 1
+    out = rs.settle_claim_reward(ws, "C-001", status="PROVEN")
+    assert out["duplicate"] is False
     rows = _a1_rows(ws)
     assert len(rows) == 1 and rows[0]["claim"] == "C-001"
     assert rows[0]["reward_block"]["r"] == pytest.approx(1.0)
@@ -229,32 +225,34 @@ def test_round_credit_pass_runs_the_a1_leg(tmp_path, monkeypatch):
 def test_settlement_rows_stamp_the_rubric_version(tmp_path):
     ws = _ws(tmp_path)
     _dispatch(ws, "C-001")
-    cited = {"id": "F100", "creator": "C-001", "status": "PROVEN",
-             "verify_status": "passes", "cited_by_deliverable": True,
-             "verified_deliverable_use": True}
-    import rlvr.scalar as scalar_mod
-    scalar_mod.settle_round_credit(
-        ws, [{"dispatch_id": "C-001", "round": 1}], [cited], [])
-    from rlvr import ledger as rl
-    row = rl.fold(ws, "round_credit/C-001")
-    assert row["settlement"]["rubric_version"] == rubric.BASE_VERSION
+    out = rs.settle_claim_reward(ws, "C-001", status="PROVEN")
+    row = out["row"]
+    # the A1 row carries the regime version in force
+    assert row["rubric_version"] == rubric.BASE_VERSION
 
 
-def test_wire_row_stamps_the_rubric_version(tmp_path):
+def test_gate_row_stamps_the_rubric_version(tmp_path):
     """Every settlement record carries the regime version: the
-    settlement-wire row stamps the rubric in force."""
+    settlement-gate row stamps the rubric in force."""
     from rlvr import consolidated_ledger as cl
-    from rlvr import settlement_wire as wire
+    from rlvr import settlement_gate as gate
     ws = _ws(tmp_path)
-    wire._wire_row(
-        ws, claim="C-001", identity="kunglao-settler",
-        input_path="runs/settlement-input-C-001.json",
-        verdict_path="runs/settlement-verdict-C-001.json",
-        res={"settled": True, "reason": ""},
-        mint={"ok": True, "event": "settle_proven"},
-        oracle_verdict="pass", artifacts=1, now=None)
+    art = ws / "evidence" / "a.bin"
+    art.parent.mkdir(parents=True, exist_ok=True)
+    art.write_bytes(b"bytes")
+    gate.park_input(ws, "C-001", "rl-1-s1", ["evidence/a.bin"])
+    gate.record_settler_launch(ws, "C-001", "sess-1", step_id="rl-1-s1")
+    gate.write_sealed_verdict(ws, "rl-1-s1", {
+        "schema": "settlement-verdict/1",
+        "identity": "settler:sess-1", "claim": "C-001",
+        "step_id": "rl-1-s1",
+        "actions": [{"action_id": "rl-1-s1", "credit": 0.5,
+                     "evidence": ["evidence/a.bin"]}],
+        "trajectory_credit": 0.5})
+    res = gate.settle(ws, "C-001", step_id="rl-1-s1")
+    assert res["settled"] is True, res
     rows = [r for r in cl.read(ws, "settlement")
-            if r.get("schema") == wire.WIRE_SCHEMA]
+            if r.get("schema") == gate.GATE_ROW_SCHEMA]
     assert len(rows) == 1
     assert rows[0]["rubric_version"] == rubric.BASE_VERSION
 
@@ -336,128 +334,6 @@ def test_single_fold_banks_outcome_kinds_under_one_rule(tmp_path):
     assert cell.failure == pytest.approx(7.0 / 15.0 + 0.8)
 
 
-def test_micro_calibration_claws_back_over_credit(tmp_path):
-    from rlvr import scalar as scalar_mod
-    ws = _ws(tmp_path)
-    _dispatch(ws, "C-001")
-    # three optimistic signed steps (1.2 positive mass total)
-    for _ in range(2):
-        assert qc.observe_signed_step_credit(ws, "C-001", 0.6)["appended"]
-    # the claim's verification record is REFUTED -> the terminal signed
-    # endpoint is negative; the terminal calibration claws the
-    # over-credit back.
-    _verification(ws, "C-001", word="refuted")
-    meta = {"id": "F200", "type": "fact", "status": "REFUTED",
-            "verify_status": "passes", "claim_id": "C-001",
-            "creator": "C-001", "reproduce": "python checker.py"}
-    (ws / "facts" / "F200.md").write_text(
-        "---\n" + yaml.safe_dump(meta, sort_keys=False) + "---\n\nbody\n",
-        encoding="utf-8")
-    cited = {"id": "F200", "creator": "C-001", "status": "REFUTED",
-             "verify_status": "passes"}
-    scalar_mod.settle_round_credit(
-        ws, [{"dispatch_id": "C-001", "round": 1}], [cited], [])
-    disp = _dispatch_row(ws)
-    cal = [r for r in qc.JSONLQStore(ws).observations()
-           if r.get("credit_kind") == qc.CREDIT_KIND_MICRO_CALIBRATION]
-    assert cal, "the terminal still writes its signed calibration row"
-    cell = qc.fold(qc.JSONLQStore(ws), gamma=1.0).cells[
-        (disp["signature_hash"], disp["arm_key"])]
-    # the residual row is audit-only; the fold carries the OUTCOME
-    # images: two signed steps (8/15 each) + the no-step settle row's
-    # terminal image (the ladder banked the endpoint 0.0 -> p = 1/3)
-    assert cell.success == pytest.approx(
-        2.0 * 8.0 / 15.0 + 1.0 / 3.0)
-    assert cell.failure == pytest.approx(
-        2.0 * 7.0 / 15.0 + 2.0 / 3.0)
-
-
-def test_refuted_terminal_micro_calibration_cannot_top_up(tmp_path):
-    """A closed reward envelope (REFUTED terminal) zeroes the positive
-    terminal endpoint: the calibration claws the optimistic step credit
-    back instead of topping it up."""
-    from rlvr import scalar as scalar_mod
-    from rlvr import step_credit as sc
-    ws = _ws(tmp_path)
-    _dispatch(ws, "C-001")
-    _fact(ws, "F301", "C-001")   # PROVEN + green gate + reproduce
-    assert qc.observe_signed_step_credit(ws, "C-001", 0.9)["appended"]
-    cited = {"id": "F301", "creator": "C-001", "status": "PROVEN",
-             "verify_status": "passes", "reproduce": "python checker.py"}
-    assert sc.signed_claim_credit(ws, "C-001", [cited]) > 0.0, (
-        "the endpoint is positive while the envelope is open")
-    # the claim settles REFUTED -> the chain's reward envelope closes
-    (ws / "claim-register.yaml").write_text(
-        yaml.safe_dump({"claims": [{"id": "C-001",
-                                    "status": "REFUTED"}]}),
-        encoding="utf-8")
-    assert sc.signed_claim_credit(ws, "C-001", [cited]) == 0.0, (
-        "a closed envelope never pays a positive terminal endpoint")
-    scalar_mod.bank_micro_calibration(ws, "C-001", "C-001")
-    cal = [r for r in qc.JSONLQStore(ws).observations()
-           if r.get("credit_kind") == qc.CREDIT_KIND_MICRO_CALIBRATION]
-    assert cal and float(cal[0]["credit"]) <= 0.0, (
-        "the calibration must be a clawback, never a top-up")
-    disp = _dispatch_row(ws)
-    cell = qc.fold(qc.JSONLQStore(ws), gamma=1.0).cells[
-        (disp["signature_hash"], disp["arm_key"])]
-    # the outcome rows bank their images (0.9 -> 1.9/3); the
-    # calibration stays audit-only — never a top-up, never a clawback
-    assert cell.success == pytest.approx(1.9 / 3.0)
-    assert cell.failure == pytest.approx(1.1 / 3.0)
-
-
-def test_ladder_leg_banks_zero_posterior_mass(tmp_path):
-    """The legacy ladder leg (dense step rows + its terminal residual)
-    is bookkeeping: neither feeds the single posterior."""
-    from rlvr import scalar as scalar_mod
-    ws = _ws(tmp_path)
-    _dispatch(ws, "C-001")
-    assert qc.observe_step_credit(ws, "C-001", 0.5)["appended"]
-    cited = {"id": "F401", "creator": "C-001", "status": "PROVEN",
-             "verify_status": "passes", "cited_by_deliverable": True,
-             "verified_deliverable_use": True}
-    scalar_mod.settle_round_credit(
-        ws, [{"dispatch_id": "C-001", "round": 1}], [cited], [])
-    residual = [r for r in qc.JSONLQStore(ws).observations()
-                if r.get("credit_kind") == qc.CREDIT_KIND_STEP_CALIBRATION]
-    assert residual, "the ladder still writes its own audit residual"
-    disp = _dispatch_row(ws)
-    fold = qc.fold(qc.JSONLQStore(ws), gamma=1.0)
-    cell = fold.cells.get((disp["signature_hash"], disp["arm_key"]))
-    assert cell is None or (cell.success == 0.0 and cell.failure == 0.0), (
-        "the ladder leg (steps + residual) banks no posterior mass")
-
-
-def test_blind_settlement_path_claws_back_micro_over_credit(tmp_path,
-                                                            monkeypatch):
-    """The blind settle leg runs the SAME micro calibration: over-credit
-    is clawed back on that path too (the round-credit leg is not the
-    only terminal calibration host)."""
-    from rlvr import settlement_wire as wire
-    ws = _ws(tmp_path)
-    _dispatch(ws, "C-001")
-    _fact(ws, "F501", "C-001")
-    assert qc.observe_signed_step_credit(ws, "C-001", 0.9)["appended"]
-    (ws / "claim-register.yaml").write_text(
-        yaml.safe_dump({"claims": [{"id": "C-001",
-                                    "status": "REFUTED"}]}),
-        encoding="utf-8")
-    monkeypatch.setattr(
-        wire, "_bank_or_defer",
-        lambda *a, **k: {"appended": True, "matched": True, "route": None,
-                         "method_family": FAM})
-    res = {"settled": True, "settlement": {"reward": 0.0}}
-    wire._finalize_settlement(ws, "C-001", res, target="C-001",
-                              awaiting_execution=False)
-    cal = [r for r in qc.JSONLQStore(ws).observations()
-           if r.get("credit_kind") == qc.CREDIT_KIND_MICRO_CALIBRATION]
-    assert cal, "the blind settle path must run the micro calibration"
-    assert float(cal[0]["credit"]) <= 0.0
-
-
-# --------------------------------------------------- 4. ECPO calibration
-
 def test_low_n_arm_shrinks_to_the_context_mean():
     a, b = ecpo.shrink_beta(2.0, 1.0, 0.5)   # one lucky success
     mean = a / (a + b)
@@ -503,13 +379,17 @@ def test_claim_selection_reports_the_ecpo_calibration(tmp_path):
 def _settled_negative_claim(ws: Path, claim: str, *,
                             redteam: bool = True,
                             verification: bool = True) -> dict:
+    # REFUTED (not NEGATIVE): the rule-out is verified work under the
+    # single canonical surface (a CONFIRMED redteam record resolves
+    # PASSED), so the stagnation fixture needs the refuted-terminal
+    # shape — completion 0, the low-return quadrant
     _dispatch(ws, claim)
     _fact(ws, f"F{claim[-3:]}-n", claim)
     if verification:
         _verification(ws, claim, word="refuted")
     if redteam:
         _redteam(ws, claim)
-    return rs.settle_claim_reward(ws, claim, status="NEGATIVE")
+    return rs.settle_claim_reward(ws, claim, status="REFUTED")
 
 
 def test_gate_allows_three_consecutive_corroborated_settlements(tmp_path):
@@ -531,7 +411,7 @@ def test_gate_allows_three_consecutive_corroborated_settlements(tmp_path):
         ws, identity="kunglao-settler",
         pattern=rubric.TRIGGER_STAGNATION,
         delta={"w_milestone": 1.2},
-        evidence_refs=["runs/verification-C-100.md"],
+        evidence_refs=["runs/verify-redteam-C-100.md"],
         reason="conservative milestone weight lift")
     assert res["ok"], res
     assert res["version"] == 2
@@ -558,7 +438,7 @@ def test_gate_refuses_two_occasional_anomalies(tmp_path):
     res = rubric.author_revision(
         ws, identity="kunglao-settler",
         pattern=rubric.TRIGGER_STAGNATION, delta={"w_milestone": 1.2},
-        evidence_refs=["runs/verification-C-200.md"])
+        evidence_refs=["runs/verify-redteam-C-200.md"])
     assert not res["ok"] and res["reason"].startswith("gate:")
 
 
@@ -594,13 +474,15 @@ def test_maker_authored_revision_is_refused(tmp_path):
     res = rubric.author_revision(
         ws, identity="kunglao-worker",
         pattern=rubric.TRIGGER_STAGNATION, delta={"w_milestone": 1.2},
-        evidence_refs=["runs/verification-C-400.md"])
+        evidence_refs=["runs/verify-redteam-C-400.md"])
     assert not res["ok"]
     assert "only kunglao-settler" in res["reason"]
     assert rubric.read_revisions(ws) == []
 
 
-def test_gate_refuses_unresolvable_evidence_and_missing_redteam(tmp_path):
+def test_gate_refuses_a_settlement_without_its_record(tmp_path):
+    # single canonical surface: a settlement whose verify-redteam
+    # record never landed carries no evidence refs -> the gate refuses
     ws = _ws(tmp_path, claims=[])
     for n in range(3):
         claim = f"C-{500 + n:03d}"
@@ -608,11 +490,13 @@ def test_gate_refuses_unresolvable_evidence_and_missing_redteam(tmp_path):
             yaml.safe_dump({"claims": [{"id": claim,
                                         "status": "IN_PROGRESS"}]}),
             encoding="utf-8")
-        _settled_negative_claim(ws, claim, verification=(n != 1))
+        _settled_negative_claim(ws, claim, verification=(n != 1),
+                                redteam=(n != 1))
     gate = rubric.evaluate_gate(ws, rubric.TRIGGER_STAGNATION)
     assert not gate["ok"]
     assert "no settlement evidence refs" in gate["reason"] or \
-        "do not resolve" in gate["reason"]
+        "do not resolve" in gate["reason"] or \
+        "redteam record missing" in gate["reason"]
 
     ws2 = _ws(tmp_path / "b", claims=[])
     for n in range(3):
@@ -624,7 +508,8 @@ def test_gate_refuses_unresolvable_evidence_and_missing_redteam(tmp_path):
         _settled_negative_claim(ws2, claim, redteam=(n != 2))
     gate2 = rubric.evaluate_gate(ws2, rubric.TRIGGER_STAGNATION)
     assert not gate2["ok"]
-    assert "redteam record missing" in gate2["reason"]
+    assert ("redteam record missing" in gate2["reason"]
+        or "is not a redteam record" in gate2["reason"])
 
 
 def test_cooldown_blocks_a_second_revision(tmp_path):
@@ -639,7 +524,7 @@ def test_cooldown_blocks_a_second_revision(tmp_path):
     first = rubric.author_revision(
         ws, identity="kunglao-settler",
         pattern=rubric.TRIGGER_STAGNATION, delta={"w_milestone": 1.2},
-        evidence_refs=["runs/verification-C-700.md"])
+        evidence_refs=["runs/verify-redteam-C-700.md"])
     assert first["ok"]
     gate = rubric.evaluate_gate(ws, rubric.TRIGGER_STAGNATION)
     assert not gate["ok"]
@@ -648,7 +533,7 @@ def test_cooldown_blocks_a_second_revision(tmp_path):
     second = rubric.author_revision(
         ws, identity="kunglao-settler",
         pattern=rubric.TRIGGER_STAGNATION, delta={"w_milestone": 1.3},
-        evidence_refs=["runs/verification-C-700.md"])
+        evidence_refs=["runs/verify-redteam-C-700.md"])
     assert not second["ok"] and second["reason"].startswith("gate:")
 
 
@@ -666,7 +551,7 @@ def test_settler_authoring_path_via_settlement_scorer(tmp_path):
            "identity": "kunglao-settler",
            "pattern": rubric.TRIGGER_STAGNATION,
            "delta": {"w_completion": 0.9},
-           "evidence_refs": ["runs/verification-C-800.md"]}
+           "evidence_refs": ["runs/verify-redteam-C-800.md"]}
     res = bss.author_rubric_revision(ws, doc)
     assert res["ok"], res
     assert rubric.current_version(ws) == 2

@@ -52,14 +52,15 @@ def _armed_workspace(tmp_path, monkeypatch):
 def test_existing_credit_seal_failure_blocks_without_replacing_evidence(
         tmp_path, monkeypatch, fault):
     ws = _armed_workspace(tmp_path, monkeypatch)
-    path = ws / "runs" / "settlement.jsonl"
+    path = ws / "runs" / "experience.jsonl"
     original = path.read_bytes()
     key_path, key_bytes = seal.keyfile(), seal.keyfile().read_bytes()
     if fault == "row":
         docs = [json.loads(line) for line in original.decode().splitlines()]
-        victim = next(r for r in docs if r.get("kind") == "round_credit" and r.get("settlement"))
-        victim["reward"] += 0.001
-        victim["settlement"].update(reward=victim["reward"], credit_units=victim["reward"])
+        victim = next(r for r in docs
+                      if str(r.get("schema", "")).startswith("q-cell-obs")
+                      and r.get("source") == "settlement")
+        victim["credit"] += 0.001
         assert not seal.verify_row(victim)[0]
         path.write_text("".join(json.dumps(row) + "\n" for row in docs))
     elif fault == "missing_key":

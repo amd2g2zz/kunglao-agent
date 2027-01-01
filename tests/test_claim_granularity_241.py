@@ -579,8 +579,10 @@ def test_pre_check_battery_rejects_granularity(tmp_path, capsys):
     # #690: settle the approval point's step first (the real loop: the
     # worker completes -> SubagentStop settles -> the re-dispatch reaches
     # the granularity gate instead of the sync barrier).
-    from rlvr import step_settle as _sg690
-    _sg690.settle_step(ws, 'sess-test')
+    from rlvr import step_ledger as _sl
+    _sl.record_step_grain(ws, _sl.build_step_grain_row(
+        session_id='sess-test', claim_ref='C-001', step_id='step-test',
+        call_ids=['c1']))
     anchor_ts = json.loads(
         (ws / 'runs' / '.dispatch-anchor-C001.jsonl')
         .read_text(encoding='utf-8').splitlines()[-1])['ts']

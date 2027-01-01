@@ -43,7 +43,6 @@ if str(SCRIPTS) not in sys.path:
 
 from rlvr import consolidated_ledger as cl  # noqa: E402
 from rlvr import q_cells  # noqa: E402
-from rlvr import scalar as rl_scalar  # noqa: E402
 
 import eval_loop_runner as lr  # noqa: E402
 
@@ -183,10 +182,13 @@ class TestFailOpen:
     def test_bank_crash_is_one_warn_verdict_unaffected(self, tmp_path,
                                                        monkeypatch,
                                                        capsys):
-        def boom(ws, row):
+        def boom(*a, **k):
             raise RuntimeError("bank exploded")
 
-        monkeypatch.setattr(rl_scalar, "_bank_q_cell_credit", boom)
+        # the step-reward face is the crash seam (the retired ladder
+        # bank the old monkeypatch targeted)
+        monkeypatch.setattr(
+            "rlvr.q_cells.observe_step_reward", boom)
         ws = _ws(tmp_path)
         out = lr.runner_settlement_face(ws, task=_task(), verdict="FAIL")
         assert out["settled"] is False

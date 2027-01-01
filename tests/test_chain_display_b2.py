@@ -257,11 +257,9 @@ class TestProjectionChainFields:
         from rlvr import ledger as rl
         ws = _bare_ws(tmp_path)
         _dispatch(ws)
-        rl.record(ws, kind="round_credit", anchor="C-001", signals=[
-            {"type": "round_credit_signal", "source": "scalar_settlement",
-             "value": {"credited": 0, "demoted": 0, "waste": 0},
-             "ts": _iso(NOW)}])
-        rl.settle(ws, "round_credit/C-001", {
+        rl.record(ws, kind="task", anchor="C-001", signals=[],
+                  rollout_id="task/C-001")
+        rl.settle(ws, "task/C-001", {
             "reward": 0.0, "band": "SETTLED_CREDIT", "rule_id": "unit",
             "evidence_refs": ["creator:C-001"],
             "censored": {"class": "infrastructure_failure",
@@ -426,14 +424,12 @@ class TestSettleFace:
         assert rc.append_step(ws, "rl-1", {"step_id": "st-1"}) is True
         rl_digest.chain_lines(ws, now=NOW)  # consume the open+step emits
         from rlvr import ledger as rl
-        rl.record(ws, kind="round_credit", anchor="C-001", signals=[
-            {"type": "round_credit_signal", "source": "scalar_settlement",
-             "value": {"credited": 1, "demoted": 0, "waste": 0},
-             "ts": _iso(NOW)}])
-        rl.settle(ws, "round_credit/C-001", {
-            "reward": 2.01, "band": "SETTLED_CREDIT", "rule_id": "unit",
+        rl.record(ws, kind="task", anchor="C-001", signals=[],
+                  rollout_id="task/C-001")
+        rl.settle(ws, "task/C-001", {
+            "reward": 1.0, "band": "SETTLED_CREDIT", "rule_id": "unit",
             "evidence_refs": ["creator:C-001"],
-            "credit_units": 2.01})
+            "verifier_credit": 2.01, "tier": "green"})
         assert rc.close(ws, "rl-1", "solved",
                         learned_ref="card-77") is True
         return ws

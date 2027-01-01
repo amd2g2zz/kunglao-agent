@@ -262,7 +262,7 @@ def _recorded_chain_decisions(ws: Path) -> dict[str, str]:
 
 def _chain_complete(ws: Path, chain: dict) -> bool:
     """complete: terminal (not open), at least one executed step, and
-    settled round_credit — or a censored terminal."""
+    settled task ruling — or a censored terminal."""
     from rlvr import rollout_chain
     status = str(chain.get("status") or "open")
     if status == "open" or not (chain.get("steps") or []):
@@ -292,7 +292,7 @@ def _require_chain_contract(ws: Path) -> None:
     recorded decision's chain. Per claim, the chain row carrying the
     NEWEST decision id must be complete — terminal (not open), at
     least one executed step, and (for solved/failed) a settled
-    round_credit row in the consolidated ledger; censored needs no
+    settled ruling in the consolidated ledger; censored needs no
     credit. A recorded decision with no chain carrying its id is
     refused as unexecuted, distinct from a dispatched chain that is
     unsettled. Decision rows without a readable id (pre-binding rc4
@@ -319,7 +319,7 @@ def _require_chain_contract(ws: Path) -> None:
             raise SettlementIncomplete(
                 f"CHAIN_UNSETTLED: the chain carrying decision {did} "
                 f"(claim {claim}) is not complete — terminal, at least one "
-                "step and settled round_credit (or censored) — let it reach "
+                "step and settled ruling (or censored) — let it reach "
                 "terminal and settle")
 
 
@@ -431,8 +431,8 @@ def _require_learning_seals(ws: Path, bound: dict) -> None:
     from rlvr import learning_seal  # noqa: PLC0415
     claims = {row["claim"] for row in bound["evidence"]}
     ids = {d for dids in _dispatches(ws, bound).values() for d in dids}
-    reward_rows = [row for row in _learning_rows(ws, "settlement")
-        if row.get("kind") == "round_credit" and row.get("anchor") in claims]
+    reward_rows = [row for row in _learning_rows(ws, "experience")
+        if str(row.get("claim") or "") in claims]
     reward_rows += [row for row in _learning_rows(ws, "experience")
         if str(row.get("schema", "")).startswith("q-cell-obs")
         and row.get("source") in {"settlement", "credit-amendment"}
@@ -452,12 +452,9 @@ def _require_dispatch_credit(ws: Path, bound: dict) -> None:
     dispatch alone would deadlock a verifier-last claim forever."""
     from rlvr import q_cells  # noqa: PLC0415
     for cid, dids in _dispatches(ws, bound).items():
-        row = ledger.fold(ws, f"round_credit/{cid}")
+        row = ledger.fold(ws, f"task/{cid}")
         if row is None or row.get("settlement") is None:
             raise SettlementIncomplete(f"credit settlement absent: {cid}")
-        st = row.get("settlement") or {}
-        if st.get("censored") or st.get("pending_no_mass"):
-            continue  # a censored/pending close is the settlement record
         rows = 0
         for did in dids:
             mass = q_cells.banked_mass(ws, did)

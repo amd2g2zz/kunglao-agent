@@ -170,14 +170,6 @@ def _seed_settled_workspace(ws: Path) -> None:
     rl.settle(ws, "task/T-1", {
         "reward": 1.0, "band": "SETTLED_GREEN", "rule_id": "r/1",
         "evidence_refs": []})
-    rl.record(ws, kind=ss.KIND_ROUND_CREDIT, anchor="C-1", signals=[
-        {"type": "round_credit_signal", "source": "scalar_settlement",
-         "value": {"credited": 1, "waste": 0}, "ts": TS}])
-    rl.settle(ws, "round_credit/C-1", {
-        "reward": 1.0, "band": ss.BAND_ROUND_CREDIT,
-        "rule_id": ss.RULE_ROUND_CREDIT, "evidence_refs": [],
-        "credited": ["F001"], "waste": 0.0, "round": 1, "untraced": [],
-        "settled_ts": TS})
     # a settlement-eligible task rollout (tier scalar pending)
     rl.record(ws, kind="task", anchor="T-2", signals=[
         {"type": "oracle_verdict", "source": "checker", "value": "pass",

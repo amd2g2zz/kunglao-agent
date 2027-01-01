@@ -28,7 +28,7 @@ from pathlib import Path
 
 import yaml
 
-SCHEMA_WIRE = "settlement-wire/1"
+SCHEMA_WIRE = "settlement-gate/1"
 SCHEMA_POSTERIOR = "posterior-store/1"
 FAIL_ORACLE_WORDS = frozenset({"fail", "blocked", "failed", "error"})
 #: the register's decisive failure statuses (settle_round_credit face)

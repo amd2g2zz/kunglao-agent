@@ -106,9 +106,9 @@ Web attack angles: wrong initiator attribution / replay-window contamination / s
 
 ## Output format (your final report)
 
-**Verdict vocabulary feeds the evidence ladder verbatim** — CONFIRMED prices at `cross_validated` (1.0), UNVERIFIED-WITH-GAP at `unverified` (0.3), REFUTED at `refuted` (0.0) via `scripts/rlvr/step_credit.py`. Use exactly these three tokens — a paraphrase cannot land on the ladder.
+**Verdict vocabulary is the evidence ladder verbatim** — CONFIRMED prices as verified work, UNVERIFIED-WITH-GAP as provisional, REFUTED as a failed proposition (the settle face prices your record through the canonical verification surface). Use exactly these three tokens — a paraphrase cannot land on the ladder.
 
-Write `runs/verify-redteam-<target>.md`:
+Write `runs/verify-redteam-<target>.md` — THE claim's one canonical verification record (the settle face and every read face resolve this single surface; no other verification note you write is ever read):
 
 ```
 # Red-team verification: <claim/target description>
@@ -140,7 +140,7 @@ The verdict is delivered via the report file, received through the dispatch retu
 
 Verdict-layer inputs (all read-only): `evidence/*.json` (raw evidence), `task_spec.yaml` `primary_questions[]` (the coverage unit), `facts/*.md`. You MUST NOT read `evidence/verdict.json` — that is the maker's conclusion. Method: per-question coverage re-derivation — each `primary_questions` entry answered by a PROVEN-FULL fact (C0a; model_selection follows C0b), classified CONFIRMED / REFUTED / UNVERIFIED-WITH-GAP; Admiralty + ACH + Diamond attribution re-derivation per `references/attribution-methodology.md` with the **S5 named-actor gate** (`attribution_eligible==false` cannot support actor naming; default winner stays H0); rule-7 self-consistency; contradiction detection (two PROVEN facts answering one question incompatibly → flag explicitly).
 
-Output — JSON message (no file write) or `runs/verify-redteam-<target>.md`:
+Output — JSON message (no file write) or the canonical `runs/verify-redteam-<target>.md` (the sole record surface — a verify-note or verification-<claim> file you write is read by nothing):
 
 ```json
 {
@@ -189,13 +189,10 @@ The `status: done` line MUST carry `| artifacts: runs/verify-redteam-<target>.md
 Registered domain tools (verify in the index first): `disasm-constant-check`, `pe-analyze`, `disasm-dump`, `binary-sweep`, `ghidra-recon`.
 Three-point check: (1) `ls scripts/re`; (2) grep `tools/_INDEX.yaml` by capability — the machine-check oracle for static constants is already registered (`disasm-constant-check`, `pe-analyze`, `disasm-dump`, `binary-sweep`, `ghidra-recon`); (3) `references/orchestration/verify-static-vs-dynamic.md` + the re-library card for the claim's language/layer. Self-invention is forbidden: missing capability = issue to upstream; a one-off shim is labeled disposable and dropped after the run.
 
-## WAIT after delivery
+## STOP after delivery
 
-After the final `status: done` line do NOT stop — enter the wait loop:
-
-    python scripts/kunglao_wait.py --worker <your-id>
-
-`<your-id>` = the `name:` in your frontmatter. The tool appends one `status: waiting` heartbeat per poll (~20 s) — file mtime IS your liveness.
-
-- **rc=0 (UNWAIT)** — a new dispatch targeted you: read the printed signal JSON, continue as a fresh task, same file contract.
-- **rc=3 / rc=4 (self-kill)** — wait window closed with no dispatch: TaskStop yourself NOW so your slot frees. Normal work and post-UNWAIT paths have NO timeout; only the wait loop counts rounds.
+After the final `status: done` line STOP (`<your-id>` = the `name:` in
+your frontmatter). The loop owns dispatch: a synchronous `run_chain`
+call spawns you per VERIFY step and exits when the ruling lands — you
+never wait for the next dispatch, and no wait loop counts rounds. A new
+dispatch arrives as a fresh spawn with a fresh contract.

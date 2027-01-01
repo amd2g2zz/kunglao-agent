@@ -1,4 +1,4 @@
-# The green baseline (scenario 10): the seven-step lifecycle runs clean
+# The green baseline (scenario 10): the lifecycle runs clean
 # through the real faces — the health probe the qa subagent runs FIRST
 # (a red here is a harness/fixture bug, never a flow bug).
 schema: dst-scenario/1
@@ -6,13 +6,12 @@ id: green-baseline-seven-steps
 kind: green
 origin: |
   qa derivation 2026-12-25 — the health probe: a healthy workspace's
-  seven-step lifecycle completes through the real hook/ledger faces with
+  lifecycle completes through the real hook/ledger faces with
   scripted stubs at the LLM seams. Red here = the harness itself is
   broken (fixture, op face, or property evaluation) — fix the harness
   before deriving any fault scenario.
 hooks: [dispatch_gate, worker_budget, completion_gate, rt_read_barrier, round_closure]
 properties:
-  - seven-steps-complete
   - liveness-settled
   - liveness-promotion
   - liveness-posterior-bump
@@ -77,7 +76,7 @@ ops:
     artifacts: [evidence/raw-step.bin]
   - op: settler_rule
     claim: "{claim}"
-    identity: kunglao-settler
+    identity: settler:dst-settler-session
     actions:
       - action_id: step-1
         credit: 0.9

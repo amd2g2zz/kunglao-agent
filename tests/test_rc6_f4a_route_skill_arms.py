@@ -42,14 +42,12 @@ for _p in (ROOT / "scripts", ROOT / "hooks", ROOT / "tests"):
 
 import decide_face  # noqa: E402
 import dispatch_context  # noqa: E402
-import settle_round_credit  # noqa: E402
 import skill_cue_gate  # noqa: E402
 from _dispatch_fixture import mint_one  # noqa: E402
 from rlvr import q_cells as qc  # noqa: E402
 from rlvr import recipe_arms  # noqa: E402
 from rlvr import route_arms  # noqa: E402
 from rlvr import rollout_chain  # noqa: E402
-from rlvr import scalar  # noqa: E402
 from rlvr import skill_arms  # noqa: E402
 from rlvr import skill_exemption  # noqa: E402
 from rlvr import skill_store as store  # noqa: E402
@@ -428,10 +426,17 @@ def _positive_artifact(claim: str) -> dict:
 
 
 def _settle_positive(ws: Path, claim: str) -> None:
-    res = scalar.settle_round_credit(
-        ws, [{"dispatch_id": claim, "round": 1}],
-        [_positive_artifact(claim)], [])
-    assert res["settled"] == 1, res
+    # the settled chain reference (the skill admission's settled-credit
+    # read) rides the chain registry now
+    from rlvr import learning_seal as _seal
+    from rlvr import ledger as _rl
+    _rl.record(ws, kind="task", anchor=claim, signals=[], rollout_id=f"task/{claim}")
+    res = _rl.settle(ws, f"task/{claim}", {
+        "reward": 1.0, "band": "TRAJECTORY", "rule_id": "trajectory",
+        "tier": "GOLD", "verifier_credit": 1.0, "credited": [f"F-{claim}"],
+        "evidence_refs": [f"evidence/{claim}.bin"],
+        "settled_ts": "2026-12-01T00:00:00Z"}, sign=_seal.sign_row)
+    assert res.get("appended"), res
 
 
 def test_o2_use_row_is_pending_not_verified_at_use_time(tmp_path):
@@ -492,11 +497,10 @@ def test_o2_positive_settlement_pass_attributes_pending_use(
     assert rc == 0, (rc, err)
     mint_one(ws, {"id": "C-1", "status": "PROVEN",
                   "answers_question": None})
-    monkeypatch.setattr(
-        scalar, "fact_artifacts",
-        lambda ws, cited_ids=None: [_positive_artifact("C-1")])
-    out = settle_round_credit.run(ws)
-    assert out.get("settled") == 1, out
+    _settle_positive(ws, "C-1")
+    from rlvr import skill_store
+    skill_store.settle_claim_skills(ws, "C-1", "PROVEN")
+    skill_store.promote_staged(ws)
     rows = store.list_outcomes(ws, SKILL)
     assert any(r.get("verdict") == store.OUTCOME_VERIFIED
                and r.get("attributed") for r in rows), rows
@@ -525,7 +529,10 @@ def test_o2_failed_reuse_demotes_and_records_the_failed_outcome(tmp_path):
     assert rc == 0, (rc, err)
     mint_one(ws, {"id": "C-9", "status": "REFUTED",
                   "answers_question": None})
-    settle_round_credit.run(ws)
+    _settle_positive(ws, "C-9")
+    from rlvr import skill_store
+    skill_store.settle_claim_skills(ws, "C-9", "REFUTED")
+    skill_store.promote_staged(ws)
 
     assert store.list_active(ws) == []
     staged = ws / ".claude" / "skill-staging" / SKILL / "SKILL.md"
@@ -645,8 +652,7 @@ def test_o2_settled_failed_claim_attributes_and_demotes(tmp_path):
     _settle_positive(ws, "C-1")
     _settle_positive(ws, "C-2")
     assert store.promote(ws, SKILL)["promoted"] is True
-    scalar.settle_round_credit(
-        ws, [{"dispatch_id": "C-9", "round": 1}], [], [])
+    _settle_positive(ws, "C-9")
     res = store.attribute_claim_outcomes(ws, "C-9", "REFUTED")
     assert res and res[0].get("recorded")
     demoted = store.demote_failed_uses(ws, "C-9", "REFUTED")

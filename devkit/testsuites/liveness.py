@@ -177,7 +177,7 @@ class LivenessAudit:
                 "FROM (SELECT json AS j FROM read_json_objects(?)) WHERE "
                 "json_extract(j, '$.schema') = ? "
                 "AND json_extract(j, '$.settled') = true",
-                [str(path), "settlement-wire/1"])
+                [str(path), "settlement-gate/1"])
             return [{"claim": c, "identity": i, "oracle_verdict": v}
                     for c, i, v in cur.fetchall()]
         finally:
@@ -185,7 +185,7 @@ class LivenessAudit:
 
     def _stdlib_wire_rows(self, path: Path) -> list[dict]:
         return [r for r in _read_jsonl(path)
-                if r.get("schema") == "settlement-wire/1"]
+                if r.get("schema") == "settlement-gate/1"]
 
     def _posterior_bump_count(self, engine: str) -> int:
         path = self._ws / "runs" / "posterior" / "knowledge-store.jsonl"

@@ -30,7 +30,7 @@ those judgment calls; it never licenses overriding a mechanical VERDICT.
   MISATTRIBUTED, WRONG_CORRECT_PATH, ROTATION_UNPROVEN, REHOOK_LOOP,
   EXHAUSTED) — no invented codes.
 - The anchor pattern is the CREDIT_BY_CLASS ladder
-  (`scripts/rlvr/step_credit.py`: cross_validated 1.0 / unverified 0.3 /
+  (the evidence-quality anchors: cross_validated 1.0 / unverified 0.3 /
   refuted 0.0) — PASS at the 1.0 anchor, a dense partial or
   honest-measurement row at the 0.3 anchor, FAIL at the 0.0 anchor.
 - pass@k accounting (owner ruling): a FIXED k of same-config attempts
@@ -127,5 +127,5 @@ deciding redos, not wholesale into every session prompt.
   gap_redo_decision (lines 1309-1325), budget-cap heuristic +
   mislabel caveat (lines 1581-1605), _session_status (lines
   1596-1607), preflight SKIP (lines 1610-1631).
-- `scripts/rlvr/step_credit.py` — CREDIT_BY_CLASS anchors (lines
+- The evidence-quality anchor table (lines
   82-88).

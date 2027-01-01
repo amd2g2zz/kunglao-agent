@@ -42,7 +42,7 @@ for _p in (str(ROOT), str(SCRIPTS), str(HOOKS), str(ROOT / "tests")):
         sys.path.insert(0, _p)
 
 from _factories import write_claims_register, write_hook_state  # noqa: E402
-from rlvr import settlement_wire as wire  # noqa: E402
+from rlvr import settlement_gate as wire  # noqa: E402 — the gate
 from rlvr import launch_stash  # noqa: E402
 
 
@@ -84,7 +84,6 @@ def test_step_window_scans_runs_scripts_evidence_and_excludes_housekeeping(
         "runs/settlement.jsonl",
         "runs/dispatch-launch-C-004.json",
         "runs/plan-C004.md",
-        "runs/verify-redteam-C-004.md",
         "runs/event-loop-listener.log",
         "runs/planning-actions.jsonl",
         "runs/timeline.jsonl",
@@ -111,7 +110,6 @@ def test_step_window_scans_runs_scripts_evidence_and_excludes_housekeeping(
 
 
 def test_round_closure_parks_runs_only_worker_artifacts(tmp_path):
-    import round_closure
     ws = tmp_path / "ws"
     (ws / "runs").mkdir(parents=True)
     (ws / "evidence").mkdir()
@@ -123,10 +121,10 @@ def test_round_closure_parks_runs_only_worker_artifacts(tmp_path):
                 "runs/logs/kunglao-x.jsonl",
                 "runs/settlement-input-C-009.json"):
         _stamp(ws / rel, stamp)
-    round_closure._blind_settlement_face(
-        ws, wire, {"claim": "C-004", "ts": ts})
+    arts = wire.step_window_artifacts(ws, ts)
+    wire.park_input(ws, "C-004", "rl-4-s1", arts)
     doc = json.loads(
-        (ws / "runs" / "settlement-input-C-004.json").read_text(
+        (ws / "runs" / "settlement-input-rl-4-s1.json").read_text(
             encoding="utf-8"))
     paths = [a["path"] for a in doc["artifacts"]]
     assert paths == ["runs/verify-C-004.py"], paths
@@ -246,11 +244,10 @@ def test_post_check_does_not_bind_verifier_agent_id(tmp_path):
     assert not stash.get("agent_id"), stash
 
 
-def test_parallel_pending_launches_route_stop_to_matching_newer_stash(
-        tmp_path):
-    """Two concurrent launch stashes: the newer stash's stop must select
-    THAT stash (not the oldest) and park for it; the older stays pending
-    for its own stop."""
+def test_stop_is_a_pure_audit_launches_stay_pending(tmp_path):
+    """The stop is a PURE audit face: launch stashes stay pending (their
+    consumption faces died with the async chain), no park, no settle —
+    the write side converged on the gate (the environment owns it)."""
     import round_closure
     ws = tmp_path / "ws"
     (ws / "runs").mkdir(parents=True)
@@ -259,18 +256,10 @@ def test_parallel_pending_launches_route_stop_to_matching_newer_stash(
                                {"id": "C-005", "status": "IN_PROGRESS"}])
     assert launch_stash.record_launch(
         ws, "C-004", "dispatch", dispatch_id="d-4") is not None
-    assert launch_stash.record_agent_id(ws, "C-004", "agent-a") is not None
     assert launch_stash.record_launch(
         ws, "C-005", "dispatch", dispatch_id="d-5") is not None
-    assert launch_stash.record_agent_id(ws, "C-005", "agent-b") is not None
-    now = datetime.now(timezone.utc)
-    old_ts = (now - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    new_ts = (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    for claim, ts in (("C-004", old_ts), ("C-005", new_ts)):
-        p = ws / "runs" / f"dispatch-launch-{claim}.json"
-        doc = json.loads(p.read_text(encoding="utf-8"))
-        p.write_text(json.dumps({**doc, "ts": ts}), encoding="utf-8")
-    stamp = (now - timedelta(minutes=5)).timestamp()
+    stamp = (datetime.now(timezone.utc)
+             - timedelta(minutes=5)).timestamp()
     _stamp(ws / "runs" / "verify-C-005.py", stamp)
     _stamp(ws / "runs" / "verify-C-004.py", stamp)
 
@@ -278,67 +267,16 @@ def test_parallel_pending_launches_route_stop_to_matching_newer_stash(
         {"cwd": str(ws), "session_id": "sess-1",
          "agent_id": "agent-b", "agent_type": "kunglao-worker"})
     assert rc == 0
-    assert not (ws / "runs" / "dispatch-launch-C-005.json").exists()
-    assert (ws / "runs" / "dispatch-launch-C-004.json").is_file(), (
-        "the older launch must stay pending for its own stop")
-    parked = json.loads(
-        (ws / "runs" / "settlement-input-C-005.json").read_text(
-            encoding="utf-8"))
-    assert "runs/verify-C-005.py" in [
-        a["path"] for a in parked["artifacts"]]
+    assert (ws / "runs" / "dispatch-launch-C-004.json").is_file()
+    assert (ws / "runs" / "dispatch-launch-C-005.json").is_file()
     assert not (ws / "runs" / "settlement-input-C-004.json").exists()
-
-    rc = round_closure.main_with_payload(
-        {"cwd": str(ws), "session_id": "sess-1",
-         "agent_id": "agent-a", "agent_type": "kunglao-worker"})
-    assert rc == 0
-    assert not (ws / "runs" / "dispatch-launch-C-004.json").exists()
-    assert (ws / "runs" / "settlement-input-C-004.json").is_file()
-
-
-def test_non_matching_stop_leaves_launch_and_real_stop_parks(tmp_path):
-    import round_closure
-    ws = tmp_path / "ws"
-    (ws / "runs").mkdir(parents=True)
-    (ws / "evidence").mkdir()
-    write_claims_register(ws, [{"id": "C-004", "status": "IN_PROGRESS"}])
-    launch = launch_stash.record_launch(
-        ws, "C-004", "dispatch", dispatch_id="disp-1")
-    assert launch is not None
-    bound = launch_stash.record_agent_id(ws, "C-004", "worker-real")
-    assert bound is not None and bound.get("agent_id") == "worker-real"
-    # age the launch so the artifact lands inside the (launch, stop] window
-    stash_path = ws / "runs" / "dispatch-launch-C-004.json"
-    doc = json.loads(stash_path.read_text(encoding="utf-8"))
-    old = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime(
-        "%Y-%m-%dT%H:%M:%SZ")
-    stash_path.write_text(json.dumps({**doc, "ts": old}),
-                          encoding="utf-8")
-    stamp = (datetime.now(timezone.utc) - timedelta(minutes=5)).timestamp()
-    _stamp(ws / "runs" / "verify-C-004.py", stamp)
-    _stamp(ws / "facts" / "F001.md", stamp)
-
-    # phantom stop: different agent_id must not consume the launch / park
-    rc = round_closure.main_with_payload(
-        {"cwd": str(ws), "session_id": "sess-1",
-         "agent_id": "phantom-dispatch-disp-1",
-         "agent_type": "kunglao-worker"})
-    assert rc == 0
-    assert stash_path.is_file(), "phantom stop must not consume the launch"
-    assert not (ws / "runs" / "settlement-input-C-004.json").exists(), (
-        "phantom stop must not park for a launch it does not own")
-
-    # the real worker stop afterwards settles the launch and parks
-    rc = round_closure.main_with_payload(
-        {"cwd": str(ws), "session_id": "sess-1",
-         "agent_id": "worker-real", "agent_type": "kunglao-worker"})
-    assert rc == 0
-    assert not stash_path.exists(), "the real stop consumes its launch"
-    parked = json.loads(
-        (ws / "runs" / "settlement-input-C-004.json").read_text(
-            encoding="utf-8"))
-    assert [a["path"] for a in parked["artifacts"]] == [
-        "runs/verify-C-004.py"]
+    assert not (ws / "runs" / "settlement-input-C-005.json").exists()
+    assert (ws / "runs" / "settlement.jsonl").is_file() is False \
+        or all(r.get("schema") != "settlement-gate/1"
+               for r in [json.loads(ln) for ln in
+                         (ws / "runs" / "settlement.jsonl")
+                         .read_text(encoding="utf-8").splitlines()
+                         if ln.strip()])
 
 
 # ===================================================================== K4
@@ -380,7 +318,8 @@ def _park(ws: Path, claim: str = "C-302") -> None:
     art = ws / "evidence" / "raw-step.bin"
     art.parent.mkdir(parents=True, exist_ok=True)
     art.write_bytes(b"raw-step-artifact-bytes")
-    wire.park_blind_input(ws, claim, ["evidence/raw-step.bin"])
+    wire.park_input(ws, claim, f"{claim}-s1",
+                    ["evidence/raw-step.bin"])
 
 
 def _write_verdict(ws: Path, claim: str = "C-302") -> None:
@@ -393,83 +332,6 @@ def _write_verdict(ws: Path, claim: str = "C-302") -> None:
     }
     (ws / "runs" / f"settlement-verdict-{claim}.json").write_text(
         json.dumps(doc, sort_keys=True) + "\n", encoding="utf-8")
-
-
-def test_stop_blocks_with_named_pending_settlement(tmp_path, capsys):
-    shim = _load_shim()
-    ws = _gate_ws(tmp_path)
-    _park(ws)
-    rc = shim.process_event({"cwd": str(ws)})
-    out = capsys.readouterr().out
-    decision = json.loads(out.strip().splitlines()[-1])
-    assert rc == 9 and decision["decision"] == "block"
-    reason = decision["reason"]
-    for fragment in ("C-302", "kunglao-settler",
-                     "runs/settlement-input-C-302.json"):
-        assert fragment in reason, reason
-
-
-def test_stop_passes_when_settlement_ruled(tmp_path, capsys):
-    shim = _load_shim()
-    ws = _gate_ws(tmp_path)
-    _park(ws)
-    _write_verdict(ws)
-    rc = shim.process_event({"cwd": str(ws)})
-    capsys.readouterr()
-    assert rc == 0
-
-
-def test_stop_fails_open_without_settlement_machinery(tmp_path, capsys):
-    shim = _load_shim()
-    ws = _gate_ws(tmp_path, with_runs=False)
-    rc = shim.process_event({"cwd": str(ws)})
-    capsys.readouterr()
-    assert rc == 0
-    # a corrupt parked doc degrades to "nothing pending" (loud skip)
-    ws2 = _gate_ws(tmp_path / "b")
-    (ws2 / "runs" / "settlement-input-C-302.json").write_text(
-        "{not-json", encoding="utf-8")
-    rc = shim.process_event({"cwd": str(ws2)})
-    capsys.readouterr()
-    assert rc == 0
-
-
-def test_stop_fail_open_settlement_read_still_runs_later_gates(
-        tmp_path, monkeypatch, capsys):
-    """A failed settlement read fails open WITHOUT short-circuiting the
-    later Stop gates (NOTES_FAKE / SUMMARY_FAKE / terminal settlement)."""
-    shim = _load_shim()
-    ws = _gate_ws(tmp_path)
-    cg = shim._load_judge()
-    monkeypatch.setattr(cg, "settlements_pending_stop_block",
-                        lambda _ws: -1)
-    import summary_discriminator
-    monkeypatch.setattr(summary_discriminator, "check",
-                        lambda *_a, **_k: {"ok": False,
-                                           "violations": ["synthetic"]})
-    rc = shim.process_event({"cwd": str(ws)})
-    out = capsys.readouterr().out
-    assert rc == 7, (rc, out)
-    assert "SUMMARY_FAKE" in out
-
-
-def test_stop_missing_settlement_helper_fails_open_continues(
-        tmp_path, monkeypatch, capsys):
-    """A partial deploy whose scripts/completion_gate.py lacks the helper
-    (AttributeError at the call site) must fail open without skipping
-    the later Stop gates."""
-    shim = _load_shim()
-    ws = _gate_ws(tmp_path)
-    cg = shim._load_judge()
-    monkeypatch.delattr(cg, "settlements_pending_stop_block")
-    import summary_discriminator
-    monkeypatch.setattr(summary_discriminator, "check",
-                        lambda *_a, **_k: {"ok": False,
-                                           "violations": ["synthetic"]})
-    rc = shim.process_event({"cwd": str(ws)})
-    out = capsys.readouterr().out
-    assert rc == 7, (rc, out)
-    assert "SUMMARY_FAKE" in out
 
 
 # ===================================================================== K5

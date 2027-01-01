@@ -167,7 +167,7 @@ Engineering Quality gate — no new always-on mechanism.
 Every NEW public top-level function/class in the diff under `scripts/` or
 `hooks/` must have a caller chain reaching a declared production
 entrypoint (`scripts/event_loop.py`, `scripts/kunglao-init.py`,
-`scripts/decide_face.py`, `scripts/settle_round_credit.py`, every
+`scripts/decide_face.py`, every
 `hooks/*.py`, and any other `scripts/*.py` carrying a `__main__` guard).
 Callers under `tests/`, `scripts/e2e/`, `experiments/` and
 `scripts/mock_round_harness.py` do not count.

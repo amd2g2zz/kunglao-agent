@@ -2535,16 +2535,14 @@ def decide(workspace: Path, *, emit_snapshot: bool = True, stop_token: str = "")
             write_terminal_settlement(workspace)
         except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:  # fail-open per issue-275 WARN policy
             warn("terminal_settlement", f"{type(exc).__name__}: {exc}")
-    # the settler dispatch face: parked blind-settlement inputs the
-    # settler has NOT ruled on yet. Conditional key (byte-frozen anchors
-    # stay identical when nothing is parked — the conditional-key
-    # precedent above): the orchestrator drains these BEFORE the next
-    # worker dispatch, otherwise the loop runs but never settles (the live
-    # audit: zero settle events, dispatched_ids empty on every verifier
-    # decision).
+    # the settler dispatch face: parked informed inputs the settler has
+    # NOT ruled on yet. Conditional key (byte-frozen anchors stay
+    # identical when nothing is parked — the conditional-key precedent
+    # above): the loop dispatches kunglao-settler for these (the sweep
+    # only emits settle.pending; the write side converged on the gate).
     try:
-        from rlvr import settlement_wire as _wire
-        _pending = _wire.pending_settlements(workspace)
+        from rlvr import settlement_gate as _gate
+        _pending = _gate.pending_rulings(workspace)
         if _pending:
             decision["pending_settlements"] = _pending
     except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # advisory read face, never the verdict

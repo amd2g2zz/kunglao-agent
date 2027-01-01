@@ -50,7 +50,7 @@ if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
 from rlvr import q_cells  # noqa: E402 — the ledger read faces
-from rlvr.step_credit import (  # noqa: E402 — the ladder table authority
+from credit.tables import (  # noqa: E402 — the sim's own pricing table
     CROSS_VALIDATED, CREDIT_BY_CLASS, UNVERIFIED)
 
 #: the draft row's schema stamp (the receipt-stamp discipline —
@@ -67,7 +67,7 @@ PASS_CREDIT = 1.0
 
 #: the scale-normalization span (#932): the ladder-floor offset
 #: relation — the full climb's measured mass, w(cross_validated) −
-#: w(unverified), DERIVED from step_credit's own table (never a
+#: w(unverified), DERIVED from the sim's own table (never a
 #: mirrored number; the #887 calibration moves both faces together).
 #: Dividing by it maps a full floor→top climb onto exactly PASS_CREDIT,
 #: so per-success banked mass stays at the fixed ladder's scale

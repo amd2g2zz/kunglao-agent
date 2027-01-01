@@ -53,7 +53,7 @@ from devkit.testsuites.machinery import (  # noqa: E402 — the re-export face
 #: stub identities the scripted seams answer as
 WORKER_IDENTITY = "w-stub"
 REDTEAM_IDENTITY = "rt-stub"
-SETTLER_IDENTITY = "kunglao-settler"
+SETTLER_IDENTITY = "settler:dst-settler-session"
 
 
 class OpRunner:
@@ -246,26 +246,22 @@ class OpRunner:
             behaviors.get("verdict") or "CONFIRMED")}
 
     def op_park_settlement(self, spec: dict) -> dict:
-        """The real blind-input parking face (park_blind_input)."""
+        """The real informed-input parking face (settlement_gate.park_input)."""
         claim = self.h.var(spec.get("claim"))
-        from rlvr.settlement_wire import park_blind_input
-        faults = self.h.scenario.faults
-        identity = str(spec.get("identity")
-                       or faults.get("park_identity")
-                       or SETTLER_IDENTITY)
+        from rlvr.settlement_gate import park_input
+        step = f"dst-{claim}-s1"
         try:
-            res = park_blind_input(
-                self.h.ws, claim,
+            res = park_input(
+                self.h.ws, claim, step,
                 [str(a) for a in (spec.get("artifacts")
-                                  or self.h.artifact_paths(claim))],
-                identity=identity,
-                act_outcome=str(spec.get("act_outcome") or ""))
+                                  or self.h.artifact_paths(claim))])
         except ValueError as exc:
             raise HarnessError(f"park refused for {claim}: {exc}")
         if not res.get("parked") and res.get("reason") != "unchanged":
             raise HarnessError(f"park refused for {claim}: "
                                f"{res.get('reason')}")
         self.h.vars[f"parked:{claim}"] = str(res.get("path"))
+        self.h.vars[f"step:{claim}"] = step
         return {"claim": claim, "parked": str(res.get("path"))}
 
     def op_settler_rule(self, spec: dict) -> dict:
@@ -291,35 +287,39 @@ class OpRunner:
             actions = ([{"action_id": "step-1",
                          "credit": float(faults["credit_override"]),
                          "evidence": [paths[0]]}] if paths else [])
-        from rlvr.settlement_wire import load_parked, write_sealed_verdict
-        parked = load_parked(self.h.ws, claim) or {}
+        from rlvr.settlement_gate import write_sealed_verdict
+        step = self.h.vars.get(f"step:{claim}") or f"dst-{claim}-s1"
         doc = {"schema": "settlement-verdict/1", "claim": claim,
+               "step_id": step,
                "identity": identity,
-               "actions": actions,
+               "actions": ([dict(a, action_id=step) for a in actions]
+                           if actions else actions),
                "trajectory_credit": trajectory}
-        if parked.get("review_id"):
-            doc["review_id"] = parked["review_id"]
         try:
-            write_sealed_verdict(self.h.ws, claim, doc)
+            write_sealed_verdict(self.h.ws, step, doc)
         except ValueError as exc:
             raise HarnessError(f"settler_rule refused for {claim}: {exc}")
         self.h.vars[f"verdict:{claim}"] = str(
-            self.h.ws / "runs" / f"settlement-verdict-{claim}.json")
+            self.h.ws / "runs" / f"settlement-verdict-{step}.json")
         return {"claim": claim, "identity": identity,
                 "trajectory_credit": trajectory, "actions": actions}
 
     def op_settle(self, spec: dict) -> dict:
-        """The real settle_parked blind face. `times: N` (fault) replays
-        the settlement N times (the replay form)."""
+        """The real settle face (settlement_gate.settle — the ONE
+        entrance; the launch record rides first). `times: N` (fault)
+        replays the settlement N times (the replay form: books once)."""
         claim = self.h.var(spec.get("claim"))
-        from rlvr.settlement_wire import settle_parked
+        from rlvr.settlement_gate import record_settler_launch, settle
+        step = self.h.vars.get(f"step:{claim}") or f"dst-{claim}-s1"
+        record_settler_launch(self.h.ws, claim, "dst-settler-session",
+                              step_id=step)
         times = int(self.h.scenario.faults.get("settle_times")
                     or spec.get("times") or 1)
         oracle = spec.get("oracle_verdict")
         results = []
         for _ in range(times):
-            results.append(settle_parked(
-                self.h.ws, claim,
+            results.append(settle(
+                self.h.ws, claim, step_id=step,
                 oracle_verdict=str(oracle) if oracle is not None else None,
                 has_reproducible_evidence=bool(
                     spec.get("has_reproducible_evidence")),
@@ -333,23 +333,15 @@ class OpRunner:
                 "reasons": [str(r.get("reason") or "") for r in results]}
 
     def op_settle_round(self, spec: dict) -> dict:
-        """The real round-credit entrance (settle_round_credit.run — the
-        registry mechanism's live face; the scattered un-gated write)."""
-        import settle_round_credit as src
-        res = src.run(self.h.ws)
+        """The retired un-gated entrance: settle_round_credit is gone
+        (the write side converged on the gate), so the pass settles
+        nothing and reports the honest empty audit — the scenario that
+        used to fire this fault cannot bank credit anymore."""
+        del spec
+        return {"settled": 0, "rounds": 0,
+                "reason": "no terminal claim has a committed dispatch - "
+                          "nothing to settle"}
 
-        def _listish(value) -> list:
-            if isinstance(value, list | tuple):
-                return [str(v) for v in value]
-            if isinstance(value, int) and not isinstance(value, bool):
-                return [str(value)] if value else []
-            return []
-        return {"settled_n": int(res.get("settled") or 0),
-                "banked": _listish(res.get("banked")),
-                "amended": _listish(res.get("amended")),
-                "errors": _listish(res.get("errors"))}
-
-    # -- loop-face ops -------------------------------------------------------
 
     def op_closure(self, spec: dict) -> dict:
         """The real SubagentStop hook face (round_closure) — the stop
@@ -503,14 +495,6 @@ class OpRunner:
         ReAct takeover (green when the escalation chain lands)."""
         from devkit.testsuites.source_probes import WatcherFaultProbe
         return WatcherFaultProbe(self.h.root).run()
-
-    def op_declaration_completeness_probe(self, spec: dict) -> dict:
-        """A table missing one seven-step handler must fail the
-        router/bootstrap completeness validation (green when refused)."""
-        from devkit.testsuites.source_probes import (
-            DeclarationCompletenessProbe)
-        return DeclarationCompletenessProbe(self.h.root).run(
-            str(spec.get("missing") or ""))
 
 
 def claims_store_begin(ws: Path, claim: str, agent: str) -> dict:
@@ -709,7 +693,6 @@ class DstHarness:
         if prop in inv.INVARIANT_IDS:
             return [v.as_dict() for v in inv.check_one(self.ws, prop)]
         faces = {
-            "seven-steps-complete": properties.seven_steps,
             "settler-identity-100": properties.settler_identity,
             "dispatch-covers-dispatchable": properties.dispatch_coverage,
             "sample-diversity-under-updated-belief":

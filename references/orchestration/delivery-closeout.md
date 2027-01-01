@@ -35,7 +35,7 @@ result using the host checker identity when the learning seal is armed.
 
 The hook supplies `verifier_id` from the completed Agent result. After a
 checker receipt appears in `<WORKSPACE>/runs/deliverable-use/`, run
-`uv run --project <SKILL_DIR> python <WORKSPACE>/.claude/scripts/settle_round_credit.py <WORKSPACE>`
+the settlement rides `rlvr.settlement_gate.settle` (the synchronous environment's SETTLE phase; no operator settle pass)
 to reconcile the original producer's credit. This review is optional for
 completion.
 

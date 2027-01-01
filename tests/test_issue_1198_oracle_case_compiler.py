@@ -197,7 +197,7 @@ def test_fresh_init_arms_accepted_cases_and_cadence_populates_status(
     import oracle_cadence
     import oracle_case_admission
     import oracle_runner
-    import settle_round_credit
+    import arm_oracle_cases
     from rlvr import reward
 
     ws = tmp_path / "ws"
@@ -223,7 +223,7 @@ def test_fresh_init_arms_accepted_cases_and_cadence_populates_status(
     cases_dir = ws / "oracle" / "cases"
     assert sorted(p.stem for p in cases_dir.glob("*.yaml")) == [
         "case-pq-01", "case-pq-02"]
-    assert settle_round_credit.armed_case_ids(ws) == {
+    assert arm_oracle_cases.armed_case_ids(ws) == {
         "case-pq-01", "case-pq-02"}
     admission = oracle_case_admission.admit_set(cases_dir)
     assert admission["refused"] == []

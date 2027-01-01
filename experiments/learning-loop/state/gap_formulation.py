@@ -39,10 +39,10 @@ The five sources — each an aggregator over an existing face:
      open is a stronger context gap (gap_type "context", stage
      "spec").
   4. REFUTED HYPOTHESES / LOW-CREDIT PATTERNS  the ladder's REFUTED
-     class (step_credit's own classification over the fact base's
+     class (the sim's own classification over the fact base's
      frontmatter — a fact whose own proposition was WRONG) plus the
      settlement draft rows' low-credit pattern (credit below
-     step_credit's own provisional floor CREDIT_BY_CLASS[UNVERIFIED];
+     the sim's own provisional floor CREDIT_BY_CLASS[UNVERIFIED];
      the deficit magnitude is the strength; the stage is the draft's
      dispatch family, joined through the assign_step rows). Both are
      knowledge gaps (gap_type "knowledge").
@@ -93,7 +93,7 @@ if str(_SCRIPTS) not in sys.path:
 
 from rlvr import consolidated_ledger as _cl  # noqa: E402 — bootstrap first
 from rlvr import q_cells  # noqa: E402
-from rlvr.step_credit import (  # noqa: E402 — the one pricing authority
+from credit.tables import (  # noqa: E402 — the sim's own pricing table
     CREDIT_BY_CLASS,
     REFUTED,
     UNVERIFIED,
@@ -355,8 +355,8 @@ def _assign_family_join(actions: list[Mapping]) -> dict[str, str]:
 def _refuted_credit_signals(ws: Path,
                             actions: list[Mapping]) -> list[dict]:
     """Refuted hypotheses + the low-credit pattern (source 4): a fact
-    whose own proposition was WRONG (step_credit's REFUTED class) and
-    a settlement draft whose credit sits below step_credit's own
+    whose own proposition was WRONG (the REFUTED class) and
+    a settlement draft whose credit sits below the UNVERIFIED
     provisional floor (CREDIT_BY_CLASS[UNVERIFIED]; the deficit is the
     strength, the stage is the draft's dispatch family via the assign
     join). Both are knowledge gaps."""

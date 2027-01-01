@@ -26,7 +26,6 @@ SCRIPTS = REPO / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-from rlvr import scalar  # noqa: E402
 from rlvr import skill_store as store  # noqa: E402
 
 FAMILY = "probe-skill"
@@ -50,16 +49,21 @@ def _skill_md(cue_check: str | None = "true",
 
 
 def _settle(ws: Path, claim: str, credited: bool = True) -> None:
-    """Write one settled round_credit row through the production
-    settlement face (the ledger the admission accessor reads)."""
-    artifact = {"id": f"F-{claim}", "creator": claim, "status": "PROVEN",
-                "verify_status": "passes", "cited_by_deliverable": True,
-                "verified_deliverable_use": True, "answers_question": False,
-                "oracle_backed_refutation": False}
-    res = scalar.settle_round_credit(
-        ws, [{"dispatch_id": claim, "round": 1}],
-        [artifact] if credited else [], [])
-    assert res["settled"] == 1, res
+    """One settled task row through the ledger (the admission accessor's
+    settled-credit join reads it)."""
+    from rlvr import learning_seal as _seal
+    from rlvr import ledger as rl
+    res0 = rl.record(ws, kind="task", anchor=claim, signals=[],
+                     rollout_id=f"task/{claim}")
+    assert res0.get("appended"), res0
+    st = {"reward": 1.0 if credited else 0.0, "band": "TRAJECTORY",
+          "rule_id": "trajectory/verifier-credit", "tier": "GOLD",
+          "tier_reward": 1.0 if credited else 0.0,
+          "verifier_credit": 1.0 if credited else 0.0,
+          "evidence_refs": [f"evidence/{claim}.bin"],
+          "settled_ts": "2026-12-01T00:00:00Z"}
+    res = rl.settle(ws, f"task/{claim}", st, sign=_seal.sign_row)
+    assert res.get("appended"), res
 
 
 def _candidate(ws: Path, skill_md: str | None = None,
@@ -227,7 +231,7 @@ def test_demotion_returns_to_staging_and_writes_tombstone(tmp_path):
     assert row["claim"] == "C-9", row
     assert row["verdict"] == store.OUTCOME_REFUTED, row
     assert row["workspace"] == str(ws.resolve()), row
-    assert row["credit_ref"] == "round_credit/C-9", row
+    assert row["credit_ref"] == "task/C-9", row
 
 
 def test_demotion_refuses_cross_workspace_evidence(tmp_path):

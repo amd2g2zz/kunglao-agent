@@ -799,7 +799,7 @@ def _record_executed_method(payload: dict, paths: dict) -> None:
     if call_key is None or not ws:
         return
     try:
-        from rlvr import consolidated_ledger, learning_seal, q_cells, settlement_wire
+        from rlvr import consolidated_ledger, learning_seal, q_cells
 
         matches = list((Path(ws) / q_cells.DISPATCH_DECISION_REL).glob(
             f"*-{call_key}.json"))
@@ -822,9 +822,7 @@ def _record_executed_method(payload: dict, paths: dict) -> None:
                     sampler_view=receipt["sampler_view"], signature=receipt["signature"])
                 if not recorded:
                     return
-        if settlement_wire.bank_confirmed_dispatch(
-                ws, receipt["claim"], receipt["dispatch_id"]):
-            path.unlink()
+        path.unlink()
     except FileNotFoundError:
         return
     except (ImportError, OSError, ValueError, TypeError) as exc:  # telemetry, never worker enforcement

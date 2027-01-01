@@ -81,7 +81,6 @@ def test_taxonomy_covers_the_loop_faces():
                  "credit.clawback", "oracle.verdict",
                  "oracle.cadence", "mint.claim", "mint.oracle",
                  "monitor.stale", "monitor.step-failure",
-                 "verdict.delivered",
                  "gate.refused", "gate.passed",
                  "loop.listener-registered", "loop.listener-gone"):
         assert kind in event_loop.EVENTS, f"{kind!r} missing from EVENTS"
@@ -689,34 +688,25 @@ def test_the_run_chain_line_names_the_slice_fields(tmp_path, capsys):
     assert "deadline=none" in out
 
 
-def test_decide_chain_emits_the_relay_step_instead_of_a_second_decision(
-        tmp_path):
-    """The loop consults relay_plan FIRST: an open chain yields its relay
-    step through run_chain — never a second decision (no new
-    chain_decision row lands while a chain is open)."""
+def test_open_chain_blocks_a_second_decision(tmp_path):
+    """An open chain blocks a new decision: the synchronous environment
+    owns the chain's inner steps, so decide_chain refuses (no executor
+    call, no chain_decision row lands while a chain is open)."""
     ws = _decision_ws(tmp_path)
     from rlvr import rollout_chain as rc
     out = rc.open(ws, claim="C-002", method_family="static-decompile",
                   action="dispatch", params=None, dispatch_id="d-1",
                   agent="kunglao-worker")
     assert out["appended"] is True
-    # a live worker on the chain's claim: the segment continues
-    (ws / "runs" / "worker-status-C-002.md").write_text(
-        "status: in-progress\n", encoding="utf-8")
     st = event_loop.LoopState(ws)
     st.dispatchable = 1
     seen: dict = {}
 
     def executor(w, action, s):
         seen["action"] = action
-        seen["plan"] = dict(s.chain_plan or {})
 
-    assert event_loop.decide_chain(ws, st, {"run_chain": executor}) is True
-    assert seen["action"] == "run_chain"
-    assert seen["plan"]["step"] == "continue"
-    assert seen["plan"]["rollout_id"] == "rl-1"
-    assert seen["plan"]["claim"] == "C-002"
-    # no second decision: no chain_decision row landed this turn
+    assert event_loop.decide_chain(ws, st, {"run_chain": executor}) is False
+    assert "action" not in seen
     rows = []
     for p in (ws / "runs" / "logs").glob("kunglao-*.jsonl"):
         rows += [json.loads(ln) for ln in p.read_text().splitlines()
@@ -990,98 +980,6 @@ def test_decide_directory_without_a_claim_register_refuses_loudly(tmp_path):
     # Assert
     assert r.returncode == 2
     assert "claim-register.yaml" in r.stderr
-
-
-def test_decide_relay_continue_names_the_open_chain_and_never_decides_again(
-        tmp_path):
-    """An open chain is consulted FIRST: the relay step prints and no
-    second decision lands (no chain_decision row, no new pending
-    record)."""
-    # Arrange
-    ws = _decision_ws(tmp_path)
-    from rlvr import rollout_chain as rc
-    assert rc.open(ws, claim="C-002", method_family="static-decompile",
-                   action="dispatch", params=None, dispatch_id="d-1",
-                   agent="kunglao-worker")["appended"] is True
-    _worker_status(ws, "C-002", "in-progress")   # the worker session lives
-
-    # Act
-    r = _run_decide(ws, "--seed", "1")
-
-    # Assert
-    assert r.returncode == 0, (r.stdout, r.stderr)
-    assert "relay rl-1 step continue" in r.stdout
-    assert _chain_decision_rows(ws) == []
-    assert not (ws / "runs" / ".chain-decisions" / "pending-C-002.json"
-                ).exists()
-
-
-def test_decide_relay_verify_when_the_worker_session_ended(tmp_path):
-    """A terminal worker status with a non-terminal claim yields the
-    relay's verify step (the work ended complete-but-unverified)."""
-    # Arrange
-    ws = _decision_ws(tmp_path)
-    from rlvr import rollout_chain as rc
-    rc.open(ws, claim="C-002", method_family="static-decompile",
-            action="dispatch", params=None, dispatch_id="d-1",
-            agent="kunglao-worker")
-    _worker_status(ws, "C-002", "done")
-
-    # Act
-    r = _run_decide(ws, "--seed", "1")
-
-    # Assert
-    assert r.returncode == 0, (r.stdout, r.stderr)
-    assert "relay rl-1 step verify" in r.stdout
-
-
-def test_decide_relay_settle_when_the_claim_is_terminal(tmp_path):
-    """A terminal claim behind an open chain yields the relay's settle
-    step (the settlement pass is owed)."""
-    # Arrange
-    ws = _decision_ws(tmp_path)
-    from rlvr import rollout_chain as rc
-    rc.open(ws, claim="C-002", method_family="static-decompile",
-            action="dispatch", params=None, dispatch_id="d-1",
-            agent="kunglao-worker")
-    (ws / "claim-register.yaml").write_text(yaml.safe_dump({"claims": [
-        {"id": "C-001", "status": "PROVEN"},
-        {"id": "C-002", "status": "PROVEN", "answers_question": "PQ1"},
-    ]}), encoding="utf-8")
-    _worker_status(ws, "C-002", "in-progress")   # refs stay non-empty
-
-    # Act
-    r = _run_decide(ws, "--seed", "1")
-
-    # Assert
-    assert r.returncode == 0, (r.stdout, r.stderr)
-    assert "relay rl-1 step settle" in r.stdout
-
-
-def test_decide_relay_step_names_the_chains_plan_file(tmp_path):
-    """Continuation turns read the same plan: a relay step whose chain
-    was opened from a recorded decision names that decision's chain-plan
-    file."""
-    # Arrange
-    ws = _decision_ws(tmp_path)
-    r1 = _run_decide(ws, "--seed", "1")
-    assert r1.returncode == 0
-    dec = json.loads(
-        (ws / "runs" / ".chain-decisions" / "pending-C-002.json")
-        .read_text(encoding="utf-8"))["decision_id"]
-    from rlvr import rollout_chain as rc
-    rc.open(ws, claim="C-002", method_family="static-decompile",
-            action="dispatch", params=None, dispatch_id="d-1",
-            agent="kunglao-worker", decision_id=dec)
-    _worker_status(ws, "C-002", "in-progress")
-
-    # Act
-    r2 = _run_decide(ws, "--seed", "1")
-
-    # Assert
-    assert r2.returncode == 0, (r2.stdout, r2.stderr)
-    assert "relay rl-1 step continue" in r2.stdout
-    assert f"chain plan runs/chain-plan/{dec}.yaml" in r2.stdout
 
 
 def test_decide_session_is_a_label_without_listener_lifecycle(tmp_path):

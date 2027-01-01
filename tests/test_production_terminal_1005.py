@@ -38,7 +38,7 @@ def terminal_workspace(tmp_path: Path) -> Path:
         "open_items": [{"id": "OC-1", "closed_by": "C-001"}],
     }), encoding="utf-8")
     write_hook_state(ws, active_hooks=["completion_gate"], expires_minutes=30)
-    check = ws / "runs" / "verification-C-001.md"
+    check = ws / "runs" / "verify-redteam-C-001.md"
     check.write_text(
         "verifier-identity: independent-checker-1\n"
         "verdict: verified\nclaim: C-001\n", encoding="utf-8")
@@ -179,12 +179,12 @@ def test_nonterminal_or_unsupported_claim_status_does_not_settle(tmp_path, statu
 
 def test_missing_independent_checker_cannot_be_replaced_by_a_mirror(tmp_path):
     ws = terminal_workspace(tmp_path)
-    (ws / "runs" / "verification-C-001.md").unlink()
+    (ws / "runs" / "verify-redteam-C-001.md").unlink()
     before = ledger.read(ws)
     invoke_stop(ws, profile=tmp_path / "profile")
     assert episode_pool.list_episodes(ws) == []
     assert ledger.read(ws) == before
-    assert not (ws / "runs" / "verification-C-001.md").exists()
+    assert not (ws / "runs" / "verify-redteam-C-001.md").exists()
 
 
 def test_verified_negative_terminal_is_recorded_as_failure(tmp_path):
@@ -195,7 +195,7 @@ def test_verified_negative_terminal_is_recorded_as_failure(tmp_path):
     register = yaml.safe_load((ws / "claim-register.yaml").read_text())
     register["claims"][0]["status"] = "NEGATIVE"
     (ws / "claim-register.yaml").write_text(yaml.safe_dump(register))
-    checker = ws / "runs" / "verification-C-001.md"
+    checker = ws / "runs" / "verify-redteam-C-001.md"
     checker.write_text("verifier-identity: independent-checker-1\n"
                        "verdict: refuted\nclaim: C-001\n", encoding="utf-8")
     verifier_identity.anchor(ws, "C-001", checker.name, "independent-checker-1")
@@ -271,7 +271,7 @@ def test_concurrent_production_stops_do_not_duplicate(tmp_path):
 def test_untrusted_checker_identity_never_enters_settlement(tmp_path, fault):
     ws = terminal_workspace(tmp_path)
     if fault == "tampered_checker":
-        with (ws / "runs" / "verification-C-001.md").open("a") as stream:
+        with (ws / "runs" / "verify-redteam-C-001.md").open("a") as stream:
             stream.write("changed after anchor\n")
     else:
         p = ws / "claim-register.yaml"

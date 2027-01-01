@@ -35,7 +35,7 @@ The loop SHALL refuse to bind a new chain while any chain is open; a new chain d
 
 ### Requirement: Chain completion SHALL require a terminal, a step and settled credit
 
-A chain SHALL count as complete only with a non-open terminal status, at least one executed step, and either a censored terminal or a settled `round_credit` row for its claim. A session that recorded a chain decision but produced no complete chain SHALL be refused at the Stop boundary.
+A chain SHALL count as complete only with a non-open terminal status, at least one executed step, and either a censored terminal or a settled `task/<claim>` ruling row for its claim. A session that recorded a chain decision but produced no complete chain SHALL be refused at the Stop boundary.
 
 #### Scenario: Stepless or unsettled chain refuses completion
 

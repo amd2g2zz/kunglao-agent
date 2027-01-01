@@ -105,7 +105,6 @@ LISTENER_GONE_KIND = "loop.listener-gone"
 REAP_WINDOW_KIND = "worker.reap-window"
 MONITOR_STALE_KIND = "monitor.stale"
 MONITOR_STEP_FAILURE_KIND = "monitor.step-failure"
-VERDICT_DELIVERED_KIND = "verdict.delivered"
 HANDLER_TIMEOUT_KIND = "handler.timeout"
 #: the async-completion receipt event (the vocabulary face below
 #: declares it; the offload face emits it on handler completion)
@@ -271,12 +270,6 @@ EVENTS: dict[str, dict] = {
         "description": "consecutive failing step credits banked on the "
                        "micro feed (the step-level stall alarm)",
     },
-    "verdict.delivered": {
-        "severity": "info", "payload_schema": ["claim", "verdict"],
-        "producer": "scripts/settle_round_credit.py (amendment landed)",
-        "description": "a settlement increment passed the environment-"
-                       "update gate and flipped the claim's verdict",
-    },
     # -- handler supervision (P2/P3: the two-level dispatch contract) --------
     "handler.timeout": {
         "severity": "warn", "payload_schema": ["event_kind", "handler",
@@ -406,60 +399,60 @@ EVENTS: dict[str, dict] = {
     # -- the seven-step lifecycle cascade (R1a2 declaration skeleton) ------
     "claims.changed": {
         "severity": "info", "payload_schema": ["claims"],
-        "producer": "scripts/rlvr/seven_step.py",
+        "producer": "scripts/event_loop.py (event watcher)",
         "description": "the claim set changed (state_transition output; "
                        "restarts the seven-step cycle)",
     },
     "claim.selected": {
         "severity": "info", "payload_schema": ["claim"],
-        "producer": "scripts/rlvr/seven_step.py",
+        "producer": "scripts/event_loop.py (event watcher)",
         "description": "dts_sample selected a claim (the sole "
                        "authoritative draw)",
     },
     "subtask.resolved": {
         "severity": "info", "payload_schema": ["claim", "subtask"],
-        "producer": "scripts/rlvr/seven_step.py",
+        "producer": "scripts/event_loop.py (event watcher)",
         "description": "subtask_resolve resolved the selected subtask",
     },
     "chain.compiled": {
         "severity": "info", "payload_schema": ["claim", "chain"],
-        "producer": "scripts/rlvr/seven_step.py",
+        "producer": "scripts/event_loop.py (event watcher)",
         "description": "chain_compile produced the chain plan",
     },
     "chain.delivered": {
         "severity": "info", "payload_schema": ["claim", "chain"],
-        "producer": "scripts/rlvr/seven_step.py",
+        "producer": "scripts/event_loop.py (event watcher)",
         "description": "the compiled chain was delivered to its first "
                        "step",
     },
     "step.completed": {
         "severity": "info", "payload_schema": ["claim", "step"],
-        "producer": "scripts/rlvr/seven_step.py",
+        "producer": "scripts/event_loop.py (event watcher)",
         "description": "one chain step completed (step_handoff input)",
     },
     "step.started": {
         "severity": "info", "payload_schema": ["claim", "step"],
-        "producer": "scripts/rlvr/seven_step.py",
+        "producer": "scripts/event_loop.py (event watcher)",
         "description": "step_handoff started the next chain step",
     },
     "verify.verified": {
         "severity": "info", "payload_schema": ["claim"],
-        "producer": "scripts/rlvr/seven_step.py",
+        "producer": "scripts/event_loop.py (event watcher)",
         "description": "verify_dispatch produced the red-team verdict",
     },
     "settle.settled": {
         "severity": "info", "payload_schema": ["claim"],
-        "producer": "scripts/rlvr/seven_step.py",
+        "producer": "scripts/event_loop.py (event watcher)",
         "description": "settle_gate produced the settlement ruling",
     },
     "env.updated": {
         "severity": "info", "payload_schema": ["claim"],
-        "producer": "scripts/rlvr/seven_step.py",
+        "producer": "scripts/event_loop.py (event watcher)",
         "description": "env_update applied the learning update",
     },
     "loop.exit": {
         "severity": "info", "payload_schema": ["reason"],
-        "producer": "scripts/rlvr/seven_step.py",
+        "producer": "scripts/event_loop.py (event watcher)",
         "description": "state_transition judged the loop exit",
     },
     # -- the sampler draw stream (continuous rng / frozen-detector disposal) --
@@ -1450,6 +1443,19 @@ def _gate_warn(op: str, msg: str) -> None:
     kunglao_log.warn(op, msg)
 
 
+def _register_claim_row(ws: Path, cid: str) -> dict | None:
+    """The claim's register row; None when absent or unreadable."""
+    try:
+        import yaml
+        reg = yaml.safe_load((Path(ws) / "claim-register.yaml")
+                             .read_text(encoding="utf-8")) or {}
+    except (OSError, ValueError, yaml.YAMLError):
+        return None
+    claims = [c for c in (reg.get("claims") or [])
+              if isinstance(c, dict) and c.get("id")]
+    return next((r for r in claims if str(r.get("id") or "") == cid), None)
+
+
 def environment_update_gate(ws: Path, claim: str, verdict: str) -> dict:
     """The looper's environment-update ruling: mechanical admissibility
     of ONE settlement increment before it flips the claim's posterior.
@@ -1464,7 +1470,6 @@ def environment_update_gate(ws: Path, claim: str, verdict: str) -> dict:
     try:
         from lint_facts import _load_fact  # noqa: PLC0415 — lazy (host)
         from register_proven_gate import _fact_claim_refs
-        from settle_round_credit import _register_claims
     except ImportError as exc:
         _gate_warn("event_loop.env_gate",
                    f"gate degraded (import): {type(exc).__name__}: {exc}")
@@ -1480,8 +1485,7 @@ def environment_update_gate(ws: Path, claim: str, verdict: str) -> dict:
         if incoming is None:
             return {"admit": False,
                     "reason": f"verdict: {word!r} is not decisive"}
-        row = next((r for r in _register_claims(Path(ws))
-                    if str(r.get("id") or "") == cid), None)
+        row = _register_claim_row(Path(ws), cid)
         if row is None:
             return {"admit": False, "reason": f"claim: {cid} absent"}
         citing = 0
@@ -1982,16 +1986,9 @@ def decide_chain(ws: Path | str, state: LoopState,
     """Record and execute one chain decision. Returns True when a chain
     plan was produced (the run_chain step was executed); False keeps the
     step-action path. ``seed`` pins the claim-selection draw (the decide
-    face's --seed; None = the shipped seed source). chain-decision-
-    execution-binding 7.3: the relay is consulted FIRST — an open
-    chain yields its relay step (continue / verify / settle) instead of
-    a second decision (the relay is the only continuation path)."""
-    from rlvr import rollout_relay  # noqa: PLC0415 — lazy (cycle)
-    relay = rollout_relay.relay_plan(ws)
-    if relay is not None:
-        # an open chain: the relay step replaces a second decision —
-        # the plan rides the loop state into one run_chain call (D7)
-        return _run_chain_plan(ws, state, relay, executors)
+    face's --seed; None = the shipped seed source). The environment's
+    run_chain call owns the whole inner loop synchronously now — an
+    open chain blocks a second decision until it closes."""
     if _has_open_chain(ws):
         # no relay step (the settled/legacy edge): the open chain still
         # blocks a second decision — settle or close it first
@@ -2417,17 +2414,13 @@ def _build_harness(ws: Path | str, *,
     from rlvr import event_harness
     from rlvr import event_looper
     from rlvr import event_sources
-    from rlvr import seven_step
     table = event_harness.SubscriptionTable(known_kinds=tuple(EVENTS))
     emit_fn = lambda kind, detail: emit(ws, kind, detail)  # noqa: E731
     react = event_harness.ReActHandler(emit=emit_fn)
     table.declare(event_harness.REACT_HANDLER_ID,
                   event_harness.EXCEPTION_EVENT_KINDS, react.handle,
                   state_machine=event_harness.StateMachineSpec())
-    seven_step.SevenStepDeclarations().declare_into(table)
-    router = event_harness.Router(
-        table,
-        required_handlers=seven_step.SevenStepDeclarations.REQUIRED_HANDLERS)
+    router = event_harness.Router(table)
     store = event_harness._HandlerStateStore(ws)
     looper = event_looper.EventLooper(
         ws, table=table, react=react, router=router, store=store,

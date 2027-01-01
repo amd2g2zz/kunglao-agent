@@ -9,12 +9,12 @@ unverified LLM score (expert round 2: separate 终点/进展/证据 — a loop
 that rewards high-scoring exploration learns to repeat exploration
 without solving anything).
 
-The weights ``w`` are IMPORTED from ``scripts/rlvr/step_credit.py``'s
+The weights ``w`` are IMPORTED from the sim's own pricing table
 ``CREDIT_BY_CLASS`` / ``CROSS_VERIFIED_STATUSES`` tables — not mirrored.
-step_credit is the system's own evidence pricing; importing keeps one
+the table is the sim's own evidence pricing; importing keeps one
 authority, so the #887 w-sensitivity calibration moves both faces
 together and a mirror drift is structurally impossible. The status →
-class fold reuses step_credit's own classification: a status in
+class fold reuses the sim's own classification: a status in
 ``CROSS_VALIDATED_STATUSES`` ({PROVEN, VERIFIED, NEGATIVE}) prices at
 ``CREDIT_BY_CLASS["cross_validated"]`` = 1.0; REFUTED prices
 ``CREDIT_BY_CLASS["refuted"]`` = 0.0; UNVERIFIED rides the provisional
@@ -29,7 +29,7 @@ proposition ("this direction is dead") was itself PROVEN. Ruling out a
 wrong direction is verified knowledge and must bank nonzero progress.
 
 Fail-closed at the boundary (the episode_schema/terminator posture —
-step_credit is deliberately fail-open for its SubagentStop cage; this
+the classification is deliberately fail-open for its stop cage; this
 face has no such cage and garbage would fabricate reward): statuses off
 the closed vocabulary, a cross-validated status without evidence refs,
 and malformed refs/confidence raise ValueError.
@@ -66,7 +66,7 @@ if str(_SCRIPTS) not in sys.path:
 
 from rlvr import consolidated_ledger as _cl  # noqa: E402 — the ledger read
 from rlvr import q_cells  # noqa: E402 — the path bootstrap lands first
-from rlvr.step_credit import (  # noqa: E402
+from credit.tables import (  # noqa: E402 — the sim's own pricing table
     CREDIT_BY_CLASS,
     CROSS_VALIDATED,
     CROSS_VALIDATED_STATUSES,

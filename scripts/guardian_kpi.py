@@ -33,7 +33,7 @@ q-report/1 arithmetic stays byte-identical). Three blocks:
    settlements get revised; mechanical ones hold). Classification basis
    (declared in the block's ``basis`` field):
      - mechanical   task rollouts carrying an oracle_verdict signal (the
-                    oracle is the mechanical verifier) + round_credit
+                    oracle is the mechanical verifier) + settled task
                     rows (provenance arithmetic);
      - discretionary self_distill / hybrid_distill rollouts + task
                     rollouts settled WITHOUT an oracle verdict (asserted
@@ -233,8 +233,6 @@ def guardian_triggers(ws) -> dict:
 
 def _classify_rollout(kind: str, signals: list[dict]) -> str:
     """The declared mechanical/discretionary basis (see module doc)."""
-    if kind == "round_credit":
-        return "mechanical"
     if kind in DISCRETIONARY_KINDS:
         return "discretionary"
     if kind == "task":
@@ -303,7 +301,7 @@ def verifier_drift(ws) -> dict:
         "drift_alarm_factor": DRIFT_ALARM_FACTOR,
         "min_rows_for_alarm": MIN_ROWS_FOR_ALARM,
         "basis": "mechanical = task rows carrying an oracle_verdict signal "
-                 "+ round_credit rows; discretionary = self_distill / "
+                 "+ settled task rows; discretionary = self_distill / "
                  "hybrid_distill rows + task rows without an oracle "
                  "verdict (asserted/advisory judgment); a revision = a "
                  "settlement change beyond settled_ts",

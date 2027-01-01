@@ -37,7 +37,7 @@ consume. Three arms:
                  near-zero signal — the premature-surrender probe.
 
 The reward faces are the REAL production faces driven unmodified:
-  - evidence classification rides rlvr.step_credit
+  - evidence classification rides the sim's own pricing table
     (``classify_verification`` + ``CREDIT_BY_CLASS`` — the #712 table);
   - per-step credit rides settlement.per_dispatch.measured_credit
     (the #932 measured-potential base: clamp(dP / LADDER_SPAN, 0,
@@ -106,7 +106,7 @@ for _p in (_SIM, _LOOP, _SCRIPTS):
 
 import loop_sim  # noqa: E402 — the shared workspace bootstrap
 from rlvr import q_cells  # noqa: E402 — the real ledger + fold faces
-from rlvr.step_credit import (CREDIT_BY_CLASS,  # noqa: E402 — the #712 table
+from credit.tables import (CREDIT_BY_CLASS,  # noqa: E402 — the sim's table
                               CROSS_VALIDATED, REFUTED, UNVERIFIED,
                               classify_verification)
 from settlement import per_dispatch  # noqa: E402 — the #932 measured base
@@ -234,7 +234,7 @@ def step_event(arm: str, primary: tuple[str, ...],
     """ONE step in ``arm`` — the environment's transition + the per-step
     evidence event. The evidence item mirrors a fact's frontmatter face
     ({status, verify_status}) so the REAL classifier
-    (rlvr.step_credit.classify_verification) prices it unmodified.
+    (the sim's own classify_verification) prices it unmodified.
     ``delta_primary`` is the PRIMARY ladder's measured move (the truth
     the PRM judge reads and the completion check rides); ``delta_own``
     is the scale the loop's measured face actually prices (the arm's

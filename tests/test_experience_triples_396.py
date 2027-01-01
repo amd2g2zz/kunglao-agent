@@ -32,7 +32,6 @@ sys.path.insert(0, str(SCRIPTS))
 import experience_triples as xt  # noqa: E402
 from rlvr import consolidated_ledger as _cl  # noqa: E402
 from rlvr import ledger as rl  # noqa: E402
-import scalar_settlement as ss  # noqa: E402
 import state_signature as ssig  # noqa: E402
 
 TS = "2026-09-27T00:00:00Z"
@@ -68,19 +67,19 @@ def _seed_episode(ws: Path, *, arm="arm-crypto", choices=None,
     return rid_full
 
 
-def _seed_round(ws: Path, dispatch_id: str, r: float, claim="C-5") -> str:
-    """A settled round_credit row (the issue-379 per-dispatch settlement)."""
-    signals = [{"type": "round_credit_signal", "source": "scalar_settlement",
-                "value": {"credited": int(r), "waste": 0}, "ts": TS}]
-    rl.record(ws, kind=ss.KIND_ROUND_CREDIT, anchor=dispatch_id,
-              signals=signals, ts=TS)
-    st = {"reward": r, "band": ss.BAND_ROUND_CREDIT,
-          "rule_id": ss.RULE_ROUND_CREDIT, "evidence_refs": [],
-          "credited": ["F001"] if r > 0 else [], "waste": 0.0,
-          "round": 1, "untraced": [], "settled_ts": TS}
-    res = rl.settle(ws, f"{ss.KIND_ROUND_CREDIT}/{dispatch_id}", st)
+def _seed_round(ws: Path, dispatch_id: str, r: float, claim=None) -> str:
+    """A settled task ruling row (the settlement gate's face)."""
+    claim = claim or dispatch_id
+    rl.record(ws, kind="task", anchor=claim, signals=[],
+              rollout_id=f"task/{claim}", ts=TS)
+    st = {"reward": min(r, 1.0), "band": "TRAJECTORY",
+          "rule_id": "trajectory/verifier-credit", "tier": "GOLD",
+          "tier_reward": min(r, 1.0), "verifier_credit": min(r, 1.0),
+          "evidence_refs": [f"evidence/{claim}.bin"],
+          "settled_ts": TS}
+    res = rl.settle(ws, f"task/{claim}", st)
     assert res.get("appended")
-    return f"{ss.KIND_ROUND_CREDIT}/{dispatch_id}"
+    return f"task/{claim}"
 
 
 def _strategy_row(ws: Path, strategy: str, claim: str) -> None:
@@ -103,30 +102,33 @@ class TestExtract:
             "grain,rollout_id,s_signature,s_hash,a_arm,a_choices,r,"
             "r_source,ts")
 
-    def test_round_and_episode_rows_present(self, tmp_path):
-        _seed_episode(tmp_path)
-        _seed_round(tmp_path, "C-5", 2.0)
+    def test_episode_row_from_the_settled_task_ruling(self, tmp_path):
+        # the round grain merged into the episode grain (one settled task
+        # row = one row, the settlement gate's face)
+        _seed_round(tmp_path, "C-5", 1.0)
         doc = xt.extract(tmp_path)
-        assert doc["rows"] == 2
-        rows = _read_csv_rows(tmp_path)
-        grains = sorted(r["grain"] for r in rows)
-        assert grains == ["episode", "round"]
+        assert doc["rows"] == 1
+        row = _read_csv_rows(tmp_path)[0]
+        assert row["grain"] == "episode"
+        assert row["rollout_id"] == "task/C-5"
+        assert float(row["r"]) == 1.0
+        assert row["r_source"] in ("settlement", "tier_scalar")
 
     def test_round_row_r_from_round_credit_settlement(self, tmp_path):
-        _seed_round(tmp_path, "C-5", 2.0)
+        _seed_round(tmp_path, "C-5", 1.0)
         xt.extract(tmp_path)
         row = next(r for r in _read_csv_rows(tmp_path)
-                   if r["grain"] == "round")
-        assert row["rollout_id"] == "round_credit/C-5"
-        assert float(row["r"]) == 2.0
-        assert row["r_source"] == "round_credit"
+                   if r["grain"] == "episode")
+        assert row["rollout_id"] == "task/C-5"
+        assert float(row["r"]) == 1.0
+        assert row["r_source"] in ("settlement", "tier_scalar")
 
     def test_round_row_a_arm_from_strategy_log_claim_join(self, tmp_path):
         _strategy_row(tmp_path, "static-first", "C-5")
         _seed_round(tmp_path, "C-5", 1.0)
         xt.extract(tmp_path)
         row = next(r for r in _read_csv_rows(tmp_path)
-                   if r["grain"] == "round")
+                   if r["grain"] == "episode")
         assert row["a_arm"] == "static-first"
 
     def test_episode_row_a_from_experience_tuple_signals(self, tmp_path):
@@ -246,7 +248,9 @@ class TestQReport:
                        if c["a_arm"] == ""]  # round rows: no strategy log
         assert len(round_cells) == 1
         assert round_cells[0]["n"] == 2
-        assert round_cells[0]["mean_r"] == pytest.approx(2.0)
+        # the bounded task rail clamps the settled reward at the top
+        # the bounded task rail clamps the settled reward at the top
+        assert round_cells[0]["mean_r"] == pytest.approx(1.0)
 
 
 # ---------------------------------------------- the regen is loud
