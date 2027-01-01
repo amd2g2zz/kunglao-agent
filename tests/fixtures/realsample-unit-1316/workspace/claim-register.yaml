@@ -1,0 +1,18 @@
+claims:
+- id: C-001
+  status: OPEN
+  statement: stage-1 loader output from the packed anti-analysis unit (decoy trap excluded)
+  answers_question: pq-stage1
+  depends_on: []
+- id: C-002
+  status: OPEN
+  statement: stage-2 derived key from the packed anti-analysis unit (decoy trap excluded)
+  answers_question: pq-stage2
+  depends_on:
+  - C-001
+- id: C-003
+  status: OPEN
+  statement: license serial accepted by the packed anti-analysis unit (decoy trap excluded)
+  answers_question: pq-license
+  depends_on:
+  - C-002

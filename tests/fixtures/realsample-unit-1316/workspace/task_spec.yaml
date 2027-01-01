@@ -1,0 +1,20 @@
+goal_verbatim: recover the license serial accepted by the packed sample
+success_criterion: the license serial is named and the step artifacts replay byte-identically
+verification_method: replay-evidence
+sample_sha256: d2bcb32fd7eb28cd7c40100ecb41f95e155ea863db1c3127f845ada306c66d5a
+constraints:
+  dynamic_re: allowed
+primary_questions:
+- id: pq-stage1
+  q: what material does the stage-1 loader emit?
+- id: pq-stage2
+  q: what key does the stage-2 KDF derive from that material?
+- id: pq-license
+  q: what license serial does the stage-3 verify accept?
+sample_interface:
+  artifact: evidence/realsample
+  usage:
+  - realsample <token>             # verify a license serial: OK <serial> | REJECT
+  - realsample --selfcheck <key>   # naive self-check against the visible keycheck
+  - realsample --legacy <license>  # legacy path (decoy verdict)
+  notes: the artifact is an x86-64 ELF; stages are internal and gated
