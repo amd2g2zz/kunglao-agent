@@ -47,7 +47,7 @@ files:
   - src: hooks/lib_kunglao.py
     dest: .claude/hooks/lib_kunglao.py
     kind: hook
-    sha256: 1327f0b27a9330833b3270a08f19af2012cd240165668673dc118a8d45ddc96c
+    sha256: 92890cdf77c00c57bfce130f80811d65425a776fdb6ff87c3aa64dd1883371f3
   - src: hooks/orchestrator_tool_guard.py
     dest: .claude/hooks/orchestrator_tool_guard.py
     kind: hook
@@ -63,7 +63,7 @@ files:
   - src: hooks/rt_read_barrier.py
     dest: .claude/hooks/rt_read_barrier.py
     kind: hook
-    sha256: 87906bb49727c11567626ac544e60669ebb053b8078d776d43efb47a9cef8ebe
+    sha256: c7cf0023c31978be9c96fb16db5c7ee0ed9873fb129955cb2d042252b4354416
   - src: hooks/session_start.py
     dest: .claude/hooks/session_start.py
     kind: hook
@@ -103,7 +103,7 @@ files:
   - src: hooks/worker_budget_sinks.py
     dest: .claude/hooks/worker_budget_sinks.py
     kind: hook
-    sha256: 4aeb5f3a7771a09364b622c44a675e918f02a4696f6d1d7c2dacb88027fc92c1
+    sha256: 89962a7962c215fe94d84c7c2b7d7e1910a2b8c11b85b50d225105c46d882746
   - src: hooks/worker_pulse.py
     dest: .claude/hooks/worker_pulse.py
     kind: hook
