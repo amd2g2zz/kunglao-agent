@@ -1155,44 +1155,87 @@ def _method_family_gate(paths: dict, prompt: str, cid: str | None,
     return (None, mf_value, view)
 
 
-def _read_targets_gate(paths: dict, prompt: str, cid) -> int | None:
+def _read_targets_row(paths: dict, prompt: str,
+                      payload: dict | None) -> tuple[str, dict, bool]:
+    """Parse + validate the envelope's read_targets and build the gate
+    row's detail payload — the recorded authorization face: the row
+    carries the blind flag and the effective exempt set the read barrier
+    will honor. Returns (status, detail, enforced)."""
+    ws = paths.get('workspace') if isinstance(paths, dict) else None
+    lib = load_hooks_lib()
+    meta = lib.parse_dispatch_json(prompt)[3]
+    status, errors = lib.read_targets_status(meta, ws)
+    version = lib.dispatch_protocol_version(prompt)
+    blind = lib.is_blind_class_agent(
+        str(lib.resolve_dispatch_agent(payload or {}, prompt) or ''))
+    exempt = lib.read_target_paths(meta)
+    detail = {'status': status, 'errors': errors[:3], 'version': version,
+              'blind': blind, 'exempt': list(exempt),
+              'blind_scope': meta.get('blind_scope') if isinstance(
+                  meta, dict) else None}
+    return status, detail, version is not None and version >= 2
+
+
+def _read_targets_verdict(status: str, detail: dict, enforced: bool,
+                          paths: dict, cid) -> int | None:
+    """The verdict face: the version-scoped v2 reject, plus the
+    blind-class malformed reject — a blind dispatch declaring a broken
+    read_targets block never launches to burn its budget fighting the
+    read barrier; the pure-blind posture stays available as the explicit
+    `none (reasoning: ...)` declaration."""
+    detail_text = '; '.join((detail.get('errors') or [])[:3]) \
+        or 'read_targets is missing'
+    if enforced and status in ('missing', 'malformed'):
+        return _reject(
+            'readtargets',
+            f'v2 dispatch envelope lacks a valid `read_targets` block '
+            f'({status}): {detail_text}', paths, claim=cid)
+    if detail.get('blind') and status == 'malformed':
+        return _reject(
+            'readtargets',
+            f'blind-class dispatch carries a malformed `read_targets` '
+            f'block: {detail_text} — every declared read would die on the '
+            f'blind-read barrier in-act; declare a valid block (path + '
+            f'symbol/lines + read_fallback) or the pure-blind posture '
+            f'(`read_targets: "none (reasoning: ...)"`).', paths,
+            claim=cid)
+    return None
+
+
+def _read_targets_gate(paths: dict, prompt: str, cid,
+                       payload: dict | None = None) -> int | None:
     """Coordinates-first dispatch: version-scoped enforcement.
 
     v1 envelopes stay ADVISORY (a ledger row, no reject). v2 envelopes —
     the action-tuple protocol — REQUIRE the block: a missing/malformed
     `read_targets` without a `none (reasoning: ...)` opt-out is a REJECT.
-    Any loader trouble stays fail-open: observability never breaks a
+    The well-formed block on a blind-class dispatch is the recorded
+    AUTHORIZATION (the row's detail carries the blind flag and the
+    effective exempt set the barrier honors); a MALFORMED one rejects
+    before budget burn regardless of the version. A `missing` block on a
+    blind dispatch stays advisory-legal — the pure-blind default. Any
+    loader trouble stays fail-open: observability never breaks a
     dispatch.
     """
     ws = paths.get('workspace') if isinstance(paths, dict) else None
     if not ws:
         return None
     try:
-        lib = load_hooks_lib()
-        status, errors = lib.read_targets_status(
-            lib.parse_dispatch_json(prompt)[3], ws)
+        status, detail, enforced = _read_targets_row(paths, prompt, payload)
         if status == 'not_dispatch':
             return None
-        version = lib.dispatch_protocol_version(prompt)
-        enforced = version is not None and version >= 2
         try:
             import kunglao_log
             kunglao_log.emit(
                 Path(ws), 'hook:worker_budget',
                 'read_targets_gate' if enforced else 'read_targets_advisory',
                 claim=cid,
-                detail=json.dumps({'status': status,
-                                   'errors': errors[:3],
-                                   'version': version},
-                                  ensure_ascii=False))
+                detail=json.dumps(detail, ensure_ascii=False))
         except ImportError as exc:  # logging never gates
             warn('read_targets_gate', f'{type(exc).__name__}: {exc}')
-        if enforced and status in ('missing', 'malformed'):
-            detail = '; '.join(errors[:3]) or 'read_targets is missing'
-            return _reject(
-                'readtargets',
-                f'v2 dispatch envelope lacks a valid `read_targets` block '
-                f'({status}): {detail}', paths, claim=cid)
+        rc = _read_targets_verdict(status, detail, enforced, paths, cid)
+        if rc is not None:
+            return rc
     except (ImportError, OSError, ValueError, TypeError) as exc:  # never crash the hook
         warn('read_targets_gate', f'{type(exc).__name__}: {exc}')
     return None
@@ -1451,7 +1494,7 @@ def pre_check(payload: dict, paths: dict) -> int:
     # method-family audit because that audit writes sampler/quarantine
     # rows: a dispatch rejected for coordinates must not be counted there
     # (a fixed retry would duplicate the rows).
-    _rt_rc = _read_targets_gate(paths, prompt, cid)
+    _rt_rc = _read_targets_gate(paths, prompt, cid, payload)
     if _rt_rc is not None:
         return _rt_rc
     # #800 R2: the ONE dispatch id — minted at the approval point, it

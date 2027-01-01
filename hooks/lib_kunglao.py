@@ -423,6 +423,65 @@ def read_targets_status(meta: dict | None,
     return ("ok" if not errors else "malformed", errors)
 
 
+# ---- blind read-target authorization (the barrier's EXEMPT set) -----------
+# A blind-class dispatch (red-team / settler) may declare the producer
+# faces it is AUTHORIZED to read: the attack targets the act verifies
+# against. The declared paths become the read barrier's per-act exempt
+# set; everything undeclared stays behind the wall, and the policy
+# learning faces are never exemptable (they live outside any envelope).
+# `blind_scope: raw-evidence-only` is the explicit pure-blind declaration
+# — it strips the exemption entirely; the DEFAULT is
+# read-targets-authorized.
+
+#: the pure-blind declaration value: no declared path exempts anything
+BLIND_SCOPE_RAW_EVIDENCE_ONLY = "raw-evidence-only"
+
+
+def read_target_paths(meta: dict | None) -> tuple[str, ...]:
+    """The normalized (case-folded, workspace-relative posix) paths the
+    dispatch envelope's ``read_targets`` authorize, in declaration order,
+    deduplicated. Empty tuple when the envelope declares no usable
+    exemption: no meta, absent/shape-broken block, the ``none (reasoning:
+    ...)`` opt-out, or the pure-blind ``blind_scope`` declaration (which
+    outranks any declared paths). Malformed items and workspace-escaping
+    paths are dropped, never honored — the exemption can only ever
+    SHRINK relative to what the gate validated. Path normalization is
+    the ``./``-strip + ``/``-trim shape ``rt_read_barrier._norm_rel``
+    uses, so a declared path and a read target land on one comparable
+    form."""
+    if not isinstance(meta, dict):
+        return ()
+    scope = str(meta.get("blind_scope") or "").strip().lower()
+    if scope == BLIND_SCOPE_RAW_EVIDENCE_ONLY:
+        return ()
+    raw = meta.get("read_targets")
+    if not isinstance(raw, list):
+        return ()
+    out: list[str] = []
+    for item in raw:
+        path = item.get("path") if isinstance(item, dict) else None
+        if not isinstance(path, str) or not path.strip():
+            continue
+        s = str(path).replace("\\", "/").strip()
+        while s.startswith("./"):
+            s = s[2:]
+        s = s.strip("/")
+        if not s or ".." in s.split("/"):
+            continue
+        out.append(s.lower())
+    return tuple(dict.fromkeys(out))
+
+
+def is_blind_class_agent(agent: str) -> bool:
+    """True when an agent NAME belongs to a blind class (the red-team or
+    settler families — the two families the read barrier arms on). The
+    verdict-scorer is deliberately NOT blind-class: it is a scorer
+    corridor, not a barriered act."""
+    low = str(agent or "").lower()
+    return (any(m in low for m in SETTLER_AGENT_MARKERS)
+            or any(m in low for m in REDTEAM_AGENT_MARKERS))
+
+
 # ---- #237 D2/H1: verifier-remediation dispatch identity (single source) ----
 
 # Verifier-class agents (the #57 blind_gate VERIFIER_AGENT_MARKERS set).

@@ -7,10 +7,10 @@
     "files": {
       "hooks/completion_gate.py": 824,
       "hooks/dispatch_gate.py": 2631,
-      "hooks/lib_kunglao.py": 1246,
+      "hooks/lib_kunglao.py": 1305,
       "hooks/recall_inject.py": 812,
       "hooks/worker_budget_gates.py": 2461,
-      "hooks/worker_budget_sinks.py": 2096,
+      "hooks/worker_budget_sinks.py": 2139,
       "hooks/write_guard.py": 1072,
       "scripts/backtrack_loop.py": 804,
       "scripts/claims_store.py": 1163,
