@@ -47,7 +47,7 @@ files:
   - src: hooks/lib_kunglao.py
     dest: .claude/hooks/lib_kunglao.py
     kind: hook
-    sha256: 1327f0b27a9330833b3270a08f19af2012cd240165668673dc118a8d45ddc96c
+    sha256: 92890cdf77c00c57bfce130f80811d65425a776fdb6ff87c3aa64dd1883371f3
   - src: hooks/orchestrator_tool_guard.py
     dest: .claude/hooks/orchestrator_tool_guard.py
     kind: hook
@@ -63,7 +63,7 @@ files:
   - src: hooks/rt_read_barrier.py
     dest: .claude/hooks/rt_read_barrier.py
     kind: hook
-    sha256: 87906bb49727c11567626ac544e60669ebb053b8078d776d43efb47a9cef8ebe
+    sha256: c7cf0023c31978be9c96fb16db5c7ee0ed9873fb129955cb2d042252b4354416
   - src: hooks/session_start.py
     dest: .claude/hooks/session_start.py
     kind: hook
@@ -103,7 +103,7 @@ files:
   - src: hooks/worker_budget_sinks.py
     dest: .claude/hooks/worker_budget_sinks.py
     kind: hook
-    sha256: 952a72b596a638d660719aaa58446a23065b9c835c5052187dc882e93b785ff5
+    sha256: 4b8cc0de9abc6199ae6eb81a6d27cc852cbc11890865b6d4b0f13c342f730529
   - src: hooks/worker_pulse.py
     dest: .claude/hooks/worker_pulse.py
     kind: hook
@@ -555,7 +555,7 @@ files:
   - src: scripts/event_loop.py
     dest: .claude/scripts/event_loop.py
     kind: scaffold
-    sha256: 9147c1c22c32070db927be5d5486d8a760651e5dc1a3f673c463be9daae6c6cf
+    sha256: 226e822712cc9dadc79ff0fe9e61ea6c7e4480c2a55f91edf6c2d76549058e48
   - src: scripts/event_taxonomy.py
     dest: .claude/scripts/event_taxonomy.py
     kind: scaffold
@@ -1359,7 +1359,7 @@ files:
   - src: scripts/rlvr/__init__.py
     dest: .claude/scripts/rlvr/__init__.py
     kind: scaffold
-    sha256: 845fba82532e05cb1fed49297cf6c7e9f541423052d8a5dfe64e473731bf259f
+    sha256: 406e02dedcd51fe23bcd0ea7943e02fea8d2afe89155a6ff657443c2f22f340c
   - src: scripts/rlvr/action_params.py
     dest: .claude/scripts/rlvr/action_params.py
     kind: scaffold
@@ -1399,7 +1399,7 @@ files:
   - src: scripts/rlvr/consolidated_ledger.py
     dest: .claude/scripts/rlvr/consolidated_ledger.py
     kind: scaffold
-    sha256: eaaa02d86ccb538cfa04a43ac273a1f3f8e13e8582226b2a854695fd09c08fd5
+    sha256: ceff82e6581f40f97f3180a29cfa2e7480fca3e545f4abb9eb174259807b8018
   - src: scripts/rlvr/constants_ref.py
     dest: .claude/scripts/rlvr/constants_ref.py
     kind: scaffold
@@ -1600,6 +1600,10 @@ files:
     dest: .claude/scripts/rlvr/recipe_arms.py
     kind: scaffold
     sha256: ba4171983d306e988a59ae1fa681b687473ec650fad63cf85c6e482844ba7ddb
+  - src: scripts/rlvr/regret.py
+    dest: .claude/scripts/rlvr/regret.py
+    kind: scaffold
+    sha256: bf573342da2a15128d2fd732cae009316fb222f1d25543814aa8e1015b1e0bcf
   - src: scripts/rlvr/reward.py
     dest: .claude/scripts/rlvr/reward.py
     kind: scaffold

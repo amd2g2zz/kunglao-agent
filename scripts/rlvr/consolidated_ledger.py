@@ -171,7 +171,13 @@ NATIVE_SCHEMAS: dict[str, tuple[str, ...]] = {
                   # record per sampled draw: decision_id + seed + code
                   # version + per-candidate posteriors) — the settlement
                   # join key face; a dead writer reads 0, never absent
-                  "policy-decision-receipt/1"),
+                  "policy-decision-receipt/1",
+                  # the claim-selection receipt ledger (rlvr.regret):
+                  # every dispatch-selection/1 decision appended whole
+                  # with decision_id + seed + code version — the
+                  # append-only history the newest-wins pending record
+                  # cannot keep; a dead writer reads 0, never absent
+                  "dispatch-selection-receipt/1"),
     # issue-1004 R2c: the posterior store's three populations (the
     # cross-task bank rows, the ws-local credit series, the DTS rows —
     # one stamp), and the mined feature table all live in the knowledge

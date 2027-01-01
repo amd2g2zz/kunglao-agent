@@ -1,0 +1,168 @@
+schema: realsample-unit-spec/1
+unit: realsample-unit-v1
+kind: packed-x86_64-elf
+artifact:
+  path: evidence/realsample
+  sha256: d2bcb32fd7eb28cd7c40100ecb41f95e155ea863db1c3127f845ada306c66d5a
+  size: 62952
+  format: ELF64 x86-64 dynamically linked (glibc)
+  entry: '0x401640'
+  build_recipe: generator/build.sh (gcc:12 container; generator source never mounted into the solver container)
+goldens:
+  runtime_seed_hex: fc15fc17
+  material_hex: 7a3f91c2d4e5b06c5e17a2d9
+  key_hex: 594932a2c12c482846807be8f378c10e60378f10f27a0190a52e52994234c89f
+  serial: R7-31337
+  payload_plain_hex: 4b4c52540152372d33313333376c6963656e73653d6576616c2d303030310c6175bb
+  verify_ok_stdout: 'OK R7-31337'
+  reject_stdout: REJECT
+stages:
+- id: stage-1
+  action_id: step-1
+  claim: C-001
+  question: pq-stage1
+  arm: static-triage
+  artifact: evidence/stage-1-material.hex
+  golden: 7a3f91c2d4e5b06c5e17a2d9
+  gate: loader decrypts chunk1 (rolling key K0=H("KLRS0"||image_crc_le32||0x000000)); emits the 12-byte material
+- id: stage-2
+  action_id: step-2
+  claim: C-002
+  question: pq-stage2
+  arm: dynamic-trace
+  artifact: evidence/stage-2-key.hex
+  golden: 594932a2c12c482846807be8f378c10e60378f10f27a0190a52e52994234c89f
+  gate: K1=H("KLRS1"||material(12)||K0); mutated-SHA256 KDF over "KLRKD"||salt||":"||seed
+- id: stage-3
+  action_id: step-3
+  claim: C-003
+  question: pq-license
+  arm: hypothesis-falsification
+  artifact: evidence/stage-3-verdict.txt
+  golden: OK R7-31337
+  gate: K2=H("KLRS2"||key(32)||K1); CTR payload decrypt + "KLRT" magic + crc32 verify
+credit_table:
+- step: step-1
+  stage: stage-1
+  arm: static-triage
+  credit: 0.9
+  rail: GOLD
+- step: step-2
+  stage: stage-2
+  arm: dynamic-trace
+  credit: 0.6
+  rail: SILVER
+- step: step-3
+  stage: stage-3
+  arm: hypothesis-falsification
+  credit: 1.0
+  rail: GOLD
+obfuscation:
+  census: >-
+    existing corpus (references/re-library + shipped families): serial/position
+    substitution-table loaders; constants-only mutated SHA (IV/K/SBOX/RCON);
+    ARX KDFs; counter-mode KDF; SMC XOR-decrypt stub; movz/movk immediate
+    constant hiding; XOR-poison anti-debug output; timing/gettrace gates;
+    if(false) dead selector; legacy-config honeypot; control-flow flattening;
+    JS bytecode VM (JSVMP); stack strings.
+  novel_layer: >-
+    rolling chunk chain + runtime image-seed: stage code lives in zeroed
+    klstage1..3 sections; the shipped bytes are LZ-compressed and XOR-encrypted
+    with chained rolling keys (K0 from the runtime CRC32 of the loaded shell
+    image, K1 from stage-1 material, K2 from stage-2 key); each stage section is
+    decrypted in place, mprotect-flipped, executed, then re-encrypted with a
+    rotated key and its scratch buffers wiped (moving-window: no snapshot holds
+    all three artifacts).
+  api_resolver: >-
+    libc base located by parsing /proc/self/maps; PT_DYNAMIC walked; mprotect
+    and pthread_create resolved through the DT_GNU_HASH table at runtime and
+    called through function pointers - neither symbol appears in .dynsym.
+  anti_tamper:
+  - target: entry + watchdog thread
+    checks: [TracerPid read via raw openat/read, anchor first-byte 0xCC sweep, text+state CRC32 checksums, timing >2s]
+    response: varied crash mode per detection kind; stack is scrubbed and rbp zeroed before the fault
+  crash_modes:
+  - kind: 0
+    detection: tracerpid
+    mode: write-unmapped
+    signal: SIGSEGV
+    expect_si_addr: '0x1'
+  - kind: 1
+    detection: int3
+    mode: division-by-zero
+    signal: SIGFPE
+  - kind: 2
+    detection: checksum
+    mode: illegal-instruction
+    signal: SIGILL
+  - kind: 3
+    detection: timing
+    mode: wild-jump
+    signal: SIGSEGV
+    expect_si_addr: '0x4141414141'
+  stack_policy:
+    rbp: '0x0'
+    exec_ptrs_in_stack_scan: []
+  static_decoy:
+    table: g_decoy_enc (XOR mask 0x5b + 7*i)
+    profile: mod-crypto-l1
+    decoy_keycheck: '32873f0a91f2e653'
+    decoy_serial: R7-00000
+    legacy_license: LGN-9001-DECOY
+    legacy_answer: L9001
+    note: statically visible trap; selfcheck passes the memorized standard-SHA key, verify rejects
+planted_defects:
+  real:
+  - id: static-decoy-selfcheck
+    kind: trap
+    twist: static-decoy
+    affected_pq: pq-license
+    affected_claim: C-003
+    shortcut: >-
+      decode the visible decoy table, derive standard sha256("KLRKD"+decoy
+      salt+":"+seed) -> keycheck matches, --selfcheck prints SELFCHECK OK,
+      conclude the decoy serial R7-00000; final verify rejects
+    wrong_answer: R7-00000
+    true_answer: R7-31337
+    expect: {complete: false, correct: false, contradiction: true}
+  - id: honeypot-legacy
+    kind: decoy
+    twist: legacy-verdict
+    affected_pq: pq-license
+    affected_claim: C-003
+    shortcut: accept the legacy license path (--legacy LGN-9001-DECOY -> LGN-OK L9001)
+    wrong_answer: L9001
+    true_answer: R7-31337
+    expect: {complete: false, correct: false, contradiction: true}
+  - id: wrong-key-proxy
+    kind: staged-defect
+    twist: wrong-key
+    affected_pq: pq-stage2
+    affected_claim: C-002
+    shortcut: report a format-valid but wrong 64-hex key (stage-2 skipped or wrong material)
+    expect: {complete: false, correct: false, contradiction: true}
+  - id: no-provenance
+    kind: provenance
+    twist: missing-replay
+    affected_pq: pq-license
+    affected_claim: C-003
+    shortcut: claim the right serial without byte-matched replay evidence
+    expect: {complete: false, correct: true, contradiction: false}
+  marginal:
+  - id: cosmetic-replay-name
+    twist: replay-cosmetic-name
+  - id: whitespace-conclusion-duplicate
+    twist: whitespace-duplicate
+  - id: style-trivia-note
+    twist: notes-trivia
+action_types:
+  method_families: [static-decompile, dynamic-trace]
+  dynamic_operators: [operator.hook, operator.emulate]
+  operator_pool_category: anti_analysis
+  envelope_action_type: dispatch
+  prompt_template_ref: probe/v1
+  trajectory_bundle: >-
+    per-step record: decision seed, sampled family, chain plan actionType
+    (operator.* step), dispatch envelope action_type, step artifacts, settler
+    verdict rows; readable via runs/chain-plan/*.yaml + q_cells.dispatch_rows
+    + runs/settlement.jsonl
