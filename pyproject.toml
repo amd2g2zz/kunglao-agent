@@ -398,7 +398,10 @@ e2e_only = ["devkit/quality_gates.py",
             "scripts/kunglao_log.py",
             "scripts/rlvr/verification_debt.py",
             "scripts/rollup.py",
-            "tools/web/jsvmp_triage.py"]
+            "tools/web/jsvmp_triage.py",
+            "devkit/gitnexus_audit.py",
+            "devkit/subagent_review.py",
+            "devkit/gc/gitnexus_client.py"]
 pytest_add_cli_args_test_selection = ["tests/test_env_governance_1274.py",
                                       "tests/test_runtime_switches_985.py",
                                       "tests/test_premise_gate_340.py",

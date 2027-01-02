@@ -185,7 +185,10 @@
       "devkit/dev_events.py",
       "devkit/mise.py",
       "devkit/lessons.py",
-      "devkit/lessons_distill.py"
+      "devkit/lessons_distill.py",
+      "devkit/gitnexus_audit.py",
+      "devkit/subagent_review.py",
+      "devkit/gc/gitnexus_client.py"
     ]
   },
   "totals": {

@@ -17,7 +17,9 @@
 > Battery(CI `lint-hygiene` 命令集的本地执行 — 注释/docstring 的 tracker
 > 引用、静默 except、invocation 卫生、依赖面、formal-code 标记、ruff、
 > CI YAML 自检、release manifest/CLI、global-rule 子集、结构完整性,见
-> devkit/hygiene_battery.py)。
+> devkit/hygiene_battery.py;电池之后追加 GitNexus 审计 advisory leg —
+> 对分支 diff 输出 blast radius 与告警,索引缺失/陈旧时显式打印
+> unavailable / stale index,不改门结果,见 devkit/gitnexus_audit.py)。
 > **门清单的唯一来源是 `devkit/quality_gates.py` 的 GATES
 > 注册表** — 本文不复制计数(派生不复制,#446 G 类)。
 
