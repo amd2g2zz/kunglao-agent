@@ -21,6 +21,8 @@ devkit/
 ├── chain_acceptance.py       ← #1079 链状态读侧校验器(closeout accepted 必带 merge_sha;触发点=下一链启动与每段「接」,非常驻)
 ├── pipeline_registry.py      ← #1322 流水线注册表读写(dev-pipelines/1,PipelineRegistry 可复用;仓库外过程记录)
 ├── pipeline_scheduler.py     ← #1322 任务流水线调度器(注册表读写+调度:并发槽位/依赖就绪/重复 worktree·branch/干净环境;触发点=记录读写时,非常驻)
+├── dev_events.py             ← #1323 dev-events 日志(仓库外 events.ndjson;emit/list,保留 200 行;事件是上下文不是命令)
+├── mise.py                   ← #1323 mise 快照(只读确定性 JSON:backlog/pipelines/worktrees/recent_events/recent_history/warnings)
 ├── wiring_gate.py           ← wiring reachability: new public scripts/hooks symbols must reach a production entrypoint
 ├── wiring-allowlist.json    ← runtime-dispatched exceptions (symbol + rationale + issue ref)
 ├── compat_residue.py        ← shrink-only ratchet over backward-compat markers in scripts/ + hooks/
@@ -305,6 +307,25 @@ uv run python devkit/pipeline_scheduler.py slots [--repo .]
 # base 对 origin/<branch> 或父分支头的祖先关系与落后距离、
 # worktree 存在且干净(active 带 agent 例外)、陈旧 index.lock
 uv run python devkit/pipeline_scheduler.py check --repo . [--stale-hours 12]
+
+# 信任档位(auto | supervised | manual;缺省 supervised;release/tag 永远 manual)
+uv run python devkit/pipeline_scheduler.py mode            # 查看
+uv run python devkit/pipeline_scheduler.py mode auto       # 设置
+```
+
+## mise 快照与 dev-events(devkit/mise.py、devkit/dev_events.py)
+
+`devkit/docs/development-standard.md` §11.5–§11.6 的调度器所见面:确定性只读
+快照与仓库外事件日志(路径可用 `--events` / `KUNGLAO_DEV_EVENTS_LOG` 覆盖)。
+
+```bash
+# 事件:追加 / 查看(--json 机读;别名 read)
+uv run python devkit/dev_events.py emit pipeline.merged --payload '{"pipeline":"P1"}'
+uv run python devkit/dev_events.py list --limit 10 --json
+
+# mise 快照(--json 为字节一致的规范 JSON;--offline 跳过 gh 查询)
+uv run python devkit/mise.py --repo . --json
+uv run python devkit/mise.py --repo . --offline --stale-hours 12 --recent 50
 ```
 
 ## 见

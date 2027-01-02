@@ -24,6 +24,13 @@ active rows carry an agent and a timezone-qualified updated_at;
 depends_on references registered ids only, without self-reference or
 cycles; the active count may not exceed slots; live pipelines
 (queued/active/blocked) may not share a worktree or a branch.
+
+Schema dev-pipelines/1 is extended compatibly (issue 1323): optional
+stage_started_at / completed_at on each pipeline row (transition stamps:
+stage_started_at marks when the current stage began, cleared on queued;
+completed_at marks a terminal row), and the top-level trust dial `mode`
+(auto | supervised | manual, default supervised; release/tag stays manual
+regardless). Records written before those fields existed still load.
 """
 from __future__ import annotations
 
@@ -42,6 +49,8 @@ import runtime_switches  # noqa: E402
 SCHEMA = "dev-pipelines/1"
 VALID_STATUSES = ("queued", "active", "blocked", "merged", "abandoned")
 TERMINAL_STATUSES = frozenset({"merged", "abandoned"})
+VALID_MODES = ("auto", "supervised", "manual")
+DEFAULT_MODE = "supervised"
 DEFAULT_SLOTS = 3
 STALE_DEFAULT_HOURS = 12
 REGISTRY_ENV = "KUNGLAO_PIPELINES_REGISTRY"
@@ -99,6 +108,8 @@ class Pipeline:
     stage: str | None = None
     agent: str | None = None
     updated_at: str = ""
+    stage_started_at: str | None = None
+    completed_at: str | None = None
 
     @property
     def is_live(self) -> bool:
@@ -116,6 +127,8 @@ class Pipeline:
             "stage": self.stage,
             "agent": self.agent,
             "updated_at": self.updated_at,
+            "stage_started_at": self.stage_started_at,
+            "completed_at": self.completed_at,
         }
 
     @classmethod
@@ -132,6 +145,8 @@ class Pipeline:
             "stage": None,
             "agent": None,
             "updated_at": _now_iso(),
+            "stage_started_at": None,
+            "completed_at": None,
         })
 
     @classmethod
@@ -141,6 +156,8 @@ class Pipeline:
             raise RecordRefusedError(f"pipeline #{index} is not an object")
         pid = cls._validated_id(raw, index)
         status, stage, agent = cls._validated_status(raw, pid)
+        stage_started_at, completed_at = cls._validated_timeline(
+            raw, status, pid)
         return cls(
             id=pid,
             issue=cls._validated_issue(raw, pid),
@@ -152,6 +169,8 @@ class Pipeline:
             stage=stage,
             agent=agent,
             updated_at=cls._validated_updated_at(raw, pid),
+            stage_started_at=stage_started_at,
+            completed_at=completed_at,
         )
 
     @staticmethod
@@ -246,6 +265,32 @@ class Pipeline:
                 "timestamp")
         return updated_at
 
+    @classmethod
+    def _validated_timeline(cls, raw: dict, status: str,
+                            pid: str) -> tuple[str | None, str | None]:
+        stage_started_at = cls._optional_ts(raw, "stage_started_at", pid)
+        completed_at = cls._optional_ts(raw, "completed_at", pid)
+        if status == "queued" and stage_started_at is not None:
+            raise RecordRefusedError(
+                f"{pid}: queued row carries stage_started_at — queued has no "
+                "active stage")
+        if status not in TERMINAL_STATUSES and completed_at is not None:
+            raise RecordRefusedError(
+                f"{pid}: completed_at is only valid on a terminal row "
+                "(merged/abandoned)")
+        return stage_started_at, completed_at
+
+    @staticmethod
+    def _optional_ts(raw: dict, key: str, pid: str) -> str | None:
+        value = raw.get(key)
+        if value is None:
+            return None
+        if _parse_ts(value) is None:
+            raise RecordRefusedError(
+                f"{pid}: '{key}' must be a timezone-qualified ISO8601 "
+                "timestamp or null")
+        return value
+
 
 class PipelineRegistry:
     """Validated view over the repo-external pipeline registry (dev-pipelines/1).
@@ -256,10 +301,12 @@ class PipelineRegistry:
     """
 
     def __init__(self, path: Path, slots: int,
-                 pipelines: tuple[Pipeline, ...]):
+                 pipelines: tuple[Pipeline, ...],
+                 mode: str = DEFAULT_MODE):
         self.path = path
         self.slots = slots
         self.pipelines = pipelines
+        self.mode = self.validate_mode(mode)
 
     @staticmethod
     def resolve_path(arg: str | None) -> Path:
@@ -271,15 +318,24 @@ class PipelineRegistry:
         return Path.home() / ".claude" / "kunglao-chains" / "pipelines.json"
 
     @classmethod
-    def new(cls, path: Path, slots: int = DEFAULT_SLOTS) -> "PipelineRegistry":
+    def new(cls, path: Path, slots: int = DEFAULT_SLOTS,
+            mode: str = DEFAULT_MODE) -> "PipelineRegistry":
         cls._validate_slots(slots)
-        return cls(path, slots, ())
+        return cls(path, slots, (), mode=mode)
 
     @staticmethod
     def _validate_slots(slots: object) -> None:
         if not _is_int(slots) or slots < 1:
             raise RecordRefusedError(
                 f"slots must be a positive integer, got {slots!r}")
+
+    @staticmethod
+    def validate_mode(mode: object) -> str:
+        """The trust dial value, or RecordRefusedError for anything else."""
+        if not isinstance(mode, str) or mode not in VALID_MODES:
+            raise RecordRefusedError(
+                f"mode {mode!r} — must be one of {', '.join(VALID_MODES)}")
+        return mode
 
     @classmethod
     def load(cls, path: Path) -> "PipelineRegistry":
@@ -294,13 +350,14 @@ class PipelineRegistry:
                 "(the registry cannot vouch for another shape)")
         slots = doc.get("slots")
         cls._validate_slots(slots)
+        mode = cls.validate_mode(doc.get("mode", DEFAULT_MODE))
         rows = doc.get("pipelines")
         if not isinstance(rows, list):
             raise RecordRefusedError("'pipelines' must be a list")
         pipelines = tuple(
             Pipeline.from_dict(row, index)
             for index, row in enumerate(rows, start=1))
-        registry = cls(path, slots, pipelines)
+        registry = cls(path, slots, pipelines, mode=mode)
         registry._validate_graph()
         return registry
 
@@ -371,17 +428,24 @@ class PipelineRegistry:
 
     def with_pipeline(self, pipeline: Pipeline) -> "PipelineRegistry":
         return PipelineRegistry(
-            self.path, self.slots, self.pipelines + (pipeline,))
+            self.path, self.slots, self.pipelines + (pipeline,),
+            mode=self.mode)
 
     def replacing(self, pipeline: Pipeline) -> "PipelineRegistry":
         rows = tuple(pipeline if p.id == pipeline.id else p
                      for p in self.pipelines)
-        return PipelineRegistry(self.path, self.slots, rows)
+        return PipelineRegistry(self.path, self.slots, rows, mode=self.mode)
+
+    def with_mode(self, mode: str) -> "PipelineRegistry":
+        return PipelineRegistry(
+            self.path, self.slots, self.pipelines,
+            mode=self.validate_mode(mode))
 
     def to_dict(self) -> dict:
         return {
             "schema": SCHEMA,
             "slots": self.slots,
+            "mode": self.mode,
             "pipelines": [p.to_dict() for p in self.pipelines],
         }
 
@@ -450,9 +514,14 @@ class PipelineRegistry:
         else:
             next_stage = stage if stage is not None else current.stage
             next_agent = agent if agent is not None else current.agent
+        now = _now_iso()
         updated = Pipeline.from_dict(replace(
             current, status=status, stage=next_stage, agent=next_agent,
-            updated_at=_now_iso()).to_dict())
+            updated_at=now,
+            stage_started_at=self._next_stage_started_at(
+                current, status, next_stage, now),
+            completed_at=self._next_completed_at(current, status, now),
+        ).to_dict())
         if status == "active" and current.status != "active":
             actives = [p.id for p in self.active() if p.id != current.id]
             if len(actives) >= self.slots:
@@ -462,8 +531,31 @@ class PipelineRegistry:
         self._reject_live_collision(updated)
         return updated
 
+    @staticmethod
+    def _next_stage_started_at(current: Pipeline, status: str,
+                               next_stage: str | None,
+                               now: str) -> str | None:
+        if status == "queued":
+            return None
+        if status != "active":
+            return current.stage_started_at
+        if (current.status != "active" or next_stage != current.stage
+                or current.stage_started_at is None):
+            return now
+        return current.stage_started_at
+
+    @staticmethod
+    def _next_completed_at(current: Pipeline, status: str,
+                           now: str) -> str | None:
+        if status not in TERMINAL_STATUSES:
+            return None
+        if current.status in TERMINAL_STATUSES and current.completed_at:
+            return current.completed_at
+        return now
+
     def check_findings(
-            self, *, stale_hours: int = STALE_DEFAULT_HOURS) -> list[Finding]:
+            self, *, stale_hours: int = STALE_DEFAULT_HOURS,
+            now: datetime | None = None) -> list[Finding]:
         """Record-level consistency: cap, duplicate live workspace, staleness."""
         findings: list[Finding] = []
         active = self.active()
@@ -476,20 +568,24 @@ class PipelineRegistry:
         for index, first in enumerate(live):
             for second in live[index + 1:]:
                 findings.extend(self._duplicate_conflicts(first, second))
-        findings.extend(self._stale_findings(active, stale_hours))
+        findings.extend(self._stale_findings(active, stale_hours, now))
         return findings
 
     @staticmethod
-    def _stale_findings(active: tuple[Pipeline, ...],
-                        stale_hours: int) -> list[Finding]:
-        now = datetime.now(timezone.utc)
+    def _stale_findings(active: tuple[Pipeline, ...], stale_hours: int,
+                        now: datetime | None = None) -> list[Finding]:
+        clock = now if now is not None else datetime.now(timezone.utc)
         out: list[Finding] = []
         for pipeline in active:
-            ts = _parse_ts(pipeline.updated_at)
-            if ts is not None and now - ts > timedelta(hours=stale_hours):
+            stamp = pipeline.stage_started_at or pipeline.updated_at
+            ts = _parse_ts(stamp)
+            if ts is not None and clock - ts > timedelta(hours=stale_hours):
+                what = (f"stage {pipeline.stage or '-'} active since "
+                        f"{pipeline.stage_started_at}"
+                        if pipeline.stage_started_at else
+                        f"still active since {pipeline.updated_at}")
                 out.append(Finding(
                     "STAGNANT",
-                    f"{pipeline.id}: still active since "
-                    f"{pipeline.updated_at}, older than the {stale_hours}h "
+                    f"{pipeline.id}: {what}, older than the {stale_hours}h "
                     "threshold — the pipeline may be stalled"))
         return out

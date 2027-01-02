@@ -2,8 +2,8 @@
   "schema": "mutation-baseline/1",
   "tool": "mutmut",
   "tool_version": "3.7.0",
-  "recorded_at": "2027-01-02T01:55:38Z",
-  "base_commit": "7f733f227213b5bca7528f6efabdaca498f5e912",
+  "recorded_at": "2027-01-02T04:34:53Z",
+  "base_commit": "99660e7ed7ceff094760abd1c84c132e50f67164",
   "scope": {
     "source_paths": [
       "scripts",
@@ -74,11 +74,13 @@
     ],
     "e2e_only": [
       "devkit/ci_shards.py",
+      "devkit/dev_events.py",
       "devkit/doc_sync.py",
       "devkit/experiments/ope_randomized_1034.py",
       "devkit/gc/code_gc.py",
       "devkit/hygiene_battery.py",
       "devkit/liveness_gate.py",
+      "devkit/mise.py",
       "devkit/mutation_baseline.py",
       "devkit/pipeline_registry.py",
       "devkit/pipeline_scheduler.py",
@@ -187,8 +189,8 @@
     ]
   },
   "totals": {
-    "killed": 6893,
-    "survived": 2171,
+    "killed": 6884,
+    "survived": 2180,
     "timeout": 0,
     "suspicious": 0,
     "skipped": 0,
@@ -198,5 +200,5 @@
     "not_checked": 0,
     "total": 9735
   },
-  "score": 0.7081
+  "score": 0.7071
 }
