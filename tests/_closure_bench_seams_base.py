@@ -226,28 +226,30 @@ class SeamAssertionBase:
         }
 
     def _seam_seal_verdict(self, ws: Path, claim: str, *,
-                           credit: float = 0.5) -> dict:
-        from rlvr import settlement_wire as wire  # noqa: PLC0415
-        inp = json.loads(
-            (Path(ws) / "runs" / f"settlement-input-{claim}.json").read_text(
-                encoding="utf-8"))
+                           credit: float = 0.5,
+                           step_id: str | None = None,
+                           settler: str = "closure-bench-settler") -> dict:
+        """The gate's sanctioned verdict writer: record the environment's
+        settler launch for the identity gate, then seal the ruling doc
+        over the parked informed input's pinned artifact."""
+        from rlvr import settlement_gate as gate  # noqa: PLC0415
+        step = str(step_id or claim)
+        inp = gate.load_input(ws, step) or {}
         arts = inp.get("artifacts") or []
         if not arts:
             raise ValueError("parked input carries no artifacts")
-        did = (inp.get("dispatch_ids") or [None])[0]
-        if not did:
-            import claims_store  # noqa: PLC0415
-            rows = claims_store.committed_dispatch_ids(ws, claim)
-            did = rows[-1] if rows else claim
+        gate.record_settler_launch(ws, claim, settler, step_id=step)
         doc = {
             "schema": "settlement-verdict/1",
-            "identity": str(inp.get("identity") or ""),
+            "identity": f"settler:{settler}",
             "claim": claim,
-            "actions": [{"action_id": did, "credit": credit,
-                         "evidence": [arts[0]["path"]]}],
+            "step_id": step,
+            "question": "",
+            "actions": [{"action_id": step, "credit": credit,
+                         "evidence": [str(arts[0]["path"])]}],
             "trajectory_credit": credit,
         }
-        return wire.write_sealed_verdict(ws, claim, doc)
+        return gate.write_sealed_verdict(ws, step, doc)
 
     def _seam_claim_status(self, ws: Path, claim: str) -> str:
         import yaml  # noqa: PLC0415

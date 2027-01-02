@@ -1651,7 +1651,7 @@ files:
   - src: scripts/rlvr/settlement_gate.py
     dest: .claude/scripts/rlvr/settlement_gate.py
     kind: scaffold
-    sha256: 248b5a018d3057e0770c5f2bad26e6e087c45a8c059a3e3e05606e36da29573c
+    sha256: a63128a10f42c239e19f6eeb9e5f2001b3c414e8d3cb57daf5f47b3ecb25c361
   - src: scripts/rlvr/settlement_park.py
     dest: .claude/scripts/rlvr/settlement_park.py
     kind: scaffold

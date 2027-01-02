@@ -515,6 +515,24 @@ def _verification_floor(ws, claim: str, verification: str | None,
     return credit
 
 
+def _dispatch_arm_key(ws, claim: str) -> str:
+    """The effective arm the claim's latest dispatch observation recorded
+    (the sampled route dims included); "" when absent. The priced step
+    row folds THAT arm — the posterior is keyed by the executed arm."""
+    try:
+        from rlvr import q_cells as _qc  # noqa: PLC0415 — lazy sibling
+        rows = [r for r in _qc.dispatch_rows(ws)
+                if str(r.get("claim") or "") == str(claim or "")
+                and str(r.get("action_type") or "dispatch") == "dispatch"
+                and str(r.get("arm_key") or "").strip()]
+        return str(rows[-1].get("arm_key")) if rows else ""
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("rlvr.settlement_gate.arm_key",
+             f"{claim}: {type(exc).__name__}: {exc}")
+        return ""
+
+
 def price_step(ws, *, claim, step_id, credit, cost_tokens=0.0,
                cost_seconds=0.0, family="", tier=None,
                verification=None) -> dict:
@@ -538,10 +556,12 @@ def price_step(ws, *, claim, step_id, credit, cost_tokens=0.0,
     r_step = _rs.compute_reward(completion, 0.0, float(cost_tokens),
                                 float(cost_seconds))
     sig = scenario_signature(ws)
-    from rlvr.settlement_feed import effective_arm_dims
-    ctx_recipe, verif, real_tier, _def = effective_arm_dims({}, tier)
-    arm = _qc.arm_key(str(family or "unknown"), ctx_recipe, verif,
-                      real_tier)
+    arm = _dispatch_arm_key(ws, claim)
+    if not arm:
+        from rlvr.settlement_feed import effective_arm_dims
+        ctx_recipe, verif, real_tier, _def = effective_arm_dims({}, tier)
+        arm = _qc.arm_key(str(family or "unknown"), ctx_recipe, verif,
+                          real_tier)
     row = _qc.observe_step_reward(
         ws, sig, arm, r_step, round(float(cost_tokens)
                                     / _rs.COST_TOKENS_NORM
@@ -703,7 +723,24 @@ def _apply(ws, claim, step_id, verdict_doc, input_doc, verdict_word,
             "PROVEN", "VERIFIED", "NEGATIVE", "REFUTED"):
         res["a1_reward"] = _a1_claim_leg(ws, str(claim),
                                          str(mint.get("to") or ""))
+        res["skill_disposition"] = _skill_claim_leg(
+            ws, str(claim), str(mint.get("to") or ""))
     return res
+
+
+def _skill_claim_leg(ws, claim: str, status_word: str) -> dict | None:
+    """The claim-level skill disposition on a terminal mint: attribute
+    the pending skill uses from the settled outcome and run the
+    failed-use demotion sweep (the settle wire's own face; fail-open
+    telemetry, idempotent)."""
+    try:
+        from rlvr import skill_store as _ss
+        return _ss.settle_claim_skills(ws, claim, status_word)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("rlvr.settlement_gate.skill",
+             f"{claim}: {type(exc).__name__}: {exc}")
+        return None
 
 
 def settle(ws, claim, *, step_id, oracle_verdict: str | None = None,

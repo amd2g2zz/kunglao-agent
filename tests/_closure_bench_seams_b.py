@@ -71,7 +71,12 @@ class SeamAssertionMixinB(SeamAssertionBase):
                     obs_kinds.append((str(row.get("credit_kind") or ""),
                                       float(row.get("credit") or 0.0),
                                       obs))
-            signed = [k for k in obs_kinds if k[0] == "signed_step"]
+            signed = [
+                r for r in qc.JSONLQStore(b.ws).observations()
+                if str(r.get("claim") or "") == claim
+                and r.get("credit_kind") == "step_reward"
+                and isinstance(r.get("credit"), (int, float))
+                and not isinstance(r.get("credit"), bool)]
             a1 = [k for k in obs_kinds if k[0] == "a1_reward"]
             policy = event_loop.ThompsonPolicy(seed=self.seed)
             for _event, obs in observed:
@@ -109,14 +114,14 @@ class SeamAssertionMixinB(SeamAssertionBase):
             self._result(
                 "A20", passed,
                 (f"policy observed {len(observed)} credit events "
-                 f"(signed_step={len(signed)}, a1_reward={len(a1)}); the "
+                 f"(step_reward={len(signed)}, a1_reward={len(a1)}); the "
                  f"legacy ladder row is excluded" if passed else
                  f"policy-observation seam failed: observed={len(observed)} "
                  f"signed={len(signed)} a1={len(a1)} moved={moved} "
                  f"legacy_event={its_legacy} legacy_obs={legacy_obs!r} "
                  f"legacy_update={legacy_update!r}"),
                 observed=len(observed),
-                signed_step_rows=len(signed), a1_rows=len(a1),
+                step_reward_rows=len(signed), a1_rows=len(a1),
                 policy_observations=policy.observations, moved=moved,
                 legacy_event=its_legacy, legacy_observation=legacy_obs,
                 legacy_row_source=legacy_row.get("source"),
@@ -375,7 +380,7 @@ class SeamAssertionMixinB(SeamAssertionBase):
             signed_rows = [
                 r for r in qc.JSONLQStore(b.ws).observations()
                 if str(r.get("claim") or "") == claim
-                and r.get("credit_kind") == "signed_step"
+                and r.get("credit_kind") == "step_reward"
                 and float(r.get("credit") or 0.0) > 0.0]
             draw_ok = (
                 arm_doc.get("arm") == use_arm
@@ -408,7 +413,8 @@ class SeamAssertionMixinB(SeamAssertionBase):
             fail_counts = store.outcome_counts(bf.ws, skill)
             fail_rows = store.list_outcomes(bf.ws, skill)
             demote_ok = (
-                (res_fail.get("transition") or {}).get("to") == "NEGATIVE"
+                (res_fail.get("transition") or {}).get("to")
+                in ("NEGATIVE", "REFUTED")
                 and skill not in active and staged
                 and any(str(t.get("claim") or "") == fclaim
                         and str(t.get("verdict") or "") in
@@ -431,27 +437,24 @@ class SeamAssertionMixinB(SeamAssertionBase):
             self._seam_write_fact(bu, uclaim, verify_status="pending",
                                   reproduce=None, slug="unrepro")
             self._seam_record_steps(bu, uclaim)
-            from datetime import datetime, timezone  # noqa: PLC0415
-            from rlvr import step_credit  # noqa: PLC0415
-            stamp = str(_load_json(
-                bu.ws / "runs" / f"dispatch-launch-{uclaim}.json").get(
-                    "ts") or "")
-            window = step_credit.evidence_in_window(
-                bu.ws, claim=uclaim, since_ts=stamp,
-                until=datetime.now(timezone.utc)) if stamp else []
             import round_closure  # noqa: PLC0415
+            from rlvr import ledger as _rl  # noqa: PLC0415
             receipt = round_closure._kernel_faces(
                 bu.ws, session_id="kunglao-worker",
                 agent_id="") or {}
             unrep_obs = [
                 r for r in qc.JSONLQStore(bu.ws).observations()
                 if str(r.get("claim") or "") == uclaim
-                and r.get("credit_kind") in ("signed_step", "step")
+                and r.get("credit_kind") in ("signed_step", "step_reward",
+                                             "a1_reward")
                 and float(r.get("credit") or 0.0) != 0.0]
+            settled_row = (_rl.fold(bu.ws, f"task/{uclaim}") or {}).get(
+                "settlement")
             unrepro_ok = (
-                bool(window)
-                and receipt.get("step_credit") == 0.0
-                and receipt.get("credit_banked") is False
+                receipt.get("claim") == uclaim
+                and "step_credit" not in receipt
+                and "credit_banked" not in receipt
+                and settled_row is None
                 and not unrep_obs)
             passed = draw_ok and demote_ok and unrepro_ok
             self._result(
@@ -466,18 +469,17 @@ class SeamAssertionMixinB(SeamAssertionBase):
                  f"attributed={attributed_ok} counts={counts_ok} "
                  f"signed_rows={len(signed_rows)} active={active} "
                  f"staged={staged} tombs={tombs} fail_counts={fail_counts} "
-                 f"receipt={ {k: receipt.get(k) for k in ('step_credit', 'credit_banked')} }"),
+                 f"receipt={ {k: receipt.get(k) for k in ('claim', 'step_id')} }"),
                 seed=seed, skill_arm=arm_doc.get("arm"),
                 skill_propensity=arm_doc.get("propensity"),
                 success_counts=counts_ok,
-                signed_step_rows=len(signed_rows),
+                step_reward_rows=len(signed_rows),
                 demote={"active": active, "staged": staged,
                         "tombstones": len(tombs),
                         "counts": fail_counts},
                 unreproduced={
-                    "window_items": len(window),
-                    "step_credit": receipt.get("step_credit"),
-                    "credit_banked": receipt.get("credit_banked"),
+                    "settled_row": settled_row is not None,
+                    "nonzero_credit_rows": len(unrep_obs),
                     "nonzero_rows": len(unrep_obs)})
         except Exception as exc:  # noqa: BLE001
             self._result("A23", False,
