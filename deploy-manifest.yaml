@@ -1603,7 +1603,7 @@ files:
   - src: scripts/rlvr/regret.py
     dest: .claude/scripts/rlvr/regret.py
     kind: scaffold
-    sha256: 2e85bb789b239e5c7ab4c64ff88e215d2cbb080c5f0810716a8ea1f910476075
+    sha256: 3cf6ba72f3157f9437feea9f3c7ed7b71df9bac2dbaa4ede4d9da8f02f8a38fb
   - src: scripts/rlvr/reward.py
     dest: .claude/scripts/rlvr/reward.py
     kind: scaffold
