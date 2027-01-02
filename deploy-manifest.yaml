@@ -1387,7 +1387,7 @@ files:
   - src: scripts/rlvr/chain_env.py
     dest: .claude/scripts/rlvr/chain_env.py
     kind: scaffold
-    sha256: fc9358477c77fe9b0e4199fa1d4fac730dfe03d2daa0dfdae4fefc62d7ad2e13
+    sha256: 5463fdd1cfe5375f4f32b835247826e090b288721e1116b2b48cdcb2563179dd
   - src: scripts/rlvr/commit_semantics.py
     dest: .claude/scripts/rlvr/commit_semantics.py
     kind: scaffold
