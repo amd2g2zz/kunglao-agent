@@ -33,6 +33,18 @@ SMOKE_SEED = 7
 SMOKE_ROUNDS = 2
 SMOKE_ARMS = ("loop", "bare")
 
+#: a pre-registered dead-family seed (round-1 flat draw = the dead
+#: family, tests/fixtures/valueproof-1319/preregistration.yaml) and
+#: the pre-registered base-rate control seed
+DEAD_SEED = 23
+BASE_RATE_SEED = 20261201
+DEAD_FAMILY = "static-decompile"
+
+
+def _law_oracle(family: str) -> str:
+    """The scenario's sticky failure law for one drawn family."""
+    return "fail" if family in bench.DEAD_FAMILIES else "pass"
+
 
 def _run(tmp_path: Path, tag: str) -> tuple[dict, bytes]:
     out = tmp_path / tag
@@ -66,6 +78,7 @@ def test_doc_carries_the_metric_surface(tmp_path: Path) -> None:
         for rec in arm["rounds"]:
             assert set(rec) >= {"round", "claim", "oracle", "family",
                                 "missed"}
+            assert rec["oracle"] == _law_oracle(rec["family"]), rec
         assert arm["repeat_misses"] == sum(1 for rec in arm["rounds"]
                                            if rec["missed"])
         assert arm["curve"][-1] == arm["repeat_misses"]
@@ -79,6 +92,36 @@ def test_arms_separate_on_selection(tmp_path: Path) -> None:
     weights = {arm["name"]: [r["weights"] for r in arm["rounds"]]
                for arm in doc["arms"]}
     assert weights["loop"] != weights["bare"], weights
+
+
+def test_bare_oracle_matches_the_actual_draw(tmp_path: Path) -> None:
+    """The bare arm's probe oracle speaks for the same flat uniform
+    face its actual draw uses: every round's verdict is the dead-family
+    law applied to the family the round actually drew. The pre-fix
+    probe sampled Policy over the live store, so later dead draws got a
+    non-fail verdict and were never counted as repeat misses."""
+    out = tmp_path / "bare-oracle"
+    doc = bench.build_doc(2, DEAD_SEED, out, ("bare",))
+    recs = doc["arms"][0]["rounds"]
+    assert recs[0]["family"] == DEAD_FAMILY
+    for rec in recs:
+        assert rec["oracle"] == _law_oracle(rec["family"]), rec
+
+
+def test_base_rate_seed_exercises_the_dead_family(tmp_path: Path) -> None:
+    """The per-round seed varies with the round axis, so a base-rate
+    seed is no longer a constant-family replay: the dead family shows
+    up inside the run for every arm (pre-fix every round reused one
+    seed and every arm drew a single non-dead family all run)."""
+    out = tmp_path / "base-rate"
+    doc = bench.build_doc(5, BASE_RATE_SEED, out,
+                          ("loop", "frozen", "bare"))
+    for arm in doc["arms"]:
+        recs = arm["rounds"]
+        assert len({rec["seed"] for rec in recs}) == len(recs)
+        dead = [rec for rec in recs if rec["family"] == DEAD_FAMILY]
+        assert dead, (arm["name"], recs)
+        assert all(rec["oracle"] == "fail" for rec in dead)
 
 
 def test_frozen_arm_freezes_the_posterior(tmp_path: Path) -> None:
