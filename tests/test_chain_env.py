@@ -20,6 +20,7 @@ import sys
 from hashlib import sha256
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -270,6 +271,47 @@ class TestFailureContainment:
         assert not (Path(ws) / "runs" / "verify-redteam-C-001.md").is_file()
         assert _register_status(ws, "C-001") in ("OPEN", "IN_PROGRESS",
                                                  "")
+
+
+class TestAbortUnwindsDispatchJournal:
+    """A failed role act unwinds the dispatch transaction through the
+    reject face (``claims_store.abort_dispatch``) — the journal is
+    cleared, so a same-process re-dispatch is never refused as
+    ``intent-in-flight``."""
+
+    @pytest.mark.parametrize("role", ["worker", "redteam", "settler"])
+    def test_role_failure_clears_journal_and_allows_redispatch(
+            self, tmp_path, role):
+        import claims_store
+        from rlvr import chain_env
+        ws = _bare_ws(tmp_path)
+        out = chain_env.ChainEnvironment(ws, max_steps=1).run_chain(
+            _action(), MockRunner(fail_roles=(role,)))
+        assert out["terminal"] == "failed", out
+        assert out["steps"] == [], out
+        assert claims_store._journal_load(ws) is None
+        assert _register_status(ws, "C-001") == "OPEN"
+        intent = claims_store.begin_dispatch(
+            ws, "C-001", actor="test-redispatch", tier=1,
+            prompt="redispatch", method_family="static-symbolic")
+        assert intent.ok, intent
+        assert intent.reason != "intent-in-flight", intent
+        assert claims_store.commit_dispatch(ws, "C-001").ok
+
+    @pytest.mark.parametrize("role", ["worker", "redteam", "settler"])
+    def test_abort_then_resume_prices_the_step_once(self, tmp_path, role):
+        from rlvr import chain_env
+        ws = _bare_ws(tmp_path)
+        failed = chain_env.ChainEnvironment(ws, max_steps=1).run_chain(
+            _action(), MockRunner(fail_roles=(role,)))
+        assert failed["terminal"] == "failed", failed
+        assert failed["steps"] == [], failed
+        assert _exp_rows(ws) == []
+        resumed = chain_env.ChainEnvironment(ws, max_steps=2).run_chain(
+            _action(), MockRunner(verdicts=("CONFIRMED",)))
+        assert resumed["terminal"] == "solved", resumed
+        assert len(resumed["steps"]) == 1, resumed
+        assert len(_exp_rows(ws)) == 1, _exp_rows(ws)
 
 
 # ------------------------------------ 5. the runner protocol + backends
