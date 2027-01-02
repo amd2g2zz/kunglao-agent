@@ -446,7 +446,9 @@ class TestTrajectoryBundle:
                    for row in bundle_a["regret_curve"]["decisions"])
         assert [r["mode"] for r in
                 bundle_a["regret_curve"]["decisions"]] == \
-            ["cold", "warm", "warm"]
+            ["cold", "cold", "cold"]
+        assert bundle_a["regret_curve"]["cold"]["n_settled"] == 3
+        assert bundle_a["regret_curve"]["warm"]["n_decisions"] == 0
 
         assert not TIMESTAMP_RE.search(text_a)
         assert not UUID_RE.search(text_a)
@@ -471,11 +473,12 @@ class TestActionTypeE2E:
         doc = yaml.safe_load(
             decision["plan_path"].read_text(encoding="utf-8"))
         chain_actions = [row["action"] for row in doc["actions"]]
-        assert chain_actions[0] == actions["envelope_action_type"] == \
-            "dispatch"
+        assert chain_actions[0] == "orchestration.dispatch"
+        assert actions["envelope_action_type"] == "dispatch"
         assert any(a in actions["dynamic_operators"]
                    for a in chain_actions), chain_actions
         assert set(chain_actions) <= set(action_space.ACTIONS)
+        assert decision["envelope"]["action_type"] == "dispatch"
         assert decision["envelope"]["action_type"] in \
             lib_kunglao.ACTION_TYPES
         assert decision["envelope"]["method_family"] == \
@@ -521,11 +524,11 @@ class TestActionTypeE2E:
         hypothesis = gate_ws / "hypotheses" / "H-scaffold.md"
         hypothesis.parent.mkdir(parents=True, exist_ok=True)
         hypothesis.write_text(
-            "---\nid: H-scaffold\nclaim_id: C-002\n"
-            "competitor_group: pq-pq-stage2\n"
+            "---\nid: H-scaffold\nclaim_id: C-001\n"
+            "competitor_group: pq-pq-stage1\n"
             "candidates: [scheme a, scheme b, scheme c]\n"
             "status: open\nschema_rev: 1\n---\n\n"
-            "pq:pq-stage2\n\nstub body\n", encoding="utf-8")
+            "pq:pq-stage1\n\nstub body\n", encoding="utf-8")
         monkeypatch.chdir(gate_ws)
         monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({
             "tool_name": "Agent",
