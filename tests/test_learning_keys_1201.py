@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Learning-key acceptance tests (closure-bench A4/A5/A6/A8).
+"""Learning-key acceptance tests (A4/A5/A6/A8).
 
 Pins:
   - the dispatch arm key is built from the EFFECTIVE arm: the sampled

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""keygen-challenge checker — the closure-bench fixture task's deterministic oracle.
+"""keygen-challenge checker — the live-bench fixture task's deterministic oracle.
 
 The fixture task is "recover the mutated key transform and produce a
 generator whose keys the checker accepts". Everything here is local and

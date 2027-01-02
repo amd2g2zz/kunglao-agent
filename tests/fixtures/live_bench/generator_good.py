@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """keygen-challenge WORKING generator — a success round's artifact.
 
-The scripted worker (the bench's only substituted seam) writes this
+The scripted worker (the live-bench task's worker) writes this
 module into the workspace as ``evidence/generator.py`` on success
 rounds. It exposes ``generate(challenge_hex) -> key_hex`` and its outputs
 are accepted by the fixture checker for every challenge vector.

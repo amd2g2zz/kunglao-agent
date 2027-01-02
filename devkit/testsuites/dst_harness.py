@@ -4,7 +4,7 @@
 The mechanical executor of the scenario library: it builds the workspace
 fixture, deploys the REAL hook chain (the five enforcement hooks active
 in .hook_state.json; the hook faces are invoked in-process exactly as
-tests/_closure_bench_core.py invokes them — real implementation, no
+the test suite invokes them — real implementation, no
 subprocess), runs the scenario's op program (each op = one production
 face call, or a scripted stub at an LLM seam — worker / redteam /
 settler judgment is never a model call), and evaluates the scenario's
@@ -598,7 +598,7 @@ class DstHarness:
                 "listener": bool(listener.get("pid"))}
 
     def run_hook(self, hook_name: str, payload: dict) -> tuple[int, str, str]:
-        """Invoke one real hook face in-process (the closure-bench
+        """Invoke one real hook face in-process (the harness
         convention: patched stdin + captured stdout — the same bytes the
         host feeds and reads)."""
         import importlib

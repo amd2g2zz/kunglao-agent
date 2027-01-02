@@ -59,7 +59,7 @@
     },
     {
       "symbol": "scripts/arm_oracle_cases.py::armed_case_ids",
-      "rationale": "the armed-case read face moved here with the arming-field tuple when the async settlement chain (settle_round_credit) was deleted; its remaining consumers are the closure-bench A1 assertion (tests/_closure_bench_assertions.py) and the compiler test — a bench/audit read, no production caller chain",
+      "rationale": "the armed-case read face moved here with the arming-field tuple when the async settlement chain (settle_round_credit) was deleted; its remaining consumer is the compiler test (tests/test_issue_1198_oracle_case_compiler.py) — an audit read, no production caller chain",
       "issue": "#1303"
     }
   ]

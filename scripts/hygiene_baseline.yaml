@@ -523,8 +523,6 @@ files:
     r1: 5
   scripts/zero_output_fingerprint.py:
     r1: 1
-  tests/_closure_bench_assertions.py:
-    r1: 1
   tests/_dispatch_fixture.py:
     r1: 1
   tests/_factories.py:

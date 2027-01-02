@@ -1,4 +1,4 @@
-# closure-bench fixture task — keygen-challenge
+# live-bench fixture task — keygen-challenge
 #
 # A tiny deterministic reverse-engineering task: recover the mutated key
 # transform in the captured checker and produce a generator whose keys

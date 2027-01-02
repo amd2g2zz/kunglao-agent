@@ -50,7 +50,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "tests" / "fixtures" / "closure_bench"
+FIXTURE = ROOT / "tests" / "fixtures" / "live_bench"
 
 # the canonical warn face: devkit may import scripts/ (never the reverse),
 # so this seed only makes that one import resolvable.
@@ -877,7 +877,7 @@ def build_report(*, work_dir: Path, ws: Path, init: dict, run: dict,
     return {
         "schema": SCHEMA,
         "task": TASK,
-        "fixture": "tests/fixtures/closure_bench",
+        "fixture": "tests/fixtures/live_bench",
         "repo": str(ROOT),
         "workspace": str(ws),
         "prompt_mode": prompt_mode,
