@@ -87,19 +87,12 @@ def _broadcast_duplicate(ws, claim: str, family: str) -> bool:
 
 
 def crystallize_settlement(ws, *, claim: str, step_id: str,
-                           outcome: str,
-                           step_credit: float | None = None) -> dict:
-    """One settled step → the derived discriminants it earns.
-
-    A dispatch-failure outcome records ONE scenario-keyed dead-end step
-    reward (full failure, r=-1) attributed to the claim — deduped per
-    (claim, family), so a replayed settlement writes nothing. A
-    completed step broadcasts its method only when the settle banked a
-    step credit AND the substrate reports a certified answer (the
-    cross-task face consumes only positive credits — an unbacked
-    broadcast would be an unconsumable row). Returns {negative,
-    broadcast, reason}; ``reason`` names the honest gap when nothing
-    was written."""
+                           outcome: str, priced_credit=None) -> dict:
+    """One settled step → the derived discriminants it earns. A
+    dispatch-failure outcome records ONE scenario-keyed dead-end step
+    reward (r=-1, deduped per claim+family); a completed step with
+    priced credit broadcasts its method when the substrate reports a
+    certified answer. Returns {negative, broadcast, reason}."""
     out = {"negative": False, "broadcast": False, "reason": None}
     try:
         from rlvr import q_cells  # noqa: PLC0415
@@ -120,7 +113,7 @@ def crystallize_settlement(ws, *, claim: str, step_id: str,
                         else "write-failed")
         if outcome_norm != "completed":
             return dict(out, reason="not-a-settlement")
-        if step_credit is None or float(step_credit) <= 0.0:
+        if priced_credit is None or float(priced_credit) <= 0.0:
             return dict(out, reason="no-credit")
         # a completed settlement with positive credit is the
         # certification face that remains
@@ -128,7 +121,7 @@ def crystallize_settlement(ws, *, claim: str, step_id: str,
             return dict(out, reason="duplicate")
         from rlvr import posterior_bank as _pb  # noqa: PLC0415
         rec = _pb.PosteriorBank(ws).append_store_row(
-            method_family=family, status="proven", credit=float(step_credit),
+            method_family=family, status="proven", credit=float(priced_credit),
             claim=str(claim), dispatch_id=str(step_id))
         return dict(out, broadcast=bool(rec.get("appended")),
                     reason=None if rec.get("appended")

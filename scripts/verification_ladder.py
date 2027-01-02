@@ -39,7 +39,7 @@ core + mainline ΔV decision recording (issue 429 §1/§8, W2-T2.4).
 ## Mainline ΔV decision rows (record first, learn later)
 
 ``mainline_decision`` rows on the unified rollout ledger — the same
-append + amend pipeline as round_credit. One row per consecutive pair of
+append + amend pipeline as the task settlement. One row per consecutive pair of
 the mainline situation snapshot stream (state_signature.read_situations):
 the MECHANICAL REPLAY of the situation stream, no counterfactual:
 
@@ -576,7 +576,7 @@ def record_mainline_decision(ws, action: str, *, before: dict,
     """The explicit single-row API for orchestrator faces that KNOW the
     decision (spawn/switch/allocate/park_revive/conclude). Validates the
     closed vocabulary, computes ΔV from the deterministic anchor, lands
-    record + settle on the unified ledger (round_credit pipeline)."""
+    record + settle on the unified ledger (the task-settlement pipeline)."""
     ws = Path(ws)
     action = str(action or "").strip()
     if action not in MAINLINE_ACTIONS:

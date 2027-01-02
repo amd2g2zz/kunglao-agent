@@ -193,7 +193,6 @@ def test_w1_compiler_refuses_blank_anchors(tmp_path):
 
 def test_w1_arm_idempotent_and_writes_armed_docs(tmp_path):
     from arm_oracle_cases import arm
-    import settle_round_credit as src
     (tmp_path / "task_spec.yaml").write_text(
         "primary_questions:\n  - 'PQ1 x?'\n"
         "success_criterion: ok\nverification_method: static\n",
@@ -202,7 +201,8 @@ def test_w1_arm_idempotent_and_writes_armed_docs(tmp_path):
     assert rc == 0
     case_file = next((tmp_path / "oracle" / "cases").glob("*.yaml"))
     doc = yaml.safe_load(case_file.read_text(encoding="utf-8"))
-    for field in src.CASE_ARMING_FIELDS:
+    from arm_oracle_cases import CASE_ARMING_FIELDS
+    for field in CASE_ARMING_FIELDS:
         assert doc.get(field), (case_file.name, field)
     rc2, msg2 = arm(tmp_path)
     assert rc2 == 0 and "0 oracle case(s)" in msg2

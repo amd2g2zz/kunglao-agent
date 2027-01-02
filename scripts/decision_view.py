@@ -217,7 +217,7 @@ def _just_settled(ws: Path, payload_doc: dict, now: datetime) -> dict:
             else None,
             "reward": settlement.get("reward") if isinstance(settlement, dict)
             else None,
-            # the reward UNIT travels with the value: a round_credit
+            # the reward UNIT travels with the value: a provenance-kind
             # provenance sum (2.01) reads as `provenance`, never as a
             # [0,1] reward (rlvr.ledger.reward_rail_of)
             "reward_rail": rl.reward_rail_of(row),

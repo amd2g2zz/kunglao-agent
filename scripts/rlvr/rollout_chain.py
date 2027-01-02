@@ -12,7 +12,7 @@ episode pool (a memory store) was never meant to be.
 N0 index doctrine: a chain row carries NO step content and NO
 settlement content — only references. The step line names the
 step-record/2 row's step_id; the terminal names the settled
-``round_credit/<claim>`` row and its band. The chain ledger is an
+``task/<claim>`` row and its band. The chain ledger is an
 INDEX over durable rows; every reader joins through it.
 
 Ledger: the ``chains`` consolidated family (``runs/rollout-chains.jsonl``)
@@ -44,7 +44,7 @@ Identity rules:
     else (reference by id, never content);
   - ONE terminal: a second close is refused; a close joins the
     settled credit by the chain's claim (the settle ledger's
-    round_credit rows key on the claim id).
+    settled ruling rows key on the claim id).
 
 Posture: fail-open telemetry — every face tolerates a dirty/absent
 ledger and refuses garbage input with ONE canonical warn, never a
@@ -338,24 +338,6 @@ def mark_pending_consumed(ws, claim, dispatch_id) -> bool:
 
 # ------------------------------------------------------------ the mint
 
-def _relay_open_face(ws, chain_id, claim, family, decision_id) -> None:
-    """chain-decision-execution-binding 7.1: opening a chain opens its
-    relay — the continuation
-    record at ``runs/rollouts/<chain id>.json`` (schema
-    ``rollout-relay/1``) holding the chain's segment handoffs. Fail-open:
-    the relay's own faces never raise; this cage converts even an
-    import/cycle failure into ONE canonical warn — never a broken
-    mint."""
-    try:
-        from rlvr import rollout_relay  # noqa: PLC0415 — lazy (sibling)
-        rollout_relay.open_relay(ws, chain_id, claim=claim,
-                                 family=family, decision_id=decision_id)
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError) as exc:
-        warn("rlvr.rollout_chain.relay_open",
-             f"{chain_id}: {type(exc).__name__}: {exc}")
-
-
 def open(ws, claim, method_family, action, params,
          dispatch_id, agent, plan=None, ts=None,
          decision_id=None) -> dict:
@@ -406,12 +388,6 @@ def open(ws, claim, method_family, action, params,
         if plan is not None:
             row["plan"] = plan
         if _cl.append(ws, FAMILY, _seal.sign_row(row)):
-            # chain-decision-execution-binding 7.1: opening a chain
-            # opens its relay (the
-            # continuation record keyed by the chain id). Fail-open
-            # inside — never a broken mint.
-            _relay_open_face(ws, chain_id, claim=c_claim,
-                             family=c_family, decision_id=c_dec)
             return {"appended": True, "chain_id": chain_id,
                     "reason": None}
         return {"appended": False, "chain_id": None,
@@ -472,7 +448,7 @@ def append_step(ws, chain_id, step) -> bool:
 def close(ws, chain_id, terminal, *, learned_ref=None, ts=None) -> bool:
     """Back-fill the chain's terminal state. ``terminal`` is one of
     {solved, failed, censored, abandoned}. When the claim's settled
-    ``round_credit`` row exists, its decomposition rides as REFERENCES
+    settled ``task/<claim>`` row exists, its references ride as REFERENCES
     (credit_ref / credit_units / credit_band) — never the credited /
     demoted content. ``learned_ref`` is the learned pointer (cast card
     id / posterior move — a reference, not a copy). One terminal per
@@ -522,15 +498,16 @@ def close(ws, chain_id, terminal, *, learned_ref=None, ts=None) -> bool:
 
 
 def _settled_credit(ws, claim: str) -> dict | None:
-    """The settled decomposition's REFERENCES for one claim, from the
-    settle ledger's ``round_credit/<claim>`` row; None = not settled yet
-    (the honest gap). Reference fields only — the credited/demoted
-    content stays in the settlement row."""
+    """The settled ruling's REFERENCES for one claim, from the settle
+    ledger's ``task/<claim>`` row (the ONE settlement face — the gate's
+    deterministic validator writes it); None = not settled yet (the
+    honest gap). Reference fields only — the credited content stays in
+    the settlement row."""
     if not claim:
         return None
     try:
         from rlvr import ledger as rl  # noqa: PLC0415 — lazy (cycle)
-        fold = rl.fold(ws, f"round_credit/{claim}")
+        fold = rl.fold(ws, f"task/{claim}")
     except (ImportError, OSError, ValueError, KeyError, TypeError,
             AttributeError) as exc:  # a read never breaks a close
         warn("rlvr.rollout_chain.close",
@@ -540,12 +517,13 @@ def _settled_credit(ws, claim: str) -> dict | None:
     settlement = (fold or {}).get("settlement") or {}
     if not isinstance(settlement, dict) or fold is None:
         return None
-    out: dict = {"credit_ref": f"round_credit/{claim}"}
-    if isinstance(settlement.get("credit_units"), (int, float)):
-        out["credit_units"] = float(settlement["credit_units"])
-    band = settlement.get("band")
-    if isinstance(band, str) and band.strip():
-        out["credit_band"] = band.strip()
+    out: dict = {"credit_ref": f"task/{claim}"}
+    reward = settlement.get("verifier_credit")
+    if isinstance(reward, (int, float)):
+        out["credit_units"] = float(reward)
+    tier = settlement.get("tier")
+    if isinstance(tier, str) and tier.strip():
+        out["credit_band"] = tier.strip()
     return out
 
 

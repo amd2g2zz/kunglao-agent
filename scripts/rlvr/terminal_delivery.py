@@ -115,8 +115,8 @@ def _next_action_line(ws: Path, open_ids: list[str] | None = None) -> str:
     raises into the refusal path."""
     pending = 0
     try:
-        from rlvr import settlement_wire
-        pending = len(settlement_wire.pending_settlements(Path(ws)))
+        from rlvr import settlement_gate
+        pending = len(settlement_gate.pending_rulings(Path(ws)))
     except (ImportError, OSError, ValueError, KeyError, TypeError,
             AttributeError) as exc:  # the advisory never blocks
         warn("terminal_delivery.next_action",

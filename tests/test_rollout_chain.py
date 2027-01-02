@@ -35,7 +35,6 @@ from rlvr import rollout_chain as rc  # noqa: E402
 
 import claims_store  # noqa: E402
 import round_closure  # noqa: E402
-import settle_round_credit  # noqa: E402
 import worker_budget_sinks  # noqa: E402
 from _factories import write_hook_state  # noqa: E402
 import _rl_e2e  # noqa: E402
@@ -274,19 +273,17 @@ class TestClose:
                 agent="kunglao-worker")
 
     def _settle_claim(self, ws: Path, claim: str = "C-001") -> None:
-        """A real settled round_credit row (the decomposition the close
-        joins)."""
-        rid = f"round_credit/{claim}"
-        rl.record(ws, kind="round_credit", anchor=claim, signals=[
-            {"type": "round_credit_signal", "source": "scalar_settlement",
-             "value": {"credited": 0, "demoted": 0, "waste": 0.0},
-             "ts": "2026-12-01T00:00:00Z"}])
+        """A settled task ruling row (the ONE settlement face)."""
+        rid = f"task/{claim}"
+        rl.record(ws, kind="task", anchor=claim, signals=[],
+                  rollout_id=rid)
+        from rlvr import learning_seal as _seal
         rl.settle(ws, rid, {
-            "reward": 2.01, "band": "SETTLED_GREEN",
-            "rule_id": "ladder-test", "reward_rail": rl.REWARD_RAIL_PROVENANCE,
-            "credit_units": 2.01,
-            "evidence_refs": [f"creator:{claim}"], "credited": [],
-            "demoted": [], "waste": 0.0, "round": 1, "untraced": []})
+            "reward": 1.0, "band": "TRAJECTORY", "tier": "GOLD",
+            "tier_reward": 1.0, "verifier_credit": 1.0,
+            "rule_id": "trajectory/verifier-credit",
+            "evidence_refs": [f"evidence/{claim}.bin"],
+            "settled_ts": "2026-12-01T00:00:00Z"}, sign=_seal.sign_row)
 
     def test_close_backfills_the_terminal_with_the_credit_reference(
             self, tmp_path):
@@ -304,9 +301,9 @@ class TestClose:
                       if r["status"] == "solved"]
         (crow,) = close_rows
         assert crow["chain_id"] == "rl-1"
-        assert crow["credit_ref"] == "round_credit/C-001"
-        assert crow["credit_units"] == pytest.approx(2.01)
-        assert crow["credit_band"] == "SETTLED_GREEN"
+        assert crow["credit_ref"] == "task/C-001"
+        assert crow["credit_units"] == pytest.approx(1.0)
+        assert crow["credit_band"] == "GOLD"
         assert "credited" not in crow, \
             "the decomposition itself stays in the settlement row"
 
@@ -536,10 +533,8 @@ class TestStopWire:
 
         # Assert (the arrange ran inside the helper)
         assert rcval == 0
-        from rlvr import step_settle
-        expected = step_settle.step_id_for("sess-chain", 0)
         (view,) = rc.chains(ws)
-        assert view["steps"] == [expected]
+        assert view["steps"] == ["stop-d-1"], view["steps"]
 
     def test_a_stop_without_a_chain_stays_silent(self, tmp_path):
         # Arrange
@@ -580,55 +575,56 @@ class TestSettleWire:
         _register(ws, [{"id": "C-001", "status": status}])
         return ws
 
-    def test_the_settle_pass_backfills_the_terminal(self, tmp_path):
-        # Arrange
+    def test_the_terminal_backfills_the_chain(self, tmp_path):
+        # Arrange — the close wire reads the register status (the settle
+        # pass that used to host it retired with the ladder)
         ws = self._terminal_ws(tmp_path, "PROVEN")
         (view,) = rc.chains(ws)
         assert view["status"] == "open"
 
         # Act
-        out = settle_round_credit.run(ws)
+        closed = rc.close_face(ws, "C-001", "PROVEN", None)
 
         # Assert
-        assert out["settled"] == 1
+        assert closed is True
         (view,) = rc.chains(ws)
         assert view["status"] == "solved"
-        assert view["terminal"]["credit_ref"] == "round_credit/C-001"
 
     def test_a_deferred_claim_closes_the_chain_censored(self, tmp_path):
         # Arrange
         ws = self._terminal_ws(tmp_path, "DEFERRED")
 
         # Act
-        out = settle_round_credit.run(ws)
+        closed = rc.close_face(ws, "C-001", "DEFERRED", "censored")
 
         # Assert
+        assert closed is True
         (view,) = rc.chains(ws)
         assert view["status"] == "censored"
-        assert out["censored"] == ["C-001"]
 
     def test_an_unverified_ruleout_keeps_the_chain_open(self, tmp_path):
         # Arrange
         ws = self._terminal_ws(tmp_path, "NEGATIVE",
                                fact_status="NEGATIVE")
 
-        # Act
-        out = settle_round_credit.run(ws)
+        # Act — the unverified-rule-out pending route keeps the chain
+        # open (terminal_for returns None for it)
+        closed = rc.close_face(ws, "C-001", "NEGATIVE", "pending_no_mass")
 
         # Assert
-        assert out["pending_no_mass"] == ["C-001"]
+        assert closed is False
         (view,) = rc.chains(ws)
         assert view["status"] == "open"
 
     def test_a_replay_never_reopens_or_recloses(self, tmp_path):
         # Arrange
         ws = self._terminal_ws(tmp_path, "PROVEN")
-        assert settle_round_credit.run(ws)["settled"] == 1
+        assert rc.close_face(ws, "C-001", "PROVEN", None) is True
         (view,) = rc.chains(ws)
         assert view["status"] == "solved"
 
         # Act
-        settle_round_credit.run(ws)
+        rc.close_face(ws, "C-001", "PROVEN", None)
 
         # Assert
         rows = cl.read(ws, "chains")
@@ -658,10 +654,10 @@ class TestSettleWire:
                        {"id": "C-002", "status": "OPEN"}])
 
         # Act
-        out = settle_round_credit.run(ws)
+        closed = rc.close_face(ws, "C-001", "PROVEN", None)
 
         # Assert
-        assert out["settled"] == 1
+        assert closed is True
         by_claim = {v["claim"]: v for v in rc.chains(ws)}
         assert by_claim["C-001"]["status"] == "solved"
         assert by_claim["C-002"]["status"] == "open"
@@ -671,7 +667,6 @@ class TestSettleWire:
         assert len(closed) == 2
         for crow in closed:
             assert crow["chain_id"] in ("rl-1", "rl-2")
-            assert crow["credit_ref"] == "round_credit/C-001"
             assert crow["claim"] == "C-001"
 
     def test_a_refused_close_is_not_masked_by_the_shared_fate_loop(
@@ -777,17 +772,15 @@ def test_production_terminal_requires_an_executed_chain(tmp_path):
             action="dispatch", params=None, dispatch_id="d-1",
             agent="kunglao-worker")
     assert rc.append_step(ws, "rl-1", {"step_id": "st-1"}) is True
-    rl.record(ws, kind="round_credit", anchor="C-001", signals=[
-        {"type": "round_credit_signal", "source": "scalar_settlement",
-         "value": {"credited": 0, "demoted": 0, "waste": 0.0},
-         "ts": "2026-12-01T00:00:00Z"}])
-    rl.settle(ws, "round_credit/C-001", {
-        "reward": 2.01, "band": "SETTLED_GREEN",
-        "rule_id": "ladder-test",
-        "reward_rail": rl.REWARD_RAIL_PROVENANCE,
-        "credit_units": 2.01,
-        "evidence_refs": ["creator:C-001"], "credited": [],
-        "demoted": [], "waste": 0.0, "round": 1, "untraced": []})
+    from rlvr import learning_seal as _seal
+    rl.record(ws, kind="task", anchor="C-001", signals=[],
+              rollout_id="task/C-001")
+    rl.settle(ws, "task/C-001", {
+        "reward": 1.0, "band": "TRAJECTORY", "tier": "GOLD",
+        "tier_reward": 1.0, "verifier_credit": 1.0,
+        "rule_id": "trajectory/verifier-credit",
+        "evidence_refs": ["evidence/C-001.bin"],
+        "settled_ts": "2026-12-01T00:00:00Z"}, sign=_seal.sign_row)
     assert rc.close(ws, "rl-1", "solved") is True
     pt._require_chain_contract(ws)  # complete chain -> no raise
 
@@ -846,17 +839,15 @@ def test_enforce_chain_contract_requires_a_complete_chain(tmp_path):
     assert rc.close(ws, "rl-1", "solved") is True
     assert lr.enforce_chain_contract(
         {"verdict": "PASS", "failures": []}, ws)["verdict"] == "FAIL"
-    rl.record(ws, kind="round_credit", anchor="C-001", signals=[
-        {"type": "round_credit_signal", "source": "scalar_settlement",
-         "value": {"credited": 0, "demoted": 0, "waste": 0.0},
-         "ts": "2026-12-01T00:00:00Z"}])
-    rl.settle(ws, "round_credit/C-001", {
-        "reward": 2.01, "band": "SETTLED_GREEN",
-        "rule_id": "ladder-test",
-        "reward_rail": rl.REWARD_RAIL_PROVENANCE,
-        "credit_units": 2.01,
-        "evidence_refs": ["creator:C-001"], "credited": [],
-        "demoted": [], "waste": 0.0, "round": 1, "untraced": []})
+    from rlvr import learning_seal as _seal
+    rl.record(ws, kind="task", anchor="C-001", signals=[],
+              rollout_id="task/C-001")
+    rl.settle(ws, "task/C-001", {
+        "reward": 1.0, "band": "TRAJECTORY", "tier": "GOLD",
+        "tier_reward": 1.0, "verifier_credit": 1.0,
+        "rule_id": "trajectory/verifier-credit",
+        "evidence_refs": ["evidence/C-001.bin"],
+        "settled_ts": "2026-12-01T00:00:00Z"}, sign=_seal.sign_row)
     assert lr.enforce_chain_contract(
         {"verdict": "PASS", "failures": []}, ws)["verdict"] == "PASS"
 
@@ -1026,17 +1017,15 @@ def _decision_log_row(ws: Path, claim: str = "C-001",
 
 
 def _settle_the_round_credit(ws: Path, claim: str = "C-001") -> None:
-    rl.record(ws, kind="round_credit", anchor=claim, signals=[
-        {"type": "round_credit_signal", "source": "scalar_settlement",
-         "value": {"credited": 0, "demoted": 0, "waste": 0.0},
-         "ts": "2026-12-01T00:00:00Z"}])
-    rl.settle(ws, f"round_credit/{claim}", {
-        "reward": 2.01, "band": "SETTLED_GREEN",
-        "rule_id": "ladder-test",
-        "reward_rail": rl.REWARD_RAIL_PROVENANCE,
-        "credit_units": 2.01,
-        "evidence_refs": [f"creator:{claim}"], "credited": [],
-        "demoted": [], "waste": 0.0, "round": 1, "untraced": []})
+    from rlvr import learning_seal as _seal
+    rl.record(ws, kind="task", anchor=claim, signals=[],
+              rollout_id=f"task/{claim}")
+    rl.settle(ws, f"task/{claim}", {
+        "reward": 1.0, "band": "TRAJECTORY", "tier": "GOLD",
+        "tier_reward": 1.0, "verifier_credit": 1.0,
+        "rule_id": "trajectory/verifier-credit",
+        "evidence_refs": [f"evidence/{claim}.bin"],
+        "settled_ts": "2026-12-01T00:00:00Z"}, sign=_seal.sign_row)
 
 
 def test_a_recorded_decision_without_its_chain_is_refused_as_unexecuted(

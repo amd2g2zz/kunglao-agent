@@ -23,8 +23,8 @@ per-module file):
 
 The ``reward`` field's UNIT is declared per kind:
 ``REWARD_RAIL_BOUNDED`` kinds carry a [0,1] settlement scalar;
-``round_credit`` (``REWARD_RAIL_PROVENANCE``) carries a provenance sum in
-credit units — its rows also echo ``reward_rail: provenance`` and
+``REWARD_RAIL_PROVENANCE`` kinds carry a provenance sum in
+credit units — their rows also echo ``reward_rail: provenance`` and
 ``credit_units`` in the settlement; ``REWARD_RAIL_SIGNED`` kinds
 (mainline ΔV, review-bridge attribution) carry an unbounded signed real.
 ``reward_rail_of(row)`` / ``reward_range_of(row)`` are the schema read
@@ -99,7 +99,7 @@ ROLLOUT_KINDS: dict[str, str] = {
 #   - BOUNDED kinds (task / distill / hypothesis settlement rows) carry a
 #     [0,1] settlement scalar — the rail ``scalar.clamp_credit`` /
 #     ``rail_of`` enforce on the settlement path;
-#   - ``round_credit`` rows carry a PROVENANCE SUM in credit units
+#   - PROVENANCE-rail rows carry a PROVENANCE SUM in credit units
 #     (2 cited artifacts + 1 demotion class = 2.01). It is deliberately
 #     unclamped: clamping would erase the difference between citing one
 #     and two artifacts;

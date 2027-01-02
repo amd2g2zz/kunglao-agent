@@ -11,7 +11,7 @@ The property the replay check R9 names, pinned synthetically:
   b. with KUNGLAO_POSTERIOR_STORE set OUTSIDE the workspace, the
      production faces refuse loud (the named reason rides the warn) and
      touch NOTHING at the refused path;
-  c. a full settle_round_credit + episode settle pass on a synthetic
+  c. a full settlement-gate + episode settle pass on a synthetic
      workspace leaves NO new file outside the workspace (the tmp tree
      is snapshotted before and after);
   d. the workspace identity separates same-named workspaces in
@@ -184,8 +184,9 @@ class TestSettlePassStaysInside:
 
     def test_settle_and_episode_leave_no_outside_file(
             self, tmp_path, monkeypatch):
-        import settle_round_credit as src
         from rlvr import ledger as rl
+        from rlvr import settlement_gate as gate
+        from rlvr import settlement_scorer as scorer
         monkeypatch.delenv(STORE_ENV, raising=False)
         # the learning-seal key is host-level config (~/.claude) by
         # design — in the test it is provisioned INSIDE the workspace so
@@ -200,7 +201,24 @@ class TestSettlePassStaysInside:
         monkeypatch.setenv(STORE_ENV, str(outside))
         before = _tree(tmp_path)
 
-        src.run(ws)                                   # the round settle
+        # the settle pass runs through THE gate (parked informed input +
+        # the sealed verdict + the recorded settler launch)
+        step = "C-9-s1"
+        art = ws / "evidence" / "raw.bin"
+        art.parent.mkdir(parents=True, exist_ok=True)
+        art.write_bytes(b"raw step evidence")
+        gate.park_input(ws, "C-9", step, ["evidence/raw.bin"])
+        gate.record_settler_launch(ws, "C-9", "sess-1", step_id=step)
+        gate.write_sealed_verdict(ws, step, {
+            "schema": scorer.VERDICT_SCHEMA,
+            "identity": "settler:sess-1", "claim": "C-9", "step_id": step,
+            "question": "",
+            "actions": [{"action_id": step, "credit": 0.0,
+                         "evidence": ["evidence/raw.bin"]}],
+            "trajectory_credit": 0.0})
+        res = gate.settle(ws, "C-9", step_id=step, oracle_verdict="fail",
+                          family="static-symbolic")
+        assert res["settled"] is True, res.get("reason")
         out = rl.record(ws, kind="task", anchor="C-9",
                         signals=[{"type": "oracle_verdict",
                                   "value": "PASS", "source": "oracle",

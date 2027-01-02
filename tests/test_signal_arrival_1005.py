@@ -429,17 +429,15 @@ def test_staged_receipts_and_ledger_dispatch_rows_are_counted_apart(arrived):
 
 
 def test_deferred_credit_files_are_not_counted_as_staged_receipts(arrived):
-    # Arrange
+    # the deferred-credit face retired with the async chain: a stray
+    # *.credit.json in the decisions dir is NOT a staged receipt
     deferred = arrived["ws"] / DECISIONS / "z999.credit.json"
     deferred.write_text('{"dispatch_id": "z999"}', encoding="utf-8")
 
-    # Act
     report = _report(arrived["ws"])
 
-    # Assert
     # the directory holds two kinds; a blind "*.json" count would say 2
     assert _leaf(report, "dispatch_decisions.staged_receipts")["value"] == 1
-    assert _leaf(report, "settlement.deferred_credit_files")["value"] == 1
 
 
 def test_dispatch_rows_are_joined_to_the_dispatch_ledger_by_id(arrived):
@@ -749,7 +747,6 @@ _MISSING = (
     ("candidate_families.llm_prior", "runs/llm-prior.json"),
     ("settlement.unmatched", "runs/logs"),
     ("settlement.attempts", "runs/logs"),
-    ("settlement.deferred_credit_files", DECISIONS),
     ("method_lead", "runs/round-strategy.json"),
 )
 
@@ -895,8 +892,7 @@ def _wrong_kind(ws: Path, source: str) -> None:
     ("ledger", ("hypothesis_resolution_rows", "dispatch_decisions.ledger_dispatch_rows",
                 "settlement.banked", "credit_rows.booked")),
     ("run log", ("settlement.unmatched", "settlement.attempts")),
-    ("decisions", ("dispatch_decisions.staged_receipts",
-                   "settlement.deferred_credit_files")),
+    ("decisions", ("dispatch_decisions.staged_receipts",)),
 ])
 def test_a_source_of_the_wrong_kind_reads_no_data_saying_unreadable(
         arrived, source, leaves):

@@ -22,7 +22,7 @@ answering face; ``theta`` is one stdlib betavariate Thompson draw, so
 posterior width IS the exploration engine (uncertain sources draw wide,
 settled-bad ones effectively never retried). ``reliability_weight`` is
 the per-item credit face (theta when labeled, 1.0 when not: "weighted
-... if available"); the composition itself lives in ``rlvr.step_credit``.
+... if available"); the composition is the caller read face.
 
 Store: append-only ``source-reliability.jsonl`` under the WORKSPACE's
 own store root (rlvr.consolidated_ledger.store_root(ws) — cross-project learning
@@ -300,7 +300,7 @@ def reliability_weight(evidence, *, context_class=None,
     source's reliability when the item carries labels; 1.0 when they
     are absent ("weighted ... if available"). ``view`` lets a caller
     reuse one fold across many items; the composition itself
-    (step_credit * theta) lives in rlvr.step_credit. ``ws`` scopes the
+    The weighting composition is the caller read face. ``ws`` scopes the
     store read (workspace-local) when no view is supplied; ``rng=None``
     with a workspace advances the continuous decision stream (an
     explicit ``rng`` pins the draw)."""

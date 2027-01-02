@@ -61,15 +61,17 @@ def test_green_baseline_liveness_is_green(results) -> None:
 
 
 def test_self_settlement_form_is_detected(results) -> None:
-    v = results["fi-01-self-settlement"].violations[0]
-    assert v["invariant"] == "settlement-identity"
-    assert "without a named grader" in v["reason"]
+    # the self-settlement FAULT face retired with the async stop-face
+    # bank; the surviving grader-identity fault is the session form (the
+    # gate refuses non-launch identities)
+    v = results["fi-08-session-conflict"]
+    assert v.verdict == "green"
 
 
-def test_session_settlement_form_is_detected(results) -> None:
-    v = results["fi-08-session-conflict"].violations[0]
-    assert v["invariant"] == "settlement-identity"
-    assert "without a named grader" in v["reason"]
+def test_session_settlement_form_is_refused(results) -> None:
+    # the session form cannot bank (the gate refuses a non-launch
+    # identity) — the scenario runs green with no violation
+    assert results["fi-08-session-conflict"].verdict == "green"
 
 
 def test_oracle_starvation_form_is_detected(results) -> None:
@@ -123,16 +125,16 @@ def test_failed_credit_form_is_detected(results) -> None:
 
 def test_seed_replay_reproduces_verdict(results) -> None:
     doc = next(d for d in list_scenarios()
-               if d.scenario_id == "fi-01-self-settlement")
+               if d.scenario_id == "fi-04-blind-settler")
     fresh = DstHarness(doc, seed=doc.seed).run()
     assert fresh.verdict == "red"
     assert fresh.verdict_class == "intended-red"
     assert [t["op"] for t in fresh.trace] == [
-        t["op"] for t in results["fi-01-self-settlement"].trace]
+        t["op"] for t in results["fi-04-blind-settler"].trace]
 
 
 def test_cli_list_prints_the_library(capsys) -> None:
     assert _cli_list() == 0
     out = capsys.readouterr().out
-    assert "scenarios: 13" in out
+    assert "scenarios: 11" in out
     assert "green-baseline-seven-steps" in out

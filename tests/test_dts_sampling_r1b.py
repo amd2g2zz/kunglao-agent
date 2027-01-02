@@ -450,8 +450,9 @@ class TestSiblingSamplingFacesStream:
             before + 2
 
     def test_source_reliability_draws_require_an_rng(self, tmp_path):
+        # the reliability-modulation draw pins the stream once (the
+        # step-credit composition leg retired with the pricing ladder)
         from rlvr import source_reliability as sr
-        from rlvr import step_credit as sc
         ws = _ws(tmp_path)
         labeled = {"status": "PROVEN", "verify_status": "passes",
                    "source": "ghidra", "reference_class": "derived"}
@@ -463,17 +464,6 @@ class TestSiblingSamplingFacesStream:
         assert 0.0 < weight < 1.0
         assert dts_stream.DecisionStream(ws).load()["decisions"] == \
             before + 1
-        pin_a = sc.weighted_step_credit([labeled], ws=ws,
-                                        rng=random.Random(7))
-        pin_b = sc.weighted_step_credit([labeled], ws=ws,
-                                        rng=random.Random(7))
-        assert pin_a == pin_b
-        assert dts_stream.DecisionStream(ws).load()["decisions"] == \
-            before + 1
-        streamed = sc.step_credit([labeled], ws=ws)
-        assert 0.0 <= streamed <= sc.item_credit(labeled)
-        assert dts_stream.DecisionStream(ws).load()["decisions"] == \
-            before + 2
 
 
 # ------------------------------------- stream state robustness

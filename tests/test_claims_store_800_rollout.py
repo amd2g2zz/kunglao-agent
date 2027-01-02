@@ -123,7 +123,7 @@ def test_settlement_never_mints_around_verification(tmp_path):
     assert not unbacked.ok
     assert "verification-not-passed" in unbacked.reason
     # seed the passing record the reference resolves to
-    rec = ws / "runs" / "verification-C-2.md"
+    rec = ws / "runs" / "verify-redteam-C-2.md"
     rec.write_text("---\nverifier-identity: v-l1\nverdict: verified\n"
                    "---\n\nrecord body\n", encoding="utf-8")
     ok = claims_store.apply(ws, "C-2", "settle_proven",
@@ -154,7 +154,7 @@ def test_terminal_claims_are_idempotent(tmp_path):
     decisive settle on a terminal claim is refused and the register is
     unchanged."""
     ws = _ws(tmp_path, {"C-3": "IN_PROGRESS"})
-    rec = ws / "runs" / "verification-C-3.md"
+    rec = ws / "runs" / "verify-redteam-C-3.md"
     rec.write_text("---\nverifier-identity: v-l1\nverdict: verified\n"
                    "---\n\nrecord body\n", encoding="utf-8")
     first = claims_store.apply(ws, "C-3", "settle_proven",

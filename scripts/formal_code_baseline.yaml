@@ -12,7 +12,7 @@ files:
   hooks/lib_kunglao.py: 54
   hooks/orchestrator_tool_guard.py: 24
   hooks/recall_inject.py: 34
-  hooks/round_closure.py: 16
+  hooks/round_closure.py: 13
   hooks/rt_read_barrier.py: 2
   hooks/session_start.py: 6
   hooks/skill_cue_gate.py: 1
@@ -22,7 +22,7 @@ files:
   hooks/violation_capture.py: 4
   hooks/worker_budget.py: 7
   hooks/worker_budget_core.py: 47
-  hooks/worker_budget_gates.py: 123
+  hooks/worker_budget_gates.py: 121
   hooks/worker_budget_sinks.py: 115
   hooks/worker_pulse.py: 18
   hooks/workguard_gate.py: 2
@@ -110,7 +110,7 @@ files:
   scripts/eval_corpus_lint.py: 10
   scripts/eval_crypto.py: 4
   scripts/eval_dataset.py: 16
-  scripts/eval_loop_runner.py: 79
+  scripts/eval_loop_runner.py: 77
   scripts/eval_misdirection.py: 1
   scripts/eval_native_sources.py: 1
   scripts/eval_native_targets.py: 6
@@ -230,6 +230,7 @@ files:
   scripts/rho_verifier.py: 12
   scripts/rlvr/action_params.py: 7
   scripts/rlvr/attribution.py: 4
+  scripts/rlvr/chain_env.py: 1
   scripts/rlvr/commit_semantics.py: 2
   scripts/rlvr/compose.py: 14
   scripts/rlvr/consolidated_ledger.py: 1
@@ -260,15 +261,16 @@ files:
   scripts/rlvr/rollout_chain.py: 2
   scripts/rlvr/rollout_timer.py: 4
   scripts/rlvr/rollout_timer_host.py: 5
-  scripts/rlvr/scalar.py: 28
-  scripts/rlvr/settlement_scorer.py: 5
+  scripts/rlvr/scalar.py: 15
+  scripts/rlvr/settlement_gate.py: 3
+  scripts/rlvr/settlement_park.py: 1
+  scripts/rlvr/settlement_scorer.py: 4
   scripts/rlvr/signal_guard.py: 1
   scripts/rlvr/skill_store.py: 1
   scripts/rlvr/state.py: 24
-  scripts/rlvr/step_credit.py: 5
   scripts/rlvr/step_ledger.py: 11
   scripts/rlvr/termination.py: 1
-  scripts/rlvr/triples.py: 15
+  scripts/rlvr/triples.py: 14
   scripts/rlvr/winrate.py: 14
   scripts/roi_settlement.py: 4
   scripts/rollup.py: 43
@@ -277,7 +279,6 @@ files:
   scripts/runtime_facts.py: 3
   scripts/scalar_settlement.py: 2
   scripts/script_harvest.py: 5
-  scripts/settle_round_credit.py: 4
   scripts/shell_defaults.py: 4
   scripts/signals_stream.py: 3
   scripts/silent_except_lint.py: 1

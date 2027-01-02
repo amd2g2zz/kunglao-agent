@@ -80,32 +80,34 @@ def test_explicit_escape_reference_is_refused(tmp_path) -> None:
 
 
 def test_canonical_surfaces_first_hit_wins(tmp_path) -> None:
+    # the SINGLE canonical surface is the redteam record; the old
+    # verify-note mirror no longer resolves (#1303 verify single record)
     ws = _ws(tmp_path)
-    # the verify-note mirror surface carries the Overall verdict section
     (ws / "runs" / "C-2-verify-note.md").write_text(
         "## Overall verdict\npassed\n", encoding="utf-8")
+    (ws / "runs" / "verify-redteam-C-2.md").write_text(
+        "verdict: REFUTED\nclaim: C-2\n", encoding="utf-8")
     ok, word, rel = vi.resolve_verification(ws, "C-2", "")
-    assert ok is True and word == "passed"
-    assert "C-2-verify-note.md" in rel
+    assert ok is False and word == "refuted"
+    assert rel.startswith("runs/verify-redteam-C-2.md")
 
 
-def test_json_record_with_claims_list(tmp_path) -> None:
+def test_explicit_reference_resolution(tmp_path) -> None:
+    # an EXPLICIT reference still resolves whatever file it names (the
+    # single-surface collapse only narrows the DEFAULT surfaces)
     ws = _ws(tmp_path)
-    (ws / "runs" / "verify-redteam-C-3.md").unlink(missing_ok=True)
-    (ws / "evidence").mkdir()
-    (ws / "evidence" / "verdict.json").write_text(
-        json.dumps({"claims": [{"id": "C-3", "verdict": "verified"}]}),
-        encoding="utf-8")
-    ok, word, _d = vi.resolve_verification(ws, "C-3", "")
+    (ws / "runs").mkdir(exist_ok=True)
+    (ws / "runs" / "verify-redteam-C-3.md").write_text(
+        "verdict: verified\n", encoding="utf-8")
+    ok, word, _d = vi.resolve_verification(ws, "C-3",
+                                           "runs/verify-redteam-C-3.md")
     assert ok is True and word == "verified"
-    # a claim absent from the json list is a fail-closed miss at that
-    # surface, never a pass
-    (ws / "evidence" / "verdict.json").write_text(
-        json.dumps({"claims": [{"id": "C-OTHER", "verdict": "verified"}]}),
-        encoding="utf-8")
-    ok, _w, detail = vi.resolve_verification(ws, "C-3", "")
+    (ws / "runs" / "verify-redteam-C-3.md").write_text(
+        "verdict: refuted\n", encoding="utf-8")
+    ok, _w, detail = vi.resolve_verification(ws, "C-3",
+                                             "runs/verify-redteam-C-3.md")
     assert ok is False
-    assert "no parseable verdict word" in detail
+    assert "verdict=refuted" in detail
 
 
 def test_no_record_anywhere_is_a_clean_miss(tmp_path) -> None:
@@ -195,9 +197,6 @@ def test_scan_skips_unclassifiable_records(tmp_path) -> None:
 
 # ---------- canonical_records ----------
 
-def test_canonical_records_order_is_decisive() -> None:
+def test_canonical_records_is_the_single_surface() -> None:
     recs = vi.canonical_records("C-7")
-    assert recs[0] == "runs/verification-C-7.md"
-    assert recs[1] == "runs/C-7-verify-note.md"
-    assert recs[2] == "runs/verify-redteam-C-7.md"
-    assert recs[3] == "evidence/verdict.json"
+    assert recs == ("runs/verify-redteam-C-7.md",)

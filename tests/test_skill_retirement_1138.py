@@ -25,7 +25,6 @@ for _p in (str(SCRIPTS), str(TESTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import settle_round_credit  # noqa: E402
 from _dispatch_fixture import mint_one  # noqa: E402
 from rlvr import skill_store as store  # noqa: E402
 
@@ -66,25 +65,31 @@ def _active_skill(store_ws: Path, tmp_path: Path | None = None) -> None:
 
 
 def _settle_row(ws: Path, claim: str) -> None:
-    """One settled round_credit row through the production settlement
-    face (the ledger the store's evidence joins read)."""
-    from rlvr import scalar
-    artifact = {"id": f"F-{claim}", "creator": claim, "status": "PROVEN",
-                 "verify_status": "passes", "cited_by_deliverable": True,
-                 "verified_deliverable_use": True,
-                 "answers_question": False,
-                 "oracle_backed_refutation": False}
-    res = scalar.settle_round_credit(
-        ws, [{"dispatch_id": claim, "round": 1}], [artifact], [])
-    assert res["settled"] == 1, res
+    """One settled task row through the ledger (the store's evidence
+    joins read it through the settled-credit accessor)."""
+    from rlvr import learning_seal as _seal
+    from rlvr import ledger as _rl
+    _rl.record(ws, kind="task", anchor=claim, signals=[],
+               rollout_id=f"task/{claim}")
+    res = _rl.settle(ws, f"task/{claim}", {
+        "reward": 1.0, "band": "TRAJECTORY", "rule_id": "trajectory",
+        "tier": "GOLD", "verifier_credit": 1.0,
+        "evidence_refs": [f"evidence/{claim}.bin"],
+        "settled_ts": "2026-12-01T00:00:00Z"}, sign=_seal.sign_row)
+    assert res.get("appended"), res
 
 
 def _settle_claim(ws: Path, claim_id: str, status: str) -> dict:
-    """Settle one terminal claim through the production settle owner
-    (register row + committed dispatch + settle_round_credit.run)."""
+    """Settle one terminal claim: the settled chain reference + the
+    store's own disposition sweeps (the settle pass that hosted them
+    retired with the ladder)."""
     mint_one(ws, {"id": claim_id, "status": status,
                   "answers_question": None})
-    return settle_round_credit.run(ws)
+    _settle_row(ws, claim_id)
+    from rlvr import skill_store
+    skill_store.settle_claim_skills(ws, claim_id, status)
+    skill_store.promote_staged(ws)
+    return {"settled": 1}
 
 
 # ------------------------------------------------------------------ demotion
@@ -107,7 +112,7 @@ def test_a_refuted_settlement_demotes_the_used_skill(tmp_path):
     assert row["skill"] == FAMILY, row
     assert row["claim"] == "C-9", row
     assert row["verdict"] == store.OUTCOME_REFUTED, row
-    assert row["credit_ref"] == "round_credit/C-9", row
+    assert row["credit_ref"] == "task/C-9", row
     assert row["workspace"] == str(ws.resolve()), row
 
 

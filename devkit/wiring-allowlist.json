@@ -43,14 +43,29 @@
       "issue": "#1268"
     },
     {
-      "symbol": "scripts/rlvr/seven_step.py::StepSpec",
-      "rationale": "the declaration-builder record is instantiated only inside the module-level STEP_SPECS literal and consumed by SevenStepDeclarations.declarations (whose chain reaches event_loop._build_harness); the static name graph does not treat module-literal construction as a caller",
-      "issue": "#1267"
+      "symbol": "scripts/rlvr/chain_env.py::ChainEnvironment",
+      "rationale": "the environment class is the OUTER loop's run_chain executor: segment 4 rewrites event_loop._run_chain_plan to construct ChainEnvironment and call run_chain (the documented GitNexus blind spot — a duck-typed constructor call registers no static caller); the test battery (tests/test_chain_env.py) exercises the class directly meanwhile",
+      "issue": "#1303/#1304"
     },
     {
-      "symbol": "scripts/rlvr/policy.py::method_decision",
-      "rationale": "the loop's ChainEnvironment (segment 3) consumes method_decision through a LAZY in-function import — the static call graph cannot see across the lazy seam (the documented GitNexus blind spot); the caller is the #1303 environment's run_chain dispatch, cut in segment 3",
-      "issue": "#1302"
+      "symbol": "scripts/rlvr/agent_runner.py::AgentRunner",
+      "rationale": "the spawn class is INJECTED into run_chain(action, runner) (the runner seam the #1303 contract defines); the environment passes it duck-typed, so the static graph sees no caller; the e2e wrapper (llm_faces) is the second consumer",
+      "issue": "#1303"
+    },
+    {
+      "symbol": "scripts/rlvr/agent_runner.py::CCDispatchRunner",
+      "rationale": "the PRODUCTION runner binding: constructed by the segment-4 outer loop and injected into run_chain(action, runner) (the #1303 seam — a duck-typed constructor registers no static caller); the integration pin (tests/test_chain_env.py::TestRealDispatchIntegration) exercises it against the real dispatch faces meanwhile",
+      "issue": "#1303/#1304"
+    },
+    {
+      "symbol": "scripts/rlvr/agent_runner.py::RunnerProtocol",
+      "rationale": "the protocol seam: satisfied by CCDispatchRunner (production), AgentRunner (bench/eval) and the test mocks; isinstance checks plus the injected parameter are its consumers",
+      "issue": "#1303/#1304"
+    },
+    {
+      "symbol": "scripts/arm_oracle_cases.py::armed_case_ids",
+      "rationale": "the armed-case read face moved here with the arming-field tuple when the async settlement chain (settle_round_credit) was deleted; its remaining consumers are the closure-bench A1 assertion (tests/_closure_bench_assertions.py) and the compiler test — a bench/audit read, no production caller chain",
+      "issue": "#1303"
     }
   ]
 }

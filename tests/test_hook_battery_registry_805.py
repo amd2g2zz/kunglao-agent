@@ -66,8 +66,7 @@ CODE_BATTERY = frozenset({
 
 #: the closure kernel faces (hooks/round_closure._kernel_faces, in order)
 CLOSURE_FACES = frozenset({
-    "settle", "blind_settlement", "policy_state", "compose",
-    "rl_digest", "t2", "distill",
+    "policy_state", "compose", "rl_digest", "t2", "distill",
 })
 
 

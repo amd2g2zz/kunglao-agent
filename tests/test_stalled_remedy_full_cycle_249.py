@@ -185,8 +185,10 @@ def test_full_cycle_stalled_remedy_breaks_flatline(ws, tmp_path):
     assert rc == 0, "S4: channel A — the prescribed remedy is admitted"
     # #690: the remedy worker completes -> SubagentStop settles its step
     # (otherwise the sync barrier — a FEATURE, not a stall — blocks S6).
-    from rlvr import step_settle as _sg690
-    _sg690.settle_step(ws, "sess-test")
+    from rlvr import step_ledger as _sl
+    _sl.record_step_grain(ws, _sl.build_step_grain_row(
+        session_id='sess-test', claim_ref='C-001', step_id='step-test',
+        call_ids=['c1']))
 
     # ---- S5: real ladder walk + real mint (issue-234 machinery) --------
     ladder = {
@@ -228,7 +230,10 @@ def test_full_cycle_stalled_remedy_breaks_flatline(ws, tmp_path):
     assert rc == 0, \
         "S6: channel B — the split's sub-claim dispatch is admitted " \
         "(depends_on -> stuck C-001 is the provenance pin)"
-    _sg690.settle_step(ws, "sess-test")  # #690: worker completes again
+    from rlvr import step_ledger as _sl
+    _sl.record_step_grain(ws, _sl.build_step_grain_row(
+        session_id="sess-test", claim_ref="C-002", step_id="step-test-2",
+        call_ids=["c2"]))
 
     # ---- S6b: round-2 HIGH exploit shape stays REJECT -------------------
     # The reviewer's exploit: self-append a fresh unrelated OPEN claim

@@ -7,7 +7,9 @@ import it, or reference its name. The guard ran RED first (the faces
 still existed) and stays green forever after as the anti-regrowth pin.
 
 Deferred by design (NOT in this card's lists): ``rlvr/meta_context``
-(reward_signal's rubric-trigger feature assembler, segment 3),
+(reward_signal's rubric-trigger feature assembler, kept),
+``pending_settlements`` (the decide payload key, a live contract
+face),
 ``rlvr/meta_arms`` (the tempering constant survives on the posterior
 bank's warm face), ``rlvr/disposition`` / ``rlvr/interruption`` /
 ``rlvr/route_ledger`` (live vocabulary consumers), and
@@ -44,6 +46,15 @@ RETIRED_MODULES = (
     "scripts/rlvr/strategic_action.py",
     "scripts/intelligent_scheduling.py",
     "scripts/scheduling_selection.py",
+    # segment 3: the asynchronous settlement chain — the synchronous
+    # environment owns the whole inner loop now
+    "scripts/rlvr/settlement_wire.py",
+    "scripts/settle_round_credit.py",
+    "scripts/rlvr/step_credit.py",
+    "scripts/rlvr/step_settle.py",
+    "scripts/rlvr/seven_step.py",
+    "scripts/rlvr/loop_dispatch.py",
+    "scripts/rlvr/rollout_relay.py",
 )
 
 #: names whose word must vanish from production python entirely
@@ -107,6 +118,25 @@ RETIRED_WORDS = (
     "scheduling_selection",
     "actuate_distill",
     "plan_segment",
+    # the settlement legs (one settle face, one pricing point): the
+    # ladder, the residual calibration, the blind wire, the async chain
+    "settlement_wire",
+    "settle_round_credit",
+    "step_credit",
+    "step_settle",
+    "seven_step",
+    "rollout_relay",
+    "loop_dispatch",
+    "_bank_q_cell_credit",
+    "bank_micro_calibration",
+    "_calibration_delta",
+    "budget_overrun",
+    "settlement_route",
+    "round_credit",
+    "park_blind_input",
+    "settle_parked",
+    "settler_input",
+    "check_blind_input",
 )
 
 _SCAN_DIRS = ("scripts", "hooks")

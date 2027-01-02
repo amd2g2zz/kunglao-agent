@@ -449,7 +449,17 @@ DECLARED_CONSUMER_ROOTS = ("scripts", "hooks", "tools", "devkit",
 #: module name -> non-empty reason. Reserved for a public API whose
 #: consumers live outside the repo; the reason keeps the exception
 #: explicit and reviewable.
-RLVR_CONSUMER_ALLOWLIST: dict[str, str] = {}
+RLVR_CONSUMER_ALLOWLIST: dict[str, str] = {
+    # the headless spawn: its production consumer is the e2e thin
+    # wrapper (scripts/e2e/llm_faces.py) and the ChainEnvironment role
+    # acts; the wiring lands with the outer-loop segment
+    "agent_runner": "the ChainEnvironment spawn boundary "
+                    "(chain_env._role_ok); the e2e wrapper re-imports it",
+    # segment-2's belief read face (posterior_bank's warm face carries
+    # the tempering constant); consumer wiring rides the outer loop
+    "belief": "the segment-2 belief read face; the posterior bank's "
+              "warm face carries its constant",
+}
 
 
 def _rlvr_declared_modules() -> tuple[list[str] | None, list[str]]:

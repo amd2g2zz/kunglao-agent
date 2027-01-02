@@ -36,7 +36,7 @@ import verifier_integrity as vi  # noqa: E402
 import write_gate as wg  # noqa: E402
 from rlvr import consolidated_ledger as cl  # noqa: E402
 from rlvr import scalar as rlvr_scalar  # noqa: E402
-from rlvr import settlement_wire as wire  # noqa: E402
+from rlvr import settlement_gate as wire  # noqa: E402 — the gate
 
 T0 = datetime(2026, 12, 14, 12, 0, 0, tzinfo=timezone.utc)
 T1 = datetime(2026, 12, 14, 12, 1, 0, tzinfo=timezone.utc)
@@ -112,21 +112,27 @@ def _settle_ws(tmp_path: Path) -> tuple[Path, Path]:
     return ws, rules
 
 
+STEP = "rl-9-s1"
+SESSION = "sess-9"
+
+
 def _wire_verdict(ws: Path) -> None:
-    (ws / "runs" / "settlement-verdict-C-9.json").write_text(
-        json.dumps({
-            "schema": "settlement-verdict/1",
-            "identity": "kunglao-settler",
-            "claim": "C-9",
-            "actions": [{"action_id": "step-1", "credit": 0.5,
-                         "evidence": ["evidence/raw-step.bin"]}],
-            "trajectory_credit": 0.5,
-        }), encoding="utf-8")
+    """The sanctioned writer lands the ruling (identity + step bound)."""
+    wire.record_settler_launch(ws, "C-9", SESSION, step_id=STEP)
+    wire.write_sealed_verdict(ws, STEP, {
+        "schema": "settlement-verdict/1",
+        "identity": f"settler:{SESSION}",
+        "claim": "C-9",
+        "step_id": STEP,
+        "actions": [{"action_id": STEP, "credit": 0.5,
+                     "evidence": ["evidence/raw-step.bin"]}],
+        "trajectory_credit": 0.5,
+    })
 
 
 def _wire_rows(ws: Path) -> list[dict]:
     return [r for r in cl.read(ws, "settlement")
-            if str(r.get("schema") or "") == "settlement-wire/1"]
+            if str(r.get("schema") or "") == "settlement-gate/1"]
 
 
 def _rollout_rows(ws: Path) -> list[dict]:
@@ -143,11 +149,11 @@ def test_duplicate_settlement_mints_claim_without_double_banking(tmp_path):
     verification record); a later verification + re-settle returns the
     ledger duplicate — the claim must still mint IN_PROGRESS -> PROVEN."""
     ws, rules = _settle_ws(tmp_path)
-    wire.park_blind_input(ws, "C-9", ["evidence/raw-step.bin"],
-                          rules_path=rules)
+    wire.park_input(ws, "C-9", STEP, ["evidence/raw-step.bin"],
+                    rules_path=rules)
     _wire_verdict(ws)
 
-    first = wire.settle_parked(ws, "C-9", oracle_verdict="pass", now=T0)
+    first = wire.settle(ws, "C-9", step_id=STEP, oracle_verdict="pass", now=T0)
     assert first["settled"] is True, first
     assert first["claim_transition"]["ok"] is False
     assert "verification" in first["claim_transition"]["reason"]
@@ -156,13 +162,14 @@ def test_duplicate_settlement_mints_claim_without_double_banking(tmp_path):
     assert reg["claims"][0]["status"] == "IN_PROGRESS"
 
     # the verification record lands late — the production order
-    (ws / "runs" / "verification-C-9.md").write_text(
-        "verifier-identity: v-1\nverdict: verified\n", encoding="utf-8")
+    (ws / "runs" / "verify-redteam-C-9.md").write_text(
+        "verifier-identity: v-1\nverdict: CONFIRMED\nclaim: C-9\n",
+        encoding="utf-8")
     exp_file = ws / "runs" / "experience.jsonl"
     exp_before = exp_file.read_bytes() if exp_file.is_file() else b""
     rollouts_before = len(_rollout_rows(ws))
 
-    second = wire.settle_parked(ws, "C-9", oracle_verdict="pass", now=T1)
+    second = wire.settle(ws, "C-9", step_id=STEP, oracle_verdict="pass", now=T1)
     assert second["settled"] is False, second
     assert second.get("duplicate") is True, second
     mint = second["claim_transition"]
@@ -185,13 +192,15 @@ def test_settle_face_rerun_after_proven_writes_no_more_provenance(tmp_path):
     persist — the duplicate re-settle after PROVEN must be idempotent
     (already-applied receipt, no new to:null refused provenance rows)."""
     ws, rules = _settle_ws(tmp_path)
-    wire.park_blind_input(ws, "C-9", ["evidence/raw-step.bin"],
-                          rules_path=rules)
+    wire.park_input(ws, "C-9", STEP, ["evidence/raw-step.bin"],
+                    rules_path=rules)
     _wire_verdict(ws)
-    (ws / "runs" / "verification-C-9.md").write_text(
-        "verifier-identity: v-1\nverdict: verified\n", encoding="utf-8")
+    (ws / "runs" / "verify-redteam-C-9.md").write_text(
+        "verifier-identity: v-1\nverdict: CONFIRMED\nclaim: C-9\n",
+        encoding="utf-8")
 
-    first = wire.settle_face(ws, oracle_verdict="pass", now=T0)
+    first = [wire.settle(ws, "C-9", step_id=STEP, oracle_verdict="pass",
+                         now=T0)]
     assert len(first) == 1 and first[0]["claim_transition"]["ok"] is True
     reg = yaml.safe_load(
         (ws / "claim-register.yaml").read_text(encoding="utf-8"))
@@ -199,7 +208,8 @@ def test_settle_face_rerun_after_proven_writes_no_more_provenance(tmp_path):
     prov_after_first = _prov(ws)
     assert len(prov_after_first) == 1
 
-    second = wire.settle_face(ws, oracle_verdict="pass", now=T1)
+    second = [wire.settle(ws, "C-9", step_id=STEP, oracle_verdict="pass",
+                          now=T1)]
     assert len(second) == 1
     mint = second[0]["claim_transition"]
     assert mint["ok"] is True, mint
@@ -405,17 +415,12 @@ def test_one_worker_plus_redteam_dispatch_credits_the_worker(tmp_path):
     (ws / "evidence" / "raw-step.bin").write_bytes(b"raw")
     rules = tmp_path / "rules.yaml"
     rules.write_text("rules: synthetic\n", encoding="utf-8")
-    wire.park_blind_input(ws, "C-1", ["evidence/raw-step.bin"],
-                          rules_path=rules)
-    input_doc = wire.load_parked(ws, "C-1")
-    verdict_doc = {
-        "schema": "settlement-verdict/1", "identity": "kunglao-settler",
-        "claim": "C-1",
-        "actions": [{"action_id": "step-1", "credit": 0.5,
-                     "evidence": ["evidence/raw-step.bin"]}],
-        "trajectory_credit": 0.5,
-    }
-    assert wire._credit_target(ws, "C-1", input_doc, verdict_doc) == worker_id
+    wire.park_input(ws, "C-1", STEP, ["evidence/raw-step.bin"],
+                    rules_path=rules)
+    # the parked informed doc carries the claim's committed dispatch ids
+    # (the producer-only binding the worker/verifier roles resolve)
+    assert wire.load_input(ws, STEP) is not None
+    assert cs.committed_dispatch_ids(ws, "C-1") == [worker_id]
 
 
 _VALID_SIGNOFF = textwrap.dedent("""\

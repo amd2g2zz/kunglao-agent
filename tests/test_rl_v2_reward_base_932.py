@@ -8,7 +8,7 @@ evidence ladder, arXiv 2410.08146), scale-normalized to the ladder's
 per-success mass. RED-first pins:
 
   1. the normalization constant is the ladder-floor offset relation
-     derived FROM step_credit's own table (never a mirrored number):
+     derived FROM the sim's own table (never a mirrored number):
      LADDER_SPAN = w(cross_validated) − w(unverified) = 1.0 − 0.3 = 0.7
      — a full floor→top climb banks exactly PASS_CREDIT, so per-success
      banked mass stays at the BASE scale (battery M3's diagnosed
@@ -53,7 +53,7 @@ for _p in (ROOT / "scripts", ROOT / "experiments" / "learning-loop"):
 
 from rlvr import consolidated_ledger as _cl  # noqa: E402
 from rlvr import q_cells  # noqa: E402
-from rlvr.step_credit import CREDIT_BY_CLASS, CROSS_VALIDATED, UNVERIFIED  # noqa: E402
+from credit.tables import CREDIT_BY_CLASS, CROSS_VALIDATED, UNVERIFIED  # noqa: E402 — the sim's own pricing table
 from settlement import draft_commit, per_dispatch  # noqa: E402
 from state import progress as progress_face  # noqa: E402
 
@@ -73,7 +73,7 @@ def _record(ws, before, after, *, dispatch_id: str) -> dict:
 # ------------------------------------------- 1. the normalization constant
 
 def test_ladder_span_is_the_floor_offset_relation():
-    """LADDER_SPAN derives FROM step_credit's table (one authority — a
+    """LADDER_SPAN derives FROM the sim's table (one authority — a
     mirror would drift under the #887 calibration): the full climb's
     measured mass w(top) − w(floor) = 0.7, so a full floor→top climb
     normalizes onto exactly PASS_CREDIT — per-success banked mass

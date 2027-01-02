@@ -37,20 +37,21 @@ def test_armed_production_stop_banks_dispatch_credit_once(tmp_path, monkeypatch)
                      payload=b"synthetic bounded evidence")
     H.close_round(ws, claim, "maker-session")
     H.rule_round(ws, claim, credit=0.8, oracle_verdict="pass")
-    checker = ws / "runs" / f"verification-{claim}.md"
+    checker = ws / "runs" / f"verify-redteam-{claim}.md"
     checker.write_text("verifier-identity: checker-session\nverdict: verified\n")
     verifier_identity.anchor(ws, claim, checker.name, "checker-session")
     p = ws / "claim-register.yaml"
     register = yaml.safe_load(p.read_text())
     register["claims"][0].update(status="PROVEN", maker_identity="maker-session")
     p.write_text(yaml.safe_dump(register))
-    from rlvr import settlement_wire
+    from rlvr import settlement_gate
     from pathlib import Path
-    parked = settlement_wire.load_parked(ws, claim)
+    parked = settlement_gate.load_input(ws, claim)
     assert parked["question"], parked
     assert Path(parked["rules"]["path"]).is_absolute()
     assert parked["artifacts"]
     H.close_round(ws, claim, "checker-session")
+    H.settle_round(ws, claim, oracle_verdict="pass", round_no=1)
     assert H.task_settlement(ws, claim) is not None
     (ws / "task-oracle.yaml").write_text(yaml.safe_dump({
         "task_text": "what is the sample's behaviour chain?",
@@ -82,14 +83,15 @@ def test_armed_production_stop_banks_dispatch_credit_once(tmp_path, monkeypatch)
     (ws / "runs" / "production-learning-decisions.json").write_text(
         __import__("json").dumps({"before": decisions_before, "after": decisions_after}))
     observations = cl.read(ws, "experience", schema_prefix="q-cell-obs")
-    # the LADDER (claim-level) banks are the settlement rows without a
-    # credit kind; the signed micro rows are the step feed.
+    # the settle face prices STEPS once (source=settlement, the
+    # step_reward kind: the only settlement-source credit rows); the
+    # step row's dispatch_id is the STEP id (the priced unit)
     credit = [r for r in observations
               if r.get("source") == "settlement"
-              and not r.get("credit_kind")]
-    assert credit and all(r["dispatch_id"] == dispatched["journal_id"]
+              and r.get("credit_kind") == "step_reward"]
+    assert credit and all(r["dispatch_id"] == claim
                           for r in credit), \
-        "the claim-level bank is the only settlement source"
+        "the settle face is the only settlement source"
     H.close_round(ws, claim, "maker-session")
     again = invoke_stop(ws, profile=profile)
     assert again.returncode == 2, again.stdout

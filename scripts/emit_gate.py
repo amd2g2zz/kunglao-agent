@@ -147,8 +147,16 @@ def scan(root: Path) -> dict:
             quoted.setdefault(m.group(1), set()).add(rel)
     orphans = {w: [] for w in vocab if w not in quoted}
 
-    # reverse: code → vocabulary (strict emit-site pattern table)
-    known = set(vocab) | _ARGPARSE_ACTIONS | _MCP_DOC_KWARG_ACTIONS
+    # reverse: code → vocabulary (strict emit-site pattern table).
+    # the policy ACTION_SPACE tokens (run_chain / wait) ride the same
+    # action= keyword shape without being emit words — known vocabulary.
+    try:
+        import event_loop as _el
+        _policy_actions = set(getattr(_el, "ACTION_SPACE", ()) or ())
+    except (ImportError, OSError):
+        _policy_actions = set()
+    known = (set(vocab) | _ARGPARSE_ACTIONS | _MCP_DOC_KWARG_ACTIONS
+             | _policy_actions)
     unregistered: dict[str, set[str]] = {}
     for rel, text in files:
         found: set[str] = set()

@@ -341,12 +341,16 @@ class BeliefRegretEstimator:
 class SettlementJoin:
     """The deterministic ledger join: decision_id -> dispatch_id from the
     chain ledger, dispatch_id -> realized p from the raw settlement rows
-    (``q_cells.settlement_rows``). First match wins on the chain map,
-    file order on the settlement rows; no wall clock anywhere."""
+    (``q_cells.settlement_rows``). A synchronous chain's settlement rows
+    carry their step ids (``<chain_id>-s<N>``), so a decision whose chain
+    dispatch id has no rows resolves through the chain's step prefix.
+    First match wins on the chain map, file order on the settlement rows;
+    no wall clock anywhere."""
 
     def __init__(self, ws):
         self.ws = Path(ws)
         self._dispatch: dict[str, str] | None = None
+        self._chains: dict[str, str] | None = None
         self._by_dispatch: dict[str, list[float]] | None = None
 
     def _dispatch_map(self) -> dict[str, str]:
@@ -368,6 +372,27 @@ class SettlementJoin:
                     out[did] = disp
             self._dispatch = out
         return self._dispatch
+
+    def _chain_map(self) -> dict[str, str]:
+        """decision_id -> chain_id from the same chain ledger read."""
+        if self._chains is None:
+            out: dict[str, str] = {}
+            try:
+                from rlvr import rollout_chain  # noqa: PLC0415 — lazy sibling
+
+                views = rollout_chain.chains(self.ws)
+            except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+                warn("rlvr.regret.chain_map", f"{type(exc).__name__}: {exc}")
+                views = []
+            for view in views:
+                if not isinstance(view, Mapping):
+                    continue
+                did = str(view.get("decision_id") or "")
+                cid = str(view.get("chain_id") or "")
+                if did and cid and did not in out:
+                    out[did] = cid
+            self._chains = out
+        return self._chains
 
     def _settlement_map(self) -> dict[str, list[float]]:
         if self._by_dispatch is None:
@@ -391,10 +416,17 @@ class SettlementJoin:
         """The decision's realized p (mean of the raw settlement values
         of its dispatch, mapped through (r+1)/3) and the row count;
         (None, 0) when the decision has no settled dispatch."""
-        dispatch_id = self._dispatch_map().get(str(decision_id or ""))
-        if not dispatch_id:
+        key = str(decision_id or "")
+        dispatch_id = self._dispatch_map().get(key)
+        chain_id = self._chain_map().get(key)
+        if not dispatch_id and not chain_id:
             return None, 0
-        images = self._settlement_map().get(dispatch_id) or []
+        rows = self._settlement_map()
+        images = rows.get(dispatch_id or "") or []
+        if not images and chain_id:
+            prefix = f"{chain_id}-"
+            images = [image for disp, values in rows.items()
+                      if disp.startswith(prefix) for image in values]
         if not images:
             return None, 0
         return round(sum(images) / len(images), _ROUND), len(images)

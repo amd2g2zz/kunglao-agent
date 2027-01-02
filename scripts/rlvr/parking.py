@@ -99,7 +99,7 @@ def decayed(mass: float, ticks: int, decay_class: str = DEFAULT_DECAY_CLASS
 def provisional_mass(ws, claim_id: str) -> float:
     """The claim's unreconciled provisional mass: the fold-banked
     settlement success mass (q_cells.banked_mass) + the #712 step-credit
-    mass (q_cells.step_credit_totals) — both read from the SAME
+    mass (the experience ledger step rows) — both read from the SAME
     append-only log the fold consumes (never a parallel tally). An
     UNREADABLE ledger raises (a protocol face refuses to park against a
     fabricated 0 — banked_mass's None means "skip this pass", and

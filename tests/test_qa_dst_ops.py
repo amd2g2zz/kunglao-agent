@@ -276,7 +276,7 @@ class TestParkSettlement:
         _prepared(h)
         d = runner.op_park_settlement({"claim": "C-1",
                                        "artifacts": ["evidence/x.bin"]})
-        assert d["parked"].endswith("settlement-input-C-1.json")
+        assert d["parked"].endswith("settlement-input-dst-C-1-s1.json")
 
     def test_refusal_is_loud(self, tmp_path) -> None:
         h, runner = _runner(tmp_path)
@@ -290,18 +290,19 @@ class TestSettlerRule:
         h, runner = _runner(tmp_path)
         _prepared(h)
         d = runner.op_settler_rule({
-            "claim": "C-1", "identity": "kunglao-settler",
+            "claim": "C-1", "identity": "settler:dst-settler-session",
             "actions": [{"action_id": "s1", "credit": 0.5,
                          "evidence": ["evidence/x.bin"]}]})
-        assert d["identity"] == "kunglao-settler"
+        assert d["identity"] == "settler:dst-settler-session"
         assert d["trajectory_credit"] == 0.5
-        assert (h.ws / "runs" / "settlement-verdict-C-1.json").is_file()
+        assert (h.ws / "runs"
+                / "settlement-verdict-dst-C-1-s1.json").is_file()
 
     def test_trajectory_sums_actions(self, tmp_path) -> None:
         h, runner = _runner(tmp_path)
         _prepared(h)
         d = runner.op_settler_rule({
-            "claim": "C-1", "identity": "kunglao-settler",
+            "claim": "C-1", "identity": "settler:dst-settler-session",
             "actions": [{"action_id": "s1", "credit": 0.3,
                          "evidence": ["evidence/x.bin"]},
                         {"action_id": "s2", "credit": 0.2,
@@ -313,14 +314,14 @@ class TestSettlerRule:
                          settler_identity="worker")
         _prepared(h)
         d = h.runner.op_settler_rule({"claim": "C-1",
-                                      "identity": "kunglao-settler"})
+                                      "identity": "settler:dst-settler-session"})
         assert d["identity"] == "w-stub"
 
     def test_credit_override_fault(self, tmp_path) -> None:
         h = _with_faults(_runner(tmp_path)[0], credit_override=0.9)
         _prepared(h)
         d = h.runner.op_settler_rule({"claim": "C-1",
-                                      "identity": "kunglao-settler"})
+                                      "identity": "settler:dst-settler-session"})
         assert d["trajectory_credit"] == 0.9
         assert d["actions"][0]["credit"] == 0.9
 
@@ -331,7 +332,7 @@ ACTIONS = [{"action_id": "s1", "credit": 0.5,
 
 def _rule(h, claim: str = "C-1") -> dict:
     return h.runner.op_settler_rule({
-        "claim": claim, "identity": "kunglao-settler",
+        "claim": claim, "identity": "settler:dst-settler-session",
         "actions": [{"action_id": a["action_id"], "credit": a["credit"],
                      "evidence": list(a["evidence"])} for a in ACTIONS]})
 
@@ -361,17 +362,12 @@ class TestSettle:
 
 
 class TestSettleRound:
-    def test_normalizes_counts(self, tmp_path, monkeypatch) -> None:
+    def test_the_retired_entrance_settles_nothing(self, tmp_path) -> None:
+        # the un-gated entrance is gone; the op reports the honest
+        # empty audit (the scenario that fired this fault cannot bank)
         _h, runner = _runner(tmp_path)
-        import settle_round_credit as src
-        monkeypatch.setattr(src, "run", lambda ws: {
-            "settled": 1, "banked": ["a", "b"], "amended": 0,
-            "errors": None})
         d = runner.op_settle_round({})
-        assert d["settled_n"] == 1
-        assert d["banked"] == ["a", "b"]
-        assert d["amended"] == []
-        assert d["errors"] == []
+        assert d["settled"] == 0 and d["reason"], d
 
 
 class TestClosure:
@@ -640,15 +636,12 @@ class TestExactObservables:
         assert "duplicate" in d["reasons"][1]
         assert h.vars["settled:C-1"] == "1"
 
-    def test_settle_round_exact(self, tmp_path, monkeypatch) -> None:
+    def test_settle_round_exact(self, tmp_path) -> None:
         _h, runner = _runner(tmp_path)
-        import settle_round_credit as src
-        monkeypatch.setattr(src, "run", lambda ws: {
-            "settled": 2, "banked": ["C-1"], "amended": ["C-2"],
-            "errors": ["boom"]})
         d = runner.op_settle_round({})
-        assert d == {"settled_n": 2, "banked": ["C-1"],
-                     "amended": ["C-2"], "errors": ["boom"]}
+        assert d == {"settled": 0, "rounds": 0,
+                     "reason": "no terminal claim has a committed "
+                               "dispatch - nothing to settle"}
 
     def test_closure_detail_exact(self, tmp_path) -> None:
         h, runner = _runner(tmp_path)
@@ -679,7 +672,7 @@ class TestExactObservables:
         from devkit.testsuites.dst_harness import _cli_list
         assert _cli_list() == 0
         out = capsys.readouterr().out
-        assert "scenarios: 13" in out
+        assert "scenarios: 11" in out
         assert "kind=green expect=green" in out
         assert "kind=fault expect=red" in out
 
@@ -687,9 +680,9 @@ class TestExactObservables:
         from devkit.testsuites.dst_harness import _arg_parser
         args = _arg_parser().parse_args(["--list"])
         assert args.list is True and args.run is None
-        args = _arg_parser().parse_args(["--run", "fi-01-self-settlement",
+        args = _arg_parser().parse_args(["--run", "fi-04-blind-settler",
                                          "--seed", "3"])
-        assert args.run == "fi-01-self-settlement" and args.seed == 3
+        assert args.run == "fi-04-blind-settler" and args.seed == 3
         args = _arg_parser().parse_args(["--run"])
         assert args.run == ""
 
@@ -744,8 +737,8 @@ class TestExactObservables2:
     def test_settled_wire_without_digest_flagged(self, tmp_path) -> None:
         ws = _base_ws(tmp_path)
         _append(ws, "settlement", {
-            "schema": "settlement-wire/1", "ts": "2026-12-25T00:00:00Z",
-            "claim": "C-1", "identity": "kunglao-settler",
+            "schema": "settlement-gate/1", "ts": "2026-12-25T00:00:00Z",
+            "claim": "C-1", "identity": "settler:dst-settler-session",
             "settled": True})
         vs = InvariantSet().check_one(ws, "settlement-idempotent")
         assert any("no content digest" in v.reason for v in vs)
@@ -825,8 +818,8 @@ class TestExactObservables2:
                                        "artifacts": ["evidence/x.bin"],
                                        "act_outcome": "completed"})
         assert d == {"claim": "C-1",
-                     "parked": "runs/settlement-input-C-1.json"}
-        assert h.vars["parked:C-1"].endswith("settlement-input-C-1.json")
+                     "parked": "runs/settlement-input-dst-C-1-s1.json"}
+        assert h.vars["parked:C-1"].endswith("settlement-input-dst-C-1-s1.json")
 
     def test_chain_open_close_real_faces(self, tmp_path) -> None:
         h, runner = _runner(tmp_path)
@@ -849,8 +842,8 @@ class TestExactObservables2:
         (input missing). Real-face observation, pinned."""
         h, runner = _runner(tmp_path)
         d = runner.op_settler_rule({"claim": "C-404",
-                                    "identity": "kunglao-settler"})
-        assert d["identity"] == "kunglao-settler"
+                                    "identity": "settler:dst-settler-session"})
+        assert d["identity"] == "settler:dst-settler-session"
         d2 = runner.op_settle({"claim": "C-404"})
         assert d2["settled"] == [False]
         assert "missing" in d2["reasons"][0]
@@ -904,7 +897,7 @@ def _append(ws: Path, family: str, row: dict) -> None:
 
 def _rule(h, claim: str = "C-1") -> dict:
     return h.runner.op_settler_rule({
-        "claim": claim, "identity": "kunglao-settler",
+        "claim": claim, "identity": "settler:dst-settler-session",
         "actions": [{"action_id": "s1", "credit": 0.5,
                      "evidence": ["evidence/x.bin"]}]})
 
@@ -993,16 +986,18 @@ class TestExactKwargsPassThrough:
         h.clock.advance(3)
         seen = {}
 
-        def fake_settle(ws, claim, **kw):
+        def fake_settle(ws, claim, *, step_id, **kw):
             seen["ws"] = str(ws)
             seen["claim"] = claim
+            seen["step_id"] = step_id
             seen.update(kw)
             return {"settled": True, "reason": ""}
-        import rlvr.settlement_wire as wire
-        monkeypatch.setattr(wire, "settle_parked", fake_settle)
+        import rlvr.settlement_gate as wire
+        monkeypatch.setattr(wire, "settle", fake_settle)
         d = runner.op_settle({"claim": "C-1", "oracle_verdict": "pass",
                               "has_reproducible_evidence": True})
         assert seen["claim"] == "C-1"
+        assert seen["step_id"] == "dst-C-1-s1"
         assert seen["oracle_verdict"] == "pass"
         assert seen["has_reproducible_evidence"] is True
         assert "now" in seen
@@ -1015,32 +1010,33 @@ class TestExactKwargsPassThrough:
             {"path": "evidence/x.bin", "body": "abc"}]})
         seen = {}
 
-        def fake_park(ws, claim, artifacts, *, identity, act_outcome):
+        def fake_park(ws, claim, step, artifacts, *, question=None,
+                      verification=None, rules_path=None):
             seen["claim"] = claim
+            seen["step"] = step
             seen["artifacts"] = artifacts
-            seen["identity"] = identity
-            seen["act_outcome"] = act_outcome
-            return {"parked": True, "path": "runs/settlement-input-C-1.json",
+            return {"parked": True,
+                    "path": "runs/settlement-input-dst-C-1-s1.json",
                     "reason": ""}
-        import rlvr.settlement_wire as wire
-        monkeypatch.setattr(wire, "park_blind_input", fake_park)
-        runner.op_park_settlement({"claim": "C-1", "act_outcome": "blocked"})
-        assert seen == {"claim": "C-1", "artifacts": ["evidence/x.bin"],
-                        "identity": "kunglao-settler",
-                        "act_outcome": "blocked"}
+        import rlvr.settlement_gate as wire
+        monkeypatch.setattr(wire, "park_input", fake_park)
+        runner.op_park_settlement({"claim": "C-1"})
+        assert seen == {"claim": "C-1", "step": "dst-C-1-s1",
+                        "artifacts": ["evidence/x.bin"]}
 
     def test_settler_rule_doc_exact(self, tmp_path, monkeypatch) -> None:
         h, runner = _runner(tmp_path)
         seen = {}
 
-        def fake_load(ws, claim):
-            return {"review_id": "rv-7"} if claim == "C-1" else None
+        def fake_load(ws, step):
+            return {"review_id": "rv-7"} if step == "dst-C-1-s1" else None
 
-        def fake_write(ws, claim, doc):
-            seen["claim"] = claim
+        def fake_write(ws, step, doc):
+            seen["claim"] = doc["claim"]
+            seen["step"] = step
             seen["doc"] = doc
-        import rlvr.settlement_wire as wire
-        monkeypatch.setattr(wire, "load_parked", fake_load)
+        import rlvr.settlement_gate as wire
+        monkeypatch.setattr(wire, "load_input", fake_load)
         monkeypatch.setattr(wire, "write_sealed_verdict", fake_write)
         h.vars["artifacts:C-1"] = json.dumps(["evidence/a.bin"])
         h.scenario = dataclasses.replace(
@@ -1052,11 +1048,14 @@ class TestExactKwargsPassThrough:
                          {"action_id": "step-1", "credit": 0.7,
                           "evidence": ["evidence/a.bin"]}]}
         assert seen["doc"] == {"schema": "settlement-verdict/1",
-                               "claim": "C-1", "identity": "w-stub",
-                               "actions": d["actions"],
-                               "review_id": "rv-7",
+                               "claim": "C-1", "step_id": "dst-C-1-s1",
+                               "identity": "w-stub",
+                               "actions": [
+                                   {"action_id": "dst-C-1-s1",
+                                    "credit": 0.7,
+                                    "evidence": ["evidence/a.bin"]}],
                                "trajectory_credit": 0.7}
-        assert h.vars["verdict:C-1"].endswith("settlement-verdict-C-1.json")
+        assert h.vars["verdict:C-1"].endswith("settlement-verdict-dst-C-1-s1.json")
 
     def test_chain_open_kwargs_exact(self, tmp_path, monkeypatch) -> None:
         h, runner = _runner(tmp_path)

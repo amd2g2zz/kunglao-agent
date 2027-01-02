@@ -218,22 +218,6 @@ mechanisms:
       keep|ping|terminate_review|gone + cap/active/free; non-keep verdicts
       emit kind=slot RL signals. Recommends; never kills.
 
-  - name: credit_settle
-    entry: scripts/settle_round_credit.py
-    channel: tick
-    trigger:
-      type: settlement
-      gate: always
-    cost_class: cheap
-    depth: workspace
-    argv: ["--json"]
-    cockpit_signal: "runs/logs kunglao-*.jsonl rows (credit_settle stdout tail)"
-    owner: scripts/settle_round_credit.py
-    description: >
-      #634: the live round-credit settlement feed — per terminal claim,
-      grade the issue-433 ladder credit and settle + bank it into the
-      matching Q cell (idempotent; the credit strand's missing wire).
-
   - name: verify_watch
     entry: scripts/verify_status_watch.py
     channel: tick

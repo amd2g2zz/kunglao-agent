@@ -77,7 +77,6 @@ PROPERTY_IDS = (
     "promotion-traceable",
     "posterior-monotone",
     "settler-session-registration",
-    "seven-steps-complete",
     "settler-identity-100",
     "dispatch-covers-dispatchable",
     "sample-diversity-under-updated-belief",
