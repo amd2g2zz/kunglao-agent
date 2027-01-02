@@ -1929,6 +1929,7 @@ def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
     claim supersedes it). A failed write refuses loudly: the decision
     must not execute unbound. Supersession rides the existing warn face
     (no new emit vocabulary)."""
+    from rlvr import regret
     from rlvr import rollout_chain
     result = rollout_chain.write_pending(
         ws, decision_id=str(plan.get("decision_id") or ""),
@@ -1944,6 +1945,9 @@ def _persist_chain_decision(ws: Path | str, plan: dict) -> None:
             f"chain decision {plan.get('decision_id')!r} could not be "
             f"persisted ({result.get('reason')}) — refusing to dispatch "
             "an unbound decision")
+    regret.append_receipt(
+        ws, plan.get("selection") or {},
+        decision_id=str(plan.get("decision_id") or ""))
     if result.get("superseded"):
         import kunglao_log
         kunglao_log.warn(

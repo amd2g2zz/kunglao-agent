@@ -1,8 +1,8 @@
 {
   "schema": "gc-baseline/1",
   "legs": {
-    "code": 189,
-    "doc": 581,
+    "code": 186,
+    "doc": 679,
     "spec": 0,
     "test": 0,
     "worktree": 44,

@@ -64,6 +64,25 @@ THE BARRIER (two faces, one file — the orchestrator_tool_guard pattern):
   authoritative — a worker subagent inside an armed session keeps its
   own identity.
 
+THE EXEMPT SET (read-target authorization): the dispatch envelope's
+`read_targets` are the barrier's EXEMPT set for the act they dispatch —
+the wall blocks UNDECLARED producer narrative, not the attack targets
+the orchestrator explicitly authorizes. The exempt paths ride the same
+store as the arming row: Face B carries them on the session arm row;
+Face A records the dispatch's authorization when the dispatch gate face
+of this hook sees the orchestrator's Agent call (keyed by the host
+agent_id when the payload carries one, else by the blind family, which
+is the production linkage — the host mints agentId at completion, not
+at dispatch). Lookup order at read time: the exact agent_id row, then
+the family row, then the session arm row, else the empty exemption
+(deny more). The exemption face is the Read face only — searches and
+Bash token scans keep the full deny list (a file grant is not a sweep
+grant). The policy learning faces (method-family/q-cell logs and
+experience.jsonl) are NEVER exemptable: they are checked before the
+exempt set, so no envelope can open them. `blind_scope:
+raw-evidence-only` is the explicit pure-blind declaration and strips
+the exemption entirely; absence defaults to read-targets-authorized.
+
 POSTURE: rc=2 REJECT + repair path (the #57 gate posture — a de-blinded
 verifier feeds the promotion gate, which is framework-layer). Fail-open on
 unreadable payloads; every REJECT leaves a durable runs/logs row
@@ -188,7 +207,8 @@ def _norm_rel(path) -> str:
     return s.strip("/")
 
 
-def _face_of(rel: str, *, own_agent: str = "") -> str | None:
+def _face_of(rel: str, *, own_agent: str = "",
+             exempt: tuple[str, ...] = ()) -> str | None:
     """The maker-face description for a ws-relative path, else None.
 
     Case-FOLDED comparison (the dev platform's case-insensitive FS
@@ -196,11 +216,21 @@ def _face_of(rel: str, *, own_agent: str = "") -> str | None:
     ``notes/n.md`` on disk, so a case alias must land on the same
     denial). ``own_agent`` (bare agent name) exempts exactly one face:
     the blind act's OWN liveness file runs/worker-status-<own>-*.md —
-    narrative-free by construction (the act itself is the only writer)."""
+    narrative-free by construction (the act itself is the only writer).
+    ``exempt`` is the act's envelope-declared read_targets: an EXACT path
+    match passes — except the policy learning faces, which are checked
+    first and are never exemptable (no envelope may open them)."""
     rel = _norm_rel(rel)
     if not rel:
         return None
     low = rel.lower()
+    if low.startswith("runs/"):
+        base = low[len("runs/"):]
+        if base in _RUNS_DENY_FILES:
+            return f"runs/{base} (the policy learning face — arm " \
+                   f"identity/values)"
+    if low in exempt:
+        return None
     if low == _FACT_INDEX:
         return "facts/_INDEX.md (names the exact fact ids/titles)"
     if low in _DENY_FILES:
@@ -216,9 +246,6 @@ def _face_of(rel: str, *, own_agent: str = "") -> str | None:
             if own_agent and base.startswith(f"worker-status-{own_agent}-"):
                 return None  # the act's own status file, not a maker face
             return f"runs/{base}"
-        if base in _RUNS_DENY_FILES:
-            return f"runs/{base} (the policy learning face — arm " \
-                   f"identity/values)"
     return None
 
 
@@ -280,11 +307,14 @@ def _only_own_worker_status(cmd_low: str, own_agent: str) -> bool:
 
 
 def _deny_for_tool(tool: str, tool_input: dict, ws: Path, cwd: str,
-                   *, own_agent: str = "") -> str | None:
-    """The maker-face description this call would read, else None."""
+                   *, own_agent: str = "",
+                   exempt: tuple[str, ...] = ()) -> str | None:
+    """The maker-face description this call would read, else None. The
+    exemption rides ONLY the Read face — searches and Bash keep the full
+    deny list (a file grant is not a sweep grant)."""
     if tool == _READ_TOOL:
         rel = _rel_of(tool_input.get("file_path"), ws, cwd)
-        return (_face_of(rel, own_agent=own_agent)
+        return (_face_of(rel, own_agent=own_agent, exempt=exempt)
                 if rel is not None else None)
     if tool in _SEARCH_TOOLS:
         root = tool_input.get("path")
@@ -342,17 +372,36 @@ def _arm_path(ws: Path) -> Path:
     return ws.joinpath(*ARM_FILE_REL)
 
 
-def _load_arms(ws: Path) -> dict:
+def _load_store(ws: Path) -> dict:
+    """The whole arm store: {"sessions": {...}, "agents": {...}}. Older
+    stores without the agents dict read as empty there (the arm row's
+    optional keys ride the same tolerance)."""
     p = _arm_path(ws)
     if not p.is_file():
-        return {}
+        return {"sessions": {}, "agents": {}}
     try:
         doc = json.loads(p.read_text(encoding="utf-8"))
         sessions = doc.get("sessions")
-        return dict(sessions) if isinstance(sessions, dict) else {}
+        agents = doc.get("agents")
+        return {
+            "sessions": dict(sessions) if isinstance(sessions, dict) else {},
+            "agents": dict(agents) if isinstance(agents, dict) else {},
+        }
     except (OSError, json.JSONDecodeError, AttributeError) as exc:
         warn("rt_read_barrier", f"arm store unreadable: {p}: {exc}")
-        return {}
+        return {"sessions": {}, "agents": {}}
+
+
+def _save_store(ws: Path, sessions: dict, agents: dict) -> None:
+    p = _arm_path(ws)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(
+        {"version": 1, "sessions": sessions, "agents": agents},
+        indent=2) + "\n", encoding="utf-8")
+
+
+def _load_arms(ws: Path) -> dict:
+    return _load_store(ws)["sessions"]
 
 
 def _fresh_sessions(sessions: dict, now: datetime) -> dict:
@@ -369,17 +418,114 @@ def _fresh_sessions(sessions: dict, now: datetime) -> dict:
     return out
 
 
+#: the dispatch-authorization rows prune by the SAME ts/TTL shape as the
+#: arm rows (an authorization never outlives the act budget horizon)
+_fresh_agents = _fresh_sessions
+
+
+def _bare_agent(agent: str) -> str:
+    """Plugin-qualified ids resolve to their bare segment (the same
+    convention the dispatch gate and _own_status_agent use)."""
+    return str(agent or "").strip().rsplit(":", 1)[-1].lower()
+
+
+class ReadTargetsExemption:
+    """The per-act exempt set a dispatch envelope declares.
+
+    Built from the v1 meta via the lib single source
+    (``lib_kunglao.read_target_paths``); carries the normalized paths and
+    the exact-path ``admits`` judgment the deny faces consult. The EMPTY
+    exemption is the fail direction: absent/malformed/pure-blind
+    declarations all build empty."""
+
+    def __init__(self, paths: tuple[str, ...] = ()) -> None:
+        self._paths = tuple(dict.fromkeys(
+            str(p or "").strip().lower() for p in paths if str(p or "").strip()))
+
+    @classmethod
+    def from_meta(cls, meta: dict | None) -> "ReadTargetsExemption":
+        try:
+            return cls(load_hooks_lib().read_target_paths(meta))
+        except (OSError, ImportError, SyntaxError, ValueError, TypeError,
+                AttributeError):  # fail-open cage: empty, never raise
+            return cls()
+
+    @property
+    def paths(self) -> tuple[str, ...]:
+        return self._paths
+
+    def admits(self, rel: str) -> bool:
+        low = str(rel or "").strip().lower()
+        return bool(low) and low in self._paths
+
+
 def arm_session(ws: Path, session_id: str, *, claim: str = "",
-                agent: str = "") -> None:
+                agent: str = "", read_targets: tuple[str, ...] = ()) -> None:
     now = datetime.now(timezone.utc)
-    sessions = _fresh_sessions(_load_arms(ws), now)
+    store = _load_store(ws)
+    sessions = _fresh_sessions(store["sessions"], now)
     sessions[str(session_id)] = {
         "ts": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "claim": str(claim or ""), "agent": str(agent or "")}
-    p = _arm_path(ws)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps({"version": 1, "sessions": sessions},
-                            indent=2) + "\n", encoding="utf-8")
+        "claim": str(claim or ""), "agent": str(agent or ""),
+        "read_targets": [str(p) for p in read_targets]}
+    _save_store(ws, sessions, _fresh_agents(store["agents"], now))
+
+
+def record_blind_dispatch(ws: Path, *, claim: str = "", agent: str = "",
+                          read_targets: tuple[str, ...] = (),
+                          agent_id: str = "") -> None:
+    """Face A recorder: persist one dispatch's read-target authorization
+    so the act's inner tool calls can consult it. Keyed by the host
+    agent_id when the dispatch payload carries one, else by the blind
+    family (`family:<bare-agent>` — the production linkage, since the
+    host mints agentId at completion). A same-family re-dispatch
+    overwrites the family row: the sets are always orchestrator-declared
+    paths, and an act outrunning its own dispatch's overwrite only ever
+    LOSES exemption (deny more), never gains it."""
+    now = datetime.now(timezone.utc)
+    store = _load_store(ws)
+    agents = _fresh_agents(store["agents"], now)
+    key = str(agent_id or "").strip() or f"family:{_bare_agent(agent)}"
+    agents[key] = {
+        "ts": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "claim": str(claim or ""), "agent": str(agent or ""),
+        "read_targets": [str(p) for p in read_targets]}
+    _save_store(ws, _fresh_sessions(store["sessions"], now), agents)
+
+
+def _authorization_row(payload: dict, ws: Path) -> dict | None:
+    """The dispatch-authorization row this blind read may consult: the
+    exact agent_id row for subagent identities, else the family row for
+    the same blind family, else the session arm row for the armed-session
+    shape. None when no row applies (the empty exemption)."""
+    agent_type = str(payload.get("agent_type")
+                     or payload.get("agent_name") or "").strip()
+    now = datetime.now(timezone.utc)
+    store = _load_store(ws)
+    if agent_type:
+        agents = _fresh_agents(store["agents"], now)
+        exact = str(payload.get("agent_id") or "").strip()
+        if exact and isinstance(agents.get(exact), dict):
+            return agents[exact]
+        family = agents.get(f"family:{_bare_agent(agent_type)}")
+        return family if isinstance(family, dict) else None
+    sid = str(payload.get("session_id") or "")
+    if not sid:
+        return None
+    row = _fresh_sessions(store["sessions"], now).get(sid)
+    return row if isinstance(row, dict) else None
+
+
+def _exemption_of(payload: dict, ws: Path) -> ReadTargetsExemption:
+    """The act's exempt set, or the EMPTY exemption when no authorization
+    row applies (deny more — the fail direction)."""
+    row = _authorization_row(payload, ws)
+    if not isinstance(row, dict):
+        return ReadTargetsExemption()
+    try:
+        return ReadTargetsExemption(tuple(row.get("read_targets") or ()))
+    except (TypeError, ValueError):  # broken row: empty, never raise
+        return ReadTargetsExemption()
 
 
 def blind_act_class(payload: dict) -> str | None:
@@ -436,12 +582,46 @@ def _emit(ws: Path | None, face: str, tool: str, detail: str) -> None:
         warn("_emit", f"{type(exc).__name__}: {exc}")
 
 
+def _record_dispatch_authorization(payload: dict) -> None:
+    """Face A recorder: a NON-blind Agent dispatch (the orchestrator's)
+    whose envelope targets a blind-class agent records the envelope's
+    read-target authorization for the act's inner tool calls. Recorder
+    only — every failure degrades to the empty exemption downstream and
+    this face never gates a dispatch."""
+    try:
+        if str(payload.get("tool_name") or "") not in _DISPATCH_TOOLS:
+            return
+        prompt = str((payload.get("tool_input") or {}).get("prompt") or "")
+        if not prompt:
+            return
+        lib = load_hooks_lib()
+        identity = str(lib.resolve_dispatch_agent(payload, prompt) or "")
+        if not lib.is_blind_class_agent(identity):
+            return
+        _tier, _tools, claim, meta = lib.parse_dispatch_json(prompt)
+        exemption = ReadTargetsExemption.from_meta(meta)
+        if not exemption.paths:
+            return  # nothing to authorize (pure-blind / absent / broken)
+        ws = resolve_workspace(payload)
+        if ws is None:
+            return
+        record_blind_dispatch(ws, claim=claim or "", agent=identity,
+                              read_targets=exemption.paths,
+                              agent_id=str(payload.get("agent_id") or ""))
+    except (ImportError, OSError, SyntaxError, ValueError, TypeError,
+            KeyError, AttributeError) as exc:  # recorder, never gates
+        warn("rt_read_barrier.record", f"{type(exc).__name__}: {exc}")
+
+
 def evaluate(payload: dict) -> tuple[int, str, str | None]:
     """(rc, stderr, additionalContext). rc=2 REJECT + repair path when the
     caller is a blind act (red-team or settler) and the target is a
-    denied face; (0, "", None) for everyone else."""
+    denied face; (0, "", None) for everyone else. A non-blind Agent
+    dispatch additionally records the read-target authorization its
+    envelope declares for a blind-class target."""
     actor = blind_act_class(payload)
     if actor is None:
+        _record_dispatch_authorization(payload)
         return 0, "", None
     ws = resolve_workspace(payload)
     tool = str(payload.get("tool_name") or "")
@@ -458,8 +638,10 @@ def evaluate(payload: dict) -> tuple[int, str, str | None]:
 
     if ws is None:
         return 0, "", None  # faces are workspace-relative; nothing to match
+    exempt = _exemption_of(payload, ws).paths if ws is not None else ()
     face = _deny_for_tool(tool, tool_input, ws, cwd,
-                          own_agent=_own_status_agent(payload, ws))
+                          own_agent=_own_status_agent(payload, ws),
+                          exempt=exempt)
     if face is None:
         return 0, "", None
     _emit(ws, face, tool, f"{actor} act read attempt on {face}")
@@ -488,7 +670,9 @@ def main_face_user_prompt(payload: dict) -> int:
         _tier, _tools, claim, meta = lib.parse_dispatch_json(prompt)
         agent = str((meta or {}).get("agent") or "")
         if _blind_family(agent):
-            arm_session(ws, sid, claim=claim or "", agent=agent)
+            arm_session(ws, sid, claim=claim or "", agent=agent,
+                        read_targets=ReadTargetsExemption.from_meta(meta)
+                        .paths)
     except (ImportError, OSError, SyntaxError, ValueError, TypeError,
             KeyError, AttributeError) as exc:  # recorder, never blocks
         warn("rt_read_barrier.arm", f"{type(exc).__name__}: {exc}")

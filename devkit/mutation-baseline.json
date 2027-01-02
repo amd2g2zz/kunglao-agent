@@ -162,7 +162,10 @@
       "scripts/rlvr/settlement_gate.py",
       "scripts/rlvr/settlement_park.py",
       "scripts/rlvr/chain_env.py",
-      "scripts/rlvr/agent_runner.py"
+      "scripts/rlvr/agent_runner.py",
+      "hooks/lib_kunglao.py",
+      "hooks/rt_read_barrier.py",
+      "scripts/rlvr/regret.py"
     ]
   },
   "totals": {
