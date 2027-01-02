@@ -91,6 +91,10 @@ sys.path.insert(0, str(SCRIPTS))
 # 2026-10-31 regen (#947 mcp manifest rename): the decompiler MCP row is
 # ida-pro-mcp (the live MCP's name — the ida-pro-vm-only scan was a false
 # negative); the rendered MCP table row changed accordingly.
+# 2026-12-31 regen (informed scorer roster): the derived Roles table row
+# for kunglao-settler now carries the informed-scorer description; one
+# table row changed per fixture, no other byte (diff-guarded regen, same
+# sentinel renderer).
 SKILL_DIR_SENTINEL = Path("/kunglao/skill-sentinel")
 PY_VERSION_SENTINEL = "3.11.0"
 

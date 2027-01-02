@@ -138,7 +138,7 @@ def test_settler_whitelist_refuses_excluded_faces(tmp_path):
     doc = stager.blind_input(ws, row)
     assert doc["schema"] == scorer.SETTLEMENT_INPUT_SCHEMA
     assert [a["path"] for a in doc["artifacts"]] == [row["artifact"]]
-    assert scorer.check_blind_input(doc)["ok"] is True
+    assert scorer.check_input(doc)["ok"] is True
 
 
 def test_settlement_credits_match_credit_table(tmp_path):

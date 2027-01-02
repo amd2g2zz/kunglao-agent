@@ -144,7 +144,7 @@ def test_completed_certified_step_broadcasts_method(tmp_path):
     _facts_index(ws, "C-003", "PROVEN")
     out = crystallize.crystallize_settlement(
         ws, claim="C-003", step_id="step-9", outcome="completed",
-        step_credit=0.8)
+        priced_credit=0.8)
     assert out["broadcast"] is True
     rows = _bank_rows(ws, "C-003")
     assert len(rows) == 1
@@ -162,7 +162,7 @@ def test_broadcast_requires_banked_credit(tmp_path):
     _facts_index(ws, "C-003", "PROVEN")
     out = crystallize.crystallize_settlement(
         ws, claim="C-003", step_id="step-9", outcome="completed",
-        step_credit=None)
+        priced_credit=None)
     assert out["broadcast"] is False
     assert _bank_rows(ws, "C-003") == []
 
@@ -175,7 +175,7 @@ def test_completed_positive_credit_is_the_certification(tmp_path):
     _facts_index(ws, "C-003", "OPEN")
     out = crystallize.crystallize_settlement(
         ws, claim="C-003", step_id="step-9", outcome="completed",
-        step_credit=0.5)
+        priced_credit=0.5)
     assert out["broadcast"] is True
     rows = _bank_rows(ws, "C-003")
     assert len(rows) == 1
@@ -207,7 +207,7 @@ def test_revoke_claim_removes_only_claim_rows(tmp_path):
     _facts_index(ws, "C-003", "PROVEN")
     crystallize.crystallize_settlement(
         ws, claim="C-003", step_id="step-3", outcome="completed",
-        step_credit=0.9)
+        priced_credit=0.9)
     keep_neg = next(r for r in _neg_rows(ws) if r.get("claim") == "C-008")
     keep_bcast = _bank_rows(ws, "C-003")
 
@@ -243,7 +243,7 @@ def test_revoke_claim_removes_the_broadcast(tmp_path):
     _facts_index(ws, "C-003", "PROVEN")
     crystallize.crystallize_settlement(
         ws, claim="C-003", step_id="step-1", outcome="completed",
-        step_credit=0.8)
+        priced_credit=0.8)
     assert len(_bank_rows(ws, "C-003")) == 1
     out = crystallize.revoke_claim(ws, "C-003")
     assert out["broadcasts_removed"] == 1
@@ -263,7 +263,7 @@ def test_store_stays_readable_after_a_revoke_and_an_append_when_its_last_line_ha
     _facts_index(ws, "C-007", "PROVEN")
     crystallize.crystallize_settlement(
         ws, claim="C-007", step_id="step-1", outcome="completed",
-        step_credit=0.8)
+        priced_credit=0.8)
     path = cl.family_path(ws, "knowledge")
     survivor = {"schema": "feature-table/1", "key": "keep"}
     path.write_bytes(path.read_bytes() + json.dumps(survivor).encode())
@@ -294,40 +294,16 @@ def test_worker_outcome_reads_retry_suffixed_log(tmp_path):
 
 # ---- 4. the production wiring ----------------------------------------------
 
-def test_settle_step_wires_the_writeback(tmp_path):
-    ws = _ws(tmp_path)
-    _usage(ws, "C-007")
-    from rlvr import step_settle
-    (ws / "runs" / "dispatch-launch-1.json").write_text(
-        json.dumps({"schema": "dispatch-launch/1", "claim": "C-007",
-                    "action_type": "dispatch", "attempt_id": "a1",
-                    "ts": "2026-10-17T00:00:00Z"}), encoding="utf-8")
-    receipt = step_settle.settle_step(ws, "sess-1", outcome="blocked")
-    assert receipt is not None
-    expected_step = step_settle.step_id_for("sess-1", 0)
-    # the crystallize-written population rides credit_kind step_reward —
-    # the step boundary's own signed micro credit (a separate settlement
-    # row) must never be mistaken for the attributed dead end
-    rows = [r for r in _neg_rows(ws)
-            if r.get("credit_kind") == q_cells.CREDIT_KIND_STEP_REWARD]
-    assert len(rows) == 1
-    assert rows[0]["dispatch_id"] == expected_step
-    assert rows[0]["claim"] == "C-007"
-    assert receipt.get("crystallized") is not None
-
-
-# ---- 5. prior-inflation walls ----------------------------------------------
-
 def test_second_certified_step_is_a_broadcast_duplicate(tmp_path):
     ws = _ws(tmp_path)
     _usage(ws, "C-003")
     _facts_index(ws, "C-003", "PROVEN")
     first = crystallize.crystallize_settlement(
         ws, claim="C-003", step_id="step-1", outcome="completed",
-        step_credit=0.8)
+        priced_credit=0.8)
     second = crystallize.crystallize_settlement(
         ws, claim="C-003", step_id="step-2", outcome="completed",
-        step_credit=0.3)
+        priced_credit=0.3)
     assert first["broadcast"] is True
     assert second["broadcast"] is False and second["reason"] == "duplicate"
     assert len(_bank_rows(ws, "C-003")) == 1
@@ -339,7 +315,7 @@ def test_zero_credit_broadcast_withheld(tmp_path):
     _facts_index(ws, "C-003", "PROVEN")
     out = crystallize.crystallize_settlement(
         ws, claim="C-003", step_id="step-1", outcome="completed",
-        step_credit=0.0)
+        priced_credit=0.0)
     assert out["broadcast"] is False and out["reason"] == "no-credit"
     assert PosteriorBank(ws).load_rows() == []
 
@@ -370,41 +346,3 @@ def test_worker_outcome_derives_from_status_log(tmp_path):
     assert rc._worker_outcome(ws, {"claim": "C-404"}) == "completed"
     assert rc._worker_outcome(ws, None) == "completed"
 
-
-def test_amendment_flip_revokes_derived_rows(tmp_path):
-    import yaml
-    import settle_round_credit as src
-    ws = _ws(tmp_path)
-    (ws / "claim-register.yaml").write_text(yaml.safe_dump(
-        {"claims": [{"id": "C-007", "status": "REFUTED"}]}),
-        encoding="utf-8")
-    cdir = ws / "oracle" / "cases"
-    cdir.mkdir(parents=True, exist_ok=True)
-    (cdir / "OC-1.yaml").write_text(yaml.safe_dump({
-        "id": "OC-1", "channel": "probe", "target_pq": "PQ-1",
-        "hypothesis_ref": "H-001",
-        "update_map": {"red_up": ["H-002"]},
-        "expected": [{"field": "probe", "value": "observed",
-                      "evidence_refs": ["E-001"]}],
-        "mutations": [{"kind": "omit", "target": "E-001"}],
-    }), encoding="utf-8")
-    src._apply_case_observations(ws, [("OC-1", "C-007", True)],
-                                 source="fresh")
-    _usage(ws, "C-007")
-    crystallize.crystallize_settlement(
-        ws, claim="C-007", step_id="step-1", outcome="blocked")
-    assert len(_neg_rows(ws)) == 1
-    # the revocable derived row: the settlement's broadcast
-    _facts_index(ws, "C-007", "PROVEN")
-    crystallize.crystallize_settlement(
-        ws, claim="C-007", step_id="step-2", outcome="completed",
-        step_credit=0.7)
-    assert len(_bank_rows(ws, "C-007")) == 1
-
-    out = src.reconcile_case_settlements(ws)
-    assert out["case_amendments"] == 1
-    # the flip revokes the derived knowledge-family row; the q-cell
-    # settlement negative survives it (outside the rewrite's reach)
-    assert _bank_rows(ws, "C-007") == []
-    assert len(_neg_rows(ws)) == 1
-    assert out.get("revoked_claims") == ["C-007"]

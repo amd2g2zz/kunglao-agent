@@ -107,11 +107,21 @@ def _seed_live_heartbeat(ws: Path) -> None:
 
 
 def _settle_step(ws: Path) -> None:
-    """#690: settle the approval point's step — the real loop shape (the
-    dispatched worker completes -> SubagentStop settles -> the next
-    dispatch attempt reaches its intended gate, not the sync barrier)."""
-    from rlvr import step_settle
-    step_settle.settle_step(ws, 'sess-test')
+    """The worker completed: one completion-grain step row for C-001
+    lands (the execution-evidence signal the re-dispatch plan gate
+    reads — the retired step-settle face's own evidence rows)."""
+    import _rl_e2e as _H
+    from rlvr import step_ledger as _sl
+    for i in range(2):
+        _sl.record_step(ws, _sl.build_step_row(
+            session_id="sess-test", tool="Bash",
+            tool_input={"command": f"s-{i}"},
+            tool_response={"stdout": "ok"},
+            ts=_H._utc(_H.datetime.now(_H.timezone.utc))))
+    row = _sl.build_step_grain_row(
+        session_id="sess-test", claim_ref="C-001", step_id="step-test",
+        call_ids=["c1"])
+    _sl.record_step_grain(ws, row)
 
 
 # ---------- 1. FIRST dispatch: no pre-existing plan required ----------

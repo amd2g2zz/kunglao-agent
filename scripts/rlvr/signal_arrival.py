@@ -30,11 +30,7 @@ that is missing, empty or unparsable.
      dispatch row" result, which appends no ledger row and is counted in
      the warn rows of ``runs/logs/kunglao-*.jsonl``. Credit rows that are
      not settlement attempts — step banks, calibration banks, amendments —
-     are ``other_credit_rows``. ``deferred_credit_files`` counts the credit
-     files the blind path (``settlement_wire._bank_or_defer``) leaves in
-     ``runs/.dispatch-decisions`` while execution is unconfirmed; each is
-     deleted once its credit is banked, so they are what is still waiting,
-     not a trace of the misses.
+     are ``other_credit_rows``.
   4. credit_rows  every ``q-cell-obs/1`` row with a numeric credit, from
      the settlement face and from the other bank faces, counted per
      dispatch id and split by whether a dispatch row carries that id.
@@ -100,10 +96,8 @@ PLAN_RECEIPT = "plan-receipt/1"
 LEAD_SECTION = "dispatch-lead"
 
 #: a staged decision receipt: <dispatch_id>-<tool_call_key>.json
-#: (hooks/worker_budget_sinks._stage_method_decision); a deferred
-#: credit: <id>.credit.json (settlement_wire._deferred_credit_path)
+#: (hooks/worker_budget_sinks._stage_method_decision)
 _STAGED_RECEIPT_RE = re.compile(r".+-[0-9a-f]{64}\.json$")
-_DEFERRED_CREDIT_RE = re.compile(r"\.credit\.json$")
 #: the warn row q_cells.observe_settlement leaves on an unmatched bank
 _UNMATCHED_RE = re.compile(
     r"q_cells\.observe_settlement: no pending dispatch row for '([^']*)'")
@@ -128,12 +122,8 @@ NOTE_UNMATCHED = (
     "The unmatched result of q_cells.observe_settlement appends no ledger "
     "row. The trace that stays is its warn row in the run log (counted "
     "here: at most one per process and dispatch id, and only while its day "
-    "file is among the newest 30 the log keeps). While execution is "
-    "unconfirmed, the blind path also writes a deferred credit file "
-    "(deferred_credit_files); that file is deleted once the credit is "
-    "banked, so it counts what is still waiting, not the misses so far. A "
-    "dispatch settled again in a later process warns again: rows can "
-    "exceed dispatch ids.")
+    "file is among the newest 30 the log keeps). A dispatch settled "
+    "again in a later process warns again: rows can exceed dispatch ids.")
 NOTE_OTHER_FACES = (
     "Credit rows that are not settlement attempts: step and "
     "step_calibration are the step-credit faces' banks "
@@ -283,24 +273,23 @@ def _mtime_ns(path: Path) -> int:
         return 0
 
 
-def _staged_receipts(ws: Path, files: dict) -> tuple[list, list]:
-    """(staged decision receipts earliest first, deferred credit files) in
-    the decisions directory; records the directory's status."""
+def _staged_receipts(ws: Path, files: dict) -> tuple[list, int]:
+    """(staged decision receipts earliest first, the directory's entry
+    count) in the decisions directory; records the directory's status."""
     directory = ws / DECISIONS_REL
     try:
         names = [entry.name for entry in os.scandir(directory) if entry.is_file()]
     except FileNotFoundError:
         _note(files, DECISIONS_REL, "missing")
-        return [], []
+        return [], 0
     except OSError:
         _note(files, DECISIONS_REL, "unreadable")
-        return [], []
+        return [], 0
     staged = sorted((name for name in names if _STAGED_RECEIPT_RE.fullmatch(name)),
                     key=lambda name: (_mtime_ns(directory / name), name))
-    deferred = sorted(name for name in names if _DEFERRED_CREDIT_RE.search(name))
     _note(files, DECISIONS_REL, "read", entries=len(names),
-          staged=len(staged), deferred=len(deferred))
-    return staged, deferred
+          staged=len(staged))
+    return staged, len(names)
 
 
 def _run_log_rows(ws: Path, files: dict) -> list:
@@ -502,7 +491,7 @@ def _unmatched(log_rows: list, files: dict) -> dict:
                   source=f"{LOGS_REL}/kunglao-*.jsonl", note=NOTE_UNMATCHED)
 
 
-def _settlement(ledger: list, deferred: list, log_rows: list, files: dict) -> dict:
+def _settlement(ledger: list, log_rows: list, files: dict) -> dict:
     problem = _problem(files, EXPERIENCE_REL)
     if problem:
         banked = _no_data(_why(files, EXPERIENCE_REL))
@@ -523,8 +512,7 @@ def _settlement(ledger: list, deferred: list, log_rows: list, files: dict) -> di
                    if leaf["value"] == NO_DATA]
         attempts = _no_data("; ".join(missing), note=NOTE_ATTEMPTS)
     return {"attempts": attempts, "banked": banked, "unmatched": unmatched,
-            "other_credit_rows": others,
-            "deferred_credit_files": _dir_count(files, len(deferred))}
+            "other_credit_rows": others}
 
 
 # -------------------------------------------------------- 4. credit rows
@@ -727,7 +715,7 @@ def build_report(workspace) -> dict:
     files: dict = {}
     ledger = _jsonl(ws / EXPERIENCE_REL, EXPERIENCE_REL, files)
     log_rows = _run_log_rows(ws, files)
-    staged, deferred = _staged_receipts(ws, files)
+    staged, _entries = _staged_receipts(ws, files)
     return {
         "schema": SCHEMA,
         "workspace": str(workspace),
@@ -736,7 +724,7 @@ def build_report(workspace) -> dict:
         "counts": _prune({
             "candidate_families": _candidate_families(ws, ledger, staged, files),
             "dispatch_decisions": _dispatch_decisions(ws, ledger, staged, files),
-            "settlement": _settlement(ledger, deferred, log_rows, files),
+            "settlement": _settlement(ledger, log_rows, files),
             "credit_rows": _credit(ledger, files),
             "posterior": _posterior(ws, files),
             "hypothesis_resolution_rows": _hypothesis_resolution_rows(ledger, files),

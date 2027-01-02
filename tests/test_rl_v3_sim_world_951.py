@@ -10,7 +10,7 @@ in-silico, then the proposed mechanisms are measured against it:
 
   the WORLD  three direction arms (true-solve / leak-proxy /
              dead-plausible); the reward faces are the REAL production
-             faces (step_credit's #712 table, per_dispatch's #932
+             faces (the sim's #712 table, per_dispatch's #932
              measured potential, the q_cells ledger + fold) driven
              unmodified; the environment is the only mock.
   config 1   baseline DTS + measured potential — the collapse onto the
@@ -48,7 +48,7 @@ for _p in (ROOT / "scripts", ROOT / "experiments" / "learning-loop",
 import loop_sim  # noqa: E402 — the shared workspace bootstrap
 import dual_objective_battery as batt  # noqa: E402
 import dual_objective_world as W  # noqa: E402
-from rlvr.step_credit import CREDIT_BY_CLASS, CROSS_VALIDATED, UNVERIFIED  # noqa: E402
+from credit.tables import CREDIT_BY_CLASS, CROSS_VALIDATED, UNVERIFIED  # noqa: E402 — the sim's own pricing table
 from settlement import per_dispatch  # noqa: E402
 
 BASE, FLOOR, PRM, RACE, BOTH = (
@@ -61,7 +61,7 @@ BASE, FLOOR, PRM, RACE, BOTH = (
 def test_reward_faces_price_through_the_real_tables():
     """The world's credit faces ARE the production faces: the #932
     measured base on a passing gate, the #884 conjunctive gate derived
-    from step_credit's real classifier, and the #712 flat floor
+    from the sim's real classifier, and the #712 flat floor
     imported (never mirrored). A full 8-rung climb telescopes to EXACTLY
     PASS_CREDIT (the shaping pin)."""
     advance = {"arm": W.PRIMARY, "status": "VERIFIED",
@@ -79,7 +79,7 @@ def test_reward_faces_price_through_the_real_tables():
                 rung=None, cost=W.COST_DEAD)
     neutral = dict(advance, status=W.OPEN, verify_status="",
                    delta_primary=0.0, delta_own=0.0, rung=None)
-    # LADDER_SPAN derives from step_credit's table (one authority)
+    # LADDER_SPAN derives from the sim's table (one authority)
     assert per_dispatch.LADDER_SPAN \
         == pytest.approx(CREDIT_BY_CLASS[CROSS_VALIDATED]
                          - CREDIT_BY_CLASS[UNVERIFIED])

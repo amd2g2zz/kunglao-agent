@@ -26,7 +26,7 @@ ONLY; it never licenses re-implementing or second-guessing the stack.
   (canonical 0.01), NEUTRAL/RED 0.0 — declared reference bands, not
   tunable weights.
 - The anchor pattern is the CREDIT_BY_CLASS ladder
-  (`scripts/rlvr/step_credit.py`): cross_validated = 1.0, unverified =
+  (the evidence-quality anchors): cross_validated = 1.0, unverified =
   0.3, refuted = 0.0. The settler prices steps on the same shape.
 - A settlement is never a model opinion in the reward-rules sense:
   signals the settler produces are shaped into the verdict doc, and the
@@ -114,6 +114,6 @@ the rubric is read when ruling, not at every round.
   `clamp_credit` (1229-1237), `resolve_citations` (1254-1270),
   `oracle_lock` + anti-surrender floor (1273-1296),
   `validate_verdict_doc` (1299-1335).
-- `scripts/rlvr/step_credit.py` — CREDIT_BY_CLASS anchors (lines
+- The evidence-quality anchor table (lines
   82-88), classification order (lines 128-140), RELIABILITY_WEIGHT
   (lines 107-117).

@@ -508,7 +508,7 @@ class VerifierStager:
 # ---------------------------------------------------------------- settlement
 
 class SettlementStager:
-    """Stages sample step artifacts through the blind settlement corridor."""
+    """Stages sample step artifacts through the informed settlement corridor."""
 
     def __init__(self, root: Path, spec: UnitSpec | None = None):
         self.root = Path(root)
@@ -549,9 +549,10 @@ class SettlementStager:
                     artifact_rels: list[str] | None = None) -> dict:
         from rlvr import settlement_scorer as scorer
         rels = artifact_rels or [str(stage_row["artifact"])]
-        return scorer.settler_input(
-            ws, claim=str(stage_row["claim"]), artifact_paths=rels,
-            identity=SETTLER_IDENTITY,
+        return scorer.informed_input(
+            ws, claim=str(stage_row["claim"]),
+            step_id=str(stage_row["action_id"]),
+            artifact_paths=rels,
             question=str(stage_row.get("question") or ""),
             rules_path=RULES_PATH)
 
@@ -562,6 +563,7 @@ class SettlementStager:
             "schema": "settlement-verdict/1",
             "identity": SETTLER_IDENTITY,
             "claim": str(stage_row["claim"]),
+            "step_id": str(stage_row["action_id"]),
             "actions": [{"action_id": str(stage_row["action_id"]),
                          "credit": credit, "evidence": [rel]}],
             "trajectory_credit": credit,
@@ -571,7 +573,7 @@ class SettlementStager:
                input_doc: dict, *, claim: str, oracle_verdict: str | None,
                reproducible: bool) -> dict:
         from rlvr import settlement_scorer as scorer
-        return scorer.settle_blind(
+        return scorer.apply_ruling(
             ws, rollout_id, verdict, input_doc=input_doc,
             oracle_verdict=oracle_verdict,
             has_reproducible_evidence=reproducible,

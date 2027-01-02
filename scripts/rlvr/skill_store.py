@@ -21,7 +21,7 @@ must pass in the promoting workspace AND at least two independent settled
 chains in that workspace must support the candidate, deduplicated by
 claim. Learning reads never cross workspaces: an outcome row recorded in
 another workspace is not admission evidence here. An outcome counts only
-when this workspace's settled round_credit ledger holds the claim with
+when this workspace's settled ruling ledger holds the claim with
 positive credited content, read through rollout_chain's settled-credit
 accessor — settlement is never recomputed here. A candidate declaring a
 privileged surface (gate, tool, credential, harness) is held until its
@@ -410,7 +410,7 @@ def list_outcomes(ws, name) -> list[dict]:
 
 
 def _settled(workspace: str, claim: str) -> dict | None:
-    """The settled round_credit references for one claim, through the
+    """The settled ruling references for one claim, through the
     existing chain accessor; None = not settled yet."""
     from rlvr import rollout_chain  # lazy sibling import (cycle-free leaf)
     return rollout_chain._settled_credit(Path(workspace), claim)

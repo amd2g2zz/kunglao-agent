@@ -480,7 +480,7 @@ class TestEventSourceTaxonomy:
                 "scripts/rlvr/event_sources.py")
         for kind in self.CASCADE_KINDS:
             assert event_loop.EVENTS[kind]["producer"] == (
-                "scripts/rlvr/seven_step.py")
+                "scripts/event_loop.py (event watcher)")
 
     def test_event_source_no_producer_dispositions(self,
                                                     tmp_path: Path) -> None:

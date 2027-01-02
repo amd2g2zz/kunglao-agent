@@ -104,7 +104,9 @@ def test_subagent_stop_produces_exactly_one_decision_within_the_bound(
         tmp_path, monkeypatch):
     """A completed worker (the real SubagentStop producer seam) wakes the
     decision loop once, inside DECISION_GAP_ALARM_MIN; the duplicate
-    delivery of the same row produces no second decision."""
+    delivery of the same row produces no second decision. The stop's
+    loop-visible wake event is worker.completed (the sweep settles
+    nothing — settlement books through the gate)."""
     ws = _decision_ws(tmp_path)
     # The closure emits with the real producer seam; its event row is
     # stamped two minutes before the measured decision turn.
@@ -122,12 +124,12 @@ def test_subagent_stop_produces_exactly_one_decision_within_the_bound(
     policy = event_loop.ThompsonPolicy(seed=1)
     emitter = event_loop.EventEmitter(ws)
     event = event_loop.iter_pending(ws)[0]
-    assert event["kind"] == "settle.appended"
+    assert event["kind"] == "worker.completed"
     assert asyncio.run(event_loop._mdp_step(
         ws, event, state, policy, emitter, _stub_executors())) is None
     rows = [r for r in _metrics(ws) if r["kind"] == "decision_turn"]
     assert len(rows) == 1, "one consumed wake = one decision turn"
-    assert rows[0]["source"] == "settle.appended"
+    assert rows[0]["source"] == "worker.completed"
     assert rows[0]["wake_latency_s"] == 120.0
     assert rows[0]["alarm"] is False
     # duplicate delivery of the same file row: no second decision, no row

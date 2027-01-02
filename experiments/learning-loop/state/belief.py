@@ -7,7 +7,7 @@ hypotheses, analyzed areas, open questions, current exploration goal.
 Every element is SOURCED from an existing face; nothing is invented:
 
   - confirmed facts: ``<ws>/facts/F*.md`` frontmatter, folded onto the
-    step-credit ladder by step_credit's OWN classification
+    step-credit ladder by the sim's OWN classification
     (``classify_verification``) — a cross-validated anchor (status in
     CROSS_VALIDATED_STATUSES behind a green verifier gate) banks as
     confirmed; the refuted class and the floor stay data. A reproduced
@@ -63,7 +63,7 @@ if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
 from rlvr import q_cells  # noqa: E402
-from rlvr.step_credit import CROSS_VALIDATED, classify_verification  # noqa: E402
+from credit.tables import CROSS_VALIDATED, classify_verification  # noqa: E402 — the sim's own pricing table
 
 from . import progress as _progress  # noqa: E402
 from . import telemetry as _telemetry  # noqa: E402

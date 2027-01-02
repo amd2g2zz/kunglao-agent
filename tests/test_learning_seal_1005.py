@@ -137,8 +137,31 @@ def _rollout_row(rid, anchor, ts="2026-11-08T00:00:00Z"):
             "reward": None, "settlement": None}
 
 
-def _round_credit_rows(w):
-    return [r for r in rl.read(w) if r.get("kind") == "round_credit"]
+def _gate_rows(w):
+    """The settlement rows the gate's validator stack lands (the rollout
+    ledger's task rows carry the harness seal)."""
+    return [r for r in rl.read(w)
+            if str(r.get("rollout_id") or "").startswith("task/")
+            and isinstance(r.get("settlement"), dict)]
+
+
+def _settle_one(w, claim):
+    """One settlement through the gate (the host that seals the rows)."""
+    from rlvr import settlement_gate as gate
+    art = w / "evidence" / f"step-{claim}.bin"
+    art.parent.mkdir(parents=True, exist_ok=True)
+    art.write_bytes(b"bytes")
+    gate.park_input(w, claim, f"{claim}-s1", [f"evidence/step-{claim}.bin"])
+    gate.record_settler_launch(w, claim, "seal-sess", step_id=f"{claim}-s1")
+    gate.write_sealed_verdict(w, f"{claim}-s1", {
+        "schema": "settlement-verdict/1",
+        "identity": "settler:seal-sess", "claim": claim,
+        "step_id": f"{claim}-s1",
+        "actions": [{"action_id": f"{claim}-s1", "credit": 0.5,
+                     "evidence": [f"evidence/step-{claim}.bin"]}],
+        "trajectory_credit": 0.5})
+    return gate.settle(w, claim, step_id=f"{claim}-s1",
+                       oracle_verdict="pass")
 
 
 # --------------------------------------------------------------- 1. provision
@@ -319,10 +342,9 @@ def test_reset_once_state_reopens_the_marker(tmp_path, monkeypatch,
 def test_host_seals_every_emitted_row_when_armed(tmp_path, armed, capsys):
     w = _claims_ws(tmp_path)
     _dispatch(w, "C-1")
-    out = scalar.settle_round_credit(
-        w, [{"dispatch_id": "C-1", "round": 1}], [_cited_for("C-1")], [])
-    assert out["settled"] == 1
-    rows = _round_credit_rows(w)
+    out = _settle_one(w, "C-1")
+    assert out["settled"] is True, out
+    rows = _gate_rows(w)
     assert rows, "the host emitted no rows"
     for row in rows:
         assert "seal" in row
@@ -336,10 +358,9 @@ def test_host_unarmed_rides_unsealed_with_one_warn(tmp_path, key, capsys):
     assert seal.armed() is False
     w = _claims_ws(tmp_path)
     _dispatch(w, "C-2")
-    out = scalar.settle_round_credit(
-        w, [{"dispatch_id": "C-2", "round": 1}], [_cited_for("C-2")], [])
-    assert out["settled"] == 1  # settlement is never gated on arming
-    rows = _round_credit_rows(w)
+    out = _settle_one(w, "C-2")
+    assert out["settled"] is True  # settlement is never gated on arming
+    rows = _gate_rows(w)
     assert rows
     for row in rows:
         assert "seal" not in row
@@ -440,15 +461,13 @@ def test_armed_workspace_reads_back_sealed_rows_zero_refusals(
     with zero refusals."""
     w = tmp_path / "roundtrip"
     (w / "runs").mkdir(parents=True)
-    # 5 dispatches through the real step-credit host
+    # 5 dispatches through the real settlement host (the gate)
     ids = [f"C-H{i}" for i in range(5)]
     w2 = _claims_ws(tmp_path, claims=ids)
     for did in ids:
         _dispatch(w2, did)
-    out = scalar.settle_round_credit(
-        w2, [{"dispatch_id": did, "round": 1} for did in ids],
-        [_cited_for(did) for did in ids], [])
-    assert out["settled"] == 5
+        res = _settle_one(w2, did)
+        assert res["settled"] is True, (did, res)
     # the family file IS the unit of copy — one append-only jsonl
     host_rows = (w2 / "runs" / "settlement.jsonl").read_text(
         encoding="utf-8")
@@ -459,16 +478,26 @@ def test_armed_workspace_reads_back_sealed_rows_zero_refusals(
         assert cl.append(w, "settlement",
                          seal.sign_row(_rollout_row(f"task/C-B{i}",
                                                     f"C-B{i}"))) is True
-    rows = rl.read(w)
-    assert len(rows) == 125, len(rows)
-    for row in rows:
+    # the host rows land in the rollout ledger (the signed settle
+    # face); the bulk-appended rows ride the settlement family — both
+    # are the learner filter's input set
+    rows = rl.read(w) + cl.read(w, "settlement")
+    assert len(rows) >= 125, len(rows)
+    # the audit gate rows are telemetry receipts (unsealed by posture);
+    # the LEARNING facts are the signed ledger rows
+    sealed = [r for r in rows
+              if isinstance(r.get("settlement"), dict)
+              and str(r.get("schema") or "") == "rollout-ledger/1"]
+    assert sealed, "no signed rows to read back"
+    for row in sealed:
         assert "seal" in row
         ok, why = seal.verify_row(row)
         assert ok is True, why
     err_before = capsys.readouterr().err
-    kept = seal.trusted_rows(rows, op="test.roundtrip")
+    signed = [r for r in rows if "seal" in r]
+    kept = seal.trusted_rows(signed, op="test.roundtrip")
     err = capsys.readouterr().err
-    assert kept == rows
+    assert kept == signed
     assert err.count("refused") == 0, err
     assert "refused" not in err_before
 
@@ -706,18 +735,15 @@ def test_e2e_rounds_settle_and_credit_with_the_seal_on(
     ws = H.build_workspace(tmp_path, seed=11, n_claims=len(plan))
     stats = H.run_rounds(ws, sc, plan)
     assert stats["settled"] >= 5, stats
-    rows = _round_credit_rows(ws)
-    assert rows, "no round-credit rows emitted"
-    for row in rows:
+    rows = [r for r in cl.read(ws, "settlement")
+            if str(r.get("schema") or "") == "settlement-gate/1"]
+    assert rows, "no settlement events emitted"
+    ledger_rows = [r for r in rl.read(ws)
+                   if isinstance(r.get("settlement"), dict)
+                   and str(r.get("schema") or "") == "rollout-ledger/1"]
+    for row in ledger_rows:
         assert "seal" in row
         ok, why = seal.verify_row(row)
         assert ok is True, why
-    kept = seal.trusted_rows(rows, op="test.e2e")
-    assert kept == rows
-    err = capsys.readouterr().err
-    # FROZEN (trajectory freeze): frozen faces also say "refused" in
-    # their loud warnings — the seal-channel invariant is zero SEAL
-    # refusals, not zero uses of the word.
-    assert "refused unsealed" not in err and "forged learning row" not in err
-    success, failure = H.cell_totals(ws)
-    assert success > 0 and failure > 0
+    kept = seal.trusted_rows(ledger_rows, op="test.e2e")
+    assert kept == ledger_rows

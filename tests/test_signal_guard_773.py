@@ -91,30 +91,3 @@ def test_freeze_varied_returns_false(tmp_path, monkeypatch):
     ws = tmp_path / "ws"
     _seed_store(ws, [1.0, 0.3], monkeypatch)
     assert freeze_if_degenerate(ws, [1.0, 0.3]) is False
-
-
-def test_settle_freezes_on_degenerate_series(tmp_path, monkeypatch):
-    import settle_round_credit as src
-    from _dispatch_fixture import mint_dispatches
-    ws = tmp_path / "ws"
-    (ws / "runs").mkdir(parents=True)
-    (ws / "facts").mkdir()
-    mint_dispatches(ws, [{"id": "C-1", "status": "PROVEN",
-                          "verification": {"method": "reproduction"}}])
-    _seed_store(ws, [1.0] * 5, monkeypatch)
-    out = src.run(ws)
-    assert out.get("signal_frozen") is True, out
-    assert out.get("case_observations") == 0
-
-
-def test_settle_unfrozen_when_signal_varied(tmp_path, monkeypatch):
-    import settle_round_credit as src
-    from _dispatch_fixture import mint_dispatches
-    ws = tmp_path / "ws"
-    (ws / "runs").mkdir(parents=True)
-    (ws / "facts").mkdir()
-    mint_dispatches(ws, [{"id": "C-1", "status": "PROVEN",
-                          "verification": {"method": "reproduction"}}])
-    _seed_store(ws, [1.0, 0.3, 1.0], monkeypatch)
-    out = src.run(ws)
-    assert out.get("signal_frozen") is None

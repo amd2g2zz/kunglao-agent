@@ -3,4 +3,5 @@ policy: 'the broad-catch ratchet ledger (#1242): per-file counts of except-Excep
   handlers; the ledger only shrinks - no growth, zero-count entries deleted, partial
   reductions tightened in the same change; allowlisted symbols (the lint''s ALLOWLIST,
   rationale-carried) leave the ledger'
-files: {}
+files:
+  scripts/rlvr/chain_env.py: 1  # the role-act cage: a raising runner act is ONE canonical warn (the fail-open cage pattern), never a raise into the host path

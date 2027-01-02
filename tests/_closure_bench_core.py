@@ -93,10 +93,10 @@ TITLES = {
     "A15": "redteam template record (verdict + verifier-identity) is "
            "accepted and mints PROVEN; heading-only is refused",
     "A16": "duplicate-settle mints PROVEN without deadlock or double-bank",
-    "A17": "blind park admits runs/ artifacts and a phantom stop neither "
-           "consumes nor parks",
-    "A18": "completion_gate blocks Stop with SETTLEMENTS_PENDING naming "
-           "claim + settler; a landed verdict clears it",
+    "A17": "the stop is audit-only; the step-window park admits runs/ "
+           "artifacts only (narrative faces screened)",
+    "A18": "parked rulings surface on the gate's pending-rulings read "
+           "face; a landed verdict clears it (SETTLEMENTS_PENDING retired)",
     "A19": "tripped cost breaker refuses a worker dispatch and admits a "
            "verifier-role dispatch",
     "A20": "A1/signed credit drives event-loop policy observation; legacy "
@@ -474,14 +474,13 @@ class ClosureBenchCore:
             text, encoding="utf-8")
 
     def _write_checker_records(self, claim: str, kind: str) -> None:
+        # the single canonical verification record surface
         verdict = "verified" if kind == "success" else "refuted"
-        (self.ws / "runs" / f"verification-{claim}.md").write_text(
+        (self.ws / "runs" / f"verify-redteam-{claim}.md").write_text(
+            f"RED-TEAM VERDICT: "
+            f"{'CONFIRMED' if kind == 'success' else 'REFUTED'}\n"
             f"verifier-identity: {CHECKER}\nverdict: {verdict}\n"
             f"claim: {claim}\n", encoding="utf-8")
-        if kind == "success":
-            (self.ws / "runs" / f"verify-redteam-{claim}.md").write_text(
-                "RED-TEAM VERDICT: CONFIRMED\n"
-                f"verifier-identity: {CHECKER}\n", encoding="utf-8")
 
     def _record_steps(self, claim: str) -> None:
         from rlvr import step_ledger  # noqa: PLC0415
@@ -551,8 +550,6 @@ class ClosureBenchCore:
         """The ONLY substituted seam: play the worker's sanctioned writes."""
         import worker_budget_sinks  # noqa: PLC0415
         import round_closure  # noqa: PLC0415
-        import claims_store  # noqa: PLC0415
-        import settle_round_credit  # noqa: PLC0415
 
         payload = self._envelope(claim, family, round_no)
         if accepted_input is not None:
@@ -581,21 +578,47 @@ class ClosureBenchCore:
             "cwd": str(self.ws), "session_id": WORKER,
             "transcript_path": str(
                 self.ws / "runs" / f"transcript-{claim}.jsonl")})
-        event = "settle_proven" if kind == "success" else "settle_negative"
-        tr = claims_store.apply(
-            self.ws, claim, event, actor="closure-bench",
-            **({"verification": f"runs/verification-{claim}.md"}
-               if kind == "success" else {}))
         verifier = (self._verifier_dispatch(claim, round_no)
                     if kind == "success" else {})
-        settle = settle_round_credit.run(self.ws)
+        # the ONE settlement entrance (post-segment-3): park the informed
+        # input, record the settler launch, seal the verdict, settle
+        from rlvr import settlement_gate as gate  # noqa: PLC0415
+        step = f"cb-{claim}-s1"
+        artifact_rel = f"evidence/{target}"
+        credit = 1.0 if kind == "success" else 0.0
+        gate.park_input(self.ws, claim, step, [artifact_rel])
+        gate.record_settler_launch(self.ws, claim, "closure-bench-settler",
+                                   step_id=step)
+        gate.write_sealed_verdict(self.ws, step, {
+            "schema": "settlement-verdict/1",
+            "identity": "settler:closure-bench-settler",
+            "claim": claim, "step_id": step,
+            "question": "",
+            "actions": [{"action_id": step, "credit": credit,
+                         "evidence": [artifact_rel]}],
+            "trajectory_credit": credit})
+        res = gate.settle(
+            self.ws, claim, step_id=step,
+            oracle_verdict="pass" if kind == "success" else "fail",
+            has_reproducible_evidence=(kind == "success"),
+            family=family,
+            cost_tokens=1000.0, cost_seconds=2.0)
+        mint = res.get("claim_transition") or {}
+        steps = res.get("steps") or []
+        # the chain terminal: the settled claim's open chain closes (the
+        # synchronous environment's close face)
+        from rlvr import rollout_chain as _rc  # noqa: PLC0415
+        _rc.close_face(self.ws, claim, str(mint.get("to") or ""), None)
         return {"rc_post": rc_post, "rc_close": rc_close,
-                "transition": {"ok": tr.ok, "to": tr.to_status,
-                               "reason": tr.reason},
+                "transition": {"ok": bool(mint.get("ok")),
+                               "to": mint.get("to"),
+                               "reason": mint.get("reason")},
                 "verifier": verifier,
                 "observation": worker_obs,
-                "settle": {k: settle.get(k) for k in
-                           ("settled", "banked", "rounds", "cases_armed")}}
+                "settle": {"settled": bool(res.get("settled")),
+                           "banked": bool(steps and steps[0].get("appended")),
+                           "rounds": 1 if res.get("settled") else 0,
+                           "cases_armed": 0}}
 
     def _from_snapshot(self, target_root: Path) -> "ClosureBenchCore":
         """A fresh bench whose workspace is the post-bootstrap snapshot."""

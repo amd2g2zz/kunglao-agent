@@ -199,11 +199,9 @@ SIGNED_CREDIT_KINDS = (CREDIT_KIND_STEP_CALIBRATION,
 A1_SOURCE = "a1"
 CREDIT_KIND_A1_REWARD = "a1_reward"
 
-#: THE micro credit kind: signed step evidence in (-1, 1)
-#: (``step_credit.signed_step_credit``). It is the ONLY credit feed of
-#: reward under the same one rule); the claim-terminal residual rides
-#: the dedicated ``micro_calibration`` signed-delta kind. The legacy
-#: ladder residual (``step_calibration``) stays audit-only on this face.
+#: THE micro credit kind: signed step evidence in (-1, 1) — the only
+#: micro feed of the fold; the claim-terminal residual rides the
+#: dedicated ``micro_calibration`` signed-delta kind.
 CREDIT_KIND_SIGNED_STEP = "signed_step"
 MICRO_CREDIT_KINDS = (CREDIT_KIND_SIGNED_STEP,
                       CREDIT_KIND_MICRO_CALIBRATION)
@@ -216,6 +214,9 @@ MICRO_CREDIT_KINDS = (CREDIT_KIND_SIGNED_STEP,
 #: p = (r+1)/3, mass (w·p, w·(1−p)) — and never the bookkeeping kinds
 #: (ladder steps, judge bonus, residuals, amendments, verification):
 #: those are audit rows, never posterior observations.
+#: the unverified-floor policy constant (a credit above it banks
+#: at the floor unless a VALID sealed step-evidence doc rides the caller)
+UNVERIFIED_CREDIT_FLOOR = 0.3
 CREDIT_KIND_STEP_REWARD = "step_reward"
 OUTCOME_CREDIT_KINDS = frozenset({CREDIT_KIND_STEP_REWARD,
                                   CREDIT_KIND_A1_REWARD,
@@ -1696,7 +1697,7 @@ def observe(ws, signature_hash: str, method_family: str,
             credit: float, *, arm_key: str | None = None) -> dict:
     """The settlement feed: one (signature_hash, method_family, credit)
     observation — the observation interface as DATA (the W2-T4
-    settlement wiring calls this from settled round_credit rows).
+    settlement faces call this from settled rows).
 
     #804 de-compat: the keyed bank face — an ``arm_key`` supplied here
     rides the row so the fold banks it; a row banked WITHOUT one is the
@@ -2057,12 +2058,12 @@ def observe_settlement(ws, dispatch_id: str, credit,
     the SAME dispatch id cannot double-bank because identical replays
     are refused by the ledger and any re-settlement (the late-cite
     amendment) is blocked from re-banking by the settlement-presence
-    guard in scalar.settle_round_credit; a future ledger PRUNE +
+    guard in the settlement gate; a future ledger PRUNE +
     re-settle of the same claim would re-bank into the stale row — the
     named v1 limitation. The credit arriving here is the settled #433
     ladder value (verified = admission
     ticket, cited-toward-stage = value — the ladder ran upstream in
-    scalar.round_credit); the append boundary clamps it into [0, 1]
+    the settlement face); the append boundary clamps it into [0, 1]
     (r_r is rail-clamped per #429 §4). No matching dispatch row is the
     honest gap: no row, never a fabricated bucket. Fail-open: telemetry
     never breaks settlement.
@@ -2161,8 +2162,7 @@ def _step_ceiling(did: str, credit, evidence_seal) -> float:
     doc (``kind: step-evidence`` naming this dispatch and credit) —
     worker-typed PROVEN alone can no longer settle 1.0. Unarmed = the
     legacy face byte-identically."""
-    from rlvr import step_credit as _sc  # noqa: PLC0415
-    floor = _sc.CREDIT_BY_CLASS[_sc.UNVERIFIED]
+    floor = UNVERIFIED_CREDIT_FLOOR
     if credit is None:
         return credit
     credit = max(0.0, min(1.0, float(credit)))
@@ -2425,7 +2425,7 @@ def observe_step_credit(ws, dispatch_id: str, credit, *,
     row marked ``credit_kind: "step"``: the fold admits it exactly like
     solve credit ((c, 1−c) per step), and the claim-terminal calibration
     sums exactly these rows (``step_credit_totals``) to price its
-    residual. The credit here is rlvr.step_credit's evidence-quality
+    residual. The credit here is the evidence-quality
     score (already in [0,1]); ``step_ref`` (the producing step_record/2
     step_id) rides only the returned receipt — the append-only log stays
     one optional column richer per kind, never content-bearing.
@@ -2499,11 +2499,11 @@ def observe_step_calibration(ws, dispatch_id: str, credit, *,
                              reason: str | None = None) -> dict:
     """#712: bank the claim-terminal RESIDUAL — ONE signed mass-delta row
     that corrects the cumulative Beta into the step-less endpoint:
-    ``credit`` = Δsuccess = ladder_credit − Σ(step_credit) (negative =
+    ``credit`` = Δsuccess = settled mass − the step rows (negative =
     over-credit clawback, positive = under-credit top-up) and
     ``failure_delta`` = Δfailure so the failure mass also lands on
     (1 − ladder) after the provisional step rows. Claims with no step
-    credit never reach this face — scalar._bank_q_cell_credit keeps them
+    credit never reach this face — the settlement banking face keeps
     on observe_settlement (byte-identical legacy rows). Fail-open."""
     return _observe_calibration(ws, dispatch_id, credit,
                                 CREDIT_KIND_STEP_CALIBRATION,

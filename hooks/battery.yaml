@@ -284,24 +284,6 @@ entries:
     description: the #432 method-family vocabulary chokepoint
 
   # ================= closure battery (hooks/round_closure._kernel_faces)
-  - name: settle
-    battery: closure
-    entry: rlvr.step_settle:settle_step
-    trigger: {type: event, gate: always}
-    cost_class: cheap
-    telemetry_word: file:runs/experience.jsonl
-    liveness_fingerprint: battery-face-settle
-    description: the step settlement — SubagentStop IS the boundary (#690)
-
-  - name: blind_settlement
-    battery: closure
-    entry: round_closure:_blind_settlement_face
-    trigger: {type: event, gate: always}
-    cost_class: medium
-    telemetry_word: file:runs/settlement.jsonl
-    liveness_fingerprint: blind-settlement-wired
-    description: the blind settlement park+settle face (#802)
-
   - name: policy_state
     battery: closure
     entry: policy_state:run_face

@@ -44,7 +44,7 @@ def _mk_ws(tmp_path: Path, name: str = "ws") -> Path:
 
 
 def _pass_verification(ws: Path, claim: str) -> None:
-    p = ws / "runs" / f"verification-{claim}.md"
+    p = ws / "runs" / f"verify-redteam-{claim}.md"
     p.write_text(f"# verification {claim}\n\nverdict: verified\n",
                  encoding="utf-8")
 

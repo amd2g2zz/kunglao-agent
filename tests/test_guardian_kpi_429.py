@@ -37,7 +37,6 @@ sys.path.insert(0, str(SCRIPTS))
 import experience_triples as xt  # noqa: E402
 import guardian_kpi as gk  # noqa: E402
 from rlvr import ledger as rl  # noqa: E402
-import scalar_settlement as ss  # noqa: E402
 
 TS = "2026-09-27T00:00:00Z"
 TS_LATE = "2026-09-28T00:00:00Z"
@@ -299,21 +298,6 @@ class TestVerifierDrift:
         _settled_task(tmp_path, "X-1", oracle=True, kind="mystery_kind")
         doc = gk.verifier_drift(tmp_path)
         assert doc["rollouts"]["unclassified"] == 1
-
-    def test_round_credit_is_mechanical(self, tmp_path):
-        signals = [{"type": "round_credit_signal",
-                    "source": "scalar_settlement",
-                    "value": {"credited": 1, "waste": 0}, "ts": TS}]
-        rl.record(tmp_path, kind=ss.KIND_ROUND_CREDIT, anchor="C-1",
-                  signals=signals, ts=TS)
-        rl.settle(tmp_path, f"{ss.KIND_ROUND_CREDIT}/C-1",
-                  {"reward": 1.0, "band": ss.BAND_ROUND_CREDIT,
-                   "rule_id": ss.RULE_ROUND_CREDIT, "evidence_refs": [],
-                   "credited": ["F001"], "waste": 0.0, "round": 1,
-                   "untraced": [], "settled_ts": TS})
-        doc = gk.verifier_drift(tmp_path)
-        assert doc["rollouts"]["mechanical"] == 1
-        assert doc["rollouts"]["discretionary"] == 0
 
     def test_read_only_never_writes(self, tmp_path):
         _settled_task(tmp_path, "T-M", oracle=True)

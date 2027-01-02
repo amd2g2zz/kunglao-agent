@@ -15,7 +15,7 @@ columns.
 Extraction is a DERIVED VIEW over the settlement currency the episode-settlement face
 already produced — extraction NEVER re-scores:
 
-  r sources: round_credit settlement rows (issue 379, per-dispatch round
+  r sources: the settled task ruling rows (the settlement gate)
   credit), the episode experience_tuple birth certificate (issues 379 + 388),
   the episode tier scalar, else the settled band reward.
 
@@ -25,7 +25,7 @@ Header (byte-pinned):
   grain,rollout_id,s_signature,s_hash,a_arm,a_choices,r,r_source,ts
 
   grain      "round" (one row per round with credit — settled
-             round_credit rows) | "episode" (one row per settled task
+             settlement) | "episode" (one row per settled task
              rollout — the episode-settlement episode grain)
   s          state signature string + 12-hex hash AT EXTRACTION TIME
              (the settlement/terminal face); honest: the signature is
@@ -134,21 +134,20 @@ def _strategy_arm_by_claim(ws) -> dict:
 
 
 def _round_rows(ws) -> list[dict]:
-    """One row per settled round_credit rollout (rounds WITH credit — the
-    per-dispatch settlement the issue-379 face already wrote). The
-    action columns read the settlement's own key signals first (the
-    credit-key factory join — arm_key + method_choices); the strategy
-    telemetry join stays the fallback face for rows the settlement
-    never keyed."""
+    """One row per settled task rollout (the ONE settlement face — the
+    gate's deterministic validator wrote it). The action columns read
+    the settlement's own key signals first (the credit-key factory join
+    — arm_key + method_choices); the strategy telemetry join stays the
+    fallback face for rows the settlement never keyed."""
     arms = _strategy_arm_by_claim(ws)
     rows = []
-    for row in rl.settled(ws, kind="round_credit"):
+    for row in rl.settled(ws, kind="task"):
         st = row.get("settlement") or {}
         signals = row.get("signals") or []
         rid = str(row.get("rollout_id") or "")
         dispatch_id = rid.split("/", 1)[1] if "/" in rid else rid
         try:
-            r = float(st.get("reward") or 0.0)
+            r = float(st.get("verifier_credit") or 0.0)
         except (TypeError, ValueError):
             r = 0.0
         a_arm = _last_signal(signals, "arm_key") \
@@ -160,7 +159,7 @@ def _round_rows(ws) -> list[dict]:
             "a_arm": str(a_arm or ""),
             "a_choices": ";".join(str(c) for c in (choices or [])),
             "r": r,
-            "r_source": "round_credit",
+            "r_source": "settlement",
             "ts": str(st.get("settled_ts") or row.get("ts") or ""),
         })
     return rows
@@ -181,8 +180,13 @@ def _episode_rows(ws) -> list[dict]:
             arm = a.get("arm")
             choices = a.get("choices")
         if not arm:
+            # the strategy telemetry join (the claim-keyed fallback face
+            # for rows the settlement signals never keyed)
+            rid = str(row.get("rollout_id") or "")
+            anchor = rid.split("/", 1)[1] if "/" in rid else rid
             arm = _last_signal(signals, "arm_key") \
-                or _last_signal(signals, "strategy_arm")
+                or _last_signal(signals, "strategy_arm") \
+                or _strategy_arm_by_claim(ws).get(anchor, "")
         if not choices:
             choices = _last_signal(signals, "method_choices") or []
         if isinstance(tup, dict) and tup.get("r") is not None:
@@ -219,7 +223,7 @@ def extract(ws) -> dict:
     snap = ssig.snapshot(ws)
     sig = ssig.signature_str(snap)
     sig_hash = ssig.signature_hash(snap)
-    rows = _round_rows(ws) + _episode_rows(ws)
+    rows = _episode_rows(ws)
     p = ws / TRIPLES_REL
     p.parent.mkdir(parents=True, exist_ok=True)
     with p.open("w", encoding="utf-8", newline="") as fh:
