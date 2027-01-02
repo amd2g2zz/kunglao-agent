@@ -1387,7 +1387,7 @@ files:
   - src: scripts/rlvr/chain_env.py
     dest: .claude/scripts/rlvr/chain_env.py
     kind: scaffold
-    sha256: d78552806549f5c72ed3290b8a4a2fe2b776698d92d887e896a933285e23841b
+    sha256: fc9358477c77fe9b0e4199fa1d4fac730dfe03d2daa0dfdae4fefc62d7ad2e13
   - src: scripts/rlvr/commit_semantics.py
     dest: .claude/scripts/rlvr/commit_semantics.py
     kind: scaffold
@@ -1603,7 +1603,7 @@ files:
   - src: scripts/rlvr/regret.py
     dest: .claude/scripts/rlvr/regret.py
     kind: scaffold
-    sha256: bf573342da2a15128d2fd732cae009316fb222f1d25543814aa8e1015b1e0bcf
+    sha256: 2e85bb789b239e5c7ab4c64ff88e215d2cbb080c5f0810716a8ea1f910476075
   - src: scripts/rlvr/reward.py
     dest: .claude/scripts/rlvr/reward.py
     kind: scaffold

@@ -253,9 +253,12 @@ class ChainEnvironment:
             raise ValueError(
                 "rlvr.chain_env.run_chain: action carries no claim")
         tier = (action or {}).get("tier") or DEFAULT_TIER
+        decision_id = str((action or {}).get("decision_id") or "").strip() \
+            or None
         family, dispatch = self._draw(claim, (action or {}).get("family"))
         did = f"ce-{uuid.uuid4().hex[:12]}"
-        chain_id = self._mint_chain(claim, family, did, tier)
+        chain_id = self._mint_chain(claim, family, did, tier,
+                                    decision_id=decision_id)
         if not self._dispatch_claim(runner, claim, family, tier, did):
             state = {"schema": STATE_SCHEMA, "chain_id": chain_id,
                      "claim": claim, "family": family,
@@ -396,15 +399,16 @@ class ChainEnvironment:
             return False
 
     def _mint_chain(self, claim: str, family: str, did: str,
-                    tier: int) -> str:
+                    tier: int, *, decision_id: str | None = None) -> str:
         """The chain ledger's mint row (fail-open: a refused mint is ONE
-        warn and a locally-minted id — the chain still runs)."""
+        warn and a locally-minted id — the chain still runs). The
+        decision id rides the open row when the action carries one."""
         try:
             from rlvr import rollout_chain as rc
             res = rc.open(self.ws, claim=claim, method_family=family
                           or "unknown", action="run_chain",
                           params={"tier": tier}, dispatch_id=did,
-                          agent="kunglao-worker")
+                          agent="kunglao-worker", decision_id=decision_id)
             if res.get("appended"):
                 return str(res.get("chain_id"))
             warn("rlvr.chain_env.mint",
