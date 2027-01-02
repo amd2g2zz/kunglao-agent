@@ -2,8 +2,8 @@
   "schema": "mutation-baseline/1",
   "tool": "mutmut",
   "tool_version": "3.7.0",
-  "recorded_at": "2026-12-31T04:14:47Z",
-  "base_commit": "6591ed14808046585a1f05dab75935d7c6e93ea5",
+  "recorded_at": "2027-01-02T01:55:38Z",
+  "base_commit": "7f733f227213b5bca7528f6efabdaca498f5e912",
   "scope": {
     "source_paths": [
       "scripts",
@@ -54,7 +54,23 @@
       "tests/test_key_freeze_797.py",
       "tests/test_rlvr_termination_461.py",
       "tests/test_decision_context_slice.py",
-      "tests/test_convergence_health_crash_3.py"
+      "tests/test_convergence_health_crash_3.py",
+      "devkit/gc/code_gc.py",
+      "devkit/liveness_gate.py",
+      "scripts/action_space.py",
+      "scripts/claims_store.py",
+      "scripts/eval_matrix_runner.py",
+      "scripts/eval_split_lint.py",
+      "scripts/plan_drift_detector.py",
+      "scripts/planner_handler.py",
+      "scripts/rlvr/dispatch_reject.py",
+      "scripts/rlvr/route_declaration.py",
+      "scripts/rlvr/settlement_wire.py",
+      "scripts/rlvr/signal_guard.py",
+      "scripts/settle_round_credit.py",
+      "devkit/ci_shards.py",
+      "devkit/hygiene_battery.py",
+      "scripts/bench_repeat_miss.py"
     ],
     "e2e_only": [
       "devkit/ci_shards.py",
@@ -64,6 +80,8 @@
       "devkit/hygiene_battery.py",
       "devkit/liveness_gate.py",
       "devkit/mutation_baseline.py",
+      "devkit/pipeline_registry.py",
+      "devkit/pipeline_scheduler.py",
       "devkit/quality_gates.py",
       "devkit/testsuites/__init__.py",
       "devkit/testsuites/chain_ops.py",
@@ -169,8 +187,8 @@
     ]
   },
   "totals": {
-    "killed": 6885,
-    "survived": 2179,
+    "killed": 6893,
+    "survived": 2171,
     "timeout": 0,
     "suspicious": 0,
     "skipped": 0,
@@ -180,5 +198,5 @@
     "not_checked": 0,
     "total": 9735
   },
-  "score": 0.7072
+  "score": 0.7081
 }
