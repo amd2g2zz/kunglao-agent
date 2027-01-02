@@ -90,10 +90,85 @@ high-blast-radius roles that need the contract.
   file is a self-invention signal (#493 LOW patch); anchors on other bases
   are stripped and ignored
 
+## GitNexus audit block (handoff)
+
+A code-touching diff carries a `gitnexus_audit` block in the review
+evidence: either the audit output for the diff or a recorded
+unavailability reason. The block is **optional in the schema and
+advisory in Gate 5** — existing receipts without it stay valid; Gate 5
+prints an advisory warning when a code-touching diff has no block across
+the review files. When present, the block is validated.
+
+Produce it with the audit CLI (it reads the same staged diff Gate 5
+sees):
+
+```bash
+uv run python devkit/gitnexus_audit.py audit --staged --json
+```
+
+Compact block shapes:
+
+```json
+{
+  "verdict": "ok",
+  "summary": {
+    "changed_files": 2,
+    "changed_symbols": 3,
+    "callers": 4,
+    "affected_processes": 1,
+    "risk": "LOW",
+    "warnings": 1
+  },
+  "warnings": [
+    {"kind": "caller_files_unchanged", "message": "..."}
+  ]
+}
+```
+
+```json
+{"verdict": "unavailable", "reason": "no .gitnexus index for this tree"}
+```
+
+Rules:
+
+- `verdict` is one of `ok`, `stale index`, `unavailable`
+- `unavailable` requires a non-empty `reason` (recorded degradation, not
+  a silent pass)
+- `ok` / `stale index` require a `summary` object (the CLI `--json`
+  output satisfies these shapes directly)
+- `warnings` is an array; Gate 5 prints each warning
+
+The audit derives changed Python symbols from the diff, queries the
+GitNexus CLI for upstream callers and affected processes per symbol, and
+reports caller-drift warnings (caller files and their tests unchanged),
+symbol-not-found warnings (stale index), and the blast-radius summary.
+
+## Index freshness
+
+- Run the audit before a handoff (and before commit when the tree is
+  indexed). Refresh the index through the safe in-place path, which
+  skips rewrites of `CLAUDE.md` / `AGENTS.md`:
+
+  ```bash
+  node .gitnexus/run.cjs analyze --skip-agents-md
+  ```
+
+- A stale index is reported under `verdict: "stale index"` with the
+  safe-path recommendation; symbol lookups that miss the index become
+  `symbol_not_found` warnings — never a silent clean result.
+- Worktree fallback: a linked worktree without its own `.gitnexus`
+  audits against the main checkout's index (derived from the git common
+  directory) while still comparing freshness against the worktree HEAD.
+  Expect `stale index` and `symbol_not_found` warnings for symbols newer
+  than the index; that is the recorded fallback, not a failure.
+- An absent runner or index yields `verdict: "unavailable"` with the
+  reason and the re-index recommendation.
+
 ## See
 
 - issue #462 (contract origin)
 - `devkit/subagent_review.py` (mechanical check implementation)
-- `devkit/quality_gates.py` Gate 5
+- `devkit/gitnexus_audit.py` (audit face + receipt block validation)
+- `devkit/quality_gates.py` Gate 5 / Gate 11
 - `agents/kunglao-worker.md` 12 plan + 6 status + 2 tool-reuse
   contract entries (template for specialist agent upgrades)

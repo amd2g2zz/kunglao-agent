@@ -81,7 +81,10 @@ Gate semantics:
      locally: formal-content hygiene, silent-except, invocation
      hygiene, dependency surface, formal-code markers, ruff, CI YAML
      selfcheck, release manifest/CLI, global-rule subset, and
-     structural integrity (devkit/hygiene_battery.py).
+     structural integrity (devkit/hygiene_battery.py), followed by the
+     advisory GitNexus audit leg over the branch diff
+     (devkit/gitnexus_audit.py; warnings and degradation verdicts are
+     printed, never fail the gate).
 """
 from __future__ import annotations
 
@@ -596,12 +599,39 @@ def _gate10_liveness(verbose: bool = True) -> bool:
     return rc == 0
 
 
+def _gate11_gitnexus_audit_advisory(verbose: bool = True) -> None:
+    """Advisory GitNexus handoff audit over the branch diff.
+
+    Prints the blast-radius summary and warnings (or the recorded
+    unavailability verdict) and never changes Gate 11's pass/fail — the
+    audit is advisory-first; degradation is loud, not silent.
+    """
+    try:
+        devkit_dir = str(REPO_ROOT / "devkit")
+        if devkit_dir not in sys.path:
+            sys.path.insert(0, devkit_dir)
+        from gitnexus_audit import AcceptanceAuditLeg
+    except (ImportError, OSError, ValueError) as exc:
+        print(f"  [warn] gitnexus audit unavailable: {exc!r}",
+              file=sys.stderr)
+        return
+    try:
+        AcceptanceAuditLeg(REPO_ROOT).run(verbose=verbose)
+    except (OSError, ValueError, RuntimeError,
+            subprocess.SubprocessError) as exc:
+        print(f"  [warn] gitnexus audit unavailable: "
+              f"{type(exc).__name__}: {exc}", file=sys.stderr)
+
+
 def _gate11_hygiene_battery(verbose: bool = True) -> bool:
     """Hygiene Battery — Gate 11. Runs the repo-owned lint gates the
     release-check ``lint-hygiene`` job runs, so a tracker reference in a
     new docstring, a silent except handler, an invocation/dependency
     drift, a ruff violation, or a structural break fails locally instead
-    of in CI (devkit/hygiene_battery.py)."""
+    of in CI (devkit/hygiene_battery.py). After the battery, the
+    advisory GitNexus audit runs over the branch diff and prints its
+    blast-radius summary and warnings (or its recorded unavailability);
+    it never fails the gate."""
     try:
         sys.path.insert(0, str(REPO_ROOT / "devkit"))
         from hygiene_battery import run_battery
@@ -610,7 +640,9 @@ def _gate11_hygiene_battery(verbose: bool = True) -> bool:
         print(f"  [fail] hygiene_battery import error: {exc!r}",
               file=sys.stderr)
         return False
-    return run_battery(REPO_ROOT, verbose=verbose) == 0
+    ok = run_battery(REPO_ROOT, verbose=verbose) == 0
+    _gate11_gitnexus_audit_advisory(verbose=verbose)
+    return ok
 
 
 GATES = {

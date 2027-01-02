@@ -9,6 +9,7 @@
 devkit/
 ├── README.md                 ← 你在这里
 ├── quality_gates.py          ← 质量门 runner(门数 = GATES 注册表,勿在文档复制计数)
+├── gitnexus_audit.py         ← GitNexus 交接/验收审计(diff → 变更符号 → 上游调用者/流程 blast radius;显式 unavailable / stale index;Gate 5 回执块 + Gate 11 advisory leg)
 ├── supply_gate.py            ← #767 供应门(声明的面必须可解析:in-tree 或 pinned git+URL@ref)
 ├── liveness_gate.py          ← #772 活性门(ledger 证据;--smoke / --ledger 两模式)
 ├── liveness_fingerprints.json ← 每系统面的活性指纹(#807:rl-posterior-moved 升为族级 arm 键)
