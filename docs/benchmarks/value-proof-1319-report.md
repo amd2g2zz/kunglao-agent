@@ -591,3 +591,15 @@ and are recorded above.
 - `uv run python devkit/quality_gates.py 1 3 4 5 6 7 8 9 10 11` — ALL-PASS
   (gates 1 3 4 6 7 8 9 10 11 before commit 1; gate 5 plus review-gate mint).
 
+
+## Follow-up decision — the G factor is retired (issue 1331, 2027-01-02)
+
+The collapse recorded above is a decision now, not an open question: the
+regret scoreboard stays a READ-ONLY face and no regret-conditioned
+next-chain pathway is wired. The reward posteriors are the only learning
+signal; regret is the yardstick that measures them (curve + calibration
+error), never a control input. The read-only contract is recorded in the
+`scripts/rlvr/regret.py` module docstring; the wiring-probe pin
+(`tests/test_valueproof_1319.py::test_regret_wiring_is_a_read_face`)
+keeps `behavioral_consumers == []`. Wiring a regret-conditioned law would
+be a new card with its own pre-registration, not a silent wiring.
