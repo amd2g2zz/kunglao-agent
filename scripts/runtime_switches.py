@@ -156,6 +156,10 @@ _ENTRIES: tuple[tuple, ...] = (
      "devkit/pipeline_registry.py",
      "pipeline registry path override; empty uses "
      "~/.claude/kunglao-chains/pipelines.json"),
+    ("KUNGLAO_DEV_EVENTS_LOG", "str", "", "ops", "operator",
+     "devkit/dev_events.py",
+     "dev-events log path override; empty uses "
+     "~/.claude/kunglao-chains/events.ndjson"),
     ("KUNGLAO_DASHBOARD", "bool", False, "ops", "operator",
      "scripts/rlvr/dashboard.py",
      "opt-in extended dashboard; the tick face re-renders "

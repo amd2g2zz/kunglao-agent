@@ -269,6 +269,11 @@ issue clause), or 'none — <reason>'; checked by devkit/decision_disclosure.py 
   重复 worktree/branch、干净环境（base 祖先关系与落后距离、worktree 干净、
   陈旧锁）。与 `chain_acceptance.py` 同族同退出码，同样只在记录本来就被
   读写的时刻运行（`add` / `set-status` / `slots` / `check`）。
+- **mise 快照与开发事件**（2027-01-02 落地，§11.5–§11.6）：`devkit/mise.py` ——
+  只读、确定性的"调度器所见"快照（backlog / pipelines / worktrees /
+  recent_events / recent_history / warnings）。`devkit/dev_events.py` —— 仓库外
+  追加式事件日志 `~/.claude/kunglao-chains/events.ndjson`（schema
+  `dev-event/1`，保留上限 200 行；事件是上下文不是命令）。
 
 ## 11. 任务流水线层：多任务并行与调度
 
@@ -319,6 +324,7 @@ schema `dev-pipelines/1`：
 {
   "schema": "dev-pipelines/1",
   "slots": 3,
+  "mode": "supervised",
   "pipelines": [
     {
       "id": "P1322",
@@ -330,7 +336,9 @@ schema `dev-pipelines/1`：
       "status": "active",
       "stage": "s2",
       "agent": "<agent id>",
-      "updated_at": "<ISO8601 Z>"
+      "updated_at": "<ISO8601 Z>",
+      "stage_started_at": "<ISO8601 Z>",
+      "completed_at": null
     }
   ]
 }
@@ -338,10 +346,19 @@ schema `dev-pipelines/1`：
 
 - `status` ∈ `queued` / `active` / `blocked` / `merged` / `abandoned`，**它是唯一的
   权威状态字段**（同 §6：结果不许只写在辅助字段里）。
+- **兼容扩展（2027-01-02）**：schema 仍为 `dev-pipelines/1`，新增可选字段——
+  顶层 `mode`（§11.5，缺省 `supervised`）；行级 `stage_started_at`（当前 stage 起点：
+  进入 `active` 或 stage 变更时写入；同 stage 更新保留；`queued` 清空）与
+  `completed_at`（进入终态 `merged` / `abandoned` 时写入；终态之间保持首次完成时间；
+  回到非终态清空）。无这些字段的旧记录照常可读。`active` 行的停滞判定以
+  `stage_started_at` 为准（缺省回退 `updated_at`）——stage 久未推进即使 `updated_at`
+  新鲜也会报 `STAGNANT`。
 - 矛盾规则（读侧 REFUSE）：`id` 唯一；`queued` 的 `agent` 必须为 `null`；
   `active` 必须有 `agent` 与带时区的合法 `updated_at`；`depends_on` 只能引用已登记的
   流水线 id，不得自依赖或成环；`active` 数 ≤ `slots`；存活流水线
-  （`queued` / `active` / `blocked`）之间不得有重复的 `worktree` 或 `branch`。
+  （`queued` / `active` / `blocked`）之间不得有重复的 `worktree` 或 `branch`；
+  `stage_started_at` / `completed_at` 若有必须是带时区的 ISO8601；`queued` 不得带
+  `stage_started_at`；非终态不得带 `completed_at`；`mode` 只能取三者之一。
 - **触发点（不新增常驻机制）**：读侧校验器 `devkit/pipeline_scheduler.py`（注册表
   读写 `devkit/pipeline_registry.py` 的 `PipelineRegistry`）只在记录本来就被读写的
   时刻运行——`add`（登记）、`set-status`（状态推进）、`slots`（调度决策）、
@@ -355,6 +372,32 @@ schema `dev-pipelines/1`：
   `dev`；stacked 为父分支头）的祖先，并报告落后多少提交；worktree 路径存在且干净
   （`active` 带 `agent` 时允许未提交改动）；无陈旧 `index.lock`；`queued` 且依赖
   已满足的行报 `READY`。
+
+### 11.5 信任档位（mode）
+
+注册表顶层 `mode` ∈ `auto` / `supervised` / `manual`，缺省 `supervised`：
+`auto` = 流水线 PR 合入 `dev` 可自主进行；`supervised` = 合入 `dev` 需 owner 批准；
+`manual` = 全部人工。**release / tag 永远 manual**（沿用既有 owner 发布门，不随
+`mode` 放宽）。读写：`uv run python devkit/pipeline_scheduler.py mode
+[auto|supervised|manual]`（省略值 = 打印当前档位）；`devkit/mise.py` 快照原样展示。
+
+### 11.6 调度器所见：mise 快照与 dev-events
+
+- `devkit/mise.py` —— 只读、确定性的快照（`--json` 或人读文本）：`backlog`
+  （`gh issue list` 的未决 issue；离线/失败显式降级为 `available: false` 标记）、
+  `pipelines`（注册表投影：`slots` / `mode` / `active` / `queued` / `ready_now` /
+  `rows`）、`worktrees`（`git worktree list --porcelain` + 每树 `branch`/`base`/
+  `dirty`）、`recent_events`（事件日志尾部 50 条）、`recent_history`（按事件类型计数）、
+  `warnings`（脏 worktree、0 字节 `index.lock`——只按 0 字节判定，不再查持有者、
+  `STAGNANT`/超槽/重复登记行、最近 CI 事件为 `ci.red`）。快照不写任何记录；同一输入
+  与同一时钟字节一致，输出不含生成时刻——时间戳只来自记录。退出码同族：0 已出快照
+  （warnings 是数据）/ 1 REFUSE（注册表记录非法）/ 2 不可验证（`--repo` 非 git 等）。
+- `devkit/dev_events.py` —— 仓库外追加式 ndjson 日志
+  `~/.claude/kunglao-chains/events.ndjson`（`KUNGLAO_DEV_EVENTS_LOG` 或 `--log`
+  覆盖），schema `dev-event/1`：`{schema, ts, type, payload}`。
+  `emit <type> [--payload JSON]` / `list [--limit N] [--json]`（别名 `read`）；
+  保留上限 200 行，emit 时原子裁剪最旧行。事件是上下文，不是命令：任何 devkit
+  工具都不执行日志行。
 
 ## 见
 

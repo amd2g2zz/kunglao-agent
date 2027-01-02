@@ -20,8 +20,11 @@ No always-on machinery, no idle polling.
 
 Commands:
   add          register a queued pipeline (id/issue/branch/worktree/base,
-               optional --depends-on parent pipeline ids)
-  set-status   advance a pipeline's status (--stage/--agent optional)
+               optional --depends-on parent pipeline ids, --slots, --mode)
+  set-status   advance a pipeline's status (--stage/--agent optional;
+               stamps stage_started_at / completed_at transitions)
+  mode         show or set the registry trust dial (auto | supervised |
+               manual; default supervised; release/tag stays manual)
   list         list registered pipelines
   slots        active count vs cap, plus queued pipelines ready now
                (depends_on satisfied by an existing parent branch head)
@@ -59,6 +62,7 @@ _DEVKIT_DIR = Path(__file__).resolve().parent
 if str(_DEVKIT_DIR) not in sys.path:
     sys.path.insert(0, str(_DEVKIT_DIR))
 from pipeline_registry import (  # noqa: E402
+    DEFAULT_MODE,
     DEFAULT_SLOTS,
     REGISTRY_ENV,
     STALE_DEFAULT_HOURS,
@@ -428,6 +432,11 @@ class PipelineSchedulerCli:
         add.add_argument("--slots", type=int, default=None,
                          help="slots cap when creating the registry "
                               f"(default {DEFAULT_SLOTS})")
+        add.add_argument("--mode", default=None,
+                         help="trust dial when creating the registry "
+                              f"(auto|supervised|manual, default "
+                              f"{DEFAULT_MODE}; release/tag stays manual "
+                              "regardless)")
         set_status = sub.add_parser(
             "set-status", parents=[shared],
             help="advance a pipeline's status")
@@ -435,6 +444,11 @@ class PipelineSchedulerCli:
         set_status.add_argument("status")
         set_status.add_argument("--stage", default=None)
         set_status.add_argument("--agent", default=None)
+        mode = sub.add_parser(
+            "mode", parents=[shared],
+            help="show or set the registry trust dial (auto|supervised|manual)")
+        mode.add_argument("value", nargs="?", default=None,
+                          help="new mode; omit to print the current mode")
         sub.add_parser("list", parents=[shared],
                        help="list registered pipelines")
 
@@ -495,13 +509,32 @@ class PipelineSchedulerCli:
                 raise RecordRefusedError(
                     f"registry already declares slots={registry.slots}; "
                     f"--slots {args.slots} conflicts")
+            if args.mode is not None and args.mode != registry.mode:
+                raise RecordRefusedError(
+                    f"registry already declares mode={registry.mode}; "
+                    f"--mode {args.mode} conflicts")
         else:
             slots = args.slots if args.slots is not None else DEFAULT_SLOTS
-            registry = PipelineRegistry.new(path, slots=slots)
+            mode = args.mode if args.mode is not None else DEFAULT_MODE
+            registry = PipelineRegistry.new(path, slots=slots, mode=mode)
         registry.validate_addition(pipeline)
         registry.with_pipeline(pipeline).save()
         print(f"ADDED {pipeline.id} (issue {pipeline.issue}, branch "
               f"{pipeline.branch}, base {pipeline.base[:12]})")
+        return RC_PASS
+
+    def _cmd_mode(self, args: argparse.Namespace) -> int:
+        registry = PipelineRegistry.load(
+            PipelineRegistry.resolve_path(args.registry))
+        if args.value is None:
+            print(f"MODE {registry.mode}")
+            return RC_PASS
+        new_mode = PipelineRegistry.validate_mode(args.value)
+        if new_mode == registry.mode:
+            print(f"MODE {new_mode}")
+            return RC_PASS
+        registry.with_mode(new_mode).save()
+        print(f"MODE {registry.mode} -> {new_mode}")
         return RC_PASS
 
     def _cmd_set_status(self, args: argparse.Namespace) -> int:
