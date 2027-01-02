@@ -174,7 +174,6 @@ __all__ = [
     "route_arms",
     "skill_store",
     "skill_usage",
-    "skill_arms",
     "skill_exemption",
     "route_ledger",
     "scalar",

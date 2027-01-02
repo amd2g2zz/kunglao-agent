@@ -463,12 +463,6 @@ RLVR_CONSUMER_ALLOWLIST: dict[str, str] = {
     # idle-breaker stop check (retired with the mechanism scheduler)
     "stopping": "the stop-reason leaf; its tick-host consumer retired "
                 "with the loop convergence sweep",
-    # the skill-operation arm sampler: its only consumer is
-    # rlvr.route_arms (inside the package); the external seam test that
-    # reached it was retired with the closure-bench sweep
-    "skill_arms": "the skill-operation arm sampler; rlvr.route_arms is "
-                  "its inside-package consumer (the external closure-bench "
-                  "seam test retired with the sweep)",
 }
 
 
