@@ -4,7 +4,7 @@
 cases (the reward source).
 
 The compiler turns the intake contract into ``oracle/cases/*.yaml`` docs
-carrying ALL five arming fields (settle_round_credit.CASE_ARMING_FIELDS):
+carrying ALL five arming fields (CASE_ARMING_FIELDS):
 one case per primary question, each linked to its own OPEN hypothesis
 pair so the runner's admission lints resolve the linkage.
 
@@ -37,6 +37,11 @@ doc it cannot make lawful refuses the whole compile with a named reason
 (non-zero exit), never a silently retired case.
 """
 from __future__ import annotations
+
+#: the five arming fields a compiled case must carry (the acceptance
+#: net and the admission lints arm on the same tuple)
+CASE_ARMING_FIELDS = ("channel", "hypothesis_ref", "update_map",
+                      "expected", "mutations")
 
 import argparse
 import re
@@ -78,6 +83,47 @@ def _load_yaml(path: Path) -> dict:
     if not path.is_file():
         return {}
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+
+def _arming_field_present(doc: dict, field: str) -> bool:
+    """One arming field non-empty: ``expected`` must carry the runner's
+    canonical entry list (ONE shape law — the executor owns it, see
+    ``oracle_runner.expected_shape_error``); mappings/lists must be
+    non-empty; scalars must be non-blank strings."""
+    value = doc.get(field)
+    if field == "expected":
+        from oracle_runner import expected_shape_error  # the one law
+
+        return expected_shape_error(value) is None
+    if isinstance(value, (dict, list)):
+        return bool(value)
+    return bool(str(value or "").strip())
+
+
+def armed_case_ids(ws: Path) -> set[str]:
+    """Case ids whose oracle/cases/*.yaml doc is ARMED (every field in
+    CASE_ARMING_FIELDS present and non-empty). Deterministic file order;
+    a broken or non-mapping case doc is skipped (an unreadable case is
+    never armed). Fail-open: never raises into the tick."""
+    cdir = Path(ws) / "oracle" / "cases"
+    if not cdir.is_dir():
+        return set()
+    out: set[str] = set()
+    for path in sorted(cdir.glob("*.yaml")):
+        try:
+            doc = yaml.safe_load(
+                path.read_text(encoding="utf-8", errors="replace")) or {}
+        except (OSError, yaml.YAMLError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        if not all(_arming_field_present(doc, f)
+                   for f in CASE_ARMING_FIELDS):
+            continue
+        cid = str(doc.get("id") or path.stem).strip()
+        if cid:
+            out.add(cid)
+    return out
 
 
 # ------------------------------------------------------------- questions

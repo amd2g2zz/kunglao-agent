@@ -55,7 +55,7 @@ PATHOLOGY_EPSILON = 1e-9
 
 #: terminal claim statuses whose outcome is a completed task: PROVEN /
 #: VERIFIED plus the verified negative finding (NEGATIVE — the rule-out
-#: class step_credit and scalar price as success). The trust spine
+#: the rule-out class prices as success). The trust spine
 #: still gates the evidence (resolve_verification).
 COMPLETED_STATUSES = frozenset({"PROVEN", "VERIFIED", "NEGATIVE"})
 

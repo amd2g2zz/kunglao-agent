@@ -185,7 +185,6 @@ reverse). `kunglao_log` stays never-raises and outside the package.
 | `extract_tuple()` — the `experience_tuple` birth certificate | `rlvr.scalar` (the tuple is a settlement-DOCUMENT field; the read face is `tuples()`) |
 | `settle_workspace_scalars()` | `rlvr.scalar` |
 | `tuples()` | `rlvr.scalar` (the tuple-store read view) |
-| `round_credit()`, `settle_round_credit()` | `rlvr.scalar` |
 | `scalar_observations()` | `rlvr.scalar` (the Normal-Gamma observation feed) |
 | `normal_gamma_update()`, `merge_normal_gamma_posts()`, `_ng_from_stats()` | `rlvr.scalar` (THE Normal-Gamma math; numpy-backed per the pattern below) |
 | `fact_artifacts()` | `rlvr.scalar` |
@@ -440,8 +439,6 @@ the one-line pointer (name — the docstring's opening line):
 - `settlement_scorer` — rlvr/settlement_scorer.py — the BLIND settlement entry (issue-687).
 - `signal_arrival` — rlvr/signal_arrival.py — the READ-ONLY signal-arrival report (issue-1005, slice N0): seven counts of how far a learning signal travelled, each a number or `no data` with the reason; standard library only, writes nothing.
 - `source_reliability` — rlvr/source_reliability.py — the learned source-reliability Betas.
-- `step_credit` — rlvr/step_credit.py — step-level ladder credit (#712): dense reward
-- `step_settle` — rlvr/step_settle.py — the mechanical step settlement: step := one
 - `step_ledger` — rlvr/step_ledger.py — the shadow experience substrate (the online
 - `stopping` — rlvr/stopping.py — the externally checkable stop checker (#988):
   `may_terminate(record)` is pure and True only for route-ledger exhaustion,

@@ -78,7 +78,7 @@ ops:
     act_outcome: blocked
   - op: settler_rule
     claim: "{claim}"
-    identity: kunglao-settler
+    identity: settler:dst-settler-session
     actions:
       - action_id: step-1
         credit: 0.9

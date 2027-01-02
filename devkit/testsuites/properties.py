@@ -27,18 +27,6 @@ LIFECYCLE_OPS = ("sample", "dispatch", "worker_run", "closure",
                  "settle", "posterior_update", "transition")
 
 
-def seven_steps(harness, ws: Path) -> list[tuple[str, str]]:
-    """The lifecycle completed: every lifecycle op in the program
-    actually ran ok (the trace is the evidence)."""
-    seen = {t.op for t in harness.trace if t.ok}
-    program = {str(op.get("op")) for op in harness.scenario.ops}
-    missing = [op for op in LIFECYCLE_OPS
-               if op in program and op not in seen]
-    if missing:
-        return [("lifecycle", f"steps did not complete: {missing}")]
-    return []
-
-
 def settler_identity(harness, ws: Path) -> list[tuple[str, str]]:
     """100% settler identity on settled wire rows."""
     rep = LivenessAudit(ws, warn_sink=lambda _m: None).audit()

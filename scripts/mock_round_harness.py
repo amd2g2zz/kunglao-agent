@@ -18,15 +18,8 @@ the gate measures the shipped behavior, not test doubles):
              rlvr.q_cells.record_dispatch_observation
   worker act the scripted fact writer (created_by_dispatch + creator
              frontmatter; the round-credit ladder's attribution keys)
-  stop       hooks.round_closure.main_with_payload (the production
-             SubagentStop face — settle -> update -> decide, the blind
-             park, the credit pass; the frozen credit legs stay
-             frozen, the harness never touches them)
-  ruling     rlvr.settlement_wire.write_sealed_verdict + settle_parked
-             (the harness plays the blind settler subagent, writing the
-             same settlement-verdict/1 doc the real settler writes)
-  close      rides the stop face (settle_round_credit.run is hosted by
-             the production stop face itself)
+  stop       hooks.round_closure.main_with_payload (pure state audit)
+  ruling     rlvr.settlement_gate write_sealed_verdict + settle
   growth     plan_epistemics.mint + mint_oracle_case.mint +
              oracle_cadence.run_cadence (the S5 faces)
   decide     convergence_check.decide (the loop's decision axis,
@@ -293,39 +286,50 @@ def _worker_act(ws: Path, claim: str, did: str, act: str,
     raise ValueError(f"unknown worker act {act!r}")
 
 
+SETTLER_SESSION = "mock-settler-session"
+
+
 def _rule(ws: Path, claim: str, oracle: str) -> None:
-    """The scripted settler ruling: the sanctioned verdict writer + the
-    verification record the PROVEN mint resolves."""
-    from rlvr import settlement_wire as wire
-    parked = wire.load_parked(ws, claim)
+    """The scripted ruling (launch + writer + record)."""
+    from rlvr import settlement_gate as gate
+    parked = gate.load_input(ws, claim)
     if parked is None:
-        raise AssertionError(f"no parked blind input for {claim}")
+        raise AssertionError(f"no parked settlement input for {claim}")
+    step_id = str(parked.get("step_id") or claim)
     evidence = [str(a.get("path") or "")
                 for a in (parked.get("artifacts") or [])]
     credit = CREDIT_PASS if oracle == "pass" else CREDIT_FAIL
-    verdict = {
+    gate.record_settler_launch(ws, claim, SETTLER_SESSION, step_id=step_id)
+    gate.write_sealed_verdict(ws, step_id, {
         "schema": "settlement-verdict/1",
-        "identity": SETTLER_IDENTITY,
-        "claim": claim,
-        "actions": [{"action_id": f"step-{claim}", "credit": credit,
+        "identity": f"settler:{SETTLER_SESSION}",
+        "claim": claim, "step_id": step_id,
+        "actions": [{"action_id": step_id, "credit": credit,
                      "evidence": evidence}],
-        "trajectory_credit": credit,
-    }
-    wire.write_sealed_verdict(ws, claim, verdict)
-    word = "verified" if oracle == "pass" else "refuted"
-    (ws / "runs" / f"verification-{claim}.md").write_text(
+        "trajectory_credit": credit})
+    word = "CONFIRMED" if oracle == "pass" else "REFUTED"
+    (ws / "runs" / f"verify-redteam-{claim}.md").write_text(
         f"verifier-identity: {SETTLER_IDENTITY}\nverdict: {word}\n"
         f"claim: {claim}\n", encoding="utf-8")
 
 
-def _settle(ws: Path, claim: str, round_no: int, oracle: str) -> dict:
-    """The production blind settlement consumer (settle_parked)."""
-    from rlvr import settlement_wire as wire
-    return wire.settle_parked(
-        ws, claim, oracle_verdict=oracle,
-        has_reproducible_evidence=True,
-        verification=f"runs/verification-{claim}.md",
-        now=round_now(round_no))
+def _settle(ws: Path, claim: str, round_no: int, oracle: str,
+            family: str = "") -> dict:
+    """The production settlement entrance (settlement_gate.settle)."""
+    from rlvr import settlement_gate as gate
+    parked = gate.load_input(ws, claim)
+    step_id = str((parked or {}).get("step_id") or claim)
+    if not family:
+        try:
+            from rlvr import rollout_chain as rc
+            opens = rc.chains(ws, status="open")
+            family = str(opens[0].get("family") or "") if opens else ""
+        except (ImportError, OSError, ValueError):
+            family = ""
+    return gate.settle(ws, claim, step_id=step_id, oracle_verdict=oracle,
+                       has_reproducible_evidence=True, family=family,
+                       cost_tokens=1000.0,
+                       now=round_now(round_no))
 
 
 def _record_arm_signals(ws: Path, claim: str, family: str,
@@ -408,8 +412,7 @@ def _growth_faces(ws: Path, round_no: int,
 
 def _negative_pooled(ws: Path, family: str) -> bool:
     """The fold's failure mass at (scenario, family) — the family-grain
-    pool read (the sampler's own ``arm_key=None`` cell_posterior face:
-    every sub-cell arm_key of the family at the scenario signature)."""
+    pool read over every sub-cell arm_key at the scenario signature."""
     from rlvr import q_cells
     fold = q_cells.fold(q_cells.default_store(ws), gamma=1.0)
     sig = q_cells.scenario_signature(ws)
@@ -451,13 +454,13 @@ def _negative_pool_face(unit: Path, out: Path, round_no: int) -> dict:
         json.dumps({"action_id": f"step-{claim}", "act": "fail",
                     "family": family, "round": round_no}) + "\n",
         encoding="utf-8")
-    from rlvr import settlement_wire as wire
-    parked = wire.park_blind_input(ws, claim, [str(artifact)])
+    from rlvr import settlement_gate as gate
+    parked = gate.park_input(ws, claim, claim, [str(artifact)])
     if not parked.get("parked"):
         return {"claim": claim, "row": False, "pool": False,
                 "reason": f"park refused: {parked.get('reason')}"}
     _rule(ws, claim, "fail")
-    settle = _settle(ws, claim, round_no, "fail")
+    settle = _settle(ws, claim, round_no, "fail", family=family)
     rows = [r for r in q_cells.settlement_rows(ws)
             if str(r.get("claim") or "") == claim
             and isinstance(r.get("credit"), (int, float))
@@ -518,9 +521,10 @@ def _terminal_claims(ws: Path) -> dict[str, str]:
 
 
 def _wire_row(ws: Path, claim: str) -> dict | None:
+    """The claim's settlement-gate row (the ONE settlement face)."""
     from rlvr import consolidated_ledger as cl
     rows = [r for r in cl.read(ws, "settlement")
-            if str(r.get("schema") or "") == "settlement-wire/1"
+            if str(r.get("schema") or "") == "settlement-gate/1"
             and str(r.get("claim") or "") == claim]
     return rows[-1] if rows else None
 
@@ -660,6 +664,32 @@ def emit_checklist(ws: Path, round_no: int, seed: int, *,
 
 # ------------------------------------------------------------------ run
 
+def _settle_leg(ws: Path, claim: str, family: str, did: str,
+                round_no: int, oracle: str, selection, faults) -> dict:
+    """The post-stop settle leg: park (the stop no longer parks — the
+    write side converged on the gate), rule, arm signals, settle, and
+    the ruling consumed (a later round must not re-settle the claim
+    behind the run's back)."""
+    from rlvr import settlement_gate as gate
+    parked = gate.park_input(ws, claim, claim,
+                             [f"evidence/round-{claim}.bin"])
+    if not parked.get("parked"):
+        raise AssertionError(f"park refused: {parked.get('reason')}")
+    _rule(ws, claim, oracle)
+    _record_arm_signals(ws, claim, family,
+                        sorted((selection or {}).get("weights")
+                               or {}) or list(SCENARIO_FAMILIES),
+                        round_no)
+    out: dict[str, Any] = {}
+    if "f2" in faults:
+        out["f2"] = _f2_fault(ws, claim, did, round_no, oracle)
+    else:
+        out["settle"] = _settle(ws, claim, round_no, oracle)
+    (ws / "runs" / f"settlement-verdict-{claim}.json").unlink(missing_ok=True)
+    (ws / "runs" / f"settlement-input-{claim}.json").unlink(missing_ok=True)
+    return out
+
+
 def run_round(ws: Path, step: dict, *, round_no: int, seed: int,
               baseline_mass: float,
               faults: set[str] | None = None,
@@ -690,20 +720,9 @@ def run_round(ws: Path, step: dict, *, round_no: int, seed: int,
         rc = _stop_face(ws, claim, session)
         if rc != 0:
             raise AssertionError(f"round_closure rc={rc} for {claim}")
-        _rule(ws, claim, oracle)
-        _record_arm_signals(ws, claim, family,
-                            sorted((selection or {}).get("weights")
-                                   or {}) or list(SCENARIO_FAMILIES),
-                            round_no)
-        if "f2" in faults:
-            receipt["f2"] = _f2_fault(ws, claim, did, round_no, oracle)
-        else:
-            receipt["settle"] = _settle(ws, claim, round_no, oracle)
-        # Consume the ruling (the _rl_e2e posture): a later round's
-        # stop face would otherwise re-settle the prior claim with the
-        # pass-through oracle verdict behind the run's back.
-        (ws / "runs" / f"settlement-verdict-{claim}.json").unlink(
-            missing_ok=True)
+        receipt.update(_settle_leg(ws, claim, family, did, round_no,
+                                   oracle, selection, faults))
+    import convergence_check
     import convergence_check
     decision = convergence_check.decide(ws)
     receipt["decision"] = str(decision.get("decision") or "")
@@ -741,7 +760,12 @@ def _f2_fault(ws: Path, claim: str, dispatch_id: str, round_no: int,
     during = _settle(ws, claim, round_no, oracle)
     os.chmod(log, 0o644)             # the fault lifted (the repair)
     from rlvr import q_cells
-    bank = during.get("q_cell_bank") or {}
+    steps = during.get("steps") or []
+    bank = steps[0] if steps else {}
+    # the repair: the same settle face re-runs with the fault lifted —
+    # the priced-steps dedupe refuses a REPLAY, so the shipped
+    # ledger-correction face (q_cells.amend_settlement) moves the
+    # step's mass onto the settled value instead
     amended = q_cells.amend_settlement(
         ws, dispatch_id, CREDIT_PASS if oracle == "pass" else CREDIT_FAIL,
         reason="mock-round-harness f2 reconcile")

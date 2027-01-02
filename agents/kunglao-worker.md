@@ -300,14 +300,10 @@ write-ups, graded priors with sources), treat it as HYPOTHESIS material:
   circuit breaker (noise-dominant workspaces stop carrying reference
   blocks).
 
-## WAIT after delivery
+## STOP after delivery
 
-After your final `status: done` line do NOT stop — enter the wait loop:
-
-    python scripts/kunglao_wait.py --worker <your-id>
-
-The tool appends one `status: waiting` heartbeat per poll (~20 s) — file mtime IS your liveness.
-
-- **rc=0 (UNWAIT)** — a dispatch targeted you; continue as a fresh task, same file contract; a `redo` payload = GAP-only input.
-- **rc=0 (DISMISSED)** — settlement ended the wait (`type: stop`) → TaskStop yourself NOW.
-- **rc=3 / rc=4 (self-kill)** — wait window closed → TaskStop yourself NOW so your slot frees. Only the wait loop counts rounds; normal work has NO timeout.
+After your final `status: done` line STOP. The loop owns dispatch: a
+synchronous `run_chain` call spawns you per role and exits when your
+step settles — you never wait for the next task, and no wait loop
+counts rounds. A new dispatch arrives as a fresh spawn with a fresh
+contract.

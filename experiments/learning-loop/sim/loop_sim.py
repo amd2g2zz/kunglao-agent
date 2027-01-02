@@ -464,7 +464,7 @@ def _stamp_trust_mirrors(ws, claims):
             "refuted" if status in _TERMINAL_FAIL else None)
         if word is None:
             continue
-        path = Path(ws) / "runs" / f"verification-{cid}.md"
+        path = Path(ws) / "runs" / f"verify-redteam-{cid}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             "# mission-terminal trust mirror (sim fixture).\n"

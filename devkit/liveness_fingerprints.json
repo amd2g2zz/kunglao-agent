@@ -79,13 +79,13 @@
    }
   },
   {
-   "id": "blind-settlement-wired",
-   "face": "production settlements carry settler-identity rows from the BLIND path (#802, wiring: rlvr.settlement_wire.settle_parked via hooks/round_closure blind face; producer: the parked blind-settlement-input/1 ruling consumed through scalar.validate_verdict_doc)",
+   "id": "settlement-gate-books",
+   "face": "production settlements carry VERIFIED settler-identity rows from the gate (wiring: rlvr.settlement_gate.settle — the ONE entrance, driven by the ChainEnvironment SETTLE phase; producer: the parked informed-settlement-input/1 ruling consumed through the deterministic validator stack; a self-declared or non-launch identity books nothing)",
    "ledger": "runs/settlement.jsonl",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
-     "schema": "settlement-wire/1"
+     "schema": "settlement-gate/1"
     },
     "field_nonempty": "identity",
     "min": 1
@@ -456,18 +456,6 @@
    }
   },
   {
-   "id": "battery-face-settle",
-   "face": "the round-closure settle face aggregated a completion-grain step-record/2 row (issue 805 registry: rlvr.step_settle.settle_step via hooks/round_closure)",
-   "ledger": "runs/experience.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "schema": "step-record/2"
-    },
-    "min": 1
-   }
-  },
-  {
    "id": "battery-face-compose",
    "face": "the round-closure compose face versioned a round-strategy object (issue 805 registry: rlvr.compose.write_strategy via hooks/round_closure)",
    "ledger": "runs/round-strategy/tick-*.yaml",
@@ -539,14 +527,14 @@
   },
   {
    "id": "qcell-settlement-banked",
-   "face": "the scalar settlement pass banks the #433 ladder credit into the matching Q cell at the deterministic stop face (#1104 orchestrator supplement — wiring: hooks/round_closure._kernel_faces -> settle_round_credit.run -> scalar._bank_q_cell_credit -> q_cells.observe_settlement, source=settlement; the tick-host credit_settle mechanism row stays). The Q-cell settlement row is the learning clock's tick — the row class measured at ZERO across the production fleet",
+   "face": "the settle face prices the step ONCE into the matching Q cell (wiring: rlvr.chain_env.ChainEnvironment SETTLE phase -> rlvr.settlement_gate.settle -> q_cells.observe_step_reward, source=settlement; the cost-quadrant rule computes r_step once per step and a replay books once). The q-cell step-reward row is the learning clock's tick",
    "ledger": "runs/experience.jsonl",
    "check": {
     "kind": "jsonl_count",
     "all_of": {
+     "schema": "q-cell-obs",
      "source": "settlement"
     },
-    "contains": "q-cell-obs",
     "min": 1
    }
   },

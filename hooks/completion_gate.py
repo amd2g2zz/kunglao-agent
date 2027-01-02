@@ -605,17 +605,6 @@ def process_event(payload: dict) -> int:
                       "supersedes when correcting) for: " + ", ".join(owed))
             print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
             return EXIT_NOTES_DUE
-        try:
-            rc = cg.settlements_pending_stop_block(ws)
-        except (OSError, AttributeError, ValueError,
-                KeyError) as exc:  # FAIL_OPEN: never deadlock
-            warn("completion_gate_settlements_pending",
-                 f"{type(exc).__name__}: {exc}")
-            rc = -1
-        if rc < 0:
-            settlement_checks_passed = False
-        elif rc > 0:
-            return rc
         # #834: a note that survives NOTES_DUE must be a reference-style
         # narrative, NOT a copied fact body. Double-caged FAIL_OPEN like the
         # queue above — a discriminator error must never deadlock a session

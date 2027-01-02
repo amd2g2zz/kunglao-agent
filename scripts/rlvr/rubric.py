@@ -152,13 +152,27 @@ def claim_fact_files(ws, claim) -> list[str]:
     facts_dir = Path(ws) / "facts"
     if not claim or not facts_dir.is_dir():
         return []
-    from rlvr import step_credit as _sc  # noqa: PLC0415 — the ref vocabulary
     out: list[str] = []
     for path in sorted(facts_dir.glob("F*.md")):
         meta = _frontmatter(path)
-        if meta is not None and claim in _sc._claim_refs(meta):
+        if meta is not None and claim in _claim_refs(meta):
             out.append(path.relative_to(Path(ws)).as_posix())
     return out
+
+
+def _claim_refs(meta: dict) -> list[str]:
+    """The frontmatter claim-ref channels a fact binds (claim_id /
+    claim_ids / claims — the claim-ref channels (the retired pricing
+    face's helper read them; the rubric's corroboration gate reads the
+    same relation)."""
+    refs: list[str] = []
+    for field in ("claim_id", "claim_ids", "claims"):
+        val = meta.get(field)
+        if isinstance(val, str) and val.strip():
+            refs.append(val.strip())
+        elif isinstance(val, list):
+            refs.extend(str(v).strip() for v in val if str(v).strip())
+    return refs
 
 
 def fact_mass(ws, claim) -> int:

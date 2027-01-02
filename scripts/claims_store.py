@@ -694,20 +694,18 @@ def dispatch_failure_reason(ws, claim: str) -> str:
 
 
 def _marked_settlement(ws, claim: str) -> bool:
-    """True when the claim's round-credit settlement carries a
-    censored/pending marker — a close that recorded its no-mass route is
-    a settlement, never the silent gap the audit hunts. Fail-open: an
-    unreadable ledger reads as unmarked (the gap stands, loud)."""
+    """True when the claim carries a settled ruling — a settlement the
+    gate booked is a settlement, never the silent gap the audit hunts.
+    Fail-open: an unreadable ledger reads as unmarked (the gap stands,
+    loud)."""
     try:
         from rlvr import ledger as _rl  # noqa: PLC0415 — lazy sibling
-        st = (_rl.fold(ws, f"round_credit/{claim}") or {}).get("settlement")
+        st = (_rl.fold(ws, f"task/{claim}") or {}).get("settlement")
     except (ImportError, OSError, ValueError, KeyError,
             TypeError, AttributeError) as exc:  # fail-open telemetry
         warn("claims_store.marked_settlement", f"{type(exc).__name__}: {exc}")
         return False
-    if not isinstance(st, dict):
-        return False
-    return bool(st.get("censored") or st.get("pending_no_mass"))
+    return isinstance(st, dict)
 
 
 def _settled_quietly(ws, did: str, claim: str) -> bool:

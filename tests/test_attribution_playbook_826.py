@@ -65,7 +65,8 @@ def _mk_ws(tmp_path: Path, name: str = "ws") -> Path:
 
 
 def _pass_verification(ws: Path, claim: str) -> Path:
-    p = ws / "runs" / f"verification-{claim}.md"
+    # the ONE canonical record surface (verify single record)
+    p = ws / "runs" / f"verify-redteam-{claim}.md"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(f"# verification {claim}\n\nverdict: verified\n",
                  encoding="utf-8")

@@ -127,10 +127,10 @@ def test_proven_refused_when_whole_corpus_rejected(tmp_path) -> None:
 
 def test_proven_applies_when_record_passes(tmp_path) -> None:
     ws = _ws(tmp_path, [{"id": "C-1", "status": "IN_PROGRESS"}])
-    _seed(ws, "runs/verification-C-1.md", _md("v-l1", "verified"))
+    _seed(ws, "runs/verify-redteam-C-1.md", _md("v-l1", "verified"))
     r = cs.apply(ws, "C-1", "settle_proven", actor="settler",
                  evidence="oracle 3/3",
-                 verification="l1-verify-run",
+                 verification="runs/verify-redteam-C-1.md",
                  verification_ts="2000-01-01T00:00:00Z")
     assert r.ok is True and r.to_status == "PROVEN"
     row = _prov(ws)[-1]
@@ -186,10 +186,13 @@ def test_resolver_classifies_words_and_faces() -> None:
 
 
 def test_resolver_reads_verdict_json_face(tmp_path) -> None:
+    # the verdict.json face left the canonical set (#1303 verify single
+    # record); an EXPLICIT reference still resolves it
     ws = _ws(tmp_path)
     _seed(ws, "evidence/verdict.json", json.dumps({
         "claims": [{"id": "C-1", "verdict": "PASS"}]}))
-    ok, word, detail = vi.resolve_verification(ws, "C-1", "verdict-face")
+    ok, word, detail = vi.resolve_verification(ws, "C-1",
+                                               "evidence/verdict.json")
     assert ok is True and word.lower() == "pass"
 
 

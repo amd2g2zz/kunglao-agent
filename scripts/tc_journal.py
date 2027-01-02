@@ -23,7 +23,7 @@ worker-return) — never inside tool dispatch. Two write faces:
 
 Identity dedupe (dispatch_id, actor, tool, ts, status, files) makes
 re-harvest idempotent at any wall-clock distance: the journal grows only
-when the logs grew (the settle_round_credit freeze-ts precedent — the
+when the logs grew (the settlement freeze-ts precedent — the
 recording face must never churn).
 
 ZERO DECISION POSTURE: pure appends, never imported by any dispatch,

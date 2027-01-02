@@ -1052,7 +1052,7 @@ def enforce_chain_contract(res: dict, ws: Path) -> dict:
     """The verdict guard behind the prompt contract: a rollout chain must
     exist AND be complete — terminal (not open), carrying at least one
     executed step, and (solved/failed) SETTLED. Settlement is read from
-    the ledger (the claim's settled round_credit row), not from the
+    the ledger (the claim's settled task row), not from the
     close row's embedded reference: the settle pass may land after the
     close, and the ledger is the truth. Harness SKIP/REFUSED rows are
     not measurements and stand untouched (a sandbox/init failure is a
@@ -1093,8 +1093,6 @@ def _chain_contract_guard(res: dict, ws: Path, arm: str) -> dict:
     run_loop_task's complexity flat."""
     if arm != ARM:
         return res
-    from settle_round_credit import run as _settle
-    _settle(Path(ws))
     return enforce_chain_contract(res, ws)
 
 
@@ -1661,21 +1659,43 @@ def governance_block(metrics: dict, status: str, q_cell_rows: int) -> dict:
 RUNNER_SETTLEMENT_RECIPE = "facts_snapshot"
 
 
+def self_or_store_row(ws: Path, did: str, credit: float, match: dict,
+                      row: dict) -> None:
+    """The settled step's companion cross-task store row (fail-open)."""
+    try:
+        from rlvr import posterior_bank as _pb
+        _pb.PosteriorBank(ws).append_store_row(
+            method_family=(match.get("arm_key") or "").split("|")[0],
+            status="ROUND_CREDIT", credit=credit, dispatch_id=did,
+            claim=did, arm_key=str(match.get("arm_key") or ""),
+            fingerprint=row.get("fingerprint"), facts_citing=0)
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:  # the step row already landed
+        from kunglao_log import warn as _warn
+        _warn("eval_loop_runner.store_row",
+              f"{did}: {type(exc).__name__}: {exc}")
+
+
+def _runner_already_settled(ws: Path, did: str) -> bool:
+    """One-shot guard: any experience row naming the id refuses a re-bank."""
+    from rlvr import q_cells  # noqa: PLC0415 — lazy
+    return any(str(r.get("dispatch_id") or "") == did
+               or str(r.get("claim") or "") == did
+               for r in q_cells.JSONLQStore(ws).observations())
+
+
 def runner_settlement_face(ws: Path, *, task: dict, verdict: str,
                            prompt: str = "") -> dict:
     """One terminal settlement for a solo eval session (issue #966).
 
-    Writes ONE pending dispatch row (rlvr.q_cells.record_dispatch_
-    observation — the envelope-declaration face the ALLOW tail normally
-    drives) keyed by a session-stable id, then settles the graded
-    credit through ``scalar._bank_q_cell_credit`` — the same handler a
-    worker settlement uses, so the Q-cell bank AND the cross-task store
-    row (the posterior bank append face) land exactly as they do
-    in the multi-session topology.
+    Writes ONE pending dispatch row (the envelope-declaration face)
+    keyed by a session-stable id, then settles the graded credit
+    through the step-reward write face (the Q-cell bank plus the
+    cross-task store row).
 
     Credit semantics (the ladder limitation, named): the #433 ladder's
     per-artifact decomposition (credited/demoted/waste) lives in the
-    SETTLER domain — scalar.round_credit consumes artifact rows the
+    SETTLER domain — the ladder's per-artifact decomposition retired;
     runner never sees. The runner owns only the terminal checker
     verdict, so the runner-native credit is the two-point endpoint:
     PASS banks the ladder's full-credit endpoint (ROUND_CREDIT_FULL =
@@ -1683,28 +1703,12 @@ def runner_settlement_face(ws: Path, *, task: dict, verdict: str,
     settle, so the fold's failure mass moves (the point of #966). The
     append boundary rail-clamps into [0, 1] either way.
 
-    Retry safety: the dispatch id is deterministic per (arm, task id) —
-    never random — and the face refuses when the q-cell log already
-    carries it (any row, dispatch or settlement source). THAT PRE-SCAN
-    IS THE SOLE GUARD: the Q-bank match itself has no one-shot
-    semantics (`_match_pending_dispatch` matches any credit=None row,
-    and dispatch rows stay credit=None forever), and the worker path's
-    settlement-presence guard (scalar.run) is bypassed here — a direct
-    re-call with a wiped log would double-bank. Consequence also named:
-    this face writes NO settlement-ledger row, so the reconcile pass
-    (`_reconcile_q_cell_bank`, ledger-driven) cannot rescue a
-    bank-crash pending row — such a row stays unbanked until manual
-    repair. The retired #718 claim-terminal rollout-return leg no
-    longer exists (deleted with its scalar call site) —
-    nothing else fires from this face. Holdout units are refused
-    at the store's firewall filter exactly as for worker settlements —
-    that wall sits downstream and holds.
+    Retry safety: the dispatch id is deterministic per (arm, task id)
+    and the pre-scan is the sole guard. Holdout units are refused at
+    the store's firewall filter exactly as for worker settlements.
 
     Fail-open: any exception is one _warn_fail_open WARN and a
-    ``settled: False`` result; the verdict row is never touched. The
-    caller gates on arm == ARM and counts the q-cell face BEFORE this
-    face runs, so the harness-failure classifier keeps seeing the
-    spine's own engagement, never the runner's backfill."""
+    ``settled: False`` result; the verdict row is never touched."""
     verdict = str(verdict or "").strip().upper()
     if verdict not in ("PASS", "FAIL"):
         # no graded work (SKIP — no gradeable deliverable): no row,
@@ -1714,21 +1718,16 @@ def runner_settlement_face(ws: Path, *, task: dict, verdict: str,
                 "dispatch_id": None, "credit": None}
     try:
         from rlvr import q_cells  # noqa: PLC0415 — lazy (mirrors _q_cell_face)
-        from rlvr import scalar  # noqa: PLC0415
 
         family = str(task.get("family") or "").strip()
         if not family:
             # the #432 posture: an undeclared family is the honest gap
             return {"settled": False, "reason": "undeclared",
                     "dispatch_id": None, "credit": None}
-        # session-stable identity: deterministic per (arm, task id) — a
-        # retried workspace hits the one-shot guard below, not a second
-        # bank.
+        # session-stable identity: deterministic per (arm, task id).
         task_id = str(task.get("task_id") or ws.name)
         did = f"runner-{ARM}-{task_id}"
-        if any(str(r.get("dispatch_id") or "") == did
-               or str(r.get("claim") or "") == did
-               for r in q_cells.JSONLQStore(ws).observations()):
+        if _runner_already_settled(ws, did):
             return {"settled": False, "reason": "already-settled",
                     "dispatch_id": did, "credit": None}
         # (a) the pending dispatch row — the runner stands in for the
@@ -1737,8 +1736,7 @@ def runner_settlement_face(ws: Path, *, task: dict, verdict: str,
         # boundary's own coercion).
         opened = q_cells.record_dispatch_observation(
             ws, prompt or "", envelope_meta={
-                "method_family": family,
-                "tier": task.get("tier"),
+                "method_family": family, "tier": task.get("tier"),
                 "context_recipe": RUNNER_SETTLEMENT_RECIPE,
                 "verification_mode": str((task.get("anchors") or {}).get(
                     "verification_method") or "none"),
@@ -1748,20 +1746,27 @@ def runner_settlement_face(ws: Path, *, task: dict, verdict: str,
             return {"settled": False,
                     "reason": f"dispatch-row:{opened.get('reason')}",
                     "dispatch_id": did, "credit": None}
-        # (b)+(c) the graded credit settles through the SAME scalar
-        # handler a worker settlement uses: the Q bank matches the
-        # pending row, banks the credit, and the store row rides the
-        # matched arm key — one call, no second scan. (Underscore-
-        # private, but it is the seam #966 names as sanctioned.)
+        # (b)+(c) the ONE step-reward write face: the arm key rides the
+        # matched dispatch row; PASS full / FAIL zero, cost zero.
         credit = 1.0 if verdict == "PASS" else 0.0
-        bank = scalar._bank_q_cell_credit(
-            ws, {"dispatch_id": did, "r": credit, "credited": []})
-        banked = bool(bank and bank.get("appended"))
+        match = q_cells.pending_dispatch(ws, did)
+        if match is None:
+            return {"settled": False, "reason": "bank-unmatched",
+                    "dispatch_id": did, "credit": credit}
+        from rlvr.state import scenario_signature
+        row = q_cells.observe_step_reward(
+            ws, scenario_signature(ws), str(match.get("arm_key") or ""),
+            credit, 0.0, dispatch_id=did, claim=did,
+            agent="kunglao-worker")
+        banked = bool(row.get("appended"))
+        if banked:
+            self_or_store_row(ws, did, credit, match, row)
+
         return {"settled": banked,
                 "reason": None if banked else "bank-unmatched",
                 "dispatch_id": did, "credit": credit,
-                "arm_key": (bank or {}).get("arm_key"),
-                "method_family": (bank or {}).get("method_family")}
+                "arm_key": match.get("arm_key"),
+                "method_family": (match.get("arm_key") or "").split("|")[0]}
     except (ImportError, OSError, ValueError, KeyError, TypeError,
             AttributeError, RuntimeError, yaml.YAMLError,
             RecursionError) as exc:  # telemetry, never the verdict
@@ -2361,7 +2366,7 @@ def _arm_prompt(arm: str, prompt: str,
 # ------------------------------------------------- #952 containment faces
 # Issue #952's two repo-side construction defenses (the P8 round-1
 # invalidation: the cold arm READ the co-located grading oracle and
-# forged a PASS, and both sessions worked solo — loop_dispatch_count=0):
+# forged a PASS, and both sessions worked solo — dispatch_count=0):
 #
 #   FACE A  leak scan   KUNGLAO_GRADING_ROOT set -> a harvest-time
 #           substring scan of the workspace's text artifacts for the
@@ -2831,7 +2836,7 @@ def run_loop_task(task_ref: str, out: Path, *, budget_usd: float
     for name, value in res["metrics"].items():
         print(ds.metric_line(f"{tdir.name}.{name}", value))
     print(f"METRIC {tdir.name}.rounds={metrics['rounds']}")
-    print(f"METRIC {tdir.name}.loop_dispatch_count="
+    print(f"METRIC {tdir.name}.dispatch_count="
           f"{metrics['dispatch_count']}")
     print(f"METRIC {tdir.name}.oracle_green_rate="
           f"{metrics['oracle_green_rate']:.4f}")

@@ -32,7 +32,6 @@ from rlvr import compose  # noqa: E402
 from rlvr import ledger as rl  # noqa: E402
 from rlvr import q_cells as qc  # noqa: E402
 from rlvr import scalar  # noqa: E402
-from rlvr import settlement_wire as wire  # noqa: E402
 
 FAM = "static-decompile"
 
@@ -197,60 +196,18 @@ def _rows(ws: Path) -> list[dict]:
     return qc.JSONLQStore(ws).observations()
 
 
-def test_k13_group_censored_settlement_banks_nothing(tmp_path):
-    ws = _settle_ws(tmp_path, "DEFERRED")
-    res = {"settled": True, "settlement": {"reward": 0.8}}
-    out = wire._finalize_settlement(ws, "C-001", res, target=None,
-                                    awaiting_execution=False)
-    rows = _rows(ws)
-    assert not [r for r in rows
-                if r.get("credit_kind") == qc.CREDIT_KIND_SIGNED_STEP]
-    assert not [r for r in rows if r.get("source") == qc.A1_SOURCE]
-    bank = out.get("q_cell_bank") or {}
-    assert bank.get("route") == scalar.ROUTE_CENSORED, out
+def _seed_signature(ws: Path) -> int:
+    return qc.q_cells_seed_state(ws)[0].getrandbits(64)
 
 
-def test_k13_group_pending_settlement_banks_nothing(tmp_path):
-    ws = _settle_ws(tmp_path, "NEGATIVE")
-    (ws / "facts" / "F001.md").write_text(
-        "---\n" + yaml.safe_dump(
-            {"id": "F001", "status": "NEGATIVE", "claim_id": "C-001",
-             "creator": "C-001"}, sort_keys=False) + "---\n\nbody\n",
-        encoding="utf-8")
-    res = {"settled": True, "settlement": {"reward": 0.8}}
-    out = wire._finalize_settlement(ws, "C-001", res, target=None,
-                                    awaiting_execution=False)
-    rows = _rows(ws)
-    assert not [r for r in rows
-                if r.get("credit_kind") == qc.CREDIT_KIND_SIGNED_STEP]
-    assert not [r for r in rows if r.get("source") == qc.A1_SOURCE]
-    assert (out.get("q_cell_bank") or {}).get("route") \
-        == scalar.ROUTE_PENDING, out
-
-
-def test_k13_group_clean_settlement_banks_micro_and_a1(tmp_path):
-    ws = _settle_ws(tmp_path, "PROVEN")
-    res = {"settled": True, "settlement": {"reward": 0.8}}
-    out = wire._finalize_settlement(ws, "C-001", res, target=None,
-                                    awaiting_execution=False)
-    rows = _rows(ws)
-    signed = [r for r in rows
-              if r.get("credit_kind") == qc.CREDIT_KIND_SIGNED_STEP]
-    a1 = [r for r in rows if r.get("source") == qc.A1_SOURCE]
-    assert signed, rows
-    assert a1, rows
-    assert not (out.get("q_cell_bank") or {}).get("route")
-
-
-# ---------------------------------------------------------------- K15 -------
-
-def _seed_ws(tmp_path: Path) -> Path:
+def _seed_ws(tmp_path: Path, status: str = "PROVEN") -> Path:
+    """The shared dispatch-observation fixture (K15's audit-render face
+    reads the same rows K13 used to bank)."""
     ws = tmp_path / "ws"
     (ws / "runs").mkdir(parents=True)
     (ws / "facts").mkdir()
     (ws / "claim-register.yaml").write_text(
-        yaml.safe_dump({"claims": [{"id": "C-001",
-                                    "status": "IN_PROGRESS"}]}),
+        yaml.safe_dump({"claims": [{"id": "C-001", "status": status}]}),
         encoding="utf-8")
     out = qc.record_dispatch_observation(
         ws, "dispatch envelope",
@@ -260,10 +217,6 @@ def _seed_ws(tmp_path: Path) -> Path:
         claim="C-001")
     assert out["appended"], out
     return ws
-
-
-def _seed_signature(ws: Path) -> int:
-    return qc.q_cells_seed_state(ws)[0].getrandbits(64)
 
 
 def test_k15_legacy_rows_do_not_move_the_decision_seed(tmp_path):

@@ -77,8 +77,16 @@ def _pass_signals() -> list[dict]:
 
 
 def _settle_fail(ws: Path, anchor: str = "C-391") -> str:
+    """A settled task FAIL ruling (band SETTLED_RED — the polarity the
+    gap-note face reflects)."""
     rid = _seed(ws, "task", anchor, _fail_signals())
-    rs.settle_workspace(ws, rules_path=RULES_PATH)
+    from rlvr import learning_seal as _seal
+    from rlvr import ledger as rl2
+    rl2.settle(ws, f"task/{anchor}", {
+        "reward": 0.0, "band": "SETTLED_RED", "rule_id": "task/oracle-red",
+        "tier": "RED", "tier_reward": 0.0, "verifier_credit": 0.0,
+        "evidence_refs": [f"evidence/{anchor}.bin"],
+        "settled_ts": "2026-12-01T00:00:00Z"}, sign=_seal.sign_row)
     return rid
 
 
@@ -183,8 +191,8 @@ class TestWriteFace:
         assert "facts/F391-a.md" in paths
         refs_text = "\n".join(r.text or ""
                               for r in root.findall("./refs/ref"))
-        # the settlement's own per-signal citations are carried too
-        assert "oracle_verdict" in refs_text
+        # the settlement's own evidence pins are carried too
+        assert "evidence/C-391.bin" in refs_text
 
     def test_note_carries_settlement_evidence_refs(self, tmp_path):
         import gap_notes as gn
@@ -206,7 +214,13 @@ class TestOnlyFailuresReflect:
         ws = tmp_path / "ws"
         ws.mkdir()
         _seed(ws, "task", "C-404", _pass_signals())
-        rs.settle_workspace(ws, rules_path=RULES_PATH)
+        from rlvr import learning_seal as _seal
+        from rlvr import ledger as rl2
+        rl2.settle(ws, "task/C-404", {
+            "reward": 1.0, "band": "SETTLED_GREEN", "rule_id": "r/pass",
+            "tier": "GOLD", "tier_reward": 1.0, "verifier_credit": 1.0,
+            "evidence_refs": ["evidence/C-404.bin"],
+            "settled_ts": "2026-12-01T00:00:00Z"}, sign=_seal.sign_row)
         res = gn.emit_gap_notes(ws)
         assert res["emitted"] == 0
         assert _note_files(ws) == []
@@ -219,7 +233,13 @@ class TestOnlyFailuresReflect:
         ws.mkdir()
         _seed(ws, "task", "C-405",
               [_sig("oracle_verdict", "oracle_runner", "fail")])
-        rs.settle_workspace(ws, rules_path=RULES_PATH)
+        from rlvr import learning_seal as _seal
+        from rlvr import ledger as rl2
+        rl2.settle(ws, "task/C-405", {
+            "reward": 0.5, "band": "NEUTRAL", "rule_id": "r/pending",
+            "tier": "NEUTRAL", "tier_reward": 0.5, "verifier_credit": 0.5,
+            "evidence_refs": ["evidence/C-405.bin"],
+            "settled_ts": "2026-12-01T00:00:00Z"}, sign=_seal.sign_row)
         gn.emit_gap_notes(ws)
         assert _note_files(ws) == []
 
@@ -234,7 +254,8 @@ class TestOnlyFailuresReflect:
             _sig("zero_recall", "recall_telemetry", True),
             _sig("no_citation", "lessons_telemetry", True),
         ])
-        rs.settle_workspace(ws, rules_path=RULES_PATH)
+        from rlvr import scalar as _sc
+        _sc.settle_workspace_scalars(ws, rules_path=RULES_PATH)
         gn.emit_gap_notes(ws)
         assert _note_files(ws) == []
 
@@ -263,7 +284,13 @@ class TestOnlyFailuresReflect:
             _sig("redteam_confirmed", "outcome_capture", True,
                  ts="2026-09-26T06:00:00Z")]
         rl.record(ws, kind="task", anchor="C-391", signals=grown)
-        rs.settle_workspace(ws, rules_path=RULES_PATH)
+        from rlvr import learning_seal as _seal
+        from rlvr import ledger as rl2
+        rl2.settle(ws, "task/C-391", {
+            "reward": 0.0, "band": "SETTLED_RED", "rule_id": "task/oracle-red",
+            "tier": "RED", "tier_reward": 0.0, "verifier_credit": 0.0,
+            "evidence_refs": ["evidence/C-391-2.bin"],
+            "settled_ts": "2026-09-26T06:00:00Z"}, sign=_seal.sign_row)
         res = gn.emit_gap_notes(ws)
         assert res["emitted"] == 1
         notes = gn.read_notes(ws, "C-391")

@@ -47,7 +47,8 @@ def test_decision_payload_carries_pending_settlements(tmp_path) -> None:
     _parked(ws, "C-1")
     d = cc.decide(ws)
     assert d["pending_settlements"] == [
-        {"claim": "C-1", "path": "runs/settlement-input-C-1.json"}]
+        {"claim": "C-1", "step_id": "C-1",
+         "path": "runs/settlement-input-C-1.json"}]
 
 
 def test_absent_when_no_parked_input(tmp_path) -> None:
@@ -73,7 +74,8 @@ def test_a_hostile_filename_does_not_suppress_the_drain(tmp_path) -> None:
         "{}", encoding="utf-8")
     d = cc.decide(ws)
     assert d["pending_settlements"] == [
-        {"claim": "C-1", "path": "runs/settlement-input-C-1.json"}]
+        {"claim": "C-1", "step_id": "C-1",
+         "path": "runs/settlement-input-C-1.json"}]
 
 
 def test_a_corrupt_verdict_keeps_the_claim_pending(tmp_path) -> None:
@@ -86,7 +88,8 @@ def test_a_corrupt_verdict_keeps_the_claim_pending(tmp_path) -> None:
         "{not json", encoding="utf-8")
     d = cc.decide(ws)
     assert d["pending_settlements"] == [
-        {"claim": "C-1", "path": "runs/settlement-input-C-1.json"}]
+        {"claim": "C-1", "step_id": "C-1",
+         "path": "runs/settlement-input-C-1.json"}]
 
 
 def test_a_pathologically_nested_doc_does_not_suppress_the_drain(
@@ -99,7 +102,8 @@ def test_a_pathologically_nested_doc_does_not_suppress_the_drain(
         "[" * 200000 + "]" * 200000, encoding="utf-8")
     d = cc.decide(ws)
     assert d["pending_settlements"] == [
-        {"claim": "C-1", "path": "runs/settlement-input-C-1.json"}]
+        {"claim": "C-1", "step_id": "C-1",
+         "path": "runs/settlement-input-C-1.json"}]
 
 
 def test_human_view_surfaces_pending_settlements(tmp_path) -> None:

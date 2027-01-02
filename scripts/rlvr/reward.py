@@ -245,7 +245,7 @@ def bounded_reward_rows(ws, kind: str | None = None,
 
     Splits THE one ledger interface by each row kind's declared reward
     rail (``rlvr.ledger.reward_rail_of``): bounded-rail rows are
-    returned as rewards; provenance rows (``round_credit`` — an
+    returned as rewards; provenance-rail rows (an
     unclamped sum in credit units, e.g. 2.01) are NEVER read as rewards
     here. They are named in ``excluded`` instead, with their rail and
     settled value, so the exclusion is reported rather than silent. A
@@ -293,7 +293,7 @@ def prior_observations(ws, kind: str | None = None,
     on a missing ledger.
 
     Only rows on the BOUNDED [0,1] reward rail are counted;
-    provenance rows (round_credit) are excluded explicitly — see
+    provenance-rail rows are excluded explicitly — see
     ``bounded_prior_observations`` for the exclusion report."""
     doc = bounded_prior_observations(ws, kind=kind, window=window)
     return doc["alpha"], doc["beta"]

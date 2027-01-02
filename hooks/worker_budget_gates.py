@@ -327,45 +327,41 @@ def check_promotion_attempts(reg_path: Path, claim_id: str | None) -> tuple[bool
     return (True, f'promotion_attempts={pa}')
 
 
-# ---------- #690: the step grain — sync barrier + branch act budget ----------
-
-def _step_settle():
-    """rlvr.step_settle (the mechanical settlement-grain module) — lazy import
-    (hooks/ precedes scripts/ on the hook sys.path; the hygiene authority
-    scopes the membership). Missing module = broken install, not a
-    degraded mode (#444 posture: hooks/ and scripts/ ship together)."""
-    from _path_hygiene import ensure_scripts_path
-    ensure_scripts_path()
-    from rlvr import step_settle
-    return step_settle
+def _register_dispatch_count(ws: Path, claim_id: str) -> int:
+    """The claim's dispatch counter (register field); fail-open to 0."""
+    try:
+        p = Path(ws) / "claim-register.yaml"
+        doc = yaml.safe_load(p.read_text(encoding="utf-8")) if p.is_file() else {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError) as exc:
+        warn("gate_dispatch_count", f"{type(exc).__name__}: {exc}")
+        return 0
+    return next((int(c.get("dispatch_count") or 0)
+                 for c in (doc or {}).get("claims") or []
+                 if str(c.get("id") or "") == str(claim_id)), 0)
 
 
 def check_branch_budget(paths: dict, claim_id: str | None,
                         budget: dict) -> tuple[bool, str]:
     """#690: branch_budget.retries is the branch ACT budget — once the
-    claim's independent dispatch_count reaches it, the next dispatch is
-    REJECTED (the hard constraint the parsed-but-unconsumed envelope
-    field was always meant to be). No budget dict / no claim -> the
-    schema-legal unconstrained posture. #804 de-compat: a DECLARED but
-    malformed retries value is a LOUD emitter defect (one rate-limited
-    warn) + unconstrained — the v1-envelope silent-fail-open posture is
-    retired; absence is still unconstrained, never zero."""
+    claim's dispatch_count reaches it the next dispatch is REJECTED.
+    No budget dict / no claim -> unconstrained. #804 de-compat: a
+    DECLARED but malformed retries value is a LOUD emitter defect (one
+    rate-limited warn) + unconstrained."""
     if not budget or not claim_id:
         return (True, '')
     retries = budget.get('retries')
     if retries is None or isinstance(retries, bool):
         if retries is not None:
             warn('gate_error:branch_budget_malformed',
-                 f"branch_budget.retries={retries!r} is a bool — the dim "
-                 f"is unconstrained this dispatch (loud emitter defect, "
-                 f"#804)")
+                 f"branch_budget.retries={retries!r} is a bool — "
+                 "unconstrained this dispatch (loud emitter defect #804)")
         return (True, '')
     try:
         retries_n = int(retries)
     except (TypeError, ValueError):
         warn('gate_error:branch_budget_malformed',
-             f"branch_budget.retries={retries!r} is not an int — the dim "
-             f"is unconstrained this dispatch (loud emitter defect, #804)")
+             f"branch_budget.retries={retries!r} is not an int — "
+             f"unconstrained this dispatch (loud emitter defect #804)")
         return (True, '')
     if retries_n <= 0:
         return (True, '')
@@ -373,7 +369,7 @@ def check_branch_budget(paths: dict, claim_id: str | None,
     if not ws:
         return (True, '')
     try:
-        count = _step_settle().dispatch_count(Path(ws), claim_id)
+        count = _register_dispatch_count(Path(ws), claim_id)
     except (ImportError, OSError, ValueError) as exc:  # fail-open read
         warn('gate_error:branch_budget', f'{type(exc).__name__}: {exc}')
         return (True, '')

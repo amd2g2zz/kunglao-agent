@@ -26,8 +26,6 @@ from devkit.testsuites.machinery import HarnessError  # noqa: E402
 from rlvr import event_harness as eh  # noqa: E402
 from rlvr import event_looper as el  # noqa: E402
 from rlvr import event_sources as es  # noqa: E402
-from rlvr import seven_step as ss  # noqa: E402
-import event_loop  # noqa: E402
 
 
 class _ProbeBus:
@@ -102,51 +100,3 @@ class WatcherFaultProbe:
         return {"events": kinds}
 
 
-class DeclarationCompletenessProbe:
-    """A table missing one seven-step handler must fail router start."""
-
-    def __init__(self, root: Path | str) -> None:
-        self.root = Path(root)
-
-    def run(self, missing: str) -> dict:
-        if missing not in ss.SEVEN_STEP_HANDLERS:
-            raise HarnessError(
-                f"unknown seven-step handler {missing!r} "
-                f"(known: {list(ss.SEVEN_STEP_HANDLERS)})")
-        ws = self.root / "declaration-completeness-probe"
-        ws.mkdir(parents=True, exist_ok=True)
-        table = self._partial_table(missing)
-        router = eh.Router(table,
-                           required_handlers=ss.SEVEN_STEP_HANDLERS)
-        looper = el.EventLooper(ws, table=table, router=router, emit=None)
-        try:
-            looper.bootstrap()
-        except ValueError as exc:
-            if missing not in str(exc) or "required handler" not in str(exc):
-                raise HarnessError(
-                    f"completeness refusal did not name {missing!r}: {exc}")
-        else:
-            raise HarnessError(
-                f"completeness validation accepted a table missing "
-                f"{missing!r}")
-        complete = eh.SubscriptionTable(known_kinds=tuple(event_loop.EVENTS))
-        ss.SevenStepDeclarations().declare_into(complete)
-        ok_router = eh.Router(
-            complete, required_handlers=ss.SEVEN_STEP_HANDLERS)
-        ok_looper = el.EventLooper(
-            ws, table=complete, router=ok_router, emit=None)
-        ok_looper.bootstrap()
-        return {"rejected": missing, "complete_started": True}
-
-    @staticmethod
-    def _partial_table(missing: str) -> eh.SubscriptionTable:
-        table = eh.SubscriptionTable(known_kinds=tuple(event_loop.EVENTS))
-        for decl in ss.SevenStepDeclarations().declarations():
-            if decl.handler_id == missing:
-                continue
-            table.declare(
-                decl.handler_id, decl.events, decl.callback,
-                state_machine=decl.state_machine,
-                requires=dict(decl.requires),
-                error_callback=decl.error_callback)
-        return table

@@ -85,7 +85,7 @@ class TestVarResolution:
 class TestScenarioModel:
     def test_library_loads_and_is_sorted(self) -> None:
         docs = list_scenarios()
-        assert len(docs) == 13
+        assert len(docs) == 11
         ids = [d.scenario_id for d in docs]
         assert ids == sorted(ids)
 
@@ -97,16 +97,15 @@ class TestScenarioModel:
         non-hook face) + the rc7 r1a2 watcher-fault and
         declaration-completeness pins."""
         docs = {d.scenario_id: d for d in list_scenarios()}
-        assert len(docs) == 13
+        assert len(docs) == 11
         reds = [d for d in docs.values() if d.expect == "red"]
         greens = [d for d in docs.values() if d.expect == "green"]
-        assert len(reds) == 6
+        assert len(reds) == 4
         assert len(greens) == 7
         assert "green-baseline-seven-steps" in docs
         assert docs["green-baseline-seven-steps"].kind == "green"
         assert docs["env-overrides-nonempty"].kind == "green"
         assert docs["watcher-fault-react"].kind == "green"
-        assert docs["seven-step-declaration-missing"].kind == "green"
         assert docs["fi-05-dts-replay"].expect == "green"
         assert docs["fi-06-steps-nonvocab"].expect == "green"
 
@@ -181,9 +180,9 @@ def _base_ws(tmp_path: Path) -> Path:
     return ws
 
 
-def _wire_row(claim: str, *, settled=True, identity="kunglao-settler",
+def _wire_row(claim: str, *, settled=True, identity="settler:sess-1",
               oracle="pass", digest="d1") -> dict:
-    return {"schema": "settlement-wire/1", "ts": "2026-12-25T00:00:00Z",
+    return {"schema": "settlement-gate/1", "ts": "2026-12-25T00:00:00Z",
             "claim": claim, "identity": identity, "settled": settled,
             "oracle_verdict": oracle, "digest": digest}
 

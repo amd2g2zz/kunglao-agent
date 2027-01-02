@@ -209,7 +209,7 @@ MISSION_SETTLE_MIN = 30
 # Step-settle staleness (#690): the sync-barrier fail-open line
 # ---------------------------------------------------------------------------
 
-# scripts/rlvr/step_settle.py (barrier_verdict): the settle->update->decide
+# the settlement audit face: the settle->update->decide
 # barrier blocks a new dispatch while a prior step (dispatch-launch stash)
 # is unsettled; a pending step older than this means the SubagentStop never
 # fired (crashed/killed subagent) — the barrier ADMITS with ONE warn instead

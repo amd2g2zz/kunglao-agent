@@ -22,11 +22,8 @@ for _p in (str(SCRIPTS), str(TESTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import settle_round_credit  # noqa: E402
 import skill_cue_gate  # noqa: E402
-from _dispatch_fixture import mint_one  # noqa: E402
 from rlvr import rollout_chain  # noqa: E402
-from rlvr import scalar  # noqa: E402
 from rlvr import skill_store as store  # noqa: E402
 
 SKILL = "probe-skill"
@@ -57,19 +54,46 @@ def _candidate(ws: Path, extra: list[str] | None = None) -> None:
 
 
 def _settle_positive(ws: Path, claim: str) -> None:
-    artifact = {"id": f"F-{claim}", "creator": claim, "status": "PROVEN",
-                "verify_status": "passes", "cited_by_deliverable": True,
-                "verified_deliverable_use": True, "answers_question": False,
-                "oracle_backed_refutation": False}
-    res = scalar.settle_round_credit(
-        ws, [{"dispatch_id": claim, "round": 1}], [artifact], [])
-    assert res["settled"] == 1, res
+    """One settled task row (the admission accessor's settled-credit
+    join reads it) + the store's own disposition sweep."""
+    from rlvr import ledger as rl
+    from rlvr import learning_seal as _seal
+    from rlvr import skill_store
+    rl.record(ws, kind="task", anchor=claim, signals=[],
+              rollout_id=f"task/{claim}")
+    res = rl.settle(ws, f"task/{claim}", {
+        "reward": 1.0, "band": "TRAJECTORY",
+        "rule_id": "trajectory/verifier-credit", "tier": "GOLD",
+        "tier_reward": 1.0, "verifier_credit": 1.0,
+        "evidence_refs": [f"evidence/{claim}.bin"],
+        "settled_ts": "2026-12-01T00:00:00Z"}, sign=_seal.sign_row)
+    assert res.get("appended") or res.get("duplicate"), res
+    skill_store.settle_claim_skills(ws, claim, "PROVEN")
+
+
+def _sweep(ws: Path, claim: str) -> list[dict]:
+    """The settled-use attribution + the promotion sweep (the store's
+    own faces; the settle pass that hosted them retired)."""
+    from rlvr import skill_store
+    _settle_positive(ws, claim)
+    return skill_store.promote_staged(ws)
 
 
 def _settle_negative(ws: Path, claim: str) -> None:
-    res = scalar.settle_round_credit(
-        ws, [{"dispatch_id": claim, "round": 1}], [], [])
-    assert res["settled"] == 1, res
+    """The failed settlement: the settled chain reference + the sweep."""
+    from rlvr import ledger as rl
+    from rlvr import learning_seal as _seal
+    from rlvr import skill_store
+    rl.record(ws, kind="task", anchor=claim, signals=[],
+              rollout_id=f"task/{claim}")
+    rl.settle(ws, f"task/{claim}", {
+        "reward": 0.0, "band": "TRAJECTORY",
+        "rule_id": "trajectory/verifier-credit", "tier": "RED",
+        "tier_reward": 0.0, "verifier_credit": 0.0,
+        "evidence_refs": [f"evidence/{claim}.bin"],
+        "settled_ts": "2026-12-01T00:00:00Z"}, sign=_seal.sign_row)
+    skill_store.settle_claim_skills(ws, claim, "FAILED")
+    skill_store.promote_staged(ws)
 
 
 def _record(ws: Path, claim: str, outcome_ws: Path | None = None) -> None:
@@ -147,8 +171,10 @@ def test_settle_pass_promotes_the_eligible_candidate(tmp_path):
     ws = _ws(tmp_path)
     _candidate(ws)
     _evidence(ws)
-    out = settle_round_credit.run(ws)
-    promoted = [r for r in out["skill_promotions"] if r.get("promoted")]
+    out = []
+    for claim in ("C-1", "C-2"):
+        out.extend(_sweep(ws, claim))
+    promoted = [r for r in out if r.get("promoted")]
     assert [r["skill"] for r in promoted] == [SKILL], out
     assert store.list_active(ws) == [SKILL]
 
@@ -158,8 +184,8 @@ def test_sensitive_candidate_is_held_for_owner_approval(tmp_path):
     ws = _ws(tmp_path)
     _candidate(ws, extra=["sensitive: true"])
     _evidence(ws)
-    out = settle_round_credit.run(ws)
-    held = [r for r in out["skill_promotions"]
+    out = _sweep(ws, "C-1")
+    held = [r for r in out
             if r.get("skill") == SKILL]
     assert held and held[0]["reason"] == "owner-approval-required", out
     assert (ws / ".claude" / "skill-staging" / SKILL / "SKILL.md").is_file()
@@ -211,9 +237,21 @@ def _use_via_gate(ws: Path, claim: str) -> None:
 
 
 def _settle_refuted(ws: Path, claim: str) -> dict:
-    mint_one(ws, {"id": claim, "status": "REFUTED",
-                  "answers_question": None})
-    return settle_round_credit.run(ws)
+    """The refuted settlement: the settled chain reference (the
+    disposition reads it) + the store's own sweeps."""
+    from rlvr import ledger as rl
+    from rlvr import learning_seal as _seal
+    from rlvr import skill_store
+    rl.record(ws, kind="task", anchor=claim, signals=[],
+              rollout_id=f"task/{claim}")
+    rl.settle(ws, f"task/{claim}", {
+        "reward": 0.0, "band": "TRAJECTORY",
+        "rule_id": "trajectory/verifier-credit", "tier": "RED",
+        "tier_reward": 0.0, "verifier_credit": 0.0,
+        "evidence_refs": [f"evidence/{claim}.bin"],
+        "settled_ts": "2026-12-01T00:00:00Z"}, sign=_seal.sign_row)
+    skill_store.settle_claim_skills(ws, claim, "REFUTED")
+    return skill_store.promote_staged(ws)
 
 
 def test_a_refuted_settled_use_demotes_with_a_tombstone(tmp_path):

@@ -267,22 +267,3 @@ def test_settlement_row_without_reward_band_is_legacy(armed, ws):
     assert rows and "reward" not in rows[-1]
     assert "confidence_band" not in rows[-1]
 
-
-def test_scalar_first_bank_wires_reward_and_band(
-        armed, ws, tmp_path, monkeypatch):
-    """The scalar first-bank face passes the settled ladder value and the
-    ROUND_CREDIT band — the production gap (reward/band absent from the
-    stream) closes at the real call site."""
-    store = tmp_path / "store"
-    store.mkdir()
-    monkeypatch.setenv("KUNGLAO_POSTERIOR_STORE", str(store))
-    qc.append_observation(ws, "sig", "graph", None, source="dispatch",
-                          arm_key_col="graph|facts_snapshot|none|0",
-                          claim="C-R3", ts="2026-01-01T00:00:00Z")
-    from rlvr import scalar  # noqa: PLC0415
-    bank = scalar._bank_q_cell_credit(
-        ws, {"dispatch_id": "C-R3", "r": 0.8})
-    assert bank is not None and bank["appended"] is True
-    rows = _settlement_rows(ws)
-    assert rows and rows[-1]["reward"] == pytest.approx(0.8)
-    assert rows[-1]["confidence_band"] == scalar.BAND_ROUND_CREDIT

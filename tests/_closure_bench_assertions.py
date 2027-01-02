@@ -25,9 +25,9 @@ class AssertionMixin:
     # -- assertion faces --------------------------------------------
     def _a1(self) -> None:
         import oracle_case_admission  # noqa: PLC0415
-        import settle_round_credit  # noqa: PLC0415
+        import arm_oracle_cases  # noqa: PLC0415
         init_cases = self.facts.get("init_case_ids") or []
-        armed = sorted(settle_round_credit.armed_case_ids(self.ws))
+        armed = sorted(arm_oracle_cases.armed_case_ids(self.ws))
         admitted = oracle_case_admission.admit_set(
             self.ws / "oracle" / "cases")
         refused = {str(r.get("id")): r.get("reason")

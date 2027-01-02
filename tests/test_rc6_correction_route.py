@@ -5,7 +5,7 @@ and the step-failure producer.
 The route rules a monitor.stale stall on the state plane: an
 environment anomaly on the in-flight dispatch (a known active worker's
 status file absent — the environment never let it report) holds the
-replan and lets the open chain relay continue; every other cause is a
+replan and lets the open chain continue; every other cause is a
 genuine direction stall and routes to the planner's full replan (the
 resample leg). The step-failure producer emits exactly once per
 0->failing transition over the micro bank's signed-step credits, the
@@ -27,7 +27,6 @@ for p in (str(ROOT), str(SCRIPTS)):
 
 import event_loop as el  # noqa: E402
 import planner_handler  # noqa: E402
-from rlvr import rollout_relay  # noqa: E402
 
 
 @pytest.fixture()
@@ -41,12 +40,16 @@ def ws(tmp_path):
 
 def _open_chain_with_worker(monkeypatch, w: Path, claim: str = "C-1",
                             status_file: bool = False) -> None:
-    """An open rollout chain on ``claim`` (the relay's read face,
-    stubbed — the route consumes the relay plan, not the ledger fold)
-    + a dispatched worker row (the attribution snapshot's surface)."""
-    monkeypatch.setattr(rollout_relay, "relay_plan",
-                        lambda _ws: {"claim": claim, "step": "continue",
-                                     "rollout_id": "r-1"})
+    """An open rollout chain on ``claim`` (the chain ledger's folded
+    open view — the route reads the open chain, never a relay) + a
+    dispatched worker row (the attribution snapshot's surface)."""
+    from rlvr import consolidated_ledger as cl
+    from rlvr import learning_seal as seal
+    cl.append(w, "chains", seal.sign_row({
+        "schema": "rollout-chain/1", "chain_id": "rl-1", "ts":
+        "2026-12-01T00:00:00Z", "claim": claim, "family": "aes-kdf",
+        "action": "dispatch", "params_effective": {}, "dispatch_id":
+        "d-1", "agent": "kunglao-worker", "status": "open"}))
     (w / "analysis_state.txt").write_text(
         f"worker_id=w-1 | claim_id={claim} | dispatched_at=1000 | tier=2\n",
         encoding="utf-8")
@@ -165,6 +168,5 @@ class TestStepFailureProducer:
 
     def test_taxonomy_declares_the_new_kinds(self):
         assert "monitor.step-failure" in el.EVENTS
-        assert "verdict.delivered" in el.EVENTS
         assert el.EVENTS["monitor.step-failure"]["producer"].startswith(
             "scripts/event_loop.py")

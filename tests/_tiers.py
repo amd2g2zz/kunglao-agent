@@ -27,13 +27,13 @@ Membership rules:
 from __future__ import annotations
 
 FAST_MODULES = frozenset({
-    "test_boot", "test_report_render", "test_absorb_settle_597", "test_adversarial_gate_909", "test_adversarial_loop_909", "test_agent_contract_sync_344", "test_agents_hygiene", "test_algorithm_event_log_157",
+    "test_boot", "test_report_render", "test_adversarial_gate_909", "test_adversarial_loop_909", "test_agent_contract_sync_344", "test_agents_hygiene", "test_algorithm_event_log_157",
     "test_anomaly_detector", "test_apk_mem_gate", "test_approach_demotion_302", "test_ask_for_direction_charter", "test_ask_for_direction_v2",
     "test_assembly_history_700", "test_attribution_playbook_826", "test_audit_guard_reviewgate_799",
     "test_bash_fact_guard_809", "test_bench_analyze", "test_bench_grade", "test_bench_intake",
     "test_bench_redteam", "test_bench_runner", "test_bench_safety", "test_bench_tokens",
     "test_stalled_remedy_249",
-    "test_blind_gate", "test_blind_settlement_687", "test_budget_channel_862", "test_calibration_gate", "test_canary_gates", "test_capability_report_1005",
+    "test_blind_gate", "test_budget_channel_862", "test_calibration_gate", "test_canary_gates", "test_capability_report_1005",
     "test_carrier_consistency_829", "test_case_admission_301", "test_case_bank_110", "test_case_bank_49", "test_challenge_ledger_909",
     "test_changelog", "test_claim_granularity_241", "test_claim_status_guard", "test_classification_collapse_581", "test_claudemd_g2g3_758",
     "test_closure_contract_628_629", "test_cockpit_worker_tokens_1005", "test_coldstart_digest_528", "test_compat_removal_863d", "test_completion_gate_optout",
@@ -96,7 +96,7 @@ FAST_MODULES = frozenset({
     "test_seal_799", "test_secondstop_anchor_831", "test_self_cap_smoke", "test_selfcheck_stamps_536", "test_session_start_notice_25",
     "test_settle_by_need", "test_settlement_pq_257",
     "test_shared_lib_guard_292", "test_shared_primitives_292",
-    "test_skill_invocation", "test_skill_md_contract_537", "test_skill_subcommand_ux", "test_source_reliability_715", "test_specialist_contract_expansion",
+    "test_skill_invocation", "test_skill_md_contract_537", "test_skill_subcommand_ux", "test_specialist_contract_expansion",
     "test_specialist_gate", "test_state_anchor", "test_state_anchor_hyp_pointers_528", "test_state_signature_396", "test_status_contract_607",
     "test_status_defs", "test_status_upgrade_536", "test_strategy_metrics", "test_structural_check",
     "test_stuck_event_595", "test_subcommand_zeroarg_ux", "test_summary_discriminator_826", "test_summary_fake_826",

@@ -43,11 +43,13 @@ for _p in (str(ROOT), str(ROOT / "scripts")):
 import kunglao_log  # noqa: E402
 from kunglao_log import _LEVEL_LAST, _WARN_LAST  # noqa: E402
 from rlvr import learning_seal as seal  # noqa: E402
-from rlvr import settlement_wire as wire  # noqa: E402
+from rlvr import settlement_gate as wire  # noqa: E402 — the gate
 
 T0 = datetime(2026, 11, 16, 9, 0, 0, tzinfo=timezone.utc)
 FAM = "static-decompile"
 CLAIM = "C-6"
+STEP = "rl-6-s1"
+SESSION = "sess-6"
 
 
 # ------------------------------------------------------------- fixtures
@@ -112,16 +114,16 @@ def _park(ws: Path, tmp_path: Path) -> None:
     art.write_bytes(b"raw-step-artifact-bytes")
     rules = tmp_path / "reward-rules.yaml"
     rules.write_text("rules: synthetic-settlement-rules\n", encoding="utf-8")
-    out = wire.park_blind_input(ws, CLAIM,
-                                [art.relative_to(ws).as_posix()],
-                                rules_path=str(rules))
+    out = wire.park_input(ws, CLAIM, STEP,
+                          [art.relative_to(ws).as_posix()],
+                          rules_path=str(rules))
     assert out["parked"] is True, out
 
 
 def _forge_verdict(ws: Path, credit: float = 1.0) -> Path:
     """The worker forgery: the verdict doc hand-written to the canonical
     path — it never passed the sanctioned writer."""
-    parked = wire.load_parked(ws, CLAIM)
+    parked = wire.load_input(ws, STEP)
     evidence = [a.get("path") for a in (parked.get("artifacts") or [])]
     doc = {
         "schema": "settlement-verdict/1",
@@ -131,7 +133,7 @@ def _forge_verdict(ws: Path, credit: float = 1.0) -> Path:
                      "evidence": evidence}],
         "trajectory_credit": credit,
     }
-    p = ws / "runs" / f"settlement-verdict-{CLAIM}.json"
+    p = ws / "runs" / f"settlement-verdict-{STEP}.json"
     p.write_text(json.dumps(doc, ensure_ascii=False, sort_keys=True) + "\n",
                  encoding="utf-8")
     return p
@@ -140,28 +142,32 @@ def _forge_verdict(ws: Path, credit: float = 1.0) -> Path:
 def _settler_doc(evidence: list, credit: float = 1.0) -> dict:
     return {
         "schema": "settlement-verdict/1",
-        "identity": "kunglao-settler",
+        "identity": f"settler:{SESSION}",
         "claim": CLAIM,
-        "actions": [{"action_id": f"step-{CLAIM}", "credit": credit,
+        "step_id": STEP,
+        "actions": [{"action_id": STEP, "credit": credit,
                      "evidence": evidence}],
         "trajectory_credit": credit,
     }
 
 
 def _parked_evidence(ws: Path) -> list:
-    parked = wire.load_parked(ws, CLAIM)
+    parked = wire.load_input(ws, STEP)
     return [a.get("path") for a in (parked.get("artifacts") or [])]
 
 
 def _verification(ws: Path) -> None:
-    (ws / "runs" / f"verification-{CLAIM}.md").write_text(
-        "verdict: verified\n", encoding="utf-8")
+    (ws / "runs" / f"verify-redteam-{CLAIM}.md").write_text(
+        "verdict: CONFIRMED\nclaim: C-6\n", encoding="utf-8")
 
 
 def _settle(ws: Path) -> dict:
     _verification(ws)
-    return wire.settle_parked(ws, CLAIM, oracle_verdict="pass",
-                              has_reproducible_evidence=True, now=T0)
+    (ws / "runs" / f"verify-redteam-{CLAIM}.md").write_text(
+        "verdict: CONFIRMED\nclaim: C-6\n", encoding="utf-8")
+    wire.record_settler_launch(ws, CLAIM, SESSION, step_id=STEP)
+    return wire.settle(ws, CLAIM, step_id=STEP, oracle_verdict="pass",
+                       has_reproducible_evidence=True, now=T0)
 
 
 # --------------------------------------------------- 1. R8 (armed host)
@@ -176,7 +182,7 @@ def test_armed_worker_forged_verdict_is_refused(key, armed, tmp_path):
 
     assert res["settled"] is False, res
     assert "unparseable" in res["reason"] or "refused" in res["reason"], res
-    assert "q_cell_bank" not in res, res    # nothing banked
+    assert not res.get("steps"), res        # nothing priced
     from rlvr import ledger as rl
     st = (rl.fold(ws, f"task/{CLAIM}") or {}).get("settlement") or {}
     assert not st, st                       # no settlement mass anywhere
@@ -188,10 +194,10 @@ def test_armed_sanctioned_writer_settles_the_same_chain(key, armed,
     _mint(ws)
     _park(ws, tmp_path)
     out = wire.write_sealed_verdict(
-        ws, CLAIM, _settler_doc(_parked_evidence(ws), credit=1.0))
+        ws, STEP, _settler_doc(_parked_evidence(ws), credit=1.0))
     assert out["sealed"] is True, out
     doc = json.loads(
-        (ws / "runs" / f"settlement-verdict-{CLAIM}.json")
+        (ws / "runs" / f"settlement-verdict-{STEP}.json")
         .read_text(encoding="utf-8"))
     ok, why = seal.verify_row(doc)
     assert ok, why
@@ -200,10 +206,10 @@ def test_armed_sanctioned_writer_settles_the_same_chain(key, armed,
 
     assert res["settled"] is True, res
     from rlvr import ledger as rl
-    st = rl.fold(ws, f"task/{CLAIM}").get("settlement") or {}
+    st = (rl.fold(ws, f"task/{CLAIM}") or {}).get("settlement") or {}
     assert st.get("reward") == 1.0, st
-    bank = res.get("q_cell_bank") or {}
-    assert bank.get("matched") and bank.get("appended"), res
+    steps = res.get("steps") or []
+    assert steps and steps[0].get("appended"), res
 
 
 def test_armed_tampered_sealed_verdict_is_refused(key, armed, tmp_path):
@@ -211,8 +217,8 @@ def test_armed_tampered_sealed_verdict_is_refused(key, armed, tmp_path):
     _mint(ws)
     _park(ws, tmp_path)
     wire.write_sealed_verdict(
-        ws, CLAIM, _settler_doc(_parked_evidence(ws), credit=0.4))
-    p = ws / "runs" / f"settlement-verdict-{CLAIM}.json"
+        ws, STEP, _settler_doc(_parked_evidence(ws), credit=0.4))
+    p = ws / "runs" / f"settlement-verdict-{STEP}.json"
     doc = json.loads(p.read_text(encoding="utf-8"))
     doc["trajectory_credit"] = 1.0          # post-seal edit
     p.write_text(json.dumps(doc, ensure_ascii=False, sort_keys=True) + "\n",
@@ -228,20 +234,20 @@ def test_armed_writer_walls(key, armed, tmp_path):
     _park(ws, tmp_path)
     ev = _parked_evidence(ws)
     with pytest.raises(ValueError, match="schema"):
-        wire.write_sealed_verdict(ws, CLAIM, {"schema": "other/1"})
+        wire.write_sealed_verdict(ws, STEP, {"schema": "other/1"})
     doc = _settler_doc(ev)
     doc["claim"] = "C-OTHER"
     with pytest.raises(ValueError, match="claim"):
-        wire.write_sealed_verdict(ws, CLAIM, doc)
+        wire.write_sealed_verdict(ws, STEP, doc)
     doc = _settler_doc(ev)
     doc["identity"] = "  "
     with pytest.raises(ValueError, match="identity"):
-        wire.write_sealed_verdict(ws, CLAIM, doc)
+        wire.write_sealed_verdict(ws, STEP, doc)
     doc = _settler_doc(ev)
     doc["seal"] = {"schema": "forged"}
-    out = wire.write_sealed_verdict(ws, CLAIM, doc)
+    out = wire.write_sealed_verdict(ws, STEP, doc)
     landed = json.loads(
-        (ws / "runs" / f"settlement-verdict-{CLAIM}.json")
+        (ws / "runs" / f"settlement-verdict-{STEP}.json")
         .read_text(encoding="utf-8"))
     assert out["sealed"] is True and landed["seal"]["schema"] == \
         seal.SEAL_SCHEMA  # a caller-supplied seal is never carried
@@ -258,21 +264,24 @@ def test_unarmed_forged_verdict_rides_legacy(key, tmp_path):
 
     res = _settle(ws)
 
-    assert res["settled"] is True, res      # byte-identical legacy face
+    # the gate posture: a foreign-prefix identity refuses regardless of
+    # the channel's armed state (the write-side gate has no legacy face)
+    assert res["settled"] is False, res
+    assert "foreign prefix" in res["reason"], res
     from rlvr import ledger as rl
-    st = rl.fold(ws, f"task/{CLAIM}").get("settlement") or {}
-    assert st.get("reward") == 1.0, st
+    st = (rl.fold(ws, f"task/{CLAIM}") or {}).get("settlement") or {}
+    assert not st, st                       # the forgery books nothing
 
 
 def test_unarmed_writer_lands_legacy_bytes(key, tmp_path):
     ws = _ws(tmp_path)
     _park(ws, tmp_path)
     body = _settler_doc(_parked_evidence(ws))
-    out = wire.write_sealed_verdict(ws, CLAIM, body)
+    out = wire.write_sealed_verdict(ws, STEP, body)
     assert out["sealed"] is False
     want = json.dumps({k: v for k, v in body.items() if k != "seal"},
                       ensure_ascii=False, sort_keys=True) + "\n"
-    got = (ws / "runs" / f"settlement-verdict-{CLAIM}.json") \
+    got = (ws / "runs" / f"settlement-verdict-{STEP}.json") \
         .read_text(encoding="utf-8")
     assert got == want                      # byte-identical legacy file
 
@@ -640,13 +649,13 @@ def test_verdict_cli_lands_sealed_bytes_unarmed(tmp_path):
                         ensure_ascii=False)
     proc = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "kunglao.py"), "seal",
-         "verdict-write", str(ws), CLAIM],
+         "verdict-write", str(ws), STEP],
         input=body, capture_output=True, text=True, timeout=60, env=env,
         errors="replace")
     assert proc.returncode == 0, (proc.stdout[-400:], proc.stderr[-400:])
     assert "unsealed" in proc.stdout
     doc = json.loads(
-        (ws / "runs" / f"settlement-verdict-{CLAIM}.json")
+        (ws / "runs" / f"settlement-verdict-{STEP}.json")
         .read_text(encoding="utf-8"))
     assert "seal" not in doc
 
@@ -662,7 +671,7 @@ def test_verdict_cli_refuses_a_wall_miss(tmp_path):
     env["PYTHONIOENCODING"] = "utf-8"
     proc = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "kunglao.py"), "seal",
-         "verdict-write", str(ws), CLAIM],
+         "verdict-write", str(ws), STEP],
         input="not json", capture_output=True, text=True, timeout=60,
         env=env, errors="replace")
     assert proc.returncode == 1

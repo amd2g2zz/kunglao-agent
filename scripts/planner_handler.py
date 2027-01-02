@@ -144,14 +144,15 @@ def correction_route(ws: Path) -> dict:
     replan. Mechanical end to end: no LLM judgment, no new arm, no
     credit movement (env dynamics route on the state plane, never the
     reward channel)."""
-    from rlvr import rollout_relay  # noqa: PLC0415 — lazy (cycle)
     from rlvr.rollout_timer_host import _attribution_snapshot
-    relay = None
+    claim = ""
     try:
-        relay = rollout_relay.relay_plan(ws)
-    except (OSError, ValueError) as exc:
-        _warn(f"relay read degraded: {type(exc).__name__}: {exc}")
-    claim = str((relay or {}).get("claim") or "").strip()
+        from rlvr import rollout_chain
+        opens = rollout_chain.chains(Path(ws), status="open")
+        if opens:
+            claim = str(opens[0].get("claim") or "")
+    except (OSError, ValueError, ImportError) as exc:
+        _warn(f"chain read degraded: {type(exc).__name__}: {exc}")
     if not claim:
         return {"route": "replan", "claim": "",
                 "cause": "no-inflight-claim"}

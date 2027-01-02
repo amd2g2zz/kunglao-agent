@@ -14,10 +14,7 @@ file pins:
 2. a live pending chain decision IS the authoritative declared family:
    its one-shot consumption stamps ``consumed_by`` with the dispatch id
    at the ALLOW tail, and the envelope disagreeing with the decision is
-   a recorded conflict the decision wins;
-3. ``settle_round_credit.record_case_settlements`` moves the linked
-   ``CasePosterior`` and the rank order follows — the non-empty-posterior
-   face: ``Thompson Beta over N linked`` instead of cold-start.
+   a recorded conflict the decision wins.
 
 Fail-open throughout: telemetry never turns an ALLOW into anything else.
 """
@@ -35,7 +32,6 @@ _HERE = Path(__file__).parent
 sys.path.insert(0, str(_HERE))
 
 _SEED_SIG = "abcdabcdabcd"          # any 12-hex state signature
-_K = 40                             # settlement passes per side (test 4)
 
 
 # ---------------------------------------------------------------------------
@@ -186,101 +182,3 @@ def test_pending_decision_executes_and_is_consumed_once(tmp_path, capsys):
     assert stored['consumed_by'] == rows[-1]['dispatch_id'], (stored, rows[-1])
     assert rows[-1]['method_family'] == 'static-decompile'
 
-
-# ---------------------------------------------------------------------------
-# 4. settlement moves the CasePosterior and the rank order follows
-# ---------------------------------------------------------------------------
-
-def _rank_claims():
-    def _c(cid, pq):
-        return {'id': cid, 'status': 'OPEN', 'answers_question': pq,
-                'evidence_tier_attempted': 0, 'promotion_attempts': 0,
-                'statement': cid}
-    return [_c('C-1', 'q1'), _c('C-2', 'q2')]
-
-
-def _armed_case_doc(case_id, pq):
-    """All five arming fields present, `expected` in the runner's
-    canonical entry-list shape (the ONE shape law)."""
-    return {'id': case_id, 'target_pq': pq, 'channel': 'probe',
-            'hypothesis_ref': 'H-001',
-            'update_map': {'red_up': ['H-002']},
-            'expected': [{'field': 'probe', 'value': 'observed',
-                          'evidence_refs': ['E-001']}],
-            'mutations': [{'kind': 'omit', 'target': 'E-001'}]}
-
-
-def test_case_posterior_moves_claim_rank_after_settlement(tmp_path):
-    """#691 T4: two open claims each linked to an oracle case; the rank
-    runs on the cold Beta(1,1) priors (no runs/posteriors.yaml yet —
-    ``Thompson Beta over N linked``, not cold-start), then settlements
-    drag the leader's case down and boost the trailer's case up — the
-    posterior moves and the order flips. The settlement writer itself
-    generates the ledger (the #678 face this verification stands in for)."""
-    import priority_ratio as pr
-    from settle_round_credit import record_case_settlements
-
-    ws = tmp_path / 'ws'
-    (ws / 'runs').mkdir(parents=True)
-    (ws / 'oracle' / 'cases').mkdir(parents=True)
-    claims = _rank_claims()
-    # _K DISTINCT settled claims per side: a claim settles ONCE, so _K
-    # observations on a question means _K claims answering it. Re-banking
-    # one claim _K times would count a single Bernoulli event _K times —
-    # the double-count the pair-level dedup exists to prevent.
-    sides = {
-        'q1': {'pass': [f'C-p1-{i}' for i in range(_K)],
-               'fail': [f'C-f1-{i}' for i in range(_K)]},
-        'q2': {'pass': [f'C-p2-{i}' for i in range(_K)],
-               'fail': [f'C-f2-{i}' for i in range(_K)]},
-    }
-    register = {'claims': [
-        *claims,
-        *[{'id': cid, 'status': 'PROVEN', 'answers_question': q}
-          for q, s in sides.items() for cid in s['pass']],
-        *[{'id': cid, 'status': 'REFUTED', 'answers_question': q}
-          for q, s in sides.items() for cid in s['fail']],
-    ]}
-    (ws / 'claim-register.yaml').write_text(
-        yaml.safe_dump(register, allow_unicode=True), encoding='utf-8')
-    for case_id, pq in (('case-1', 'q1'), ('case-2', 'q2')):
-        (ws / 'oracle' / 'cases' / f'{case_id}.yaml').write_text(
-            yaml.safe_dump(_armed_case_doc(case_id, pq)),
-            encoding='utf-8')
-
-    deps = {'depends_on': {}, 'competitor_groups': {}}
-    evidence = pr.EvidenceView(terminal_fact_claims=frozenset(),
-                               verified_fact_count=0, ws=ws)
-
-    # cold rank: linked cases, no ledger yet (the honest Beta(1,1) face)
-    assert not (ws / 'runs' / 'posteriors.yaml').exists()
-    before_actions = pr.priority_ratio(claims, deps, evidence)
-    before = [a.claim_id for a in before_actions]
-    assert before == ['C-1', 'C-2'] or before == ['C-2', 'C-1'], before
-    for a in before_actions:
-        # #792 renamed the value feed (posterior-mean case value)
-        assert 'posterior mean over 1 linked' in a.feeds['case_value'], \
-            a.feeds['case_value']
-
-    # drag the leader's case down (+1 beta per REFUTED settlement),
-    # boost the trailer's case up (+1 alpha per PROVEN settlement)
-    leader_q, trailer_q = ('q1', 'q2') if before[0] == 'C-1' else ('q2', 'q1')
-    for cid in sides[leader_q]['fail']:
-        failed = record_case_settlements(ws, [cid])
-        assert failed['cases_failed'] == 1, failed
-    for cid in sides[trailer_q]['pass']:
-        passed = record_case_settlements(ws, [cid])
-        assert passed['cases_passed'] == 1, passed
-
-    # the ledger the settlement generated carries the moved posteriors
-    led = yaml.safe_load(
-        (ws / 'runs' / 'posteriors.yaml').read_text(encoding='utf-8'))
-    assert led['schema'] == 'posteriors-schema/1'
-    leader_case = 'case-1' if leader_q == 'q1' else 'case-2'
-    trailer_case = 'case-2' if trailer_q == 'q2' else 'case-1'
-    assert led['cases'][leader_case]['beta'] == 1 + _K
-    assert led['cases'][trailer_case]['alpha'] == 1 + _K
-
-    # the posterior moved the rank — the order flipped
-    after = [a.claim_id for a in pr.priority_ratio(claims, deps, evidence)]
-    assert after == list(reversed(before)), (before, after)

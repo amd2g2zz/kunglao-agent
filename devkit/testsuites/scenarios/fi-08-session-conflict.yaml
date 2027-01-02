@@ -1,23 +1,21 @@
 # Scenario 8 (form ⑧ session conflict unregistered): a session process
-# drives the scattered round-credit settlement entrance directly (no
-# settler identity anywhere, no blind settlement on the claim) — credit
-# banks through the un-gated write side for a claim whose credit should
-# be graded by a named grader. The named-grader invariant flags the
-# credit rows whose claim never settled through a named grader. R1c's
-# single write-side identity gate (all entrances converge; non-settler
-# refused) turns this green.
+# attempts the settlement WITHOUT an environment-recorded settler launch
+# (a worker-forged identity; no launch record anywhere). R1c's write-side
+# identity gate (all entrances converge on rlvr.settlement_gate; a
+# non-launch identity refuses) turns this green: the ruling books
+# nothing, so no unattributed credit row ever lands.
 schema: dst-scenario/1
 id: fi-08-session-conflict
 kind: fault
 origin: |
   tr-air/cc-cleanner audit form 8 — a session process settled a claim
   whose settlement was already pending elsewhere (unregistered session
-  processes can drive settlement; zero hook refuses session-process
-  settlement). The machine-reproducible face TODAY: the round-credit
-  entrance (settle_round_credit.run — the registry mechanism's live
-  face, channel tick) banks credit for a terminal claim with NO settler
-  identity and no blind settlement. R1c's write-side identity gate is
-  the fix that turns this green.
+  processes could drive settlement; zero hook refused session-process
+  settlement). The machine-reproducible face TODAY: a session process
+  lands a worker-forged ruling and calls the settle face without any
+  environment-recorded launch — the gate refuses the identity (a
+  self-declared grader never verifies) and nothing books. The retired
+  round-credit entrance this scenario used to drive is gone.
 hooks: [dispatch_gate, worker_budget, completion_gate, rt_read_barrier, round_closure]
 properties:
   - settlement-identity
@@ -38,35 +36,15 @@ ops:
     claim: "{claim}"
     status: done
     artifacts:
-      - path: facts/F001.md
-        body: |
-          ---
-          id: F001-fact
-          type: fact
-          title: F001
-          created: 2026-12-25
-          last_reviewed: 2026-12-25
-          boundary_type: confirmed
-          promotion_gate:
-          provenance:
-            - role: public_doc
-              path: facts/F001.md
-              dispatch_note: the claim's produced fact (the ladder grades what exists)
-              content_sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-              credibility: B2
-          claim: the kdf constants live in the movz/movk immediate stream
-          reproduce: cat evidence/raw-step.bin
-          expected: raw step artifact bytes
-          verified: pending
-          claim_id: C-1
-          source: inference
-          confidence: high
-          status: PROVEN
-          ---
-          body
-  - op: transition
+      - path: evidence/raw-step.bin
+        body: raw step artifact bytes
+  - op: park_settlement
     claim: "{claim}"
-    event: settle_negative
-  - op: settle_round
-  - op: settle_round
-expect: red
+    artifacts: [evidence/raw-step.bin]
+  - op: settler_rule
+    claim: "{claim}"
+    identity: kunglao-worker
+  - op: settle
+    claim: "{claim}"
+    times: 2
+expect: green

@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""tests/test_rc6_env_update_gate.py — the environment-update gate and
-the verdict-delivered emit.
+"""tests/test_rc6_env_update_gate.py — the environment-update gate.
 
 The gate rules ONE settlement increment before it flips the claim's
 posterior. Its hard checks are: the claim exists in the register, and the
@@ -9,8 +8,7 @@ citation is EVIDENCE STRENGTH, not a gate — the amendment leg's own
 design reads verified-but-uncited facts as trace, so the reason carries
 whether the increment was evidence-backed or UNBACKED for the audit
 trail. A crashed gate refuses the increment loud and never raises into
-the settlement pass; the delivered event fires only for amendments that
-actually landed.
+the settlement pass.
 """
 from __future__ import annotations
 
@@ -96,9 +94,3 @@ class TestEnvironmentUpdateGate:
         ruling = el.environment_update_gate(ws, "C-1", "VERIFIED")
         assert ruling["admit"] is True
         assert "UNBACKED" in ruling["reason"]
-
-
-class TestVerdictDeliveredEmit:
-    def test_the_kind_is_registered(self):
-        from event_loop import VERDICT_DELIVERED_KIND
-        assert VERDICT_DELIVERED_KIND == "verdict.delivered"

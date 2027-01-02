@@ -74,13 +74,11 @@ _ACTOR = "verifier:calibration"
 # ------------------------------------------------------- the record faces
 
 def canonical_records(claim: str) -> tuple[str, ...]:
-    """The claim's canonical verification-record surfaces, in decisive
-    order (the first existing surface wins)."""
-    claim = str(claim or "")
-    return (f"runs/verification-{claim}.md",
-            f"runs/{claim}-verify-note.md",
-            f"runs/verify-redteam-{claim}.md",
-            "evidence/verdict.json")
+    """The claim's ONE canonical verification-record surface (verify
+    single record): the redteam record. The historical
+    verify-note / old FAIL-note surfaces no longer resolve — a stale
+    FAIL note can never shadow a fresh redteam verdict again."""
+    return (f"runs/verify-redteam-{str(claim or '')}.md",)
 
 
 def _safe_ws_path(ws: Path, rel: str) -> Path | None:

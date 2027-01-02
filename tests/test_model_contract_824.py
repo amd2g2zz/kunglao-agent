@@ -54,7 +54,7 @@ def _mk_ws(tmp_path: Path) -> Path:
 
 
 def _pass_verification(ws: Path, claim: str = "C-1") -> Path:
-    p = ws / "runs" / f"verification-{claim}.md"
+    p = ws / "runs" / f"verify-redteam-{claim}.md"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(f"# verification {claim}\n\nverdict: verified\n",
                  encoding="utf-8")
@@ -518,5 +518,5 @@ class TestExistingFacesUntouched:
         stray = [str(p.relative_to(ws)) for p in ws.rglob("*")
                  if p.is_file() and "episodes" not in str(p)
                  and p.name != "claim-register.yaml"
-                 and "verification-C-1" not in p.name]
+                 and "verify-redteam-C-1" not in p.name]
         assert stray == [], f"pool wrote outside runs/episodes: {stray}"

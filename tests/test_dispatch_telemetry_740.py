@@ -135,30 +135,3 @@ def test_non_worker_stop_row_stays_plain(tmp_path, capsys) -> None:
 
 
 # ---------- 3. the settle receipt returns the telemetry keys -----------------
-
-def test_settle_step_returns_telemetry_keys(tmp_path) -> None:
-    from rlvr import step_settle
-    ws = _ws(tmp_path)
-    _launch(ws, "C-7")
-    _tool_rows(ws, "sess-7", 2)
-    receipt = step_settle.settle_step(ws, "sess-7")
-    assert receipt is not None
-    assert receipt.get("claim") == "C-7"
-    assert receipt.get("attempt_id")
-    assert receipt.get("outcome") == "completed"
-    assert isinstance(receipt.get("wall_s"), (int, float))
-    assert "duration_ms" in receipt      # the key rides (value may be
-    #                                     None for hash-only tool rows)
-
-
-# ---------- 4. a blocked outcome exits one -----------------------------------
-
-def test_blocked_outcome_exits_one(tmp_path) -> None:
-    from rlvr import step_settle
-    ws = _ws(tmp_path)
-    _launch(ws, "C-9")
-    _tool_rows(ws, "sess-9", 1)
-    receipt = step_settle.settle_step(ws, "sess-9", outcome="blocked")
-    assert receipt is not None
-    assert receipt.get("outcome") == "blocked"
-    assert receipt.get("exit") == 1

@@ -41,7 +41,7 @@ class SeamAssertionMixinA(SeamAssertionBase):
         try:
             import verifier_integrity as vi  # noqa: PLC0415
             import write_gate as wg  # noqa: PLC0415
-            from rlvr import settlement_wire as wire  # noqa: PLC0415
+            from rlvr import settlement_gate as gate  # noqa: PLC0415
             tpl = self._seam_redteam_template()
             if not tpl:
                 self._result("A15", False,
@@ -62,7 +62,7 @@ class SeamAssertionMixinA(SeamAssertionBase):
                         or rc_post != 0:
                     return {"error": f"dispatch failed: {admit} post={rc_post}"}
                 fid, _ = self._seam_write_fact(b, claim, slug="keygen")
-                self._seam_write_artifact(b, claim)
+                art = self._seam_write_artifact(b, claim)
                 self._seam_record_steps(b, claim)
                 if mode == "template":
                     rec = re.sub(r"^verdict:.*$", "verdict: CONFIRMED", tpl,
@@ -89,13 +89,15 @@ class SeamAssertionMixinA(SeamAssertionBase):
                 (b.ws / "runs" / f"verify-redteam-{claim}.md").write_text(
                     rec, encoding="utf-8")
                 rc_stop = self._seam_stop(b, claim)
+                gate.park_input(b.ws, claim, claim, [art])
                 inp = b.ws / "runs" / f"settlement-input-{claim}.json"
                 if not inp.is_file():
-                    return {"error": f"blind park missing (stop rc={rc_stop})",
+                    return {"error": f"parked input missing "
+                                     f"(stop rc={rc_stop})",
                             "claim": claim, "fid": fid}
                 self._seam_seal_verdict(b.ws, claim)
-                recs = wire.settle_face(b.ws, oracle_verdict="pass")
-                res = recs[-1] if recs else {}
+                res = gate.settle(b.ws, claim, step_id=claim,
+                                  oracle_verdict="pass")
                 return {
                     "claim": claim, "fid": fid,
                     "resolve": vi.resolve_verification(
@@ -144,7 +146,7 @@ class SeamAssertionMixinA(SeamAssertionBase):
     def _a16(self) -> None:
         try:
             from rlvr import q_cells as qc  # noqa: PLC0415
-            from rlvr import settlement_wire as wire  # noqa: PLC0415
+            from rlvr import settlement_gate as gate  # noqa: PLC0415
             b = self._seam_clone("rc6-a16")
             _, claim, family, _ = self._seam_decide(b)
             if not claim:
@@ -157,20 +159,18 @@ class SeamAssertionMixinA(SeamAssertionBase):
                 self._result("A16", False,
                              f"dispatch failed: {admit} post={rc_post}")
                 return
-            self._seam_write_artifact(b, claim)
+            art = self._seam_write_artifact(b, claim)
             self._seam_record_steps(b, claim)
             if self._seam_stop(b, claim) != 0:
                 self._result("A16", False, "stop face returned non-zero")
                 return
+            gate.park_input(b.ws, claim, claim, [art])
             inp = b.ws / "runs" / f"settlement-input-{claim}.json"
             if not inp.is_file():
                 self._result("A16", False,
-                             "blind park missing after stop face")
+                             "parked input missing after stop face")
                 return
             self._seam_seal_verdict(b.ws, claim)
-            first = wire.settle_face(b.ws, oracle_verdict="pass")
-            first = first[-1] if first else {}
-            status1 = self._seam_claim_status(b.ws, claim)
 
             def _snap() -> dict:
                 exp = b.ws / "runs" / "experience.jsonl"
@@ -187,26 +187,44 @@ class SeamAssertionMixinA(SeamAssertionBase):
                             continue
                         if row.get("schema") == "rollout-ledger/1":
                             roll += 1
+                obs = qc.JSONLQStore(b.ws).observations()
                 credits = sum(
-                    1 for r in qc.JSONLQStore(b.ws).observations()
+                    1 for r in obs
                     if r.get("credit") is not None
                     and r.get("source") in ("settlement", "a1"))
-                return {"exp": exp_bytes, "roll": roll, "credits": credits}
+                steps = sum(
+                    1 for r in obs
+                    if str(r.get("claim") or "") == claim
+                    and r.get("credit_kind") == "step_reward")
+                a1 = sum(
+                    1 for r in obs
+                    if str(r.get("claim") or "") == claim
+                    and r.get("credit_kind") == "a1_reward")
+                return {"exp": exp_bytes, "roll": roll, "credits": credits,
+                        "steps": steps, "a1": a1}
+
+            first = gate.settle(b.ws, claim, step_id=claim,
+                                oracle_verdict="pass")
+            status1 = self._seam_claim_status(b.ws, claim)
             before = _snap()
-            (b.ws / "runs" / f"verification-{claim}.md").write_text(
+            (b.ws / "runs" / f"verify-redteam-{claim}.md").write_text(
                 f"verifier-identity: fixture-checker\n"
                 f"verdict: verified\nclaim: {claim}\n", encoding="utf-8")
-            second = wire.settle_face(b.ws, oracle_verdict="pass")
-            second = second[-1] if second else {}
+            second = gate.settle(b.ws, claim, step_id=claim,
+                                 oracle_verdict="pass")
             after = _snap()
             status2 = self._seam_claim_status(b.ws, claim)
+            third = gate.settle(b.ws, claim, step_id=claim,
+                                oracle_verdict="pass")
+            after3 = _snap()
             m1 = first.get("claim_transition") or {}
             m2 = second.get("claim_transition") or {}
             first_ok = (
                 first.get("settled") is True
                 and m1.get("ok") is False
                 and "verification" in str(m1.get("reason") or "")
-                and status1 == "IN_PROGRESS")
+                and status1 == "IN_PROGRESS"
+                and before["steps"] == 1 and before["a1"] == 0)
             second_ok = (
                 second.get("settled") is False
                 and second.get("duplicate") is True
@@ -214,9 +232,10 @@ class SeamAssertionMixinA(SeamAssertionBase):
                 and m2.get("from") == "IN_PROGRESS"
                 and m2.get("to") == "PROVEN"
                 and status2 == "PROVEN"
-                and second.get("q_cell_bank") is None
-                and second.get("a1_reward") is None)
-            no_double = (before == after and before["credits"] > 0)
+                and after["steps"] == 1)
+            no_double = (after3 == after and after["steps"] == 1
+                         and after["a1"] <= 1
+                         and third.get("duplicate") is True)
             passed = first_ok and second_ok and no_double
             self._result(
                 "A16", passed,
@@ -226,8 +245,10 @@ class SeamAssertionMixinA(SeamAssertionBase):
                  f"duplicate-settle seam failed: first={first.get('settled')}"
                  f"/{m1.get('ok')} second={second.get('settled')}/"
                  f"{second.get('duplicate')}/{m2} status={status1}->"
-                 f"{status2} before={before['roll']}/{before['credits']} "
-                 f"after={after['roll']}/{after['credits']}"),
+                 f"{status2} before={before['roll']}/{before['credits']}"
+                 f"/{before['steps']} after={after['roll']}/"
+                 f"{after['credits']}/{after['steps']} after3="
+                 f"{after3['roll']}/{after3['credits']}/{after3['steps']}"),
                 claim=claim, first_mint=m1, second_mint=m2,
                 first_settled=first.get("settled"),
                 second_duplicate=second.get("duplicate"),
@@ -242,9 +263,10 @@ class SeamAssertionMixinA(SeamAssertionBase):
                          f"K2 duplicate-settle seam failed: "
                          f"{type(exc).__name__}: {exc}")
 
-    # -- A17 (K3): blind park runs/ artifacts + phantom stop --------
+    # -- A17 (K3): park shape — runs/ artifacts only, stop audit-only --
     def _a17(self) -> None:
         try:
+            from rlvr import settlement_gate as gate  # noqa: PLC0415
             b = self._seam_clone("rc6-a17")
             _, claim, family, _ = self._seam_decide(b)
             if not claim:
@@ -273,104 +295,99 @@ class SeamAssertionMixinA(SeamAssertionBase):
             self._seam_record_steps(b, claim)
             rc_phantom = self._seam_stop(b, claim, agent_id="phantom-x")
             stash_after_phantom = stash_path.is_file()
-            parked_after_phantom = (
-                b.ws / "runs" / f"settlement-input-{claim}.json").is_file()
+            parked_after_phantom = bool(
+                list((b.ws / "runs").glob("settlement-input-*.json")))
             rc_real = self._seam_stop(b, claim, agent_id="agent-real-1")
             stash_after_real = stash_path.is_file()
-            parked = b.ws / "runs" / f"settlement-input-{claim}.json"
-            arts_list = []
-            if parked.is_file():
-                doc = _load_json(parked)
-                arts_list = [str((a or {}).get("path") or "")
-                             for a in doc.get("artifacts") or []]
+            parked_after_stops = bool(
+                list((b.ws / "runs").glob("settlement-input-*.json")))
+            # the park face: the step window scan admits the runs/ artifact
+            # and the exclusion wall screens the narrative faces
+            started = str(stash.get("ts") or "")
+            arts = gate.step_window_artifacts(b.ws, started) \
+                if started else []
+            parked = gate.park_input(b.ws, claim, claim, arts)
+            doc = parked.get("doc") or {}
+            arts_list = [str((a or {}).get("path") or "")
+                         for a in doc.get("artifacts") or []]
+            pending = [str(p.get("claim") or "")
+                       for p in gate.pending_rulings(b.ws)]
             passed = (
                 bound == "agent-real-1" and rc_phantom == 0
                 and stash_after_phantom and not parked_after_phantom
-                and rc_real == 0 and not stash_after_real
-                and parked.is_file() and arts_list == [art])
+                and rc_real == 0 and stash_after_real
+                and not parked_after_stops
+                and arts == [art] and arts_list == [art]
+                and claim in pending)
             self._result(
                 "A17", passed,
-                (f"phantom stop left the launch pending; real stop parked "
-                 f"runs/ artifact only ({arts_list})" if passed else
-                 f"blind-park seam failed: bound={bound!r} phantom_rc="
+                (f"stop is audit-only (stash kept, nothing parked); the "
+                 f"step-window park admits the runs/ artifact only "
+                 f"({arts_list})" if passed else
+                 f"park-shape seam failed: bound={bound!r} phantom_rc="
                  f"{rc_phantom} stash_kept={stash_after_phantom} "
                  f"phantom_parked={parked_after_phantom} real_rc={rc_real} "
-                 f"stash_consumed={not stash_after_real} artifacts={arts_list}"),
+                 f"stash_after_real={stash_after_real} "
+                 f"parked_after_stops={parked_after_stops} "
+                 f"arts={arts} artifacts={arts_list} pending={pending}"),
                 claim=claim, bound_agent_id=bound,
                 phantom_rc=rc_phantom,
                 stash_kept_after_phantom=stash_after_phantom,
                 phantom_parked=parked_after_phantom,
                 real_rc=rc_real,
-                stash_consumed_by_real=not stash_after_real,
-                artifacts=arts_list, expected_artifact=art)
+                stash_kept_after_real=stash_after_real,
+                artifacts=arts_list, expected_artifact=art,
+                pending=pending)
         except Exception as exc:  # noqa: BLE001
             self._result("A17", False,
-                         f"K3 blind-park seam failed: "
+                         f"K3 park-shape seam failed: "
                          f"{type(exc).__name__}: {exc}")
 
-    # -- A18 (K4): completion_gate SETTLEMENTS_PENDING interlock ----
+    # -- A18 (K4): the pending-rulings dispatch read face ----------
     def _a18(self) -> None:
         try:
-            from rlvr import settlement_wire as wire  # noqa: PLC0415
+            from rlvr import settlement_gate as gate  # noqa: PLC0415
             from hook_exit_codes import ExitCode  # noqa: PLC0415
             b = self._seam_clone("rc6-a18")
-            r1 = b._round(1, "success")
-            r2 = b._round(2, "failure")
-            ws = b.ws
-            pending = wire.pending_settlements(ws)
-            if (r1.get("error") or r2.get("error")
-                    or not pending):
-                self._result("A18", False,
-                             f"seam rounds did not park settlements: "
-                             f"r1={r1.get('error')} r2={r2.get('error')} "
-                             f"pending={pending}")
+            _, claim, family, _ = self._seam_decide(b)
+            if not claim:
+                self._result("A18", False, "no pending decision")
                 return
-            hook = self._completion_hook()
-            rc_block, out_block, _ = _run_hook(
-                lambda: hook.process_event({"cwd": str(ws),
-                                            "hook_event_name": "Stop"}),
-                {"cwd": str(ws)})
-            lines = [ln for ln in out_block.splitlines() if ln.strip()]
-            decision = {}
-            try:
-                decision = json.loads(lines[-1]) if lines else {}
-            except ValueError:
-                decision = {}
-            reason = str(decision.get("reason") or "")
+            admit, _, rc_post = self._seam_admit_post(
+                b, b._envelope(claim, family, 1))
+            if admit.get("wb_rc") != 0 or admit.get("dg_rc") != 0 \
+                    or rc_post != 0:
+                self._result("A18", False,
+                             f"dispatch failed: {admit} post={rc_post}")
+                return
+            art = self._seam_write_artifact(b, claim)
+            self._seam_record_steps(b, claim)
+            gate.park_input(b.ws, claim, claim, [art])
+            pending = gate.pending_rulings(b.ws)
             claims = [str(p.get("claim") or "") for p in pending]
             paths = [str(p.get("path") or "") for p in pending]
-            named_ok = (all(c in reason for c in claims)
-                        and "kunglao-settler" in reason
-                        and "SETTLEMENTS_PENDING" in reason
-                        and all(p in reason for p in paths)
-                        and "runs/settlement-verdict-" in reason)
-            for p in pending:
-                self._seam_seal_verdict(ws, str(p.get("claim") or ""))
-            pending_after = wire.pending_settlements(ws)
-            rc_pass, out_pass, _ = _run_hook(
-                lambda: hook.process_event({"cwd": str(ws),
-                                            "hook_event_name": "Stop"}),
-                {"cwd": str(ws)})
-            block_ok = (rc_block == int(ExitCode.SETTLEMENTS_PENDING)
-                        and decision.get("decision") == "block"
-                        and named_ok)
-            pass_ok = (pending_after == [] and rc_pass == 0)
-            passed = block_ok and pass_ok
+            steps = [str(p.get("step_id") or "") for p in pending]
+            named_ok = (claim in claims and str(claim) in steps
+                        and bool(paths)
+                        and all(p.startswith("runs/settlement-input-")
+                                for p in paths))
+            self._seam_seal_verdict(b.ws, claim)
+            pending_after = gate.pending_rulings(b.ws)
+            retired = not hasattr(ExitCode, "SETTLEMENTS_PENDING")
+            passed = named_ok and pending_after == [] and retired
             self._result(
                 "A18", passed,
-                (f"Stop blocked with SETTLEMENTS_PENDING naming "
-                 f"{claims} + kunglao-settler; ruled verdicts cleared the "
-                 f"gate" if passed else
-                 f"stop-interlock seam failed: rc_block={rc_block} "
-                 f"decision={decision.get('decision')!r} named={named_ok} "
-                 f"rc_pass={rc_pass} pending_after={pending_after} "
-                 f"out_block={out_block[-500:]} out_pass={out_pass[-300:]}"),
-                claims=claims, paths=paths, rc_block=rc_block,
-                exit_code=9, block_reason=reason[:600],
-                pending_after=pending_after, rc_pass=rc_pass)
+                (f"the parked ruling is named on the dispatch read face "
+                 f"({claims}); a landed verdict clears it; the "
+                 f"SETTLEMENTS_PENDING Stop lock is retired" if passed else
+                 f"pending-rulings seam failed: named={named_ok} "
+                 f"pending_after={pending_after} retired={retired} "
+                 f"claims={claims} steps={steps} paths={paths}"),
+                claims=claims, paths=paths, steps=steps,
+                pending_after=pending_after, retired=retired)
         except Exception as exc:  # noqa: BLE001
             self._result("A18", False,
-                         f"K4 stop-interlock seam failed: "
+                         f"K4 pending-rulings seam failed: "
                          f"{type(exc).__name__}: {exc}")
 
     # -- A19 (K5): cost-breaker role exemption ----------------------

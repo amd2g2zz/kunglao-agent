@@ -33,7 +33,7 @@ tests/test_compute_priors_137.py):
     polarity: SETTLED_GREEN/HELPED -> +1 alpha, SETTLED_RED/ADVERSE ->
     +1 beta, NEUTRAL/pending -> nothing. Read through the ONE interface
     (reward.bounded_prior_observations over ledger.settled).
-    Rows on a non-[0,1] reward rail (round_credit provenance sums) are
+    Rows on a non-[0,1] reward rail (provenance-rail sums) are
     EXCLUDED and reported under sources.rollout_ledger.excluded — the
     aggregate never reads 2.01 as a reward.
   - the settlement family's rollout-ledger EPISODE TIER SCALARS
@@ -151,7 +151,7 @@ def _rollout_ledger_obs(ws: Path) -> dict:
     ledger.settled; polarity mapping lives there, the prior math here is
     untouched). Missing ledger -> zero counts. Settled bands only:
     NEUTRAL/pending rows are not observations. Rows on a
-    non-[0,1] reward rail (round_credit provenance sums) are EXCLUDED
+    non-[0,1] reward rail (provenance-rail sums) are EXCLUDED
     from the counts and returned in ``excluded`` — the aggregate report
     names every excluded row rather than silently reading 2.01 as a
     reward."""

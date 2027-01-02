@@ -23,7 +23,7 @@ to relax.
   divergence from the maker's conclusion, plus the **SELF-CONSISTENCY:
   PASS/FAIL** line. Nothing else is a verdict.
 - The anchor pattern is the CREDIT_BY_CLASS ladder
-  (`scripts/rlvr/step_credit.py`: cross_validated 1.0 / unverified 0.3 /
+  (the evidence-quality anchors: cross_validated 1.0 / unverified 0.3 /
   refuted 0.0) — CONFIRMED sits at the 1.0 anchor, UNVERIFIED-WITH-GAP
   at the 0.3 anchor, REFUTED at the 0.0 anchor.
 - Machine checks keep the repo's machine_check contract shape
@@ -112,7 +112,7 @@ wholesale into every dispatch.
   web-lane shapes + attack angles (lines 252-300), output format +
   verdict vocabulary (lines 302-334), verdict-layer method (lines
   336-409).
-- `scripts/rlvr/step_credit.py` — CREDIT_BY_CLASS anchors (lines
+- The evidence-quality anchor table (lines
   82-88).
 - `references/contracts/machine-check-contract.md` +
   `references/schemas/machine_check_map.yaml` — the machine-check

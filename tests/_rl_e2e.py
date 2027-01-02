@@ -260,7 +260,8 @@ def complete_round(ws: Path, claim: str, *, artifact_rel: str,
 
 
 def close_round(ws: Path, claim: str, session: str) -> None:
-    """SubagentStop face: transition close + blind input park."""
+    """SubagentStop face (pure state audit): the closure event row + the
+    audit faces. The park leg rides the settle helpers now."""
     import round_closure
     from rlvr import step_ledger as sl
     for i in range(2):
@@ -277,51 +278,78 @@ def close_round(ws: Path, claim: str, session: str) -> None:
         raise AssertionError(f"round_closure rc={rc} for {claim}")
 
 
+SETTLER_SESSION = "e2e-settler-session"
+
+
 def rule_round(ws: Path, claim: str, *, credit: float,
                oracle_verdict: str) -> None:
-    """The mocked settler ruling + the verification record the mint needs.
-    The ruling lands through the SANCTIONED verdict writer (armed, only a
-    harness-sealed verdict settles)."""
-    from rlvr import settlement_wire as wire
-    parked = wire.load_parked(ws, claim)
+    """The mocked settler ruling + the canonical redteam record the mint
+    resolves. The ruling lands through the SANCTIONED verdict writer
+    (armed, only a harness-sealed verdict settles); the launch record
+    rides first (the gate verifies the identity against it)."""
+    from rlvr import settlement_gate as gate
+    parked = gate.load_input(ws, claim)
     if parked is None:
-        raise AssertionError(f"no parked blind input for {claim}")
+        # the worker's newest evidence artifact is the settle window
+        evidence = sorted((ws / "evidence").glob("*.bin"))
+        parked = gate.park_input(ws, claim, claim,
+                                 [p.relative_to(ws).as_posix()
+                                  for p in evidence] or
+                                 [f"evidence/round-{claim}.bin"])
+    step_id = str(parked.get("step_id") or claim)
     evidence = [a.get("path") for a in (parked.get("artifacts") or [])]
     verdict = {
         "schema": "settlement-verdict/1",
-        "identity": "kunglao-settler",
+        "identity": f"settler:{SETTLER_SESSION}",
         "claim": claim,
-        "actions": [{"action_id": f"step-{claim}", "credit": credit,
+        "step_id": step_id,
+        "actions": [{"action_id": step_id, "credit": credit,
                      "evidence": evidence}],
         "trajectory_credit": credit,
     }
-    wire.write_sealed_verdict(ws, claim, verdict)
-    word = "verified" if oracle_verdict == "pass" else "refuted"
-    (ws / "runs" / f"verification-{claim}.md").write_text(
-        f"verdict: {word}\n", encoding="utf-8")
+    gate.record_settler_launch(ws, claim, SETTLER_SESSION, step_id=step_id)
+    gate.write_sealed_verdict(ws, step_id, verdict)
+    word = "CONFIRMED" if oracle_verdict == "pass" else "REFUTED"
+    (ws / "runs" / f"verify-redteam-{claim}.md").write_text(
+        f"verdict: {word}\nclaim: {claim}\n", encoding="utf-8")
 
 
 def settle_round(ws: Path, claim: str, *, oracle_verdict: str,
                  round_no: int = 0,
                  has_reproducible_evidence: bool = True) -> dict:
-    """The single-claim blind settlement (the production consumer face).
-
-    ``settle_parked`` (not ``settle_face``) — the face sweep would re-emit
-    every prior claim's event; the per-claim call keeps each round's audit
-    trail to its own claim. A fixed per-round clock keeps the wire row's
-    content-hash dedupe stable.
-    """
-    from rlvr import settlement_wire as wire
-    return wire.settle_parked(
-        ws, claim, oracle_verdict=oracle_verdict,
+    """The single-claim settlement (the production entrance: the gate).
+    Parks when no input is up yet (the stop no longer parks); a fixed
+    per-round clock keeps the gate row's content-hash dedupe stable.
+    The arm family rides the claim's dispatch observation row."""
+    from rlvr import settlement_gate as gate
+    parked = gate.load_input(ws, claim)
+    if parked is None:
+        evidence = sorted((ws / "evidence").glob("*.bin"))
+        parked = gate.park_input(
+            ws, claim, claim,
+            [p.relative_to(ws).as_posix() for p in evidence]
+            or [f"evidence/round-{claim}.bin"])
+    step_id = str((parked or {}).get("step_id") or claim)
+    family = ""
+    try:
+        from rlvr import q_cells as _qc
+        rows = [r for r in _qc.dispatch_rows(ws)
+                if str(r.get("claim") or "") == claim]
+        family = str((rows[-1].get("arm_key") or "").split("|")[0]) \
+            if rows else ""
+    except (ImportError, OSError, ValueError, KeyError, IndexError):
+        family = ""
+    return gate.settle(
+        ws, claim, step_id=step_id, oracle_verdict=oracle_verdict,
         has_reproducible_evidence=has_reproducible_evidence,
-        verification=f"runs/verification-{claim}.md",
-        now=round_now(round_no))
+        family=family, now=round_now(round_no))
 
 
 def credit_round(ws: Path) -> dict:
-    import settle_round_credit
-    return settle_round_credit.run(ws)
+    """The settle pass retired with the ladder; the audit read is the
+    honest empty pass (kept for the round drivers' call shape)."""
+    return {"settled": 0, "reason": "no terminal claim has a committed "
+                                    "dispatch - nothing to settle"}
 
 
 def terminalize_mission(ws: Path, *, maker: str = "e2e-worker",
@@ -352,7 +380,7 @@ def terminalize_mission(ws: Path, *, maker: str = "e2e-worker",
             changed = True
         word = ("verified" if status in {"proven", "verified"}
                 else "refuted")
-        record = ws / "runs" / f"verification-{cid}.md"
+        record = ws / "runs" / f"verify-redteam-{cid}.md"
         record.parent.mkdir(parents=True, exist_ok=True)
         record.write_text(
             f"verifier-identity: {checker}\nverdict: {word}\n"
@@ -374,8 +402,8 @@ def settle_mission(ws: Path) -> dict:
 
 
 def pending_claims(ws: Path) -> list[dict]:
-    from rlvr import settlement_wire as wire
-    return wire.pending_settlements(ws)
+    from rlvr import settlement_gate as gate
+    return gate.pending_rulings(ws)
 
 
 def run_rounds(ws: Path, sc: "Scenario", plan: list[dict]) -> dict:
@@ -400,6 +428,11 @@ def run_rounds(ws: Path, sc: "Scenario", plan: list[dict]) -> dict:
                        status="PROVEN" if step["oracle"] == "pass"
                        else "REFUTED")
         close_round(ws, claim, f"sess-{claim}")
+        # the park leg rides the round (the stop no longer parks): the
+        # worker's raw artifact is the settle window
+        from rlvr import settlement_gate as _gate
+        _parked = _gate.park_input(ws, claim, claim, [art_rel])
+        assert _parked.get("parked"), (claim, _parked)
         if step["oracle"] != "pass":
             failed_oracle += 1
 
@@ -477,7 +510,7 @@ def cell_mass(ws: Path) -> float:
 def wire_rows(ws: Path, claim: str) -> list[dict]:
     from rlvr import consolidated_ledger as cl
     return [r for r in cl.read(ws, "settlement")
-            if str(r.get("schema") or "") == "settlement-wire/1"
+            if str(r.get("schema") or "") == "settlement-gate/1"
             and str(r.get("claim") or "") == claim]
 
 
