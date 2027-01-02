@@ -1130,8 +1130,6 @@ files:
     r1: 20
   tests/test_init_typeaware.py:
     r1: 14
-  tests/test_input_signature_805.py:
-    r1: 1
   tests/test_install_unidbg_165.py:
     r1: 1
   tests/test_intake_battery_460.py:
@@ -1659,8 +1657,6 @@ files:
   tests/test_summary_discriminator_826.py:
     r1: 1
   tests/test_summary_fake_826.py:
-    r1: 1
-  tests/test_supply_admission_794.py:
     r1: 1
   tests/test_supply_gate.py:
     r1: 3
