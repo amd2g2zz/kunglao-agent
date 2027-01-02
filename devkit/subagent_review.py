@@ -37,6 +37,11 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
+_DEVKIT_DIR = Path(__file__).resolve().parent
+if str(_DEVKIT_DIR) not in sys.path:
+    sys.path.insert(0, str(_DEVKIT_DIR))
+from gitnexus_audit import ReceiptAuditBlock  # noqa: E402
+
 # Canonical warn (#459): this devkit CLI has no scripts/ import surface by
 # default, so bootstrap it for the ONE index-read warning face. A missing
 # kunglao_log degrades to the fail-open stderr lifeline.
@@ -92,6 +97,15 @@ SELF_VERIFIERS = (
 WORKSPACE_TOOL_NAMESPACE = "scripts/re/"
 RESOLVABLE_ROOTS = ("scripts/", "tools/", "references/")
 INDEX_CITATION_BASE = "tools/_INDEX.yaml"
+
+#: The optional handoff evidence block: a code-touching diff SHOULD carry a
+#: gitnexus_audit block (the audit report or a recorded unavailability
+#: reason) in its review receipt. Presence is advisory first — existing
+#: receipts stay valid; a present block is validated against the schema.
+AUDIT_FIELD = "gitnexus_audit"
+CODE_SUFFIXES = (".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs",
+                 ".java", ".kt", ".swift", ".c", ".h", ".cc", ".cpp",
+                 ".hpp", ".cs", ".rb", ".php", ".sh")
 
 
 def _yaml_key_names(path: Path, key: str) -> set[str] | None:
@@ -192,6 +206,10 @@ def _is_domain_path(path: str) -> bool:
     return any(path.startswith(p) or path == p.rstrip("/") for p in DOMAIN_PREFIXES)
 
 
+def _is_code_path(path: str) -> bool:
+    return path.lower().endswith(CODE_SUFFIXES)
+
+
 def _review_files() -> list[Path]:
     """Return .subagent-review/*.json in the working tree (uncommitted fine)."""
     rev_dir = REPO_ROOT / ".subagent-review"
@@ -238,7 +256,29 @@ def _validate_one(path: Path) -> tuple[bool, str]:
             "    tools/_INDEX.yaml#<name> anchor must NAME a registered\n"
             "    tool).\n"
             "    An unresolvable citation is a self-invention signal (#493).")
+    if AUDIT_FIELD in data:
+        ok_block, block_msg = ReceiptAuditBlock(data.get(AUDIT_FIELD)).validate()
+        if not ok_block:
+            return False, f"  {path.name}: {block_msg}"
     return True, ""
+
+
+def _audit_summaries(paths: list[Path]) -> tuple[list[str], bool]:
+    """Render the gitnexus_audit blocks present in valid review receipts."""
+    lines: list[str] = []
+    present = False
+    for path in paths:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or AUDIT_FIELD not in data:
+            continue
+        block = ReceiptAuditBlock(data.get(AUDIT_FIELD))
+        present = True
+        lines.append(f"  {path.name}: {block.summary_line()}")
+        lines.extend(f"  {path.name} {line}" for line in block.warning_lines())
+    return lines, present
 
 
 def check() -> int:
@@ -273,7 +313,22 @@ def check() -> int:
         print("  Schema: see devkit/docs/subagent-review.md")
         return 2
 
-    print(f"[PASS] Gate 5 ({len(reviews)} review file(s) valid)")
+    code_touched = [p for p in staged if _is_code_path(p)]
+    audit_lines, audit_present = _audit_summaries(reviews)
+    if code_touched and not audit_present:
+        print(f"[PASS] Gate 5 ({len(reviews)} review file(s) valid)")
+        print("  advisory: code-touching diff has no gitnexus_audit block "
+              "in .subagent-review/*.json")
+        print("  Produce it: uv run python devkit/gitnexus_audit.py "
+              "audit --staged --json")
+        print("  Or record {\"verdict\": \"unavailable\", \"reason\": \"...\"}; "
+              "schema: devkit/docs/subagent-review.md")
+    else:
+        print(f"[PASS] Gate 5 ({len(reviews)} review file(s) valid)")
+    if audit_present:
+        print("  gitnexus audit evidence:")
+        for line in audit_lines:
+            print(line)
     return 0
 
 
