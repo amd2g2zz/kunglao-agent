@@ -172,6 +172,8 @@ TRACKED_IGNORED_ALLOWLIST: dict[str, str] = {
         "rl-v2 credit faces: loop_sim tracked-home precedent (#883)",
     "experiments/learning-loop/credit/lineage.py":
         "rl-v2 credit faces: loop_sim tracked-home precedent (#883)",
+    "experiments/learning-loop/credit/tables.py":
+        "sim's own evidence-pricing table: credit package tracked-home precedent (#883)",
     # Golden-master fixtures: byte-for-byte replay inputs for
     # tests/test_suite_health.py::test_golden_replay (manifest.yaml cases
     # F-03/F-06). The bare `runs/` rule (.gitignore:32) matches directories

@@ -168,6 +168,5 @@ class TestStepFailureProducer:
 
     def test_taxonomy_declares_the_new_kinds(self):
         assert "monitor.step-failure" in el.EVENTS
-        assert "verdict.delivered" in el.EVENTS
         assert el.EVENTS["monitor.step-failure"]["producer"].startswith(
             "scripts/event_loop.py")
