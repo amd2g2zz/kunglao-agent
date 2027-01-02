@@ -40,6 +40,16 @@ The face reports the cold and warm curves separately.
 
 Determinism: the estimator's sampling stream is seeded from the decision
 id, so a replayed ledger reproduces every number exactly.
+
+Closed pathway (G-factor ruling recorded in the tracker): the regret
+scoreboard stays a READ-ONLY face — no behavioral consumer shapes a
+decision. The pre-registered 2^3 ablation matrix measured the G factor
+at exactly zero (every G=1 arm equals its G=0 twin; leave-one-out G =
+0.0); the ruling is to keep it that way: the reward posteriors are the
+only learning signal, regret is the yardstick that measures them (curve
++ calibration error), never a control input. Wiring a regret-conditioned
+next-chain pathway would be a fresh behavioral law with its own
+pre-registration, not a silent wiring of this face.
 """
 
 from __future__ import annotations
