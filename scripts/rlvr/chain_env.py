@@ -296,9 +296,12 @@ class ChainEnvironment:
             raise ValueError(
                 "rlvr.chain_env.run_chain: action carries no claim")
         tier = (action or {}).get("tier") or DEFAULT_TIER
+        decision_id = str((action or {}).get("decision_id") or "").strip() \
+            or None
         family, dispatch = self._draw(claim, (action or {}).get("family"))
         did = f"ce-{uuid.uuid4().hex[:12]}"
-        chain_id = self._mint_chain(claim, family, did, tier)
+        chain_id = self._mint_chain(claim, family, did, tier,
+                                    decision_id=decision_id)
         if not self._dispatch_claim(runner, claim, family, tier, did):
             state = {"schema": STATE_SCHEMA, "chain_id": chain_id,
                      "claim": claim, "family": family,
@@ -358,15 +361,19 @@ class ChainEnvironment:
             return [], "failed"
         state["phase"] = PHASE_SETTLE
         self._persist(state)
-        priced = self._settle_phase(claim, step_id, started, family, tier,
-                                    cost, runner, state)
+        priced, act_failed = self._settle_phase(
+            claim, step_id, started, family, tier, cost, runner, state)
+        if act_failed:
+            return priced, "failed"
         return priced, _terminal_of(self._register_status(claim))
 
     def _settle_phase(self, claim: str, step_id: str, started: str,
                       family: str, tier, cost: dict, runner,
-                      state: dict) -> list[dict]:
+                      state: dict) -> tuple[list, bool]:
         """SETTLE: park the informed input, dispatch the settler, verify
-        the ruling through the ONE gate, price the step once."""
+        the ruling through the ONE gate, price the step once. A failed
+        settler act unwinds the dispatch and reports the failure back
+        (``act_failed`` True)."""
         try:
             from rlvr import settlement_gate as gate
             artifacts = gate.step_window_artifacts(self.ws, started)
@@ -375,7 +382,8 @@ class ChainEnvironment:
                                  family=family, step_id=step_id,
                                  tier=tier, cost=cost)
             if sess is None:
-                return []  # the caller prices the chain failed
+                self._abort_dispatch(claim)
+                return [], True
             gate.record_settler_launch(self.ws, claim,
                                        str(sess.get("session_id") or ""),
                                        step_id=step_id)
@@ -386,12 +394,12 @@ class ChainEnvironment:
                 cost_tokens=cost["cost_tokens"],
                 cost_seconds=cost["cost_seconds"])
             return [s for s in (receipt.get("steps") or [])
-                    if isinstance(s, dict) and s.get("appended")]
+                    if isinstance(s, dict) and s.get("appended")], False
         except (ImportError, OSError, ValueError, KeyError, TypeError,
                 AttributeError) as exc:  # the cage: ONE warn
             warn("rlvr.chain_env.settle",
                  f"{claim}/{step_id}: {type(exc).__name__}: {exc}")
-            return []
+            return [], False
 
     def _dispatch_claim(self, runner, claim: str, family: str, tier: int,
                         did: str) -> bool:
@@ -439,15 +447,16 @@ class ChainEnvironment:
             return False
 
     def _mint_chain(self, claim: str, family: str, did: str,
-                    tier: int) -> str:
+                    tier: int, *, decision_id: str | None = None) -> str:
         """The chain ledger's mint row (fail-open: a refused mint is ONE
-        warn and a locally-minted id — the chain still runs)."""
+        warn and a locally-minted id — the chain still runs). The
+        decision id rides the open row when the action carries one."""
         try:
             from rlvr import rollout_chain as rc
             res = rc.open(self.ws, claim=claim, method_family=family
                           or "unknown", action="run_chain",
                           params={"tier": tier}, dispatch_id=did,
-                          agent="kunglao-worker")
+                          agent="kunglao-worker", decision_id=decision_id)
             if res.get("appended"):
                 return str(res.get("chain_id"))
             warn("rlvr.chain_env.mint",
@@ -459,13 +468,18 @@ class ChainEnvironment:
         return f"ce-{uuid.uuid4().hex[:8]}"
 
     def _abort_dispatch(self, claim: str) -> None:
-        """The dispatch unwind on a failed act: the claim returns to the
-        dispatchable set (the abort_dispatch edge). Fail-open."""
+        """The dispatch unwind on a failed act: the reject face inverts
+        the journalled commit (register/stash/anchor) and clears the
+        journal, so the claim returns to the dispatchable set and a
+        same-process re-dispatch is not refused as intent-in-flight.
+        Fail-open."""
         try:
             import claims_store
-            claims_store.apply(self.ws, claim, "abort_dispatch",
-                               actor="chain-env",
-                               evidence="chain-env role failure")
+            res = claims_store.abort_dispatch(self.ws, claim,
+                                              actor="chain-env")
+            if not res.ok:
+                warn("rlvr.chain_env.abort",
+                     f"{claim}: abort_dispatch refused ({res.reason})")
         except (ImportError, OSError, ValueError, KeyError, TypeError,
                 AttributeError) as exc:
             warn("rlvr.chain_env.abort",

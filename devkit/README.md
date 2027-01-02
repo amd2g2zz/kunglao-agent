@@ -19,6 +19,12 @@ devkit/
 ├── ci_shards.py              ← CI integration 层分片(pytest --collect-only 轮转分组;release-check 的 integration-split 作业消费)
 ├── install_git_hooks.py      ← 把 githooks/ 部署到 .git/hooks/
 ├── chain_acceptance.py       ← #1079 链状态读侧校验器(closeout accepted 必带 merge_sha;触发点=下一链启动与每段「接」,非常驻)
+├── pipeline_registry.py      ← #1322 流水线注册表读写(dev-pipelines/1,PipelineRegistry 可复用;仓库外过程记录)
+├── pipeline_scheduler.py     ← #1322 任务流水线调度器(注册表读写+调度:并发槽位/依赖就绪/重复 worktree·branch/干净环境;触发点=记录读写时,非常驻)
+├── dev_events.py             ← #1323 dev-events 日志(仓库外 events.ndjson;emit/list,保留 200 行;事件是上下文不是命令)
+├── mise.py                   ← #1323 mise 快照(只读确定性 JSON:backlog/pipelines/worktrees/recent_events/recent_history/warnings)
+├── lessons.py                ← #1323 经验账本(仓库外 lessons.ndjson;add/list,schema 钉死词表,空 text 拒写不写行,原子追加)
+├── lessons_distill.py        ← #1323 蒸馏 pass 助手(status/candidates/pass:阈值门/陈旧剪枝/重复类聚类/norm·gate·principle 提议)
 ├── wiring_gate.py           ← wiring reachability: new public scripts/hooks symbols must reach a production entrypoint
 ├── wiring-allowlist.json    ← runtime-dispatched exceptions (symbol + rationale + issue ref)
 ├── compat_residue.py        ← shrink-only ratchet over backward-compat markers in scripts/ + hooks/
@@ -56,7 +62,8 @@ devkit/
 │   ├── quality_roadmap.md    ← KPI 跟踪
 │   ├── defect_escape_rate.md
 │   ├── unit_test_spec.md     ← 单元测试编写规范
-│   └── development-standard.md ← 开发流程规范(串行交接链;流程按"抓到的缺陷÷成本"取舍)
+│   ├── principles.md         ← 策展原则列表(仅 distill pass 更新;无人消费的原则下次 distill 丢弃)
+│   └── development-standard.md ← 开发流程规范(串行交接链 + 任务流水线层;流程按"抓到的缺陷÷成本"取舍)
 └── tests/                    ← (Phase 2) devkit 自己的测试
 ```
 
@@ -278,10 +285,83 @@ claude mcp add --scope user duckdb --transport stdio -- \
   uvx mcp-server-motherduck --db-path :memory: --read-write --allow-switch-databases
 ```
 
+## 任务流水线调度(devkit/pipeline_scheduler.py)
+
+`devkit/docs/development-standard.md` §11 的调度层量具:仓库外注册表
+`~/.claude/kunglao-chains/pipelines.json`(schema `dev-pipelines/1`,
+路径可用 `--registry` 或 `KUNGLAO_PIPELINES_REGISTRY` 覆盖)的读写与核验。
+与 `chain_acceptance.py` 同族同退出码(0 干净 / 1 REFUSE / 2 不可验证 /
+3 STAGNANT),只在记录本来就被读写的时刻运行,无常驻机制。
+
+```bash
+# 登记一条流水线(默认 status=queued;--depends-on 记 stacked 父流水线)
+uv run python devkit/pipeline_scheduler.py add --id P1322 --issue 1322 \
+  --branch feat/... --worktree /abs/path --base <sha> [--depends-on P1]
+
+# 状态推进(--stage/--agent 可选;active 必须有 agent 且受 slots 上限约束)
+uv run python devkit/pipeline_scheduler.py set-status P1322 active \
+  --stage s1 --agent t5-...
+
+# 查看 / 槽位与依赖就绪
+uv run python devkit/pipeline_scheduler.py list
+uv run python devkit/pipeline_scheduler.py slots [--repo .]
+
+# 核验:槽位上限、重复 worktree/branch、READY/WAITING、停滞行、
+# base 对 origin/<branch> 或父分支头的祖先关系与落后距离、
+# worktree 存在且干净(active 带 agent 例外)、陈旧 index.lock
+uv run python devkit/pipeline_scheduler.py check --repo . [--stale-hours 12]
+
+# 信任档位(auto | supervised | manual;缺省 supervised;release/tag 永远 manual)
+uv run python devkit/pipeline_scheduler.py mode            # 查看
+uv run python devkit/pipeline_scheduler.py mode auto       # 设置
+```
+
+## mise 快照与 dev-events(devkit/mise.py、devkit/dev_events.py)
+
+`devkit/docs/development-standard.md` §11.5–§11.6 的调度器所见面:确定性只读
+快照与仓库外事件日志(路径可用 `--events` / `KUNGLAO_DEV_EVENTS_LOG` 覆盖)。
+
+```bash
+# 事件:追加 / 查看(--json 机读;别名 read)
+uv run python devkit/dev_events.py emit pipeline.merged --payload '{"pipeline":"P1"}'
+uv run python devkit/dev_events.py list --limit 10 --json
+
+# mise 快照(--json 为字节一致的规范 JSON;--offline 跳过 gh 查询)
+uv run python devkit/mise.py --repo . --json
+uv run python devkit/mise.py --repo . --offline --stale-hours 12 --recent 50
+```
+
+## 开发学习回路(devkit/lessons.py、devkit/lessons_distill.py、devkit/docs/principles.md)
+
+`devkit/docs/development-standard.md` §11.7 的 lessons → principles → use 回路。
+
+```bash
+# 捕获:流水线收口时追加 1-3 行经验(空 text 拒收,不写行)
+uv run python devkit/lessons.py add --pipeline P1323 --issue 1323 \
+  --kind process-gap --source review --text "one-line lesson"
+uv run python devkit/lessons.py list --limit 10 --json
+
+# 蒸馏:阈值(默认 12)到达时 status 退出 3 = DUE;再执行一次有界 pass
+uv run python devkit/lessons_distill.py status
+uv run python devkit/lessons_distill.py candidates
+uv run python devkit/lessons_distill.py pass --threshold 12 \
+  --principles devkit/docs/principles.md \
+  --proposals ~/.claude/kunglao-chains/lessons-proposals.md
+```
+
+- 账本在仓库外 `~/.claude/kunglao-chains/lessons.ndjson`(`KUNGLAO_LESSONS_LEDGER`
+  或 `--ledger` 覆盖),schema `dev-lesson/1`,词表钉死(kind / source),原子追加。
+- `pass` 剪除超过 `--stale-days`(默认 7)的陈条、按重复类给出 norm line /
+  gate-pin card / named principle 提议,并更新 `devkit/docs/principles.md`;
+  该文档只由 distill pass 更新,带 `consumed-by:` 锚点的条目留,解析不到或
+  `pending` 的下次丢弃。
+- 反思挖掘(ruminate)按需手跑历史日志(CI 红 / 评审回执 / 停滞日志)补记,
+  不调度、不常驻。
+
 ## 见
 
 - `devkit/docs/quality_gates.md` — 质量门框架定义
 - `devkit/docs/quality_roadmap.md` — KPI 跟踪
 - `devkit/docs/unit_test_spec.md` — 单元测试编写规范
-- `devkit/docs/development-standard.md` — 开发流程规范(串行交接链)
+- `devkit/docs/development-standard.md` — 开发流程规范(串行交接链 + 任务流水线层)
 - `openspec/changes/issue-463-coverage-gate/` — 完整 spec

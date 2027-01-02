@@ -15,10 +15,17 @@ strictly wrong move and the metric isolates exactly that error:
           restored to its opening bytes before every round, so the
           posterior never accumulates; the other learned faces
           (negative pools, termination) stay live
-  bare    the shipped no-learning ablation — ``KUNGLAO_SCHEDULER=uniform``
-          (the same public switch the mock-round harness's ablation and
-          the e2e envelope sampler read): draws ride a flat prior over
-          an empty cell store and the learned extras are withheld
+  bare    the explicit no-learning ablation: draws ride a flat prior
+          over an empty cell store and the learned extras are withheld
+          (the flat-selection face shared with the mock-round harness)
+
+  Cold-opener collapse (documented): the policy face builds a uniform
+  prior from the candidate support and ignores ``runs/llm-prior.json``,
+  so with an empty opening posterior store the frozen arm and the bare
+  arm draw from the SAME flat uniform face and replay identical
+  selection trajectories. The frozen arm is distinguishable from bare
+  only when an opening posterior exists; both arms stay in the report
+  so the collapse is visible rather than hidden.
 
 Miss definition (deterministic, documented, kept simple): a round is a
 repeat miss when the sticky failure law rules its oracle ``fail`` — the
@@ -33,6 +40,10 @@ register widened to one open claim per round — the benchmark never
 edits the shipped fixture). Determinism: fixed seed, the harness's
 round-fixed clock, and a JSON that carries no wall clock, no uuid and
 no absolute path — two runs with the same seed are byte-identical.
+Round 1 draws under the run seed verbatim (the pre-registered
+dead-family seed set is defined on the round-1 flat draw); each later
+round offsets the seed by the round axis (``seed + round - 1``) so the
+flat uniform face is not a constant-family replay of one draw.
 
 CLI:
   uv run python scripts/bench_repeat_miss.py [--rounds 8] [--seed S]
@@ -207,61 +218,87 @@ class RepeatMissBenchmark:
             ws, families=list(BENCHMARK_FAMILIES))
         baseline = self._cell_mass(ws)
         opener = self._read_qcell(ws)
-        flat = name == "bare"
         records: list[dict] = []
         failed: set[str] = set()
         for step in self.scenario.steps:
-            round_no = int(step["round"])
-            if name == "frozen":
-                self._restore_qcell(ws, opener)
-            oracle = self._probe_oracle(ws, failed, flat=flat)
-            receipt = mh.run_round(
-                ws, {**step, "oracle": oracle}, round_no=round_no,
-                seed=self.seed, baseline_mass=baseline, flat=flat)
-            family = str((receipt.get("selection") or {})
-                         .get("family") or "")
-            missed = bool(oracle == "fail" and family
-                          and family in failed)
-            if oracle == "fail" and family:
-                failed.add(family)
-            records.append({
-                "round": round_no,
-                "claim": str(step["claim"]),
-                "oracle": oracle,
-                "family": family,
-                "weights": dict((receipt.get("selection") or {})
-                                .get("weights") or {}),
-                "decision": str(receipt.get("decision") or ""),
-                "missed": missed,
-                "failed_before": sorted(failed) if missed else []})
+            records.append(self._run_step(
+                ws, name, step, failed, opener, baseline,
+                flat=(name == "bare")))
         return ArmResult(name, records, self.rounds)
 
-    def _probe_oracle(self, ws: Path, failed: set[str], *,
-                      flat: bool = False) -> str:
-        """The law's verdict for the coming round: probe the family the
-        sampler is about to draw (the public sampling face over the
-        live workspace state), restore the probed state byte-for-byte so
-        the round itself re-draws the identical family, then rule — fail
-        iff that family is in the scenario's dead set. ``flat`` probes
-        the explicit flat-selection ablation draw."""
+    def _run_step(self, ws: Path, name: str, step: dict,
+                  failed: set[str], opener: bytes | None,
+                  baseline: float, *, flat: bool = False) -> dict:
+        """One arm's round: restore the frozen posterior, probe the
+        coming draw, run the round, and record the outcome/miss."""
+        round_no = int(step["round"])
+        round_seed = self._round_seed(self.seed, round_no)
+        if name == "frozen":
+            self._restore_qcell(ws, opener)
+        oracle, probed = self._probe_oracle(ws, round_seed, flat=flat)
+        receipt = mh.run_round(
+            ws, {**step, "oracle": oracle}, round_no=round_no,
+            seed=round_seed, baseline_mass=baseline, flat=flat)
+        family = str((receipt.get("selection") or {})
+                     .get("family") or "")
+        if family != probed:
+            raise RuntimeError(
+                f"bench probe/draw divergence at round "
+                f"{round_no}: probed {probed!r} but drew {family!r}")
+        missed = bool(oracle == "fail" and family and family in failed)
+        if oracle == "fail" and family:
+            failed.add(family)
+        return {
+            "round": round_no,
+            "seed": round_seed,
+            "claim": str(step["claim"]),
+            "oracle": oracle,
+            "family": family,
+            "weights": dict((receipt.get("selection") or {})
+                            .get("weights") or {}),
+            "decision": str(receipt.get("decision") or ""),
+            "missed": missed,
+            "failed_before": sorted(failed) if missed else []}
+
+    @staticmethod
+    def _round_seed(base_seed: int, round_no: int) -> int:
+        """The round's draw seed: round 1 keeps the run seed verbatim
+        (the pre-registered dead-family seed set is defined on the
+        round-1 flat draw); each later round offsets by the round axis
+        so the flat uniform draw is not a constant-family replay."""
+        return int(base_seed) + max(0, int(round_no) - 1)
+
+    def _probe_oracle(self, ws: Path, seed: int, *,
+                      flat: bool = False) -> tuple[str, str]:
+        """(verdict, family) for the coming round: probe the family the
+        round's own selection face is about to draw — the flat uniform
+        face over an empty cell store (the bare arm's explicit flat
+        selection face), the workspace-backed Policy face otherwise
+        (loop/frozen), mirroring ``mock_round_harness._select`` —
+        restore the probed state byte-for-byte so the round itself
+        re-draws the identical family, then rule — fail iff that family
+        is in the scenario's dead set."""
+        from method_families import candidate_support
+        from rlvr import q_cells
         from rlvr.policy import Policy
         from rlvr.state import signature_hash, snapshot
         snap = {rel: self._read_ws_file(ws, rel) for rel in _PROBE_STATE_RELS}
-        if flat:
-            from method_families import candidate_support
-            from rlvr import q_cells
-            receipt = q_cells.sample_method_family(
-                signature_hash(snapshot(ws)),
-                {f: 1.0 for f in sorted(candidate_support(ws))},
-                q_cells.InMemoryStore(()), rng=random.Random(self.seed))
-        else:
-            receipt = Policy(ws, seed=self.seed).sample(
-                signature_hash(snapshot(ws)),
-                decision_id="bench-probe")
-        family = str((receipt or {}).get("family") or "")
-        for rel, data in snap.items():
-            self._write_ws_file(ws, rel, data)
-        return "fail" if family in DEAD_FAMILIES else "pass"
+        try:
+            fp = signature_hash(snapshot(ws))
+            if flat:
+                receipt = q_cells.sample_method_family(
+                    fp,
+                    {f: 1.0 for f in sorted(candidate_support(ws))},
+                    q_cells.InMemoryStore(()),
+                    rng=random.Random(seed))
+            else:
+                receipt = Policy(ws, seed=seed).sample(
+                    fp, decision_id="bench-probe")
+            family = str((receipt or {}).get("family") or "")
+        finally:
+            for rel, data in snap.items():
+                self._write_ws_file(ws, rel, data)
+        return ("fail" if family in DEAD_FAMILIES else "pass"), family
 
     @staticmethod
     def _read_ws_file(ws: Path, rel: Path) -> bytes | None:

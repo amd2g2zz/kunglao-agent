@@ -23,8 +23,8 @@
 任务预先拆成有序的段，一段一个 subagent，串行接力。
 
 **主 agent 只做两件事：启动链首、处理异常**（超时 / agent 死亡 / 申诉不收敛）。
-不指挥、不中转、不读代码。下一段的输入是 **spec + 交接文档 + 代码**，不是主 agent 的指令；
-拉起下一段时只给坐标（工作树路径、spec 路径、交接物路径），不给任务说明。
+不指挥、不中转、不读代码。下一段的输入是 **spec + 交接文档 + 代码 + 蒸馏原则列表**（`devkit/docs/principles.md`，§11.7），不是主 agent 的指令；
+拉起下一段时只给坐标（派发简报只含：工作树路径、spec 路径、交接物路径、原则列表路径），不给任务说明。
 
 为什么串行而不是并行加专职评审者——**成本理由，不是严谨理由**：
 
@@ -40,7 +40,7 @@
 
 | 阶段 | 做什么 | 退出条件 |
 |---|---|---|
-| **接** | 读交接物 + spec + 代码 → 审查 → 不合格就**申诉**，与上一段循环直到合格 → 签验收 | 签了验收 |
+| **接** | 读交接物 + spec + 代码 + 蒸馏原则列表（`devkit/docs/principles.md`） → 审查 → 不合格就**申诉**，与上一段循环直到合格 → 签验收 | 签了验收 |
 | **做** | 只开发自己这一段，到本段能独立验证为止 | 本段验证通过 |
 | **交** | 写 / 完善交接文档 → 拉起下一段（只给坐标） | 下一段已启动 |
 | **守** | 留在场应答下一段的申诉，改自己那段 | **下一段签了验收** |
@@ -123,6 +123,7 @@ RED 证据放**交接物**（红测输出 + 转绿输出），不靠 commit 顺�
 ```
 段 ID / 分支 / 工作树绝对路径 / 段起点 sha / 段末暂存摘要
 本段做了什么：spec 条目 ↔ 代码位置(file:line) ↔ 测试名
+原则遵循：与本段相关的 devkit/docs/principles.md 条目 / 新增或消费的原则（无则 none）
 验证证据：跑过的命令 + 输出摘要（含 RED → GREEN）
 未跑的强制检查与原因（如 detect_changes 无索引 → 记录的替代路径；禁止静默跳过）
 未完成 / 已知缺陷 / 悬置决策（各带落点）
@@ -264,6 +265,205 @@ issue clause), or 'none — <reason>'; checked by devkit/decision_disclosure.py 
   3 = STAGNANT（有 working 行越过停滞阈值）。
 - **身份判定**：现行是名字子串黑名单。链跑起来、交接物带上作者字段之后，
   再改成"验收人 ≠ 本段作者"的精确比对；在此之前不动——没有误伤记录就没有改动理由。
+- **流水线层检查**（2027-01-02 落地，§11）：`devkit/pipeline_scheduler.py` ——
+  读写仓库外的流水线注册表 `dev-pipelines/1`，报告并发槽位、依赖就绪、
+  重复 worktree/branch、干净环境（base 祖先关系与落后距离、worktree 干净、
+  陈旧锁）。与 `chain_acceptance.py` 同族同退出码，同样只在记录本来就被
+  读写的时刻运行（`add` / `set-status` / `slots` / `check`）。
+- **mise 快照与开发事件**（2027-01-02 落地，§11.5–§11.6）：`devkit/mise.py` ——
+  只读、确定性的"调度器所见"快照（backlog / pipelines / worktrees /
+  recent_events / recent_history / warnings）。`devkit/dev_events.py` —— 仓库外
+  追加式事件日志 `~/.claude/kunglao-chains/events.ndjson`（schema
+  `dev-event/1`，保留上限 200 行；事件是上下文不是命令）。
+- **学习回路**（2027-01-02 落地，§11.7）：`devkit/lessons.py` —— 仓库外追加式
+  经验账本 `~/.claude/kunglao-chains/lessons.ndjson`（schema `dev-lesson/1`，
+  `--ledger` / `KUNGLAO_LESSONS_LEDGER` 覆盖；`add` / `list`；空 `text`
+  拒写、词表外值拒收、原子追加）。`devkit/lessons_distill.py` —— 罕见蒸馏
+  pass 的确定性助手（`status` / `candidates` / `pass`）：阈值门、陈旧剪枝、
+  重复类聚类与 norm/gate/principle 提议；策展产物 `devkit/docs/principles.md`
+  （仅由 distill pass 更新）。
+
+## 11. 任务流水线层：多任务并行与调度
+
+§1–§6 描述的是一条流水线**内部**的串行交接链。流水线层是它外面的调度层：
+多个独立任务作为各自的流水线并行推进，每条流水线内部原样跑 §1–§6。
+
+### 11.1 流水线 = 任务
+
+一条流水线 = 一个任务 = 1 issue = 1 branch = 1 worktree = 1 PR。
+流水线之间**并行、零干扰**：各自独占 worktree / branch / PR，不共享工作树，
+不互读未交付的暂存改动；一条流水线内部就是 §1–§6 的串行交接链（含收口段）。
+§6 的过程产物规则同样适用于流水线：流水线注册表落在**仓库外**（§11.4）。
+
+### 11.2 调度规则
+
+- **并发上限**：同时处于 `active` 的流水线 ≤3 条（注册表 `slots` 字段，默认 3）；
+  每条流水线同一时刻只有一个阶段 agent（§1 的串行链不变）。
+- **依赖规则**：流水线在**依赖代码已存在于某个分支头**时即可开始——
+  用该父分支头切 stacked worktree，**不等父 PR 合并**。
+  依赖记为 `depends_on`（父流水线 id 列表）；满足判据 = 父分支头
+  （`refs/heads/<branch>` 或 `refs/remotes/origin/<branch>`）可解析。
+  父流水线是 active 还是 merged 不改变判据：合并本身不满足依赖，分支头才满足。
+- **共享文件冲突纪律**：跨流水线改同一文件时，可并集列表取**排序并集**；
+  派生产物（快照、清单、基线、索引）一律走项目认可的重生成 CLI 重生，不手改；
+  汇总清单（如 `deploy-manifest.yaml`）**最后**重生成——它快照其它派生产物的 sha。
+  合并冲突按「恢复 origin 分支 → 并入当前 dev → 生成器重生 → 评审重铸 → 提交」收尾。
+- **阶段交接验收**：沿用 §1–§6（接/做/交/守、交接物固定字段、申诉与裁决）。
+- **死 agent 恢复**：不新开 agent 重做；用**同一个 agent**（原上下文）对着**同一个
+  worktree** 续跑。必须换载体时按 §2 在交接物里补记「上下文已重建」，责任仍归原段。
+  接手停滞工作时，其自带记录一律重验（§2）。
+
+### 11.3 干净环境硬规则
+
+切工作树之前必须先 `git fetch origin`，**只**基于远端跟踪引用
+`origin/<branch>`（如 `origin/dev`；stacked 用父分支头）切出，**绝不用本地分支**——
+本地 `dev` 可能停在数月前的旧 sha，从它切会让整条流水线静默地建在过期代码上。
+新工作树必须**干净**（`git status --porcelain` 为空）。
+若残留的 `.git/index.lock`（典型为 0 字节）经 `lsof` 确认无持有者（陈旧锁），删除后再重试。
+`base` sha（切树时点）记入注册表，供 `check` 报告落后距离。
+
+### 11.4 流水线注册表（仓库外）
+
+与 §6 同一条规则：**过程记录一律放仓库外**。注册表在
+`~/.claude/kunglao-chains/pipelines.json`（路径可由项目声明/覆盖），
+schema `dev-pipelines/1`：
+
+```json
+{
+  "schema": "dev-pipelines/1",
+  "slots": 3,
+  "mode": "supervised",
+  "pipelines": [
+    {
+      "id": "P1322",
+      "issue": 1322,
+      "branch": "feat/...",
+      "worktree": "/abs/path/.worktrees/...",
+      "base": "<切树时点的 40 位 sha>",
+      "depends_on": [],
+      "status": "active",
+      "stage": "s2",
+      "agent": "<agent id>",
+      "updated_at": "<ISO8601 Z>",
+      "stage_started_at": "<ISO8601 Z>",
+      "completed_at": null
+    }
+  ]
+}
+```
+
+- `status` ∈ `queued` / `active` / `blocked` / `merged` / `abandoned`，**它是唯一的
+  权威状态字段**（同 §6：结果不许只写在辅助字段里）。
+- **兼容扩展（2027-01-02）**：schema 仍为 `dev-pipelines/1`，新增可选字段——
+  顶层 `mode`（§11.5，缺省 `supervised`）；行级 `stage_started_at`（当前 stage 起点：
+  进入 `active` 或 stage 变更时写入；同 stage 更新保留；`queued` 清空）与
+  `completed_at`（进入终态 `merged` / `abandoned` 时写入；终态之间保持首次完成时间；
+  回到非终态清空）。无这些字段的旧记录照常可读。`active` 行的停滞判定以
+  `stage_started_at` 为准（缺省回退 `updated_at`）——stage 久未推进即使 `updated_at`
+  新鲜也会报 `STAGNANT`。
+- 矛盾规则（读侧 REFUSE）：`id` 唯一；`queued` 的 `agent` 必须为 `null`；
+  `active` 必须有 `agent` 与带时区的合法 `updated_at`；`depends_on` 只能引用已登记的
+  流水线 id，不得自依赖或成环；`active` 数 ≤ `slots`；存活流水线
+  （`queued` / `active` / `blocked`）之间不得有重复的 `worktree` 或 `branch`；
+  `stage_started_at` / `completed_at` 若有必须是带时区的 ISO8601；`queued` 不得带
+  `stage_started_at`；非终态不得带 `completed_at`；`mode` 只能取三者之一。
+- **触发点（不新增常驻机制）**：读侧校验器 `devkit/pipeline_scheduler.py`（注册表
+  读写 `devkit/pipeline_registry.py` 的 `PipelineRegistry`）只在记录本来就被读写的
+  时刻运行——`add`（登记）、`set-status`（状态推进）、`slots`（调度决策）、
+  `check`（核验）。不做空闲轮询、不挂常驻钩子。
+- 调用：`uv run python devkit/pipeline_scheduler.py --registry <path> check --repo <path>`
+  （默认注册表路径 `~/.claude/kunglao-chains/pipelines.json`，环境变量
+  `KUNGLAO_PIPELINES_REGISTRY` 可覆盖）。退出码与 `chain_acceptance.py` 同族：
+  0 = 干净 / 1 = REFUSE（记录非法）/ 2 = 不可验证（检查没跑成，不作数）/
+  3 = STAGNANT（`active` 行越过 `--stale-hours` 阈值）。
+- `check` 的干净度检查（存活流水线）：`base` 是当前 `origin/<base-branch>`（默认
+  `dev`；stacked 为父分支头）的祖先，并报告落后多少提交；worktree 路径存在且干净
+  （`active` 带 `agent` 时允许未提交改动）；无陈旧 `index.lock`；`queued` 且依赖
+  已满足的行报 `READY`。
+
+### 11.5 信任档位（mode）
+
+注册表顶层 `mode` ∈ `auto` / `supervised` / `manual`，缺省 `supervised`：
+`auto` = 流水线 PR 合入 `dev` 可自主进行；`supervised` = 合入 `dev` 需 owner 批准；
+`manual` = 全部人工。**release / tag 永远 manual**（沿用既有 owner 发布门，不随
+`mode` 放宽）。读写：`uv run python devkit/pipeline_scheduler.py mode
+[auto|supervised|manual]`（省略值 = 打印当前档位）；`devkit/mise.py` 快照原样展示。
+
+### 11.6 调度器所见：mise 快照与 dev-events
+
+- `devkit/mise.py` —— 只读、确定性的快照（`--json` 或人读文本）：`backlog`
+  （`gh issue list` 的未决 issue；离线/失败显式降级为 `available: false` 标记）、
+  `pipelines`（注册表投影：`slots` / `mode` / `active` / `queued` / `ready_now` /
+  `rows`）、`worktrees`（`git worktree list --porcelain` + 每树 `branch`/`base`/
+  `dirty`）、`recent_events`（事件日志尾部 50 条）、`recent_history`（按事件类型计数）、
+  `warnings`（脏 worktree、0 字节 `index.lock`——只按 0 字节判定，不再查持有者、
+  `STAGNANT`/超槽/重复登记行、最近 CI 事件为 `ci.red`）。快照不写任何记录；同一输入
+  与同一时钟字节一致，输出不含生成时刻——时间戳只来自记录。退出码同族：0 已出快照
+  （warnings 是数据）/ 1 REFUSE（注册表记录非法）/ 2 不可验证（`--repo` 非 git 等）。
+- `devkit/dev_events.py` —— 仓库外追加式 ndjson 日志
+  `~/.claude/kunglao-chains/events.ndjson`（`KUNGLAO_DEV_EVENTS_LOG` 或 `--log`
+  覆盖），schema `dev-event/1`：`{schema, ts, type, payload}`。
+  `emit <type> [--payload JSON]` / `list [--limit N] [--json]`（别名 `read`）；
+  保留上限 200 行，emit 时原子裁剪最旧行。事件是上下文，不是命令：任何 devkit
+  工具都不执行日志行。
+
+### 11.7 开发学习回路：lessons → principles → use
+
+让 devkit 随时间变聪明的回路：**捕获（capture）→ 蒸馏（distill）→
+反思挖掘（ruminate）→ 使用（use）**。规律来自真实经验账本，不是更大的模型；
+代价控制在收口时几行 + 每 N 条经验一次有界运行——没有每会话 reflect agent，
+没有每周期 LLM 调度。
+
+- **捕获 capture（便宜，每次流水线收口）**：收口段 / 主 agent 在流水线收口时
+  向仓库外经验账本 `~/.claude/kunglao-chains/lessons.ndjson` 追加 1–3 行
+  （`uv run python devkit/lessons.py add --pipeline <id> --issue <n>
+  --kind <K> --source <S> --text "<一句话>"`；路径可由 `--ledger` 或
+  `KUNGLAO_LESSONS_LEDGER` 覆盖）。schema `dev-lesson/1`：
+  `{schema, ts, pipeline, issue, kind, text, source}`；`kind` ∈
+  `defect-caught` / `process-gap` / `idea`；`source` ∈
+  `review` / `gate` / `ci` / `stall` / `manual`。**schema 钉死**：词表外的值拒收
+  （退出 1）；空 `text` 拒收且不写行——**没有经验就什么都不写**（不留占位行）；
+  追加是原子的（临时文件 + `os.replace`）；不另派 agent。来源现成：评审发现
+  （`.subagent-review/*.json`）、门 / CI 红、停滞事件（dev-events 日志
+  `events.ndjson`、注册表 `STAGNANT`）、交接物申诉记录。
+- **蒸馏 distill（罕见 "meditate" pass）**：经验条数达到阈值（默认 12 条）时做
+  **一次有界 agent 运行**。先看 `uv run python devkit/lessons_distill.py status`
+  （退出 3 = DUE），再用 `candidates`（只读确定性 JSON 摘要）与
+  `pass --threshold N --principles devkit/docs/principles.md` 执行机械部分：
+  1. **剪枝**：早于 `--stale-days`（默认 7 天）的陈旧条目从账本移除（默认值按本仓
+     合并节奏校准——2026-12-15→2027-01-02 实测 48 PR / 18 天 ≈ 2.7 个/天，冲刺日
+     可达 10/天；一个 campaign phase 4–9 天：7 天 ≈ 19 次合并 = 一整周，12 条 ≈
+     一个 phase 的下限捕获量（每次收口 1–3 条）；见 `lessons_distill.py` 常数注释）；
+  2. **聚类**：共享规范化词（长度 ≥4，去停用词）的重复类 + 无词文本的精确重复；
+     `--min-count`（默认 2）以下的单例不构成类；
+  3. **每类提议**（按主导 source / kind 判定）：
+     (a) 机械类（主导 source ∈ `gate` / `ci`）→ **gate/pin card**；
+     (b) `idea` 类 → **named principle**；
+     (c) 其余 → 给本规范的 **norm line**。
+  输出：仓库内策展文档 `devkit/docs/principles.md`（短编号列表，**只由 distill
+  pass 更新**）与提议文本（stdout 或 `--proposals <path>`）。一次有界 agent
+  运行 = 读 `candidates` 摘要与账本 → 运行 `pass`（剪枝 + 更新 principles.md +
+  提议）→ 逐条处置提议（norm line 写进本规范、gate card 落成门 / pin 测试、
+  named principle 在 principles.md 写 `consumed-by:` 锚点；未消费的保持
+  `pending` 并在下次被丢弃）。principles.md 的规则写在文件头：**没人消费的原则
+  在下一次 distill 时丢弃**——每条须带 `consumed-by: <anchor>`（指向仓库内真实
+  存在的门 / pin / 测试 / 规范路径）；anchor 解析不到或仍为 `pending` 的条目在
+  下一次 pass 被剪掉。一次阈值一次有界运行，不是每会话 / 每周期。
+- **反思挖掘 ruminate（按需 ad hoc）**：从历史里挖**从未被捕获**的经验——
+  dev-events 日志（`uv run python devkit/dev_events.py list --limit 50 --json`
+  看 `ci.red` 等）、mise 快照（`uv run python devkit/mise.py --repo . --json`
+  的 `recent_history` / `warnings`）、评审回执（`.subagent-review/*.json`）、
+  链记录与停滞日志（`chain_acceptance.py check` / `pipeline_scheduler.py check`
+  报出的 `STAGNANT`、交接物申诉）、CI 红记录。发现重复类就用 `lessons.py add`
+  补记（`--source manual` 或对应来源），喂给下一次 distill。**不做调度器、
+  不做常驻**：只在主 agent 怀疑有重复类时手动跑。
+- **使用 use（回路只在这里闭合）**：派发简报（§1 的坐标：工作树 / spec /
+  交接物 / **原则列表**）与交接 **接** 阶段（§2）都包含
+  `devkit/docs/principles.md`；机械原则落地为门 / pin（gate card）；没人消费的
+  原则在下一次 distill 被丢弃（见 principles.md 头部规则）。钉住：
+  `tests/test_devkit_lessons_distill_1323.py`。
+- 边界：经验账本是仓库外过程产物（§6）；`principles.md` 是按设计入仓的策展
+  文档（描述 devkit 学到了什么规则，不是过程叙事）。
 
 ## 见
 

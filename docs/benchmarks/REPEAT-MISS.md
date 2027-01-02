@@ -24,11 +24,15 @@ uv run python scripts/bench_repeat_miss.py --rounds 8 --seed 20261201 --out runs
 ```
 
 Writes `runs/bench-repeat-miss.json` (raw, all rounds: per-round drawn
-family, scripted outcome, candidate weights, decision, miss flag,
-cumulative curve) and prints the summary table. The serialization is
-deterministic — no wall clock, no uuid, no absolute path — so a
-fixed-seed run reproduces the file byte-identically (the fast smoke
-test pins this).
+family, per-round seed, scripted outcome, candidate weights, decision,
+miss flag, cumulative curve) and prints the summary table. The
+serialization is deterministic — no wall clock, no uuid, no absolute
+path — so a fixed-seed run reproduces the file byte-identically (the
+fast smoke test pins this). Round 1 draws under the run seed verbatim
+(the pre-registered dead-family seed set is defined on the round-1 flat
+draw); each later round offsets the seed by the round axis
+(`seed + round - 1`), so the flat uniform face is not a constant-family
+replay of one draw across the whole run.
 
 ## The task class and its ground truth
 
@@ -42,11 +46,14 @@ verdict — the pre-registered ground truth:
 Because outcomes are family-conditional, re-picking a dead method is a
 strictly wrong move and the metric isolates exactly that error. The
 outcome is applied through the driver's probe: the public sampling face
-predicts the family the round is about to draw (the probed stream and
-ledger state is restored byte-for-byte, so the round re-draws the
-identical family), and the sticky verdict rides the harness's own
-settler ruling — the credit the learning faces bank is the real
-production write path.
+predicts the family the round is about to draw — the SAME face the
+arm's own selection uses (the flat uniform face over an empty cell
+store under the bare arm's explicit flat-selection face, the policy face for
+loop/frozen) — and the probed state is restored byte-for-byte, so the
+round re-draws the identical family and the oracle verdict is the
+sticky law applied to that family. The sticky verdict rides the
+harness's own settler ruling — the credit the learning faces bank is
+the real production write path.
 
 ## The miss definition
 
@@ -63,12 +70,21 @@ per-round curve.
 |---|---|---|
 | `loop` | learning live (default) | the shipped loop |
 | `frozen` | the q-cell posterior store restored to its opening bytes before every round; the other learned faces (negative pools, termination) stay live | the posterior leg's contribution alone |
-| `bare` | `KUNGLAO_SCHEDULER=uniform` (the shipped public ablation switch): flat prior over an empty cell store, learned extras withheld | no learning at all |
+| `bare` | the explicit flat-selection face (no env switch): flat prior over an empty cell store, learned extras withheld | no learning at all |
 
 Pre-registered decision rule: the learning arm beats the frozen
 posterior, and the frozen posterior beats bare — `loop ≤ frozen ≤ bare`
 on repeat misses. A single-seed run can tie; the release curve reads
 the published seed set, not one draw.
+
+**Cold-opener collapse (documented).** The policy face builds a
+uniform prior from the candidate support and ignores
+`runs/llm-prior.json`, so with an empty opening posterior store (the
+q-cell ledger starts empty) the frozen arm and the bare arm draw from
+the same flat uniform face and replay identical selection trajectories.
+Frozen is distinguishable from bare only when an opening posterior
+exists; both arms stay in the report so the collapse is visible rather
+than hidden.
 
 ## The release protocol
 

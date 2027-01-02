@@ -223,7 +223,7 @@ files:
   - src: scripts/bench_repeat_miss.py
     dest: .claude/scripts/bench_repeat_miss.py
     kind: scaffold
-    sha256: 8db5a8e345bad7fd1e2e9950e79e21228ef2095078cd747f03618771654d75c8
+    sha256: de11d0261c4c049a453082615f3a5b7ff456743c2e83eee732924981e7862811
   - src: scripts/bench_runner.py
     dest: .claude/scripts/bench_runner.py
     kind: scaffold
@@ -1083,7 +1083,7 @@ files:
   - src: scripts/runtime_switches.py
     dest: .claude/scripts/runtime_switches.py
     kind: scaffold
-    sha256: e530129334134503f5470dff2719008a286a0bf59f3babd24a8c6706d0539559
+    sha256: 403a29802bee1e445ef2d8b5d3117b26901009ffbfcc9317cac1f0b70b99856b
   - src: scripts/scalar_settlement.py
     dest: .claude/scripts/scalar_settlement.py
     kind: scaffold
@@ -1339,7 +1339,7 @@ files:
   - src: scripts/rlvr/chain_env.py
     dest: .claude/scripts/rlvr/chain_env.py
     kind: scaffold
-    sha256: 9a27301ac9c4ce77fff0861de9bfd81735d1291cfa0c42df93bc1dcca008ef42
+    sha256: bdf1117175f7c2c03a2222ea60845967ddb3afaec9590e0818405d50b83493af
   - src: scripts/rlvr/commit_semantics.py
     dest: .claude/scripts/rlvr/commit_semantics.py
     kind: scaffold
@@ -1547,7 +1547,7 @@ files:
   - src: scripts/rlvr/regret.py
     dest: .claude/scripts/rlvr/regret.py
     kind: scaffold
-    sha256: bf573342da2a15128d2fd732cae009316fb222f1d25543814aa8e1015b1e0bcf
+    sha256: 3cf6ba72f3157f9437feea9f3c7ed7b71df9bac2dbaa4ede4d9da8f02f8a38fb
   - src: scripts/rlvr/reward.py
     dest: .claude/scripts/rlvr/reward.py
     kind: scaffold
