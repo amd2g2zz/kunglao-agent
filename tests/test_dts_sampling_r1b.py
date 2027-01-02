@@ -428,7 +428,7 @@ class TestSiblingSamplingFacesStream:
         assert pinned == qc.sample_method_family(
             "5e5e5e5e5e5e", prior, store, rng=random.Random(3))
 
-    def test_learner_draw_and_uniform_envelope_ride_the_stream(
+    def test_learner_draw_and_envelope_ride_the_stream(
             self, tmp_path, monkeypatch):
         from e2e import checkpoints
         from rlvr import credit_keys
@@ -437,7 +437,6 @@ class TestSiblingSamplingFacesStream:
         assert credit_keys.learner_draw(ws, {FAM: 1.0}) is not None
         assert dts_stream.DecisionStream(ws).load()["decisions"] == \
             before + 1
-        monkeypatch.setenv("KUNGLAO_SCHEDULER", "uniform")
         fam, receipt = checkpoints._sample_envelope_family(ws)
         assert fam and receipt is not None
         assert dts_stream.DecisionStream(ws).load()["decisions"] == \

@@ -34,13 +34,14 @@ def test_skill_has_fire_and_continue_protocol():
         "SKILL.md must instruct launching workers as BACKGROUND tasks (#704)")
 
 
-def test_dispatch_decision_row_carries_no_wait_semantics():
+def test_dispatch_contract_carries_fire_and_continue_protocol():
     s = _read(SKILL)
-    row = next((ln for ln in s.splitlines()
-                if ln.startswith("| `DISPATCH` | 1 |")), "")
-    assert row, "DISPATCH decision row missing from SKILL.md"
-    assert "fire-and-continue" in row, (
-        "the DISPATCH decision row must carry fire-and-continue (#704)")
+    start = s.index("**Dispatch is fire-and-continue**")
+    block = s[start:s.index("\n\n", start)]
+    assert "fire-and-continue" in block, (
+        "the dispatch contract must carry fire-and-continue (#704)")
+    assert "NEVER wait inline" in block, (
+        "the dispatch contract must forbid inline waiting (#704)")
 
 
 def test_dispatch_contract_explains_why_foreground_is_forbidden():

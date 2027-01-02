@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "tests" / "fixtures" / "closure_bench"
+FIXTURE = ROOT / "tests" / "fixtures" / "live_bench"
 
 TAMPERED_CHECKER = (
     "CHALLENGES = ['00000000deadbeef']\n\n\n"

@@ -43,7 +43,6 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from rlvr import priors as rl_priors  # noqa: E402
-from rlvr import compose as rl_compose  # noqa: E402
 import method_families  # noqa: E402
 
 SPEC = {
@@ -289,11 +288,9 @@ def test_fresh_dispatch_rides_the_open_support_uniform_prior(tmp_path):
     # no reweighting: the proposal prior stays uniform — the seeded
     # means never enter the sampler's candidates
     assert _proposal_prior(receipt) == {t: 1.0 for t in candidates}
-    # the seed's influence face: the cold-section lead names the
+    # the seed's influence face: the intake-prior lead names the
     # seeded top family
-    obj = rl_compose.compose(ws, tick=1)
-    assert obj["dispatch"]["method_lead"] == LEAD_FAMILY
-    assert obj["dispatch"]["method_lead"] == rl_priors.intake_prior_lead(doc)
+    assert rl_priors.intake_prior_lead(doc) == LEAD_FAMILY
     on_disk = rl_priors.read_intake_prior(ws)
     assert on_disk["calibration"] == doc["calibration"]
     assert on_disk["provenance"] == doc["provenance"]
@@ -330,12 +327,11 @@ def test_fresh_dispatch_partial_seed_does_not_narrow(tmp_path):
     candidate set stays the full open support and the lead still names
     the seeded top family."""
     ws = _ws(tmp_path)
-    rl_priors.seed_intake_prior(ws, families=[
+    doc = rl_priors.seed_intake_prior(ws, families=[
         "replay-harness-verification", "static-decompile"])
     fam, receipt = _envelope_receipt(ws)
     assert fam and receipt is not None
     assert set(receipt["candidates"]) \
         == set(method_families.registered_tokens())
     assert all(p == 1.0 for p in _proposal_prior(receipt).values())
-    obj = rl_compose.compose(ws, tick=1)
-    assert obj["dispatch"]["method_lead"] == LEAD_FAMILY
+    assert rl_priors.intake_prior_lead(doc) == LEAD_FAMILY

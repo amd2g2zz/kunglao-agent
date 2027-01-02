@@ -208,14 +208,12 @@ class TestAblation:
 class TestFixtureAndJoin:
     def test_fixture_stages_a_verdictable_workspace(self, unit, tmp_path):
         """Fixture rot against the intake contract: the staged
-        workspace must pass convergence decide's non-degenerate gate
-        (a rotted template would hard-exit as an empty workspace)."""
+        workspace must pass the convergence predicate's non-degenerate
+        gate (a rotted template would hard-exit as an empty workspace)."""
         import convergence_check
         ws = mh.seed_workspace(unit, tmp_path / "ws")
-        decision = convergence_check.decide(ws)
-        assert decision.get("decision") in {"DISPATCH", "BLOCKED",
-                                            "DRAIN", "CONVERGED",
-                                            "STALE", "DRAIN-STALLED"}
+        decision = convergence_check.decision_face(ws)
+        assert decision.get("decision") in {"DISPATCH", "CONVERGED"}
 
     def test_tick_summary_join_is_explicit_while_pending(self, unit,
                                                          tmp_path):

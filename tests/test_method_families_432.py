@@ -224,62 +224,6 @@ def test_pre_check_passes_missing_method_family_on_the_honest_gap(
     assert q_cells.JSONLQStore(ws).observations() == []
 
 
-def test_pre_check_rejects_unregistered_token(tmp_path, capsys):
-    ws = tmp_path / 'ws'
-    rc = sinks.pre_check(
-        _dispatch_payload(_full_prompt(family='Crypto-Magic')),
-        _min_paths(ws))
-    assert rc == 2
-    err = _stderr(capsys)
-    assert 'REJECT methodfamily' in err
-    assert 'grammar' in err
-
-
-def test_pre_check_accepts_a_well_formed_new_token(tmp_path, capsys):
-    """The open vocabulary at the gate: an unregistered but grammar-valid
-    token is a legal arm."""
-    from rlvr import q_cells
-    ws = tmp_path / 'ws'
-    rc = sinks.pre_check(
-        _dispatch_payload(_full_prompt(family='custom-smt-trace')),
-        _min_paths(ws))
-    assert rc == 0, _stderr(capsys)
-    rows = q_cells.JSONLQStore(ws).observations()
-    assert rows and rows[0]['method_family'] == 'custom-smt-trace'
-
-
-def test_pre_check_accepts_registered_token_and_records_usage(tmp_path, capsys):
-    """ALLOW face: the validated token lands in the countable substrate —
-    the dispatch observation row carries family + cell = the claim (the
-    #804 usage merge: the usage-ledger columns ride the consolidated
-    experience row; the side usage log is retired)."""
-    from rlvr import q_cells
-
-    ws = tmp_path / 'ws'
-    rc = sinks.pre_check(
-        _dispatch_payload(_full_prompt(family='static-decompile')),
-        _min_paths(ws))
-    assert rc == 0, _stderr(capsys)
-    rows = q_cells.JSONLQStore(ws).observations()
-    assert len(rows) == 1
-    assert rows[0]['method_family'] == 'static-decompile'
-    assert rows[0]['claim'] == 'C-001'
-    assert rows[0]['schema'] == q_cells.OBS_SCHEMA
-    assert rows[0]['source'] == 'dispatch'
-
-
-def test_pre_check_rejects_the_parenthesised_escape(tmp_path, capsys):
-    """No quarantine route exists: other(<one-line>) fails the token
-    grammar and the gate rejects it — a new approach is a new token."""
-    ws = tmp_path / 'ws'
-    rc = sinks.pre_check(
-        _dispatch_payload(_full_prompt(family='other(neat uncode trick)')),
-        _min_paths(ws))
-    assert rc == 2
-    assert 'grammar' in _stderr(capsys)
-    assert not (ws / 'runs' / 'method-family-quarantine.jsonl').exists()
-
-
 def test_v0_prose_marker_stays_undeclared(tmp_path, capsys):
     """#804 de-compat (R3): the v0 prose marker is a replay-only marker,
     retired with the usage-write closure — a prose-only declaration is
@@ -313,27 +257,6 @@ def test_non_dispatch_prompts_are_not_gated(tmp_path, capsys):
     assert q_cells.JSONLQStore(ws).observations() == []
 
 
-def test_registry_outage_leaves_the_grammar_gate_intact(tmp_path,
-                                                        capsys,
-                                                        monkeypatch):
-    """The open vocabulary is grammar-gated, not registry-gated: an
-    unreadable registry neither waves an ill-formed token through nor
-    blocks a well-formed one."""
-    def _boom():
-        raise mf.RegistryError('registry unreadable')
-    monkeypatch.setattr(mf, 'load_registry', _boom)
-    ws = tmp_path / 'ws'
-    rc = sinks.pre_check(
-        _dispatch_payload(_full_prompt(family='custom-smt-trace')),
-        _min_paths(ws))
-    assert rc == 0, _stderr(capsys)
-    rc = sinks.pre_check(
-        _dispatch_payload(_full_prompt(family='Bad_Token')),
-        _min_paths(ws))
-    assert rc == 2
-    assert 'REJECT methodfamily' in _stderr(capsys)
-
-
 def test_unified_log_dispatch_row_carries_the_family(tmp_path, capsys):
     """Replay re-index face: the ALLOW-tail lifecycle row embeds
     method_family=<token> so the unified log is re-indexable."""
@@ -351,18 +274,6 @@ def test_unified_log_dispatch_row_carries_the_family(tmp_path, capsys):
     hits = [r for r in rows if r.get('action') == 'dispatch'
             and 'method_family=dynamic-trace' in str(r.get('detail'))]
     assert hits, 'lifecycle dispatch row lacks method_family=<token>'
-
-
-def test_single_validation_chokepoint_is_the_battery():
-    """#432 spec: ONE chokepoint, documented. The battery (worker_budget
-    sinks pre_check) owns the field validation; dispatch_gate.py must not
-    grow a second leg (source-scan pin, freeze-test style)."""
-    sinks_src = (_ROOT / 'hooks' / 'worker_budget_sinks.py').read_text(
-        encoding='utf-8')
-    gate_src = (_ROOT / 'hooks' / 'dispatch_gate.py').read_text(
-        encoding='utf-8')
-    assert 'method_family' in sinks_src
-    assert 'method_family' not in gate_src
 
 
 # ---------------------------------------------------------------------------

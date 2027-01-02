@@ -10,7 +10,6 @@ enforcement).
 Surfaces wired in this PR:
   - hooks/recall_inject.py _guidance()          -> <kunglao-facts>
   - hooks/worker_pulse.py additionalContext     -> <worker-signal>
-  - hooks/dispatch_gate.py verdict faces        -> <gate-verdict>
   - hooks/worker_budget_sinks.py _reject        -> <gate-verdict>
 
 Contract pinned here, enforced by the wrapper helpers:
@@ -29,8 +28,6 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
-from _factories import write_hook_state
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
@@ -196,88 +193,6 @@ def test_budget_reject_fixes_table_untagged():
         assert GATE_VERDICT[0] not in entry["additionalContext"], name
 
 
-# ---------- <gate-verdict>: dispatch_gate verdict faces (#55 surface 4) ------
-
-
-def test_dispatch_gate_reject_with_guidance_wrapped(capsys):
-    """dispatch_gate._reject_with_guidance (top1 / mcp_prefix / capability /
-    tools_rack faces) wraps the verdict + fix path in <gate-verdict>."""
-    import dispatch_gate as dg
-
-    rc = dg._reject_with_guidance(
-        "top1", "synthetic top1 message",
-        "add `agent-reasoning: <why>` to the dispatch prompt.")
-    assert rc == 0  # #801: format-class demotion (default class)
-    captured = capsys.readouterr()
-    assert "REJECT top1" in captured.err
-    assert GATE_VERDICT[0] not in captured.err, "stderr stays untagged"
-    ctx = json.loads(captured.out)["hookSpecificOutput"]["additionalContext"]
-    _assert_wrapped(ctx, GATE_VERDICT)
-    assert "synthetic top1 message" in ctx
-    assert "agent-reasoning" in ctx, "repair path inside the tag"
-
-
-def test_dispatch_gate_must_stop_verdict_wrapped(tmp_path, capsys):
-    """The #447 must-stop HARD_PAUSE refusal is a gate verdict too."""
-    import dispatch_gate as dg
-
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    rc = dg._warn_must_stop(ws, "C-9", "vmrun delete snapshot one", "must_stop_snapshot_ops")
-    assert rc == 2
-    captured = capsys.readouterr()
-    ctx = json.loads(captured.out)["hookSpecificOutput"]["additionalContext"]
-    _assert_wrapped(ctx, GATE_VERDICT)
-    assert "HARD_PAUSE" in ctx
-    assert "vmrun delete" in ctx
-
-
-def _failure_blocked_ws(root: Path) -> Path:
-    """Workspace whose claim C-1 carries a fail settlement on a
-    target_pq-linked oracle case but no failure_analysis -> dispatch_gate's
-    #495 corrective injection (#146: arming is settlement-derived)."""
-    ws = root / "malware-analysis-workspace"
-    ws.mkdir(parents=True)
-    (ws / "claim-register.yaml").write_text(yaml.safe_dump(
-        {"claims": [{"id": "C-1", "status": "OPEN", "statement": "x",
-                     "answers_question": "q1", "promotion_attempts": 1}]},
-        allow_unicode=True, sort_keys=False), encoding="utf-8")
-    import posteriors_case as po
-    cdir = ws / "oracle" / "cases"
-    cdir.mkdir(parents=True)
-    (cdir / "case-c-1.yaml").write_text(
-        "id: case-c-1\ntarget_pq: q1\n", encoding="utf-8")
-    led = po.PosteriorLedger.load(ws)
-    led.cases["case-c-1"] = po.CasePosterior("case-c-1", alpha=1.0, beta=2.0)
-    led.save(ws)
-    write_hook_state(ws, active_hooks=["dispatch_gate"])
-    return ws
-
-
-def test_dispatch_gate_failure_blocked_guidance_wrapped(tmp_path):
-    """The #495 failure-blocked corrective injection (repair path: run
-    failure_analysis_gate) is a verdict face -> wrapped in <gate-verdict>."""
-    root = tmp_path / "root"
-    ws = _failure_blocked_ws(root)
-    payload = json.dumps({
-        "cwd": str(root), "workspace": str(ws),
-        "tool_input": {"prompt": '{"kunglao_dispatch": {"version": 1, '
-                       '"claim": "C-1", "tier": 1, '
-                       '"tools": ["grep"]}}\nretry'}},
-    )
-    r = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "hooks" / "dispatch_gate.py")],
-        input=payload, capture_output=True, text=True, timeout=60,
-        cwd=str(REPO_ROOT), errors="replace",
-    )
-    assert r.returncode == 0
-    out = json.loads(r.stdout)
-    ctx = out["hookSpecificOutput"]["additionalContext"]
-    assert "failure-blocked" in ctx, "pre-#55 guidance text preserved"
-    _assert_wrapped(ctx, GATE_VERDICT)
-    assert "failure_analysis_gate.py" in ctx, "repair path inside the tag"
-
-
 # ---------- <worker-signal>: worker_pulse payloads (#55 surface 3) -----------
 
 
@@ -333,27 +248,6 @@ def test_worker_pulse_taskstop_reminder_wrapped(pulse_ws, capsys, monkeypatch):
     ctx = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
     _assert_wrapped(ctx, WORKER_SIGNAL)
     assert "TASKSTOP: w1 delivered" in ctx
-
-
-def test_worker_pulse_blocked_stderr_untagged(pulse_ws, capsys, monkeypatch):
-    """On BLOCKED the pulse goes to STDERR (operator channel, rc=3) — the
-    operator channel stays untagged; tags mark agent-context injection."""
-    wp, ws = pulse_ws
-    monkeypatch.setattr(wp, "_was_dispatch", lambda payload: True)
-    monkeypatch.setattr(wp, "_build_pulse", lambda ws_: ("BLOCKED body", "BLOCKED"))
-    rc = wp.main({"cwd": str(ws)})
-    assert rc == 3
-    captured = capsys.readouterr()
-    assert captured.out == "", "BLOCKED path must not emit additionalContext"
-    assert "BLOCKED body" in captured.err
-    assert WORKER_SIGNAL[0] not in captured.err
-
-
-# ---------- <gate-verdict> end-to-end via the wired dispatch_gate ------------
-
-
-
-
 
 
 # ---------- the standard document (#55 surface 1) ----------------------------

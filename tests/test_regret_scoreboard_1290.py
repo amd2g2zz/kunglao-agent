@@ -51,7 +51,6 @@ for p in (str(SCRIPTS),):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-import event_loop  # noqa: E402
 from rlvr import dispatch_selection as ds  # noqa: E402
 from rlvr import priors  # noqa: E402
 from rlvr import q_cells as qc  # noqa: E402
@@ -181,16 +180,9 @@ def test_superseded_pending_decision_keeps_both_ledger_receipts(tmp_path):
     rec_b = ds.select_claims(ws, anchor, FAM, seed=2)
     claim = rec_a["chosen"]
     for did, rec in (("dec-a", rec_a), ("dec-b", rec_b)):
-        event_loop._persist_chain_decision(
-            ws,
-            {
-                "decision_id": did,
-                "claim": claim,
-                "family": FAM,
-                "signature": anchor,
-                "selection": rec,
-            },
-        )
+        rollout_chain.write_pending(
+            ws, decision_id=did, claim=claim, family=FAM, signature=anchor)
+        regret.append_receipt(ws, rec, decision_id=did)
     pending = rollout_chain.read_pending(ws, claim)
     assert pending["decision_id"] == "dec-b"
     assert pending.get("supersedes") == "dec-a"
@@ -550,9 +542,8 @@ def test_curve_face_is_byte_identical_across_runs(tmp_path):
 
 def test_no_estimator_outputs_in_prompt_construction_faces():
     faces = (
-        "scripts/rlvr/compose.py",
-        "scripts/strategy_sections.py",
         "scripts/rlvr/decision_context.py",
+        "scripts/dispatch_context.py",
     )
     pattern = re.compile(
         r"""(\bbelief_regret\b|\bpredicted_mean\b|\bcalibration_error\b|"""

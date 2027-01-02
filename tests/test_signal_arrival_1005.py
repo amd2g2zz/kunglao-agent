@@ -44,8 +44,7 @@ import pytest
 import _rl_e2e as H
 import claims_store
 import kunglao_log
-import policy_state
-from rlvr import compose, consolidated_ledger, priors, q_cells
+from rlvr import consolidated_ledger, priors, q_cells
 from rlvr.policy import method_decision
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -191,12 +190,26 @@ def _arrived(tmp_path: Path, *, first_dispatch_receipt: bool = True) -> dict:
             "hypothesis": hypothesis, "claim_ref": "C-001",
             "evidence_kind": "verified-fact", "evidence_ref": "F-001",
             "dphi": 0.1, "credit": 0.1, "band": "NEUTRAL"})
-    assert compose.write_seam(ws, _STRATEGY_WITH_LEAD)["written"]
+    # the strategy seam projection (runs/round-strategy.json — the
+    # compose writer retired with #1304; the read face is unchanged)
+    (ws / "runs" / "round-strategy.json").write_text(json.dumps({
+        "schema": "round-strategy/1", "round": 3,
+        "sections": [{
+            "title": "dispatch-lead",
+            "body": "method lead: prefer family static-triage for "
+                    "matching states"}]}), encoding="utf-8")
     _write_lines(ws / "runs" / "plan-receipts.jsonl", [
         _plan_receipt("C-001", (1.0, 1.0), "2026-11-01T00:00:00Z"),
         _plan_receipt("C-002", (2.0, 1.0), "2026-11-01T00:00:01Z"),
     ])
-    assert policy_state.run_face(ws)
+    # the policy-state projection (runs/policy-state.json — the
+    # policy_state writer retired with #1304; the read face is unchanged)
+    (ws / "runs" / "policy-state.json").write_text(json.dumps({
+        "schema": "policy-state/1",
+        "posterior": {"state_signature": "x",
+                      "actions": {"dispatch": {"alpha": 2.0,
+                                               "beta": 1.0}}}}),
+        encoding="utf-8")
     staged = _stage_receipt(ws, "c" * 12,
                             {"static-triage": {"weight": 1.0}})
     # staged BEFORE the ledger row of the same dispatch, as the hook does

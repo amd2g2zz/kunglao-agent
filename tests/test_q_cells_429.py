@@ -38,8 +38,10 @@ sys.path.insert(0, str(SCRIPTS))
 import state_signature as ssig  # noqa: E402
 from rlvr import q_cells  # noqa: E402
 
-# chi-square critical value, df=2, p=0.01
+# chi-square critical value, df=2, p=0.01 (unguarded) and df=1 (one family
+# suppressed to exclusion by the #1306 replay guard)
 CHI2_DF2_P01 = 9.21
+CHI2_DF1_P01 = 6.63
 N_DRAWS = 9000
 
 
@@ -247,12 +249,7 @@ def _dist_store():
         + [_row("5e5e5e5e5e5e", "fam-b", 0.0) for _ in range(12)])
 
 
-def _target_probs(prior, store, sig="5e5e5e5e5e5e", gamma=None):
-    """The sampled-argmax law's exact win probability of each candidate:
-    the sampling Beta (cell posterior + PRIOR_STRENGTH·(1−authority)
-    pseudo-counts at the normalised prior mean) enters the selection
-    probability integral, which is the property of the law (same code
-    path as the sampler's receipt)."""
+def _draw_params(prior, store, sig="5e5e5e5e5e5e", gamma=None):
     fold = q_cells.fold(store, gamma=gamma)
     total = sum(prior.values())
     params = {}
@@ -262,13 +259,38 @@ def _target_probs(prior, store, sig="5e5e5e5e5e5e", gamma=None):
         mass = q_cells.PRIOR_STRENGTH * max(0.0, 1.0 - authority)
         mean = p / total
         params[fam] = (a + mass * mean, b + mass * (1.0 - mean), 1.0)
-    return q_cells._selection_probabilities(params)
+    return params
+
+
+def _raw_target_probs(prior, store, sig="5e5e5e5e5e5e", gamma=None):
+    """The sampled-argmax law's win probability before the #1306 replay
+    guard: the sampling Beta (cell posterior + PRIOR_STRENGTH·(1−authority)
+    pseudo-counts at the normalised prior mean) enters the selection
+    probability integral."""
+    return q_cells._selection_probabilities(
+        _draw_params(prior, store, sig=sig, gamma=gamma))
+
+
+def _target_probs(prior, store, sig="5e5e5e5e5e5e", gamma=None):
+    """The shipped selection law: raw argmax probabilities with the #1306
+    replay-before-hard-suppression guard applied (a family below the warn
+    floor without PROVEN history is zeroed and the rest renormalise)."""
+    params = _draw_params(prior, store, sig=sig, gamma=gamma)
+    selected = q_cells._selection_probabilities(params)
+    from rlvr import suppression
+    mean_weights = {fam: (par[0] / (par[0] + par[1])) * par[2]
+                    for fam, par in params.items()}
+    _weights, guard = suppression.apply_suppression_guard(
+        {fam: 0.0 for fam in params}, mean_weights, store.observations())
+    return suppression.zero_excluded(selected, guard)
 
 
 def test_sampling_distribution_matches_discounted_posterior():
     prior = {"fam-a": 0.5, "fam-b": 0.3, "fam-c": 0.2}
     store = _dist_store()
     targets = _target_probs(prior, store)
+    # #1306: the failure-only family has no PROVEN history -> excluded
+    assert targets["fam-b"] == 0.0
     rng = random.Random(20260929)
     counts = {f: 0 for f in prior}
     for _ in range(N_DRAWS):
@@ -276,13 +298,15 @@ def test_sampling_distribution_matches_discounted_posterior():
             "5e5e5e5e5e5e", prior, store, rng=rng)
         counts[receipt["family"]] += 1
     freq = {f: c / N_DRAWS for f, c in counts.items()}
+    assert counts["fam-b"] == 0, "excluded family must never be sampled"
+    positive = {f: t for f, t in targets.items() if t > 0.0}
     # per-family absolute tolerance
-    for f, t in targets.items():
+    for f, t in positive.items():
         assert abs(freq[f] - t) <= 0.02, (f, freq[f], t)
-    # chi-square goodness of fit (df=2, p=0.01 -> 9.21)
+    # chi-square goodness of fit (df=1, p=0.01 -> 6.63 over the live support)
     chi2 = sum((counts[f] - N_DRAWS * t) ** 2 / (N_DRAWS * t)
-               for f, t in targets.items())
-    assert chi2 < CHI2_DF2_P01, (chi2, freq, targets)
+               for f, t in positive.items())
+    assert chi2 < CHI2_DF1_P01, (chi2, freq, targets)
 
 
 def test_gamma_read_face_discounts_old_evidence():
@@ -367,12 +391,16 @@ def test_default_sampling_distribution_is_decay_active():
             + [_row("0c0c0c0c0c0c", "fam-new", 0.0)] * 4)
     store = _store(rows)
     prior = {"fam-old": 0.5, "fam-new": 0.5}
-    t_default = _target_probs(prior, store, sig="0c0c0c0c0c0c")
-    t_unit = _target_probs(prior, store, sig="0c0c0c0c0c0c", gamma=1.0)
-    # the default moved the distribution versus no-forgetting (recent
+    raw_default = _raw_target_probs(prior, store, sig="0c0c0c0c0c0c")
+    raw_unit = _raw_target_probs(prior, store, sig="0c0c0c0c0c0c",
+                                 gamma=1.0)
+    # the default moved the raw distribution versus no-forgetting (recent
     # failures discounted lighter -> fam-new's share rises)
-    assert t_default["fam-new"] > t_unit["fam-new"]
-    assert t_default["fam-old"] < t_unit["fam-old"]
+    assert raw_default["fam-new"] > raw_unit["fam-new"]
+    assert raw_default["fam-old"] < raw_unit["fam-old"]
+    # #1306: the failure-only family has no PROVEN history -> excluded
+    t_default = _target_probs(prior, store, sig="0c0c0c0c0c0c")
+    assert t_default["fam-new"] == 0.0
     rng = random.Random(31337)
     counts = {"fam-old": 0, "fam-new": 0}
     for _ in range(N_DRAWS):
@@ -380,13 +408,9 @@ def test_default_sampling_distribution_is_decay_active():
             "0c0c0c0c0c0c", prior, store, rng=rng)
         counts[r["family"]] += 1
     freq = {f: c / N_DRAWS for f, c in counts.items()}
+    assert counts["fam-new"] == 0, "excluded family must never be sampled"
     for f, t in t_default.items():
         assert abs(freq[f] - t) <= 0.02, (f, freq[f], t)
-    # the decay shifts weight, it does not invert the ranking: fam-old
-    # (successes) still dominates fam-new (failures) — the pin is that
-    # the DEFAULT distribution matches the DECAYED targets (above), not
-    # the γ = 1 targets (t_default["fam-new"] > t_unit["fam-new"])
-    assert freq["fam-old"] > freq["fam-new"]
     # receipt γ: the default schedule's post-replay γ (adaptive band)
     r2 = q_cells.sample_method_family(
         "0c0c0c0c0c0c", prior, store, rng=random.Random(1))
@@ -587,39 +611,6 @@ def test_dispatch_pending_and_settlement_credit_share_the_fold(tmp_path):
     assert pend == 1
     assert s == pytest.approx(2.0 / 3.0)
     assert fold.unkeyed == 0
-
-
-# ------------------------------------------------- 8. gate hook wiring
-
-def test_dispatch_lifecycle_records_q_cell_observation(tmp_path):
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    try:
-        import worker_budget_sinks as wbs
-    finally:
-        pass
-    paths = {"workspace": str(ws)}
-    # must not raise even with linkage/log modules unavailable — and the
-    # recording itself must never turn the ALLOW into anything else
-    wbs._dispatch_lifecycle(paths, 1, ["Bash"], "C-12", "kunglao-worker",
-                            prompt=V1_PROMPT)
-    rows = q_cells.JSONLQStore(ws).observations()
-    assert len(rows) == 1
-    assert rows[0]["method_family"] == "static-symbolic"
-    assert rows[0]["signature_hash"] == q_cells.scenario_signature(ws)
-    assert rows[0]["claim"] == "C-12"
-
-
-def test_dispatch_lifecycle_recording_is_fail_open(tmp_path):
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    import worker_budget_sinks as wbs
-    # a broken workspace (file where the dir belongs) must not raise
-    bad = tmp_path / "not-a-ws"
-    bad.write_text("i am a file", encoding="utf-8")
-    paths = {"workspace": str(bad)}
-    wbs._dispatch_lifecycle(paths, 1, ["Bash"], "C-12", "kunglao-worker",
-                            prompt=V1_PROMPT)  # no exception == pass
 
 
 # ------------------------- 10. the seed contract at call site 2 (462 gate)

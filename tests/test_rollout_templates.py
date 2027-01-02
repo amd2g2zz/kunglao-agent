@@ -36,7 +36,6 @@ Written before the faces it pins (the TDD order).
 """
 from __future__ import annotations
 
-import io
 import json
 import sys
 from pathlib import Path
@@ -102,12 +101,6 @@ def _payload(prompt: str, agent: str | None = None) -> dict:
     if agent is not None:
         ti["subagent_type"] = agent
     return {"tool_name": "Agent", "tool_input": ti}
-
-
-def _run_main(monkeypatch, payload: dict) -> int:
-    import dispatch_gate as dg
-    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
-    return dg.main()
 
 
 _PROBE_PARAMS = {
@@ -327,108 +320,3 @@ class TestEnvelopeReadFace:
 
 # ---------------- the gate's additive face ----------------
 
-class TestGateAdditiveFace:
-    def test_declared_template_injects_block_and_lands_trace_row(
-            self, tmp_path, monkeypatch, capsys) -> None:
-        # Arrange
-        ws = _mk_ws(tmp_path)
-        monkeypatch.chdir(tmp_path)
-        block = {"action": "probe", "params": dict(_PROBE_PARAMS),
-                 "template_ref": "probe/v1"}
-        prompt = _v1_prompt("C-1", tools=["Read", "Write"],
-                            prompt_template=block,
-                            uncertainty="which arm leads")
-
-        # Act
-        rc = _run_main(monkeypatch, _payload(prompt, "kunglao-worker"))
-        captured = capsys.readouterr()
-
-        # Assert — ALLOW with one additive template block
-        assert rc == 0
-        ctx_blocks = [
-            json.loads(ln)["hookSpecificOutput"]["additionalContext"]
-            for ln in captured.out.splitlines() if ln.strip()
-            and json.loads(ln).get("hookSpecificOutput")]
-        assert any("probe/v1" in b for b in ctx_blocks), \
-            "the rendered block rides additionalContext"
-        assert any("arm-frida" in b for b in ctx_blocks)
-        # the durable audit row (template id + version recorded)
-        rows = [json.loads(ln) for ln in
-                ws.joinpath("runs").glob("**/*.jsonl")
-                for ln in ln.read_text("utf-8").splitlines() if ln.strip()]
-        template_rows = [r for r in rows
-                         if r.get("action") == "prompt_template_rendered"]
-        assert template_rows, "one prompt_template_rendered trace row"
-        assert any("probe/v1" in str(r.get("detail", "")) or
-                   "probe/v1" in str(r.get("template", "")) or
-                   "probe/v1" in json.dumps(r) for r in template_rows)
-
-    def test_declared_broken_ref_demotes_naming_the_offender(
-            self, tmp_path, monkeypatch, capsys) -> None:
-        # Arrange
-        ws = _mk_ws(tmp_path)
-        monkeypatch.chdir(tmp_path)
-        block = {"action": "probe", "params": dict(_PROBE_PARAMS),
-                 "template_ref": "no_such_kind/v1"}
-        prompt = _v1_prompt("C-1", tools=["Read", "Write"],
-                            prompt_template=block)
-
-        # Act
-        rc = _run_main(monkeypatch, _payload(prompt, "kunglao-worker"))
-        captured = capsys.readouterr()
-
-        # Assert — the gate-layering contract: a format-class envelope defect
-        # DEMOTES (rc 0, loud verdict + durable sidecar row); the
-        # declared content never silently rides half-rendered.
-        assert rc == 0
-        assert "no_such_kind" in captured.err + captured.out
-        assert "REJECT prompt_template" in captured.err
-        ledger = ws / "runs" / "gate-rejections.jsonl"
-        assert ledger.is_file(), "the durable sidecar row lands"
-        row = json.loads(ledger.read_text("utf-8").splitlines()[-1])
-        assert row["name"] == "prompt_template"
-        assert row["gate_class"] == "format"
-        assert "no_such_kind" in row["msg"]
-
-    def test_declared_missing_param_demotes_naming_the_param(
-            self, tmp_path, monkeypatch, capsys) -> None:
-        # Arrange
-        _mk_ws(tmp_path)
-        monkeypatch.chdir(tmp_path)
-        params = {k: v for k, v in _PROBE_PARAMS.items() if k != "leader"}
-        block = {"action": "probe", "params": params,
-                 "template_ref": "probe/v1"}
-        prompt = _v1_prompt("C-1", tools=["Read", "Write"],
-                            prompt_template=block)
-
-        # Act
-        rc = _run_main(monkeypatch, _payload(prompt, "kunglao-worker"))
-        captured = capsys.readouterr()
-
-        # Assert — the wall's refusal names the param; nothing injects
-        assert rc == 0
-        assert "leader" in captured.err + captured.out
-        assert "REJECT prompt_template" in captured.err
-
-    def test_field_absent_gate_output_stays_byte_identical(
-            self, tmp_path, monkeypatch, capsys) -> None:
-        # Arrange — the additive contract: without prompt_template the gate
-        # emits exactly the baseline faces (allow-tail rows, no extra block)
-        ws = _mk_ws(tmp_path)
-        monkeypatch.chdir(tmp_path)
-        prompt = _v1_prompt("C-1", tools=["Read", "Write"],
-                            uncertainty="which arm leads")
-
-        # Act
-        rc = _run_main(monkeypatch, _payload(prompt, "kunglao-worker"))
-        captured = capsys.readouterr()
-
-        # Assert
-        assert rc == 0
-        assert "probe/v1" not in captured.out
-        assert "rollout prompt template" not in captured.out
-        # the baseline allow-tail rows are unchanged (strategy log + intents)
-        strategy = ws / "runs" / "telemetry.jsonl"
-        assert strategy.is_file()
-        intents = ws / "runs" / "roi-intents.jsonl"
-        assert intents.is_file()

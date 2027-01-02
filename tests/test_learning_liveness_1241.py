@@ -31,7 +31,6 @@ for _p in (SCRIPTS, ROOT / "hooks"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import runtime_switches  # noqa: E402
 from rlvr import dispatch_selection as ds  # noqa: E402
 from rlvr import priors  # noqa: E402
 from rlvr import q_cells as qc  # noqa: E402
@@ -164,36 +163,32 @@ def _step_fail(ws: Path, claim: str, rounds: int, family: str = FAM_A) -> None:
         assert out.get("appended"), out
 
 
-def test_authority_discounts_a_failed_family_as_it_ramps(tmp_path,
-                                                          monkeypatch):
+# ------------------------------------- 2. data-gated credit authority
+
+def test_authority_discounts_a_failed_family_as_it_ramps(tmp_path):
     """The deterministic displacement pin: the SAME 45-failure record
     under authority OFF draws from the cell posterior plus prior
     pseudo-counts (the prior holds the failed family up); under
     authority ON the sampling Beta is the credit posterior alone —
     the failing family is discounted harder as authority ramps, and
     the receipt reports the ramp (0 below K, 1 above K+M)."""
-    ws = _ws(tmp_path)
-    k = runtime_switches.get_int("KUNGLAO_CREDIT_AUTHORITY_K")
-    m = runtime_switches.get_int("KUNGLAO_CREDIT_AUTHORITY_M")
-    _step_fail(ws, "C-001", k + 3 * m + 5)
-    sig = qc.scenario_signature(ws)
-    store = qc.default_store(ws)
-
-    monkeypatch.setenv("KUNGLAO_CREDIT_AUTHORITY_K", "10000")
-    off = _family_draw(ws, {FAM_A: 0.6, FAM_B: 0.4}, seed=5)
-    monkeypatch.setenv("KUNGLAO_CREDIT_AUTHORITY_K", str(k))
-    on = _family_draw(ws, {FAM_A: 0.6, FAM_B: 0.4}, seed=5)
-    monkeypatch.delenv("KUNGLAO_CREDIT_AUTHORITY_K", raising=False)
-
-    assert off["candidates"][FAM_A]["credit_authority"] == 0.0
+    ws_on = _ws(tmp_path / "on")
+    _step_fail(ws_on, "C-001",
+               qc.CREDIT_AUTHORITY_K + qc.CREDIT_AUTHORITY_M + 5)
+    on = _family_draw(ws_on, {FAM_A: 0.6, FAM_B: 0.4}, seed=5)
     assert on["candidates"][FAM_A]["credit_authority"] == 1.0
     # under authority the prior's pseudo-counts are GONE: the sampling
-    # Beta IS the credit posterior; without authority the prior adds
-    # PRIOR_STRENGTH at the normalised prior mean (0.6 / 0.4)
+    # Beta IS the credit posterior
     on_c = on["candidates"][FAM_A]
-    off_c = off["candidates"][FAM_A]
     assert on_c["sampling_alpha"] == pytest.approx(on_c["alpha"])
     assert on_c["sampling_beta"] == pytest.approx(on_c["beta"])
+
+    ws_off = _ws(tmp_path / "off")
+    _step_fail(ws_off, "C-001", max(1, qc.CREDIT_AUTHORITY_K - 5))
+    off = _family_draw(ws_off, {FAM_A: 0.6, FAM_B: 0.4}, seed=5)
+    assert off["candidates"][FAM_A]["credit_authority"] == 0.0
+    # below K the prior adds PRIOR_STRENGTH at the normalised prior mean
+    off_c = off["candidates"][FAM_A]
     assert off_c["sampling_alpha"] == pytest.approx(
         off_c["alpha"] + qc.PRIOR_STRENGTH * 0.6)
     assert off_c["sampling_beta"] == pytest.approx(
@@ -203,15 +198,20 @@ def test_authority_discounts_a_failed_family_as_it_ramps(tmp_path,
 # ------------------------------------------- 3. cross-run restore
 
 def test_persisted_posterior_restores_across_runs(tmp_path):
-    """Batch-1 persistence: the decide face's posterior file round-trips
-    — the loop resumes with the learned alpha/beta, not Beta(1,1)."""
-    import decide_face  # noqa: E402
+    """Batch-1 persistence: the posterior lives in the q-cell ledger, so
+    a fresh Policy on the same workspace draws from the learned
+    alpha/beta, not Beta(1,1)."""
+    from rlvr.policy import Policy
     ws = _ws(tmp_path)
-    policy = decide_face.event_loop.ThompsonPolicy(seed=3)
-    policy.observe("run_chain", 0.8)
-    decide_face._save_policy(ws, policy, [])
-    loaded = decide_face._load_policy(ws, seed=99)[0]
-    assert loaded.alpha["run_chain"] == pytest.approx(
-        policy.alpha["run_chain"])
-    assert loaded.beta["run_chain"] == pytest.approx(
-        policy.beta["run_chain"])
+    sig = qc.scenario_signature(ws)
+    arm = f"{FAM_A}|facts_snapshot|none|0"
+    first = Policy(ws, seed=3)
+    out = first.observe([{"step_id": "d-restore-1",
+                          "signature_hash": sig, "arm_key": arm,
+                          "r_step": 1.0}])
+    assert out and out[0].get("appended"), out
+    loaded = Policy(ws, seed=99)
+    receipt = loaded.sample(sig, candidates={FAM_A: 1.0},
+                            decision_id="test-restore")
+    cand = receipt["candidates"][FAM_A]
+    assert cand["alpha"] > 1.0 or cand["sampling_alpha"] > 1.0

@@ -77,7 +77,6 @@ import os
 import re
 import sys
 import datetime
-import time
 from pathlib import Path
 
 import yaml
@@ -218,19 +217,6 @@ PROBES: list[dict] = [
      "severity": "WARN", "short_code": "[stall]", "enabled": True,
      "detail": "#879 trace identity: ledger rows with null trace_id "
                "(kunglao_log.unattributed_rate)"},
-    {"id": "backtrack_lag", "dimension": "moving",
-     "probe": "probe_backtrack_lag", "threshold": BACKTRACK_LAG_WARN,
-     "unit": "tick", "staleness_budget": "1 tick",
-     "severity": "WARN", "short_code": "[stall]", "enabled": True,
-     "detail": "#882 backtrack loop: settlements since the last policy "
-               "retro (runs/.retro-state.json)"},
-    # ---- #878: the scheduler registry's own health line ------------------
-    {"id": "mechanism_health", "dimension": "moving",
-     "probe": "probe_mechanism_health", "threshold": None,
-     "unit": "tick", "staleness_budget": "1 tick",
-     "severity": "WARN", "short_code": "[mech]", "enabled": True,
-     "detail": "#878 scheduler registry: any mechanism whose last run "
-               "failed (last_rc not in {0, null}) — runs/.mechanisms-state.json"},
     # ---- #412: component activation truth (single source:
     #      runs/.hooks-selfcheck.json — the file the self-check writes) ----
     {"id": "component_hooks", "dimension": "component",
@@ -404,40 +390,6 @@ def probe_unattributed_rate(ws: Path, entry: dict) -> dict:
                        f"unattributed_rate {rate:.2f} > {threshold:.2f} "
                        "(legacy rows outrun the trace chain)")
     return _detail(entry, True, f"unattributed_rate {rate:.2f} ok")
-
-
-def probe_backtrack_lag(ws: Path, entry: dict) -> dict:
-    """#882 moving 探针：回溯滞后 = 自上次策略回溯以来的结算数
-    (runs/.retro-state.json，backtrack_loop 维护)。读失败 fail-open。"""
-    try:
-        from backtrack_loop import lag
-        l = lag(ws)
-    except (ImportError, TypeError, ValueError) as exc:
-        return _detail(entry, True, "backtrack lag unavailable "
-                       f"(fail-open): {type(exc).__name__}: {exc}")
-    threshold = entry["threshold"] or BACKTRACK_LAG_WARN
-    if l > threshold:
-        return _detail(entry, False,
-                       f"backtrack lag {l} > {threshold} settlements "
-                       "since the last policy retro")
-    return _detail(entry, True, f"backtrack lag {l} ok")
-
-
-def probe_mechanism_health(ws: Path, entry: dict) -> dict:
-    """#878 moving probe: scheduler-registered mechanisms must run clean —
-    any last_rc outside {0, null} flags the failing mechanism by name
-    (见红即知看哪个文件: runs/.mechanisms-state.json). Fail-open like every
-    probe: a missing/unreadable state file is "no fault evidence", not down."""
-    try:
-        from mechanism_scheduler import mechanisms_health
-        bad = mechanisms_health(ws)
-    except (ImportError, KeyError, OSError, TypeError, ValueError) as exc:
-        return _detail(entry, True,
-                       f"mechanism health unavailable (fail-open): {exc}")
-    if bad:
-        return _detail(entry, False,
-                       "mechanism failure(s): " + ", ".join(bad[:4]))
-    return _detail(entry, True, "all scheduler mechanisms clean")
 
 
 # ---------------------------------------------------------------------------
@@ -695,17 +647,6 @@ def _health_oracle(ws: Path) -> bool:
         return False
 
 
-def _health_retro(ws: Path) -> bool:
-    """retro 滞后健康 = settlements since retro < 8（runs/.retro-state.json）。
-    读失败 fail-open（无故障证据 != 故障）。"""
-    try:
-        from backtrack_loop import lag
-        return lag(ws) < BACKTRACK_LAG_WARN
-    except (ImportError, TypeError, ValueError) as exc:
-        _note("health_retro", f"{type(exc).__name__}: {exc}")
-        return True
-
-
 def _health_dormant(ws: Path) -> bool:
     """>#127 liveness face：无 DORMANT 探测器（evaluated, never fired）。
     读失败 fail-open。"""
@@ -746,7 +687,7 @@ def _health(ws: Path, component_face: dict | None = None) -> dict:
     broken/dormant/stale — #412)."""
     face = component_face if component_face is not None \
         else _health_component_rows(ws)
-    return {"oracle": _health_oracle(ws), "retro": _health_retro(ws),
+    return {"oracle": _health_oracle(ws),
             "dormant": _health_dormant(ws),
             "hooks": face["hooks"]["ok"],
             "mcp": face["mcp"]["ok"]}
@@ -762,8 +703,6 @@ def _health_specs(face: dict, health: dict | None = None) -> list[dict]:
     health = health or {}
     return [{"key": "oracle", "ok": bool(health.get("oracle", True)),
              "suspect": False},
-            {"key": "retro", "ok": bool(health.get("retro", True)),
-             "suspect": True},
             {"key": "dormant", "ok": bool(health.get("dormant", True)),
              "suspect": True},
             {"key": "hooks", "ok": face["hooks"]["ok"],
@@ -1101,38 +1040,6 @@ def _loop_face(ws: Path) -> dict | None:
     return doc
 
 
-def _policy_face(ws: Path) -> dict | None:
-    """Issue 769: the policy-state display face — the round close's
-    runs/policy-state.json projection (candidates / admitted / chosen /
-    posterior summary) as compact display data. SINGLE SOURCE: the file
-    is projected by scripts/policy_state.py from the plan receipts; this
-    face only reshapes it for the renderer (a dumb view). Absent/corrupt
-    source -> None (the section is hidden; the fingerprint judges
-    liveness, never the display)."""
-    try:
-        import policy_state
-        doc = policy_state.read(ws)
-    except (ImportError, OSError, TypeError, ValueError) as exc:
-        _note("policy_face_read", f"{type(exc).__name__}: {exc}")
-        return None
-    if not isinstance(doc, dict):
-        return None
-    admitted = doc.get("admitted") or []
-    candidates = doc.get("candidates") or {}
-    ts = _parse_ts(str(doc.get("ts") or ""))
-    return {
-        "round": doc.get("round"),
-        "claim": doc.get("claim"),
-        "chosen": doc.get("chosen"),
-        "admitted": list(admitted),
-        "admitted_n": len(admitted),
-        "candidates_n": len(candidates),
-        "posterior": doc.get("posterior") or {},
-        "age_s": (round(max(0.0, time.time() - ts), 1)
-                  if ts else None),
-    }
-
-
 def build_snapshot(ws: Path, now: datetime.datetime | None = None) -> dict:
     """Pure builder: every field traced to a disk observation. Never raises
     on workspace anomalies (fail-open to zeros/idle)."""
@@ -1154,27 +1061,6 @@ def build_snapshot(ws: Path, now: datetime.datetime | None = None) -> dict:
     state = _detect_state(ws, alive_ok=alive_ok, open_claims=open_claims,
                           failed_claims=failed_claims, pq=pq, toss=activity["toss"],
                           stall_ok=stall_ok)
-
-    # #882: the cockpit trio rides the snapshot (Node renders the section
-    # verbatim — zero kunglao logic client-side). Fail-open to zeros.
-    try:
-        from backtrack_loop import cockpit_backtrack
-        backtrack = cockpit_backtrack(ws)
-    except (ImportError, OSError, TypeError, ValueError) as exc:
-        _note("backtrack_face", f"{type(exc).__name__}: {exc}")
-        backtrack = {"backtrack_lag": 0, "unattributed_rate": 0.0,
-                     "pending_proposals": 0}
-
-    # #878: mechanisms health section — per registered mechanism
-    # {last_run, next_eligible, drops}. Fail-open like the trio above: the
-    # registry face degrades to an empty section, never breaks the snapshot.
-    try:
-        from mechanism_scheduler import mechanisms_view
-        mech_rows = mechanisms_view(ws)
-    except (ImportError, KeyError, OSError, TypeError, ValueError,
-            yaml.YAMLError) as exc:
-        _note("mechanisms_face", f"{type(exc).__name__}: {exc}")
-        mech_rows = []
 
     elapsed = {"ticks": pq["elapsed_ticks"], "started_ts": pq["started_ts"]}
     tick = int(prev.get("tick", 0)) + 1 if prev else max(1, pq["elapsed_ticks"])
@@ -1241,14 +1127,6 @@ def build_snapshot(ws: Path, now: datetime.datetime | None = None) -> dict:
         calibration = {"schema": "rho-calibration/1", "status": "NO_DATA",
                        "n_samples": 0, "n_pairs": 0, "n": 0, "bins": [],
                        "ece": None, "current_gap": None, "platt": None}
-    # Issue 769: the policy-state face — the round close's projection
-    # (candidates / admitted / chosen / posterior). Additive field —
-    # readers probe the field set (None = the face is hidden).
-    try:
-        policy = _policy_face(ws)
-    except (TypeError, ValueError) as exc:  # 快照永不打断 tick
-        warn("policy_face", f"{type(exc).__name__}: {exc}")
-        policy = None
     # The rl-v2 loop feed: the loop-side materialized file
     # rides the snapshot verbatim (single source; absent = the hidden
     # face).
@@ -1309,10 +1187,6 @@ def build_snapshot(ws: Path, now: datetime.datetime | None = None) -> dict:
         # Issue 134: rho/Platt calibration face + rho_sampler liveness —
         # PRODUCE only (no gating; consumption is v0.2 #129/#135).
         "calibration": calibration,
-        # Issue 769: the policy-state display face (round close's
-        # runs/policy-state.json projection; single-sourced in
-        # scripts/policy_state.py).
-        "policy": policy,
         # The rl-v2 loop feed (lap/rollout/P(s)/pool/trust/phase) —
         # the loop-side file's verbatim projection; additive
         # field — readers probe the field set, never a version ladder.
@@ -1328,8 +1202,6 @@ def build_snapshot(ws: Path, now: datetime.datetime | None = None) -> dict:
         "elapsed": elapsed,
         "activity": {"events_recent": activity["events_recent"],
                      "spark_count": activity["spark_count"]},
-        "backtrack": backtrack,
-        "mechanisms": mech_rows,
         "flash": flash,
         "audit": {"age_min": audit_age_min,
                   "source": "runs/.hooks-selfcheck.json"},

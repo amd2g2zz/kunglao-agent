@@ -43,7 +43,6 @@ for p in (str(ROOT), str(SCRIPTS), str(HOOKS)):
 
 import silent_except_lint as sel  # noqa: E402
 import kunglao_log as kl  # noqa: E402
-import mechanism_scheduler as ms  # noqa: E402
 
 
 def _load_hook_by_path():
@@ -60,7 +59,7 @@ def _load_hook_by_path():
 # The marker comment the mechanical conversion embedded in every converted
 # module; the set of files carrying it must equal the batch-3 inventory.
 B3_MARKER = "# issue " + "275 batch-3"
-B3_FILE_COUNT = 84  # #134: scripts/calibration_face.py; #341: scripts/rotation_induction.py joins the inventory; #886 prep: scripts/claims_view.py joins (verbatim transplant from priority_ratio)
+B3_FILE_COUNT = 81  # retired modules (#1304) leave the inventory; #134: scripts/calibration_face.py; #341: scripts/rotation_induction.py joins the inventory; #886 prep: scripts/claims_view.py joins (verbatim transplant from priority_ratio)
 
 
 def _batch3_files() -> list[Path]:
@@ -75,8 +74,7 @@ def _batch3_files() -> list[Path]:
 @pytest.fixture
 def fresh_warn(monkeypatch):
     """Fresh rate-limit state per test so WARN assertions are per-test."""
-    for mod in (kl, ms):
-        monkeypatch.setattr(mod, "_WARN_LAST", {}, raising=False)
+    monkeypatch.setattr(kl, "_WARN_LAST", {}, raising=False)
     yield
 
 
@@ -162,22 +160,6 @@ def test_allocate_trace_id_fail_open_warns_and_keeps_contract(
     assert created is True
     assert kl.validate_trace_id(tid)
     assert not (ws / kl.TRACE_STATE).exists()
-
-
-def test_mechanism_scheduler_state_write_fail_open_warns(
-        tmp_path, capsys, fresh_warn):
-    """Same injected failure: the scheduler never raises and never leaves
-    a half-written state; the WARN is the single trace."""
-    blocked = tmp_path / "blocker"
-    blocked.write_text("not a directory", encoding="utf-8")
-    ws = blocked / "ws"
-
-    ms._write_state(ws, {"k": 1})
-
-    err = capsys.readouterr().err
-    assert "[kunglao-agent] mechanism_scheduler WARN (fail-open): " \
-        "_write_state:" in err
-    assert not (Path(ws) / ms.STATE_REL).exists()
 
 
 def test_heartbeat_touch_statusline_degrade_warns_once(

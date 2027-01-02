@@ -71,15 +71,21 @@ Five mechanical probe steps (env_check gate → uv venv → toolchain → cognit
 
 ## Phase 1 Activate
 
-### 1.1 Hook + event-loop activation
+### 1.1 Hook + resident-loop activation
 
 Run before the first dispatch (orchestrator-only, 30-min TTL):
 
 ```bash
 uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/hook_activation.py <WORKSPACE> --wire-up   # idempotent; before first dispatch
 uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/hook_activation.py <WORKSPACE> --renew     # 30-min TTL
-uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/event_loop.py <WORKSPACE> register --session <orchestrator-session>
+uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/event_loop.py <WORKSPACE> listen --session <operator-session>
 ```
+
+The session is the OPERATOR INTERFACE of the resident loop — start, stop, query:
+
+- **start** — `event_loop.py <WORKSPACE> listen`: the ONE resident loop process (mount it on the shell background). It runs the four-step policy loop to its terminal judgment and exits; one process, no cron.
+- **query** — `event_loop.py <WORKSPACE> status` (the registry read face) and `event_loop.py <WORKSPACE> armed` (rc 0 = a live listener + refs).
+- **stop** — terminate the loop process (it dies with its process); `event_loop.py <WORKSPACE> emit` injects one event.
 
 MUSTs: `--renew` every 30 min; `--reconcile` every turn; loop-armed acceptance HARD — `event_loop.py <WORKSPACE> armed` non-zero = no LIVE listener (never build a cron to pass this gate). A PASSING dispatch auto-renews the TTL. Mechanics: `references/orchestration/operational-mechanics.md`.
 
@@ -87,67 +93,50 @@ MUSTs: `--renew` every 30 min; `--reconcile` every turn; loop-armed acceptance H
 
 Backfill the task verbatim into `task-oracle.yaml`, then complete the `goal-operationalization.yaml` **pre-registration** (a mechanical Phase-1 act; delivery **restates** it and ambiguity escalates only through `ask_for_direction`) (deliverables / acceptance / **not-done counterexamples** — each a concrete "does not count as done" negative — / **diff declaration** / **generalization** + declared_ts), pass `goal_operationalization.py`, and state the **oracle behavior statement** (red is information feeding posterior updates). After `--stamp-dispatch` the file is **append-only**; delivery **restates** it; other drift becomes a **re-scope record**; ambiguity escalates only through **ask_for_direction**. Fresh-input cases are the master oracle (the **fresh-input** probe shape); replay is the verification ladder. Full steps: `references/orchestration/goal-operationalization.md`.
 
-### 1.4 Turn binding (event-wakeup)
+### 1.4 The four-step outer loop
 
-The session IS the listener: register at entry, then consume the wake queue (`event_loop.py <WORKSPACE> listen`). Every turn is ONE MDP step — **armed → decide → execute**. There is no periodic tick and no OS cron — the loop lives exactly as long as this process. The decide face is the turn contract (`event_loop.py <WORKSPACE> decide --session <id>`); its rc is the instruction:
+The RL closure is the four-step loop and nothing else — one environment, one posterior, one update rule:
 
-| rc | Meaning | Execute |
-| --- | --- | --- |
-| 0 | chain plan produced (`runs/chain-plan/<decision-id>.yaml`) | execute the printed `run_chain` plan in order, recording deviations |
-| 10 | sampled policy arm `probe` | run the probe the line names |
-| 11 | sampled policy arm `reanchor` | re-anchor the target or evidence path |
-| 12 | sampled policy arm `env_repair` | repair the environment layer |
-| 13 | sampled policy arm `wait` | keep monitoring; do not dispatch |
-| 14 | bare `run_chain` sample with no plan behind it | re-decide (nothing to execute) |
-| 20 | the loop is terminal | stop; the decide face has delivered `evidence/verdict.json` + `runs/terminal-delivery.json`, and a Stop with queued claims is refused loudly |
-| 2 | refusal (not an initialized workspace) | fix entry (init/upgrade), never dispatch |
+```
+state = env.state()
+while not env.terminal(state):
+    action = policy.sample(state)            # run_chain(claim, family) | wait
+    result = env.run_chain(action, runner)   # synchronous ROLLOUT -> VERIFY -> SETTLE
+    policy.observe(result.steps)             # the single update entry
+    state = env.state()
+```
 
-- **THINK seat**: during a waiting period, `think_seat.py <WORKSPACE>` writes `runs/.think-<ts>.md` — filling its three sections IS that turn's action (EMPTY forbidden); its `suggested_searches` MUST execute as the NEXT action when present (not searching is a deterministic loss).
+`env` is `rlvr/chain_env.py` (`ChainEnvironment`, the synchronous environment whose `run_chain` executes ROLLOUT → VERIFY → SETTLE per step through an injected runner); `policy` is the outer policy over the single posterior (`rlvr/policy.py`, one Beta posterior per (scenario signature, arm family)); the runner is the role-act seam (production binding: `CCDispatchRunner` over the dispatch faces). The loop body lives in `event_loop.py` (`chain_cycle`); the operator surface is start / stop / query `event_loop.py <WORKSPACE> listen|status` — never drive per-turn decisions by hand.
+
 - **Premise expiry**: an env-class blocker unverified >12 turns drops out; a premise contradicting a liveness PASS is SUSPECT → one-shot re-probe, the probe wins.
 - **Teardown**: converge first; the event loop dies with its process.
 
 ## Rollout chain — the unit of work
 
-The loop's decision product is ONE rollout chain plan — never a bare action. `scripts/event_loop.py` records it as a `chain-decision/1` row (claim + method family) BEFORE execution; the session consumes that row: execute its claim + family as one `run_chain` step — the single `kunglao-worker` runs the chain, and dispatch is the chain's internal first step, never the decision itself.
+The loop's unit of work is ONE rollout chain — claim + method family. `ChainEnvironment.run_chain` executes the whole chain synchronously: per step ROLLOUT (worker) → VERIFY (redteam) → SETTLE (settler, priced once through the single settlement gate), looping until the claim turns terminal or the step cap hits; ONE reward (the settled steps' mean) comes back and `Policy.observe` books each settled step into the posterior. Dispatch is the chain's internal first step, never a separate decision.
 
-- **One open chain** — a new chain decision is legal only when no chain is open and a dispatchable claim exists. Re-dispatch planning: when `plan_reviser.py --check` exit 3 (`suggest_revision`) fires, produce a revision via `--apply` ("no change" still records one). Re-dispatch planning: when `plan_reviser.py --check` exit 3 (`suggest_revision`) fires, produce a revision via `--apply` ("no change" still records one).
-- **Completion** — terminal + at least one executed step + settled (a settled round-credit row, or a censored terminal). The Stop gate (`rlvr/production_terminal._require_chain_contract`) refuses a session whose recorded `chain_decision` produced no complete chain.
-- **Next-chain conditioning** — the next family is a Thompson draw conditioned on settled credit (the posterior channel: settlement → credit cells → sampling); no candidate support → registered method-family vocabulary under Beta(1,1), the cold-registry prior source. Trajectory history never enters agent context.
+- **Completion** — terminal + at least one executed step + settled (a settled step-credit row, or a censored terminal). The Stop gate (`rlvr/production_terminal._require_chain_contract`) refuses a session whose recorded chain produced no complete chain.
+- **Next-chain conditioning** — the next family is a posterior draw conditioned on settled credit (settlement → q-cell fold → sampling); the candidate vocabulary is open (registered families ∪ observed arms ∪ declared arms). Trajectory history never enters agent context.
 - **Seal** — chain rows carry the learning seal; an unsealed or tampered row is not evidence.
 
-## Phase 2 Dispatch Loop
+## Phase 2 — running the workspace
 
-**Convergence check first, every turn** — before anything else:
+The loop runs the dispatch, verify and settle steps itself; the operator starts / stops / queries it (see 1.1) and reads the state from disk.
 
 ```bash
-uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/convergence_check.py <WORKSPACE>
+uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/event_loop.py <WORKSPACE> status          # operator status query
+uv run --project <SKILL_DIR> python <SKILL_DIR>/scripts/convergence_check.py <WORKSPACE> --json  # read-only convergence predicate
 ```
 
-Act on the decision + exit code — it is a command, not a suggestion:
-
-| Decision | Exit | Action |
-| --- | --- | --- |
-| `DISPATCH` | 1 | `priority_ratio.py`; dispatch the top claim THIS turn as a BACKGROUND task (fire-and-continue) |
-| `DISPATCH_VERIFIER` | 2 | dispatch a verifier; no PROVEN without sign-off |
-| `SATURATED` | 3 | 0 free slots — poll stuck workers, never idle |
-| `BLOCKED` | 4 | all claims blocked — self-recover, re-check |
-| `THINK` | - | waiting period; fill `runs/.think-<ts>.md` IN PLACE (EMPTY forbidden), execute `suggested_searches`; structured branching goes through the sequentialthinking chain |
-| `CONVERGED` | 0 | zero open claims/partials, every PQ passes-noted, zero contradictions/discoveries, PROVEN provenance — STOP dispatch; deliver |
-| `CRASHED` | 65 | read the stderr traceback, repair the named file; never dispatch on 65 |
-| `EMPTY_WORKSPACE` | 66 | re-run init intake; never read as converged |
-| `VERSION_MISMATCH` | 67 | run `scripts/kunglao_upgrade.py <ws>`; never read as converged |
-
-**Settler drain first** — on any tick whose decision carries `pending_settlements`, dispatch `kunglao-settler` for the FIRST entry as a background task (drain in a no-open-step window). Settlement is mandatory for completion.
-
-**Rollout deadline timer** — every dispatch commit arms a ONE-SHOT deadline (`runs/rollout-timer-wake.json`): `CronCreate` its `cron` exactly once (never a `*/5` loop); worker done early → `CronDelete`; the deadline wake performs graceful wrap-up ONLY. Contract: `references/orchestration/operational-mechanics.md`.
+`convergence_check.py` is a read-only predicate: `CONVERGED` (the DRAIN-stage gates are clean) or `DISPATCH` (work remains). It never dispatches and never writes; the environment consumes `converged(workspace)` through its terminal judgment. Exit codes: 0 CONVERGED / 1 DISPATCH / 65 crashed / 66 empty workspace / 67 version mismatch — the last three name an entry defect (re-init or upgrade), never a verdict.
 
 ## The dispatch contract
 
-Fixed shape: a **v2 action-tuple JSON envelope** opens the dispatch prompt — `{"kunglao_dispatch": {"version": 2, "claim": "C-NN", "tier": <N>, "tools": [...], "agent": "<agent>", "action_type": "...", "context_recipe": "...", "verification_mode": "...", "control": "continue", "authorization": {"targets": [...], "excluded": [...], "authorization_ref": "..."}}}` — parsed by `hooks/lib_kunglao.py:parse_dispatch` (single source). T1 cheap / T2 medium / T3 expensive (one T3 at a time, VM singleton). **T1_DIRECT** — if a registered tool directly covers the task, execute it first before any decomposition. Full field semantics, authorization scope, coordinates-first, fire-and-continue, slot parameters (explicit 1..5), plan-to-execute, shelf-miss distillation, learned-skill authoring, tool-first, rotation/Ghidra/playbooks, isolation-first, over-envelope settle, init-worker path, layered tool diagnosis (five-layer ladder: installed? / registered? / connects? / capable? / input ready? — repair at the failed layer; a fallback while the primary is repairable is decision invalidity; the decompiler XOR family (issue 210) is a lane choice, never a layer-failure fallback; reports name the LAYER, never a "dead" verdict), reusable logic script discipline (parameterized CLI, never inline), learned-skill authoring (`skill-create` into `<WORKSPACE>/.claude/skill-staging/<name>/` ONLY — never straight into `.claude/skills/` — promotion is evidence-gated (an executable `cue` passing in the workspace + at least two independent settled chains in this workspace); gates/tools/credentials/harness candidates require owner approval (`owner_approval` frontmatter)) — ALL in `references/orchestration/dispatch-protocol.md` (runtime contract) + `references/orchestration/goal-operationalization.md` (layered diagnosis) + `references/orchestration/skill-lifecycle.md` (authoring lifecycle).
+Fixed shape: a **v2 action-tuple JSON envelope** opens the dispatch prompt — `{"kunglao_dispatch": {"version": 2, "claim": "C-NN", "tier": <N>, "tools": [...], "agent": "<agent>", "action_type": "...", "context_recipe": "...", "verification_mode": "...", "control": "continue", "authorization": {"targets": [...], "excluded": [...], "authorization_ref": "..."}}}` — parsed by `hooks/lib_kunglao.py:parse_dispatch` (single source). T1 cheap / T2 medium / T3 expensive (one T3 at a time, VM singleton). **T1_DIRECT** — if a registered tool directly covers the task, execute it first before any decomposition. Full field semantics, authorization scope, coordinates-first, fire-and-continue, plan-to-execute, shelf-miss distillation, learned-skill authoring, tool-first, rotation/Ghidra/playbooks, isolation-first, over-envelope settle, init-worker path, layered tool diagnosis (five-layer ladder: installed? / registered? / connects? / capable? / input ready? — repair at the failed layer; a fallback while the primary is repairable is decision invalidity; the decompiler XOR family (issue 210) is a lane choice, never a layer-failure fallback; reports name the LAYER, never a "dead" verdict), reusable logic script discipline (parameterized CLI, never inline), learned-skill authoring (`skill-create` into `<WORKSPACE>/.claude/skill-staging/<name>/` ONLY — never straight into `.claude/skills/` — promotion is evidence-gated (an executable `cue` passing in the workspace + at least two independent settled chains in this workspace); gates/tools/credentials/harness candidates require owner approval (`owner_approval` frontmatter)) — ALL in `references/orchestration/dispatch-protocol.md` (runtime contract) + `references/orchestration/goal-operationalization.md` (layered diagnosis) + `references/orchestration/skill-lifecycle.md` (authoring lifecycle).
 
 **Isolation-first**: never enable agent teams (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` never set — teammates share a task list and mailbox, breaking subagent isolation); workers report only to the orchestrator and never message each other. SendMessage orchestrator↔worker pings are the sanctioned channel (`[ping HH:MM] step? stuck? eta?`). Delivery = TaskStop a delivered worker before any further dispatch/verify action.
 
-**Dispatch is fire-and-continue**: launch the worker as a BACKGROUND task and return to the tick loop immediately — NEVER wait inline. A foreground Task call collapses monitoring (no parallelism, no tick loop, no smart pings while you block on one worker); re-enter MONITOR instead — enumerate ALL workers, TaskOutput non-blocking, ping silent ones, TaskStop delivered. `hooks/worker_budget_gates.py` counts active workers from `runs/worker-status-*.md` (`scan_active_workers`), so a dispatched-but-unwritten worker is invisible to the ≤3 gate — which is why the worker writes its status file FIRST (before any tool use), and why the orchestrator must not fire 4 launches in one turn assuming the gate will catch it. `hooks/worker_budget_gates.py` counts active workers from `runs/worker-status-*.md`, which is why the worker writes its status file FIRST and why the orchestrator must not fire 4 launches in one turn.
+**Dispatch is fire-and-continue**: launch the worker as a BACKGROUND task and return to the tick loop immediately — NEVER wait inline. A foreground Task call collapses monitoring (no parallelism, no tick loop, no smart pings while you block on one worker); re-enter MONITOR instead — enumerate ALL workers, TaskOutput non-blocking, ping silent ones, TaskStop delivered. `hooks/worker_budget_gates.py` counts active workers from `runs/worker-status-*.md` (`scan_active_workers`), so a dispatched-but-unwritten worker is invisible to the ≤3 gate — which is why the worker writes its status file FIRST (before any tool use), and why the orchestrator must not fire 4 launches in one turn assuming the gate will catch it. 
 
 ### The 5 behaviors
 

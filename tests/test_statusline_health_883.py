@@ -137,18 +137,18 @@ class TestProbeRegistry:
         for pid in ("ledger_tail",
                     "hooks_declared_vs_disk", "stall_fingerprint"):
             assert ids.get(pid, {}).get("enabled") is True, pid
-        # slots went LIVE when their data sources landed (#879 -> rate,
-        # #882 -> lag); both are guarded probes now (see test_backtrack_loop_882)
-        for pid in ("unattributed_rate", "backtrack_lag"):
-            assert ids.get(pid, {}).get("enabled") is True, pid
+        # the attributed-rate slot stays a guarded probe; the backtrack-lag
+        # slot retired with the backtrack loop
+        assert ids.get("unattributed_rate", {}).get("enabled") is True
+        assert "backtrack_lag" not in ids
 
     def test_slots_execute_with_sources(self, tmp_path):
         """(#882 evolution of test_slots_never_execute): the former inert
-        slots run and report like any guarded probe."""
+        slot runs and reports like any guarded probe."""
         ws = _make_ws(tmp_path)
         snap = sls.build_snapshot(ws)
         ran = {d["id"] for d in snap["probe_detail"]}
-        assert {"unattributed_rate", "backtrack_lag"} <= ran
+        assert {"unattributed_rate"} <= ran
 
     def test_new_probe_declaration_auto_wires(self, tmp_path, monkeypatch):
         """注册表驱动：声明即接入——新增探针条目无需改 writer 代码即出现在快照。"""
@@ -196,7 +196,7 @@ def _declare_hooks(ws: Path, files, hook_dir: Path) -> None:
         json.dumps({"hooks": {"PreToolUse": entries}}), encoding="utf-8")
 
 
-_KONG4 = ["heartbeat_touch.py", "worker_budget.py", "dispatch_gate.py",
+_KONG4 = ["heartbeat_touch.py", "worker_budget.py",
           "worker_pulse.py"]  # hooks_selfcheck liveness-chain subset
 
 

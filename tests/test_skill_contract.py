@@ -16,7 +16,7 @@ SKILL = ROOT / "skills" / "kunglao-agent" / "SKILL.md"
 SECTIONS = [
     "Phase 0 Environment Probe",
     "Phase 1 Activate",
-    "Phase 2 Dispatch Loop",
+    "Phase 2 — running the workspace",
     "Phase 3 Verify",
     "Phase 4 Completion Transaction",
     "Phase 5 Delivery",

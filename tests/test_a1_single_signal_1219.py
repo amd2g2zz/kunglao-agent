@@ -37,7 +37,6 @@ for _p in (SCRIPTS, SCRIPTS.parent / "hooks"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import event_loop  # noqa: E402
 from rlvr import dispatch_selection  # noqa: E402
 from rlvr import ecpo  # noqa: E402
 from rlvr import q_cells as qc  # noqa: E402
@@ -341,16 +340,6 @@ def test_low_n_arm_shrinks_to_the_context_mean():
         "one observation must not lift an arm far above its context mean")
     zero_a, zero_b = ecpo.shrink_beta(1.0, 1.0, 0.5)
     assert zero_a / (zero_a + zero_b) == pytest.approx(0.5)
-
-
-def test_thompson_policy_signed_update_and_shrink():
-    policy = event_loop.ThompsonPolicy(seed=1)
-    policy.observe("run_chain", 1.0)
-    raw = policy.posterior_mean("run_chain")
-    assert raw > 0.6   # raw Beta(2,1)
-    # a negative credit is evidence AGAINST the arm
-    policy.observe("run_chain", -1.0)
-    assert policy.beta["run_chain"] == pytest.approx(2.0)
 
 
 def test_claim_selection_reports_the_ecpo_calibration(tmp_path):

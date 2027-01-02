@@ -314,8 +314,7 @@ def test_mixed_state_rewire_all_commands_at_executing_root(fake_home,
     # worker_budget rides BOTH slots in the seed to prove slot-local dedupe
     seeded: dict[str, list] = {}
     for event, files in (
-            ("PreToolUse", ("env_check_gate.py", "worker_budget.py",
-                            "dispatch_gate.py")),
+            ("PreToolUse", ("env_check_gate.py", "worker_budget.py")),
             ("PostToolUse", ("worker_budget.py", "worker_pulse.py")),
             ("Stop", ("completion_gate.py",))):
         entries = [{"matcher": None if event == "Stop" else "Agent",
@@ -365,7 +364,6 @@ def test_v012_state_rewire_zero_stale_references(fake_home, monkeypatch):
         "PreToolUse": [{"matcher": "Agent",
                         "hooks": [py(f) for f in ("env_check_gate.py",
                                                   "worker_budget.py",
-                                                  "dispatch_gate.py",
                                                   "recall_inject.py")]},
                        {"matcher": "Bash",
                         "hooks": [py("heartbeat_touch.py")]}],

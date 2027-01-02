@@ -78,7 +78,7 @@ def _write_settings(target_root: Path) -> Path:
     the full-registry scan."""
     settings = target_root / ".claude" / "settings.json"
     settings.parent.mkdir(parents=True)
-    pre_agent = ["worker_budget.py", "dispatch_gate.py", "env_check_gate.py",
+    pre_agent = ["worker_budget.py", "env_check_gate.py",
                  "recall_inject.py"]
     pre = [{"matcher": "Agent", "hooks": [
         {"type": "command", "command": f"python hooks/{h}"}]}
@@ -113,9 +113,7 @@ def _write_settings(target_root: Path) -> Path:
     pre.append({"matcher": "Skill", "hooks": [
         {"type": "command", "command": "python hooks/skill_cue_gate.py"}]})
     stop = [{"hooks": [
-        {"type": "command", "command": "python hooks/completion_gate.py"},
-        {"type": "command",
-         "command": "python hooks/workguard_gate.py"}]}]
+        {"type": "command", "command": "python hooks/completion_gate.py"}]}]
     # issue 434 (event-wakeup topology): the matcher-less event buckets.
     plain_events = {
         "SubagentStop": "python hooks/round_closure.py",
@@ -163,7 +161,7 @@ def _write_partial_settings(target_root: Path) -> Path:
     silent-drop class defect, not 'unwired')."""
     settings = target_root / ".claude" / "settings.json"
     settings.parent.mkdir(parents=True)
-    pre_agent = ["worker_budget.py", "dispatch_gate.py", "env_check_gate.py",
+    pre_agent = ["worker_budget.py", "env_check_gate.py",
                  "recall_inject.py"]
     pre = [{"matcher": "Agent", "hooks": [
         {"type": "command", "command": f"python hooks/{h}"}]}

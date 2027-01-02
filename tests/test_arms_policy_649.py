@@ -15,21 +15,6 @@ def test_policy_trio_and_ordering():
             <= ap.MAX_COMPARISON_ARMS)
 
 
-def test_dispatch_gate_reads_the_single_source():
-    import arms_policy as ap
-    import dispatch_gate as dg
-    assert dg.MIN_ADMITTED_CANDIDATES == ap.MIN_COMPARISON_ARMS
-
-
-def test_expansion_admit_clamps_to_the_ceiling():
-    from arms_policy import MAX_COMPARISON_ARMS
-    from rlvr import expansion as ex
-    hyps = [{"id": f"H-{i:02d}", "features": {f"tok{i}": 1},
-             "p_llm": 0.5, "policy": 0.5} for i in range(12)]
-    out = ex.admit(hyps, existing_features=[], n=99)
-    assert len(out) == MAX_COMPARISON_ARMS  # the #649 pool-ceiling clamp
-
-
 def test_library_split_and_ordering():
     import arms_policy as ap
     assert ap.LIBRARY_MAX_COMPARISON_ARMS == 16

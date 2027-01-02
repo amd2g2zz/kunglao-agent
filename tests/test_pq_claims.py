@@ -362,54 +362,53 @@ def test_register_comment_header_survives_the_mint(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# The loop's decide face seeds before the ref-set judgment
+# The outer loop seeds unanswered PQs before the environment state read
 # --------------------------------------------------------------------------
 
-def _noop(ws, action, state):
-    return None
-
-
-_EXECUTORS = {arm: _noop for arm in event_loop.ACTION_SPACE}
-
-
-def test_decision_step_seeds_unanswered_pqs_before_the_refs_exit(
-        tmp_path, monkeypatch):
-    # Arrange: an armed loop on a workspace whose only claims are terminal —
-    # before the seed, terminal() reads refs-empty and the turn exits with
-    # zero claims and zero dispatch. decide_chain is stubbed out of the
-    # assertion: this test pins the seeding order, not the chain machinery.
+def test_chain_cycle_seeds_unanswered_pqs_before_state(tmp_path):
+    # Arrange: a fresh workspace whose only claims are the terminal scaffold
+    # seeds — before the seed, the state read sees zero claims.
     ws = _ws(tmp_path)
-    state = event_loop.LoopState(ws)
-    policy = event_loop.ThompsonPolicy(seed=1)
-    monkeypatch.setattr(event_loop, "decide_chain",
-                        lambda ws, state, executors: False)
+    seen: list[list[str]] = []
+
+    class _SpyEnv:
+        def state(self):
+            seen.append([c["id"] for c in _claims(ws)])
+            return {"claims": [], "open_chains": {}, "converged": False}
+
+        def terminal(self, _state):
+            return True
 
     # Act
-    reason = event_loop._decision_step(ws, state, policy, dict(_EXECUTORS))
+    reason = event_loop.chain_cycle(ws, env=_SpyEnv(), policy=None,
+                                    runner=None)
 
-    # Assert: the PQ claims exist and the turn did not exit refs-empty
-    assert [(c["id"], c.get("answers_question")) for c in _claims(ws)[-3:]] \
-        == [("C-004", "q1"), ("C-005", "q2"), ("C-006", "q3")]
-    assert reason is None
-    assert not state.refs_empty()
+    # Assert: the PQ claims exist before env.state() runs, and the seeded
+    # state reaches the refs-empty exit
+    assert seen and seen[0][-3:] == ["C-004", "C-005", "C-006"], seen
+    assert reason == "refs-empty"
 
 
-def test_decision_step_emits_the_seeding_event_once(tmp_path, monkeypatch):
+def test_chain_cycle_emits_the_seeding_event_once(tmp_path, monkeypatch):
     # Arrange
     ws = _ws(tmp_path)
-    state = event_loop.LoopState(ws)
-    policy = event_loop.ThompsonPolicy(seed=1)
-    monkeypatch.setattr(event_loop, "decide_chain",
-                        lambda ws, state, executors: False)
+
+    class _SpyEnv:
+        def state(self):
+            return {"claims": [], "open_chains": {}, "converged": False}
+
+        def terminal(self, _state):
+            return True
+
     import kunglao_log
     actions: list[str] = []
     monkeypatch.setattr(
         kunglao_log, "emit",
         lambda ws, actor, action, **kw: actions.append(action))
 
-    # Act: two decision turns — the second has nothing left to seed
-    event_loop._decision_step(ws, state, policy, dict(_EXECUTORS))
-    event_loop._decision_step(ws, state, policy, dict(_EXECUTORS))
+    # Act: two cycles — the second has nothing left to seed
+    event_loop.chain_cycle(ws, env=_SpyEnv(), policy=None, runner=None)
+    event_loop.chain_cycle(ws, env=_SpyEnv(), policy=None, runner=None)
 
     # Assert: one seeding row total (no per-turn spam)
     assert actions.count("pq_claims_minted") == 1

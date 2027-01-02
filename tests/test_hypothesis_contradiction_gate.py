@@ -1,16 +1,11 @@
 # -*- coding: utf-8 -*-
-"""RED tests for hypothesis-PROVEN-fact contradiction annotation (#662 gap closure).
+"""Open-hypothesis-at-close gate (#662): an unadjudicated hypothesis at
+delivery blocks convergence; adjudicated hypotheses (refuted / superseded /
+confirmed) drain clean.
 
-TDD: tests call `convergence_check.decide()` on workspace fixtures that
-produce OPEN_HYPOTHESIS_AT_CLOSE events with various contradiction shapes.
-RED until _act_open_hypothesis is upgraded.
-
-tasks.md §3 covers:
-  RED10: explicit PROVEN fact reference in hypothesis body -> annotated BLOCKED
-  RED11: candidate negated by PROVEN fact conclusion -> annotated BLOCKED
-  RED12: open hypothesis no contradiction -> generic BLOCKED message
-  RED13: hypothesis body mentions fact but not PROVEN -> no annotation (fail-open)
-  RED14: empty PROVEN fact index -> no annotation (fail-open)
+The read-only convergence predicate (convergence_check.decision_face)
+reports the firing gate under ``gates`` and the hypothesis face under
+``open_hypotheses`` / ``open_hypothesis_count``.
 """
 from __future__ import annotations
 
@@ -23,17 +18,9 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 
-# ---------- helpers (mirror test_decide_regression_anchor.py patterns) ----------
-
 def _ws(base: Path, name: str) -> Path:
     ws = base / name
     (ws / "runs").mkdir(parents=True, exist_ok=True)
-    # #306 intake stamp: these drain-stage fixtures predate the
-    # emptiness-grade hard error — without the three oracle anchors the
-    # workspace reads as "intake never happened" and decide() exits 66
-    # before the contradiction gate can be observed. The stamp marks the
-    # workspace as intake-passed (verdictable), which is the state these
-    # tests have always meant to exercise.
     spec = ws / "task_spec.yaml"
     if not spec.exists():
         spec.write_text(
@@ -41,17 +28,6 @@ def _ws(base: Path, name: str) -> Path:
             "success_criterion: family named with reproduction evidence\n"
             "verification_method: static\n", encoding="utf-8")
     return ws
-
-
-_CLEAN_INDEX = "# facts\n"
-
-
-def _fact_index(ws: Path, rows: str) -> Path:
-    """Write facts/_INDEX.md with custom rows. rows: raw text appended after '# facts'."""
-    fdir = ws / "facts"
-    fdir.mkdir(parents=True, exist_ok=True)
-    (fdir / "_INDEX.md").write_text("# facts\n" + rows, encoding="utf-8")
-    return fdir / "_INDEX.md"
 
 
 def _hypo(ws: Path, hid: str, status: str, claim_id: str = "C-1",
@@ -70,116 +46,36 @@ def _hypo(ws: Path, hid: str, status: str, claim_id: str = "C-1",
     return p
 
 
-# =====================================================================
-# RED10: explicit PROVEN fact reference in hypothesis body -> annotated BLOCKED
-# =====================================================================
-
-def test_red10_explicit_proven_fact_reference_annotated(tmp_path):
-    """When hypothesis body explicitly names a PROVEN fact, the BLOCKED
-    message names that fact with its conclusion snippet."""
-    from convergence_check import decide
-
-    ws = _ws(tmp_path, "red10")
-    _fact_index(ws, "F003 | PROVEN | C-003 | uses AES-GCM not RC4\n")
-    _hypo(ws, "H-001", "open", body="This could be Cobalt Strike beacon or custom RAT.\nRefutes H-001: F003 shows AES-GCM is present.\n")
-    d = decide(ws)
-    assert d["decision"] == "BLOCKED", f"expected BLOCKED, got {d['decision']}"
-    action = d["action"]
-    assert "H-001" in action, f"action must name H-001: {action!r}"
-    assert "Contradicted" in action or "F003" in action, \
-        f"action must annotate contradiction with F003: {action!r}"
-    assert "uses AES-GCM not RC4" in action, \
-        f"action must include PROVEN fact conclusion snippet: {action!r}"
+def test_open_hypothesis_blocks_close(tmp_path):
+    """An open hypothesis at close blocks convergence and names the gate."""
+    from convergence_check import converged, decision_face
+    ws = _ws(tmp_path, "open")
+    _hypo(ws, "H-001", "open", body="pq:q1\n\nSeeded scaffold only.\n")
+    d = decision_face(ws)
+    assert d["decision"] == "DISPATCH", d["decision"]
+    assert "OPEN_HYPOTHESIS_AT_CLOSE" in d["gates"], d["gates"]
+    assert "H-001" in d["action"], d["action"]
+    assert d["open_hypothesis_count"] >= 1
+    assert any(h["id"] == "H-001" for h in d["open_hypotheses"])
+    assert converged(ws) is False
 
 
-# =====================================================================
-# RED11: candidate negated by PROVEN fact conclusion -> annotated BLOCKED
-# =====================================================================
-
-def test_red11_candidate_negated_by_proven_fact_annotated(tmp_path):
-    """When a hypothesis carries candidates and a PROVEN fact conclusion
-    contains 'not <candidate>' (negation keyword), the BLOCKED message
-    annotates which PROVEN fact contradicts which candidate."""
-    from convergence_check import decide
-
-    ws = _ws(tmp_path, "red11")
-    _fact_index(ws, "F005 | PROVEN | C-005 | payload uses RC4 cipher, not AES\n")
-    _hypo(ws, "H-001", "open", candidates="[AES, RC4]",
-          body="Could be AES or RC4 based on entropy.\n")
-    d = decide(ws)
-    assert d["decision"] == "BLOCKED", f"expected BLOCKED, got {d['decision']}"
-    action = d["action"]
-    assert "H-001" in action
-    assert "Contradicted" in action or "F005" in action, \
-        f"action must annotate F005 contradicts a candidate: {action!r}"
-    assert "not AES" in action or "RC4" in action, \
-        f"action must include the negation snippet: {action!r}"
+def test_refuted_hypothesis_drain_clean(tmp_path):
+    """A refuted hypothesis does not block close."""
+    from convergence_check import decision_face
+    ws = _ws(tmp_path, "refuted")
+    _hypo(ws, "H-001", "refuted", extra_fm="refuting_fact_id: F001\n")
+    d = decision_face(ws)
+    assert d["decision"] == "CONVERGED", (d["decision"], d["action"])
+    assert d["open_hypothesis_count"] == 0
+    assert d["gates"] == []
 
 
-# =====================================================================
-# RED12: open hypothesis no contradiction -> generic BLOCKED (no annotation)
-# =====================================================================
-
-def test_red12_no_contradiction_generic_blocked(tmp_path):
-    """When an open hypothesis has no PROVEN fact references and no
-    candidates are negated, the message is the generic BLOCKED form."""
-    from convergence_check import decide
-
-    ws = _ws(tmp_path, "red12")
-    _fact_index(ws, "")  # no PROVEN facts
-    _hypo(ws, "H-001", "open", candidates="[]",
-          body="pq:q1\n\nSeeded scaffold only — candidates pending.\n")
-    d = decide(ws)
-    assert d["decision"] == "BLOCKED", f"expected BLOCKED, got {d['decision']}"
-    action = d["action"]
-    assert "H-001" in action
-    assert "Contradicted" not in action, \
-        f"no contradiction expected — generic message only: {action!r}"
-    # Message must still contain the standard adjudication prompt
-    assert "adjudicate" in action.lower()
-    assert "refuting_fact_id" in action or "superseded_by" in action
-
-
-# =====================================================================
-# RED13: hypothesis mentions fact but it is not PROVEN -> no annotation
-# =====================================================================
-
-def test_red13_nonproven_fact_mention_failopen(tmp_path):
-    """When hypothesis body names a fact ID but that fact is not PROVEN
-    (STAMP / PARTIAL / absent from index), no annotation is produced."""
-    from convergence_check import decide
-
-    ws = _ws(tmp_path, "red13")
-    # F007 is STAMP, not PROVEN
-    _fact_index(ws, "F007 | STAMP | C-007 | needs more evidence\n")
-    _hypo(ws, "H-001", "open", body="F007 suggests custom crypto.\n")
-    d = decide(ws)
-    assert d["decision"] == "BLOCKED"
-    action = d["action"]
-    assert "H-001" in action
-    # No contradiction annotation — F007 is not PROVEN
-    assert "Contradicted" not in action, \
-        f"non-PROVEN fact must not produce annotation: {action!r}"
-    assert "F007" not in action or "STAMP" in action, \
-        f"F007 should not appear as a contradiction: {action!r}"
-
-
-# =====================================================================
-# RED14: empty PROVEN fact index -> no annotation (fail-open)
-# =====================================================================
-
-def test_red14_empty_facts_index_failopen(tmp_path):
-    """When facts/_INDEX.md is absent or empty (no PROVEN facts), the
-    contradiction scan degrades silently and the generic BLOCKED fires."""
-    from convergence_check import decide
-
-    ws = _ws(tmp_path, "red14")
-    # No _INDEX.md written — _fact_index helper not called
-    _hypo(ws, "H-002", "open", body="pq:q2\n\nHypothesis body.\n")
-    d = decide(ws)
-    assert d["decision"] == "BLOCKED"
-    action = d["action"]
-    assert "H-002" in action
-    assert "Contradicted" not in action, \
-        f"no PROVEN facts -> no annotation expected: {action!r}"
-    assert "adjudicate" in action.lower()
+def test_superseded_hypothesis_drain_clean(tmp_path):
+    """A superseded hypothesis does not block close."""
+    from convergence_check import decision_face
+    ws = _ws(tmp_path, "superseded")
+    _hypo(ws, "H-001", "superseded", extra_fm="superseded_by: H-002\n")
+    d = decision_face(ws)
+    assert d["decision"] == "CONVERGED", (d["decision"], d["action"])
+    assert d["open_hypothesis_count"] == 0

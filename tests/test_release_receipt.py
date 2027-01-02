@@ -33,7 +33,7 @@ MANIFEST_AGENTS = {
     "verdict-scorer.md", "kunglao-init-worker.md",
     "kunglao-settler.md",  # issue-687 blind settlement subagent
 }
-ROUTER_SUBS = ["decide", "verify", "record", "health"]
+ROUTER_SUBS = ["verify", "record", "health"]
 
 
 def _manifest() -> dict:
@@ -70,7 +70,7 @@ def test_manifest_loads_and_declares_release_contract():
     assert set(m["dependencies"]) >= {"PyYAML", "pefile", "capstone", "jsonschema"}
     for section in ("agents", "hooks", "templates", "tools"):
         assert m["assets"][section], f"manifest assets.{section} is empty"
-    assert len(m["clis"]) == 9  # 8 entry CLIs + mcp_probe (#316)
+    assert len(m["clis"]) == 8  # 7 entry CLIs + mcp_probe (#316)
     assert m["router_subcommands"] == ROUTER_SUBS
     assert m["test_command"]
 

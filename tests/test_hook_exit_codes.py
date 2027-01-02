@@ -24,7 +24,7 @@ def test_reject_and_blocked_are_distinct():
 
 
 def test_all_hooks_have_semantics():
-    for hook in ["worker_budget", "worker_pulse", "state_anchor", "dispatch_gate", "env_check_gate"]:
+    for hook in ["worker_budget", "worker_pulse", "state_anchor", "env_check_gate"]:
         assert hook in HOOK_EXIT_SEMANTICS, f"missing semantics for {hook}"
 
 
@@ -40,7 +40,7 @@ def test_blocking_hooks_are_registered():
     """Every hook that can block must carry a registry row (#472): the
     completion gate (exit 1-7 vocabulary) and the workguard (exit 1 block
     face) were unregistered."""
-    for hook in ("completion_gate", "workguard_gate"):
+    for hook in ("completion_gate",):
         assert hook in HOOK_EXIT_SEMANTICS, f"missing semantics for {hook}"
 
 

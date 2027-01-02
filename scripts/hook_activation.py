@@ -33,7 +33,7 @@ State file schema (memory/.hook_state.json):
 Usage:
   uv run --project <skill_root> <skill_root>/scripts/hook_activation.py <workspace> [--set-active h1,h2] [--set-paused h3] [--phase X]
   uv run --project <skill_root> <skill_root>/scripts/hook_activation.py <workspace> --renew          # refresh expiry (kunglao-agent Phase 0)
-  uv run --project <skill_root> <skill_root>/scripts/hook_activation.py <workspace> --is-active dispatch_gate
+  uv run --project <skill_root> <skill_root>/scripts/hook_activation.py <workspace> --is-active worker_pulse
   uv run --project <skill_root> <skill_root>/scripts/hook_activation.py <workspace> --wire-up        # register hooks in <workspace>/.claude/settings.json (PROJECT-level, #258)
 
 T-2 split (2026-08-11): the --wire-up / --reconcile jobs now live in
@@ -118,12 +118,10 @@ ALL_HOOKS = {
     "cost_gate",
     "backtrack_gate",
     "troubleshooting_gate",
-    "dispatch_gate",
     "worker_pulse",
     "state_anchor",
     "completion_gate",
     "user_signal_capture",   # #868 UserPromptSubmit: user-signal capture face
-    "workguard_gate",        # issue 434 Stop WORKGUARD: turn-exit actionable-set gate
 }
 
 TIER_DEFAULTS = {
@@ -349,10 +347,10 @@ def renew(workspace: Path, ttl_minutes: int = DEFAULT_TTL_MINUTES) -> dict:
 # ===========================================================================
 # #461: dispatch linkage — the dispatch event as a LIFECYCLE event
 # ===========================================================================
-# The enforcement pair a dispatch path depends on: the gate that observes
-# the dispatch itself (dispatch_gate) and the one that observes the worker
-# completing it (worker_pulse). A passing dispatch must leave both armed.
-DISPATCH_HOOKS = ("dispatch_gate", "worker_pulse")
+# The enforcement face a dispatch path depends on: the hook that observes
+# the worker completing the dispatch (worker_pulse). A passing dispatch
+# must leave it armed.
+DISPATCH_HOOKS = ("worker_pulse",)
 
 
 def dispatch_linkage(workspace: Path,
@@ -367,7 +365,7 @@ def dispatch_linkage(workspace: Path,
                         TTL no longer depends on the orchestrator
                         remembering; issue: "30min 过期的 --renew 由派发
                         事件自动触发")
-      2. complete     — dispatch_gate + worker_pulse enter active_hooks and
+      2. complete     — worker_pulse enters active_hooks and
                         leave paused_hooks; user_override "off" still wins
                         (an explicit operator opt-out is never force-armed)
       3. flip phase   — phase=DISPATCH, the state machine's vocabulary for
@@ -1263,8 +1261,6 @@ def register_hooks(workspace: Path | None = None,
     count += added
     pre, added = _ensure(pre, "Agent", "worker_budget.py")
     count += added
-    pre, added = _ensure(pre, "Agent", "dispatch_gate.py")
-    count += added
     # recall_inject (#268): runtime knowledge recall injected into every claim
     # dispatch. Inject-only (always exits 0 — recall must never block dispatch)
     # and deliberately NOT activation-gated: knowledge helps whether or not the
@@ -1370,11 +1366,9 @@ def register_hooks(workspace: Path | None = None,
     stop, added = _ensure_stop(stop, "completion_gate.py")
     count += added
 
-    # issue 434 (event-wakeup topology): the WORKGUARD Stop entry + the four
-    # matcher-less event wirings. All no-matcher buckets (these events are
-    # not tool-use matches); dedupe by command basename like the Stop face.
-    stop, added = _ensure_stop(stop, "workguard_gate.py")
-    count += added
+    # issue 434 (event-wakeup topology): the four matcher-less event
+    # wirings. All no-matcher buckets (these events are not tool-use
+    # matches); dedupe by command basename like the Stop face.
     for event, hook_file in (
             ("SubagentStop", "round_closure.py"),
             ("SessionStart", "session_start.py"),

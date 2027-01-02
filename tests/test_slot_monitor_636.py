@@ -270,12 +270,6 @@ def test_worker_cap_source_ladder(tmp_path, monkeypatch):
     assert sm._worker_cap() == 3
     empty_cc = types.ModuleType("convergence_check")
     monkeypatch.setitem(sys.modules, "convergence_check", empty_cc)
-    wg = types.ModuleType("workguard")
-    wg.WORKER_CAP = 2
-    monkeypatch.setitem(sys.modules, "workguard", wg)
-    assert sm._worker_cap() == 2
-    monkeypatch.setitem(sys.modules, "workguard",
-                        types.ModuleType("workguard"))
     assert sm._worker_cap() is None
 
 

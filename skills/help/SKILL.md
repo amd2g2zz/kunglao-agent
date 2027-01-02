@@ -38,7 +38,6 @@ session:
 
 | CLI | Purpose | Slash face |
 |---|---|---|
-| `kunglao decide <workspace> [--json]` | convergence decision (M1) | driven inside `/kunglao-agent:analysis` |
 | `kunglao verify <workspace> <fact_id> [--json]` | M3 VERIFY (L1 mechanical + L2 redteam) | driven inside `/kunglao-agent:analysis` |
 | `kunglao record <workspace> --event '<json>'` | M4 RECORD (ledger idempotent append) | driven inside `/kunglao-agent:analysis` |
 | `kunglao health <workspace>` | convergence health (M5) | driven inside `/kunglao-agent:analysis` |
@@ -52,7 +51,7 @@ session:
 Dedicated console scripts (standalone face, no subcommand needed):
 `kunglao-init`, `kunglao-verify`, `kunglao-upgrade`, `convergence-check`.
 The event-loop face is a uv-run module, not a console script:
-`uv run python <SKILL_DIR>/scripts/event_loop.py <workspace> register|emit|armed|listen`.
+`uv run python <SKILL_DIR>/scripts/event_loop.py <workspace> listen|status|emit|armed`.
 
 ## Exit codes
 

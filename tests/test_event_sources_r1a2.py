@@ -495,7 +495,7 @@ class TestEventSourceTaxonomy:
         try:
             handlers = dict(event_loop.HANDLERS)
             handlers["gate.passed"] = {
-                "handler_fn": "event_loop:default_executor",
+                "handler_fn": "event_loop:_unhandled",
                 "module": "scripts/event_loop.py", "policy": "handle",
                 "level": "offloaded", "budget_s": 5.0}
             emitter = event_loop.EventEmitter(ws, handlers=handlers)

@@ -26,7 +26,6 @@ SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 import event_taxonomy  # noqa: E402
-import mechanism_scheduler  # noqa: E402
 from kunglao_log import iter_jsonl, log_path  # noqa: E402
 from hypothesis_store import HypothesisStore  # noqa: E402
 from runtime_facts import fingerprint  # noqa: E402
@@ -329,19 +328,6 @@ def test_no_raw_key_material_in_any_written_surface(tmp_path, monkeypatch):
 # =====================================================================
 # registration: registry + controlled vocabulary + cross-face twin
 # =====================================================================
-
-def test_mechanism_registered_and_registry_validates():
-    entries, errors = mechanism_scheduler.load_registry()
-    assert not errors, errors
-    mine = [e for e in entries if e["name"] == "rotation_induction"]
-    assert len(mine) == 1
-    e = mine[0]
-    assert e["channel"] == "tick"
-    assert e["trigger"]["type"] == "tick"
-    assert e["trigger"]["gate"] in mechanism_scheduler.GATES
-    assert e["cost_class"] == "cheap"
-    assert str(e.get("cockpit_signal") or "").strip()
-
 
 def test_event_word_registered_in_emit_actions():
     assert "runtime_value_rotation" in event_taxonomy.EMIT_ACTIONS

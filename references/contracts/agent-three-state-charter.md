@@ -50,7 +50,7 @@ Issue #447 evidence 1 shows **three texts answer "when to ask the user" without 
 |---|---|
 | `scripts/ask_for_direction_gate.py` | Type A/B/C detection (RC=1 reject) + HARD_PAUSE (rc=2) when Type D/S fires — sees orchestrator text **after** it prints. v2 (#497): Type D blocker tripwire degrades to rc=1 ladder guidance without a ladder-exhaustion mark; adds the Type E death-declaration gate + plan-stall grounding gate (both declarative-sentence gates, rc=1) |
 | `scripts/error_response.py` `_CHARTER_STATE` table | Error class → three-state **derived column**: value domain = this table's three states (allowed / must-ask / must-stop), symbol anchors `CHARTER_SOURCE`/`CHARTER_STATES` declared in-module; mutual reference locked by `tests/test_decision_surface_anchor.py` lockstep assertions (#446 F-class) |
-| `hooks/dispatch_gate.py` | Type S intercepted on the **dispatch prompt itself** (rc=2 hard pause, before the worker runs) — the carrying executor for irreversible actions |
+| `hooks/worker_budget_sinks.py` | Type S intercepted on the **dispatch prompt itself** (rc=2 hard pause, before the worker runs) — the carrying executor for irreversible actions |
 | `scripts/kunglao-init.py` negotiation interface | Type D fires at init — pending decisions + RC_PENDING_DECISIONS=8 |
 | Global `kunglao-convergence-loop.md` hard prohibition #1 | **Rewritten as a reference to this table**, no direct wording |
 

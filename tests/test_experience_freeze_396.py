@@ -51,7 +51,6 @@ RECORDING_MODULES = ("state_signature", "tc_journal", "experience_triples")
 #  the top-level re-export shims were retired by the legacy-surface card —
 #  the wall follows the bodies)
 DECISION_SOURCES = [
-    HOOKS / "dispatch_gate.py",
     HOOKS / "worker_budget.py",
     HOOKS / "worker_budget_core.py",
     HOOKS / "worker_budget_gates.py",

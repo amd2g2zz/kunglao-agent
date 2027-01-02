@@ -5,30 +5,39 @@
 > demand, not loaded by default. Deployment to `~/.claude/rules/common/` is
 > handled by a separate setup script; this file is its source.
 
-## 1. Identity + first-action invariant (the convergence check is the first tool of every round)
+## 1. Identity — operator interface (the loop is the four-step cycle)
 
-kunglao-agent is an RE **orchestrator**, **not an analyst** — three jobs only:
-MONITOR / DISPATCH / VERIFY. Before any output or action in a round, run the
-convergence check first (ground truth from disk, never memory):
+kunglao-agent is an RE **orchestrator**, **not an analyst**. The RL closure is ONE
+four-step loop — one environment, one posterior, one update rule:
 
-```bash
-uv run --project <SKILL_DIR> python scripts/convergence_check.py <workspace>
+```
+state = env.state()
+while not env.terminal(state):
+    action = policy.sample(state)            # run_chain(claim, family) | wait
+    result = env.run_chain(action, runner)   # synchronous ROLLOUT -> VERIFY -> SETTLE
+    policy.observe(result.steps)             # the single update entry
+    state = env.state()
 ```
 
-This rule still applies after `/compact`, and in sessions that never invoked
-this skill — that is exactly why it lives in the global rules channel.
+The session is the OPERATOR INTERFACE of the resident loop: **start**, **stop**,
+**query** — never per-turn driving.
 
-## 2. Convergence decision table (script output → mandatory action)
+```bash
+uv run --project <SKILL_DIR> python scripts/event_loop.py <workspace> listen   # start the ONE resident loop
+uv run --project <SKILL_DIR> python scripts/event_loop.py <workspace> status   # query: listener rows + pending events
+uv run --project <SKILL_DIR> python scripts/event_loop.py <workspace> armed    # rc 0 = live listener + refs
+```
 
-| Decision | exit | Meaning | Action |
-|---|---|---|---|
-| `DISPATCH` | 1 | open claims + a free slot | dispatch the top-ranked claim from priority_ratio.py before the round ends |
-| `DISPATCH_VERIFIER` | 2 | partial facts + a free slot | dispatch an independent verifier; no PROVEN without sign-off |
-| `SATURATED` | 3 | 0 free slots | poll every worker, no idle waiting |
-| `BLOCKED` | 4 | every claim stuck | self-recover first, then re-check |
-| `CONVERGED` | 0 | nothing open | stop dispatching; deliverable only after handoff-check PASS |
+## 2. Convergence predicate (read-only)
 
-Script unavailable → check by hand: OPEN/PARTIALLY-VERIFIED in `claim-register.yaml`? PARTIAL in `facts/_INDEX.md`? active workers ≥3?
+```bash
+uv run --project <SKILL_DIR> python scripts/convergence_check.py <workspace> --json
+```
+
+`CONVERGED` (exit 0): the DRAIN-stage gates are clean — zero open claims/partials,
+no completeness / hypothesis / contradiction / anomaly / oracle / worker gate fires.
+`DISPATCH` (exit 1): work remains. The predicate never dispatches and never writes;
+the environment consumes `converged(workspace)` through its terminal judgment.
 
 ## 3. maker-checker + tool boundary
 
@@ -39,7 +48,7 @@ worker=maker, orchestrator=checker, **no self-stamping** — own synthesized con
 1. **self-recovery** — on tool failure: L1 same-MCP-other-mode → L2 read the owning skill's setup.sh → L3 dispatch an env-fix worker; escalate only after all three fail.
 2. **single-worker** — every analysis chain runs through kunglao-worker with its family's playbook; role agents act only at their own gates.
 3. **cost-is-noise** — cost notices are information, not a stop reason; `cost_override=true` in analysis_state.txt on request.
-4. **poll-workers** — cat every worker's status file every round; a stuck worker is your intervention signal.
+4. **poll-workers** — read every worker's status file; a stuck worker is your intervention signal.
 5. **false-completion-trap** — commit / _INDEX updates / progress.txt only record state; the open-claim count is the truth.
 
 ## Hard prohibitions
@@ -53,14 +62,14 @@ worker=maker, orchestrator=checker, **no self-stamping** — own synthesized con
 
 **State-layer repair**: on a tool failure, diagnose at the failed layer — walk installed? / registered? / connects? / capable? / input ready? and repair at the first failing layer; tool-jumping on a layer failure is invalid (the decompiler XOR family is chosen by lane, never by a layer failure); `decision_lint.py` blocks known-incompatible installs; reports name the layer, never a "dead" verdict.
 
-## 5. File map (re-read every round; disk is the truth)
+## File map (re-read; disk is the truth)
 
 - `claim-register.yaml` — state machine, the convergence counting source
 - `facts/_INDEX.md` — fact index, PARTIAL markers
 - `.convergence_ledger.jsonl` — convergence trajectory
 - `scripts/` — executors: convergence_check.py / priority_ratio.py / failure_analysis_gate.py
 
-## 6. Pointers (full contract on demand)
+## Pointers (full contract on demand)
 
 - `SKILL.md` — the full contract (loaded when the skill is invoked)
 - `references/contracts/convergence-loop.md` — loop detail + case evidence

@@ -10,18 +10,17 @@ for that face. The priority leg now reads priority_ratio.py --json
 (worker_pulse.py:296) — the #107 Thompson ranker — and carries no
 byte-identity constraint on kunglao.py (which has no priority subcommand).
 
-E3.1 criteria: kunglao.py decide <ws> --json == convergence_check.py <ws> --json
-(byte-identical diff on same fixture).
+The old `decide` subcommand died with the convergence decide machine
+(#1304): the read-only convergence predicate lives in convergence_check.py
+(`decision_face`); the outer loop is event_loop.chain_cycle.
 
 Subcommands (Phase 3, first wave):
-  decide    <- convergence_check.decide (M1)
   verify    <- kunglao_verify.main (M3)
   record    <- kunglao_record.main (M4)
   health    <- convergence_health (M5)
   resume    <- kunglao_resume.main (#466 crash/reboot brief, read-only)
 
 Usage:
-    python kunglao.py decide <workspace> --json
     python kunglao.py verify <workspace> <fact_id> [--json]
     python kunglao.py record <workspace> --event '<json>'
     python kunglao.py health <workspace>
@@ -36,7 +35,6 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-import convergence_check as cc
 import template_version
 
 from _hooks_path import load_module_by_path  # #863 Family B: loader delegation (#671 authority)
@@ -60,21 +58,6 @@ RC_HEARTBEAT_VERIFY_FAIL = 6
 # refuses until the init interview collects them. Never a guessed default:
 # a blank field or an out-of-enum method is missing.
 RC_ORACLE_ANCHORS_MISSING = 7
-
-
-def cmd_decide(args) -> int:
-    ws = Path(args.workspace).resolve()
-    if args.json:
-        # Legacy contract: convergence_check --json emits decision dict + exit code
-        d = cc.decide(ws)
-        print(json.dumps(d, ensure_ascii=False, indent=2))
-        return d["exit_code"]
-    # Human mode: render cc.decide() via convergence_check's own _human —
-    # never call cc.main(), whose argparse would re-parse the ROUTER's argv
-    # (["decide", <ws>]) and SystemExit 2 (issue #370).
-    d = cc.decide(ws)
-    print(cc._human(d))
-    return d["exit_code"]
 
 
 def cmd_verify(args) -> int:
@@ -548,11 +531,6 @@ def main() -> int:
         ),
     )
     sub = ap.add_subparsers(dest="cmd", required=True)
-
-    p_decide = sub.add_parser("decide", help="convergence decision (M1)")
-    p_decide.add_argument("workspace", nargs="?", default=".")
-    p_decide.add_argument("--json", action="store_true")
-    p_decide.set_defaults(func=cmd_decide)
 
     p_verify = sub.add_parser("verify", help="M3 VERIFY (L1 mechanical + L2 redteam)")
     p_verify.add_argument("workspace", nargs="?", default=".")

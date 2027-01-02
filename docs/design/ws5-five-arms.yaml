@@ -77,7 +77,6 @@ arms:
       # supply/learning faces (registry defaults are declared here, not
       # inherited from the ambient shell).
       KUNGLAO_RECALL: "0"
-      KUNGLAO_PREDICT_BEFORE_TRY: "0"
 
   - id: cc-warm-context
     runner_face: cc-warm-context
@@ -89,7 +88,6 @@ arms:
       extra context?
     env:
       KUNGLAO_RECALL: "0"
-      KUNGLAO_PREDICT_BEFORE_TRY: "0"
 
   - id: cc-multisample
     runner_face: cc-default
@@ -107,7 +105,6 @@ arms:
       learning_value number must clear.
     env:
       KUNGLAO_RECALL: "0"
-      KUNGLAO_PREDICT_BEFORE_TRY: "0"
 
   - id: kunglao-cold
     runner_face: loop
@@ -119,7 +116,6 @@ arms:
       # The supply face is ON for every loop arm; the no-L1 arm below
       # declares the exact "0" ablation.
       KUNGLAO_RECALL: "1"
-      KUNGLAO_PREDICT_BEFORE_TRY: "0"
 
   - id: kunglao-uniform
     runner_face: loop
@@ -127,17 +123,11 @@ arms:
     description: >
       B3 — the harness without learning: the full kunglao loop (gates,
       write contracts, verification discipline, budget) with the
-      scheduler face frozen. KUNGLAO_SCHEDULER=uniform flattens the
-      envelope sampler's prior to 1.0 everywhere and starves the draw of
-      every learned input, so family selection is exchangeable-uniform
-      over the vocabulary while the propensity still rides the envelope
-      (1/K, the OPE raw material). Approximately kunglao-cold with the
-      scheduler disabled: B4 - B3 isolates the LEARNING's value and
-      B3 - B0 isolates the ARCHITECTURE's value.
+      learning face frozen. Approximately kunglao-cold with the sampler
+      disabled: B4 - B3 isolates the LEARNING's value and B3 - B0
+      isolates the ARCHITECTURE's value.
     env:
-      KUNGLAO_SCHEDULER: "uniform"
       KUNGLAO_RECALL: "1"
-      KUNGLAO_PREDICT_BEFORE_TRY: "0"
 
   - id: kunglao-warm
     runner_face: loop
@@ -147,7 +137,6 @@ arms:
       store (the warm start). The arm the win condition is about.
     env:
       KUNGLAO_RECALL: "1"
-      KUNGLAO_PREDICT_BEFORE_TRY: "0"
 
   - id: kunglao-warm-no-l1
     runner_face: loop
@@ -161,20 +150,16 @@ arms:
       isolates the retrieval layer and nothing else.
     env:
       KUNGLAO_RECALL: "0"
-      KUNGLAO_PREDICT_BEFORE_TRY: "0"
 
 # Hermeticity contract (enforced by the launcher, not by this file):
-# the launcher strips KUNGLAO_RECALL / KUNGLAO_EXPANSION /
-# KUNGLAO_PREDICT_BEFORE_TRY / KUNGLAO_PLAYBOOK /
-# KUNGLAO_SCHEDULER from the inherited environment
-# before merging each arm's declared env — ambient shell state can never
-# contaminate an arm. Every arm declares the supply/learning defaults
-# above explicitly (declaration matrix), so no arm relies on an
-# invisible default. KUNGLAO_SCHEDULER is declared exactly where the B3
-# arm needs it (every other arm rides the learned DTS scheduler). The
-# former component-ablation switches (KUNGLAO_META_RETRIEVAL /
-# VALUE_TABLE / ATTRIBUTION / PLAYBOOK) are retired — the meta-policy
-# components run unconditionally on every loop arm.
+# the launcher strips KUNGLAO_RECALL / KUNGLAO_PLAYBOOK from the
+# inherited environment before merging each arm's declared env — ambient
+# shell state can never contaminate an arm. Every arm declares the
+# supply/learning defaults above explicitly (declaration matrix), so no
+# arm relies on an invisible default. The former component-ablation
+# switches (KUNGLAO_META_RETRIEVAL / VALUE_TABLE / ATTRIBUTION /
+# PLAYBOOK) are retired — the meta-policy components run unconditionally
+# on every loop arm.
 
 units:
   # --- interpolation holdout (eval/v1/split.yaml, release tier) — READ,

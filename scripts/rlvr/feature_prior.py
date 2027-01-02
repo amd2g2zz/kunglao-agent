@@ -85,22 +85,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Mapping
 
-# the single activation flag (owner-ruling axis: the A/B is exactly
-# flag-on vs flag-off; default OFF — the inert-landing discipline)
-FLAG_ENV = "KUNGLAO_PREDICT_BEFORE_TRY"
-
 # where Part A's miner wrote before the family move (issue-1004 R2c):
 # the live table is the knowledge family file (``default_table_path`` /
 # ``family_table_rows``); the pre-move rel retires with the R4 CLI
-
-
-def enabled() -> bool:
-    """Learning face: OFF by default. An evaluation arm (or an operator)
-    declares it on; the exact opt-out is the declared value "0". Flag
-    off, or flag on without a table/features, is byte-identical to the
-    pre-change kernel — the determinism wall."""
-    import runtime_switches  # noqa: PLC0415 — leaf face, import-light
-    return runtime_switches.get_bool(FLAG_ENV)
 
 
 def default_table_path(ws) -> Path:

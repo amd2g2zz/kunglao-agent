@@ -316,7 +316,7 @@ def test_f1_idle_with_free_slots():
         (ws / "claim-register.yaml").write_text(
             "claims:\n- id: C-1\n  status: OPEN\n  boundary_type: positive_observation\n  evidence_tier_attempted: 0\n  promotion_attempts: 0\n  depends_on: []",
             encoding="utf-8")
-        d = cc.decide(ws)
+        d = cc.decision_face(ws)
         assert d["decision"] == "DISPATCH", f"F1: expected DISPATCH, got {d['decision']}"
         assert d["exit_code"] == 1
     print("  [OK ] F1 idle-with-free-slots -> DISPATCH")
@@ -333,7 +333,7 @@ def test_f5_dead_worker_zombie():
             encoding="utf-8")
         # zombie: state file exists but status=done (done, not yet cleared)
         (ws / "runs" / "worker-status-w1.md").write_text("## Status\nstatus: done\n", encoding="utf-8")
-        d = cc.decide(ws)
+        d = cc.decision_face(ws)
         # a done worker should not hold a slot -> should have free slot -> DISPATCH
         assert d["decision"] == "DISPATCH", f"F5: zombie done-worker should free slot, got {d['decision']}"
         assert d["active_workers"] == 0, f"F5: active_workers should be 0 for done worker, got {d['active_workers']}"
@@ -419,13 +419,14 @@ def test_note_layer_gate_blocks_converged():
         (ws / "notes" / "01-draft.md").write_text(
             "---\nid: 01-draft\nclaim_id: C-1\nverify_status: pending\n---\n",
             encoding="utf-8")
-        d = cc.decide(ws)
+        d = cc.decision_face(ws)
         assert d["decision"] != "CONVERGED", \
             f"§8 C0: CONVERGED despite no passes-note (note_layer_gaps={d.get('note_layer_gaps')})"
-        assert d["decision"] == "DISPATCH_VERIFIER", f"expected DISPATCH_VERIFIER, got {d['decision']}"
-        assert d["exit_code"] == 2
+        assert d["decision"] == "DISPATCH", f"expected DISPATCH, got {d['decision']}"
+        assert d["exit_code"] == 1
+        assert "NOTE_LAYER_GAP" in d["gates"], d["gates"]
         assert d.get("note_layer_gaps") == ["q1"]
-    print("  [OK ] §8 C0: PROVEN claims + no passes-note -> DISPATCH_VERIFIER")
+    print("  [OK ] §8 C0: PROVEN claims + no passes-note -> DISPATCH")
 
 
 def test_note_layer_gate_skips_no_pq():
@@ -441,7 +442,7 @@ def test_note_layer_gate_skips_no_pq():
             "claims:\n- id: C-1\n  status: PROVEN\n  boundary_type: positive_observation\n"
             "  evidence_tier_attempted: 0\n  promotion_attempts: 0\n  depends_on: []\n",
             encoding="utf-8")
-        d = cc.decide(ws)
+        d = cc.decision_face(ws)
         assert d["decision"] == "CONVERGED", \
             f"no-PQ workspace must still converge; got {d['decision']} (gaps={d.get('note_layer_gaps')})"
         assert d["exit_code"] == 0

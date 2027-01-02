@@ -23,8 +23,8 @@ cases:
     cwd: "{{ROOT}}"
 - id: F-03
   script: convergence_check.py
-  intent: F3 saturated 3 workers -> SATURATED
-  expected_exit: 3
+  intent: F3 active workers -> DISPATCH (read-only predicate)
+  expected_exit: 1
   cmd:
     argv:
     - "{{PYTHON}}"
@@ -34,8 +34,8 @@ cases:
     cwd: "{{ROOT}}"
 - id: F-04
   script: convergence_check.py
-  intent: F4 blocked attempts>=3 -> BLOCKED
-  expected_exit: 4
+  intent: F4 failure-blocked attempt -> DISPATCH
+  expected_exit: 1
   cmd:
     argv:
     - "{{PYTHON}}"
@@ -45,8 +45,8 @@ cases:
     cwd: "{{ROOT}}"
 - id: F-05
   script: convergence_check.py
-  intent: F5 partial fact -> DISPATCH_VERIFIER
-  expected_exit: 2
+  intent: F5 partial fact -> DISPATCH
+  expected_exit: 1
   cmd:
     argv:
     - "{{PYTHON}}"

@@ -489,7 +489,6 @@ ACTOR_RE = re.compile(
 # (scan_actor_literals, tests/test_trace_identity_879.py) keeps every NEW
 # literal vocabulary-or-red. 96 entries at the #804 sweep; wave-1 removed 40.
 LEGACY_ACTORS = frozenset({
-    "backtrack_loop",  # #882 retrospective-loop host (retro_report/retro_policy faces)
     "claim_granularity",  # issue 293 tagged decision emission (split fan-out + verdict)
     "convergence_check",
     "convergence_health",  # #127 detector liveness telemetry (detector_eval/detector_fired)
@@ -509,7 +508,6 @@ LEGACY_ACTORS = frozenset({
     "infeasible_signal",
     "init",
     "instrument_menu",  # issue 243 menu/beat faces (handroll_warn + promotion emit)
-    "kunglao-decide",
     "kunglao_upgrade",
     "loop_state",
     "migrate_facts",
@@ -522,7 +520,6 @@ LEGACY_ACTORS = frozenset({
     "outcome_capture",
     "plan_drift_detector",
     "plan_epistemics",
-    "policy_state",  # #769 the policy-state projection writer (round-closure kernel face)
     "priority_ratio",  # issue 293 tagged decision emission
     "progress_timeline",  # issue 293 tagged decision emission
     "refutation_propagate",

@@ -14,7 +14,7 @@ every detector that emits the #127 telemetry pair:
   detector_fired  the detector flagged the pathology it exists for
 
 liveness_report(ws) reduces the unified log (kunglao_log._all_rows, the
-same tolerant read backtrack_loop uses) to per-detector counters:
+same tolerant read the retired loop faces used) to per-detector counters:
 
   {"ts": <iso>, "log_rows": <n scanned>,
    "detectors": {"<name>": {"evaluations": n, "fires": m,
@@ -43,7 +43,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from harness_common import utc_now_z as utc_now  # #863 Family F single source
-from kunglao_log import _all_rows  # same tolerant read backtrack_loop uses
+from kunglao_log import _all_rows  # same tolerant read the retired loop faces used
 
 # One-time WARN sentinel (the #600 DORMANT_SENTINEL generalized): present
 # in runs/ = the WARN already fired for this workspace.

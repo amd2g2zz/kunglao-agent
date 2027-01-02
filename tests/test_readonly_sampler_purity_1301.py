@@ -37,7 +37,7 @@ for p in (str(ROOT), str(SCRIPTS), str(HOOKS)):
 import rlvr.policy as _policy_preinit  # noqa: E402,F401
 import rlvr.q_cells as _qc_preinit  # noqa: E402,F401
 import mock_round_harness as mh  # noqa: E402 — scripts/ root module
-import strategy_sections  # noqa: E402 — scripts/ root module
+import convergence_check as _cc  # noqa: E402 — scripts/ root module
 from rlvr import dts_stream  # noqa: E402
 from rlvr import rollout_chain as _rc  # noqa: E402
 from rlvr.policy import Policy  # noqa: E402
@@ -81,12 +81,6 @@ def _prompt(family: str = "static-decompile", claim: str = "C-001") -> str:
             + '\n```\nfacts-snapshot: 1 facts\n')
 
 
-def _gate(sinks, ws: Path, prompt: str, dispatch_id: str = "d-1"):
-    return sinks._method_family_gate(
-        {"workspace": str(ws)}, prompt, "C-001", "kunglao-worker", 1, [],
-        dispatch_id=dispatch_id)
-
-
 def _pending(ws: Path, *, family: str = "static-decompile") -> dict:
     out = _rc.write_pending(ws, decision_id="dec-1", claim="C-001",
                             family=family, signature="sig-1")
@@ -109,23 +103,13 @@ def test_readonly_faces_leave_the_draw_stream_untouched(tmp_path, sinks,
     position = _stream_position(ws)
     assert position >= 2
 
-    # the read-only faces
-    from rlvr import compose
-    assert compose.load_cards(ws) == []
-    assert strategy_sections.render(ws) == ""
+    # the read-only faces: the convergence predicate, a posterior fold
+    # and a seeded draw over the same workspace
+    assert _cc.decision_face(ws)["decision"] in ("CONVERGED", "DISPATCH")
+    assert _cc.converged(ws) in (True, False)
+    _qc_preinit.fold(_qc_preinit.JSONLQStore(ws))
     assert Policy(ws, seed=1).sample(
         "aa0000000001", decision_id="d-1")["family"]
-
-    # the hook ALLOW path on a synthetic claim ws: no pending decision
-    # (legacy path) and with one (the gate records the decision but
-    # draws nothing)
-    hook_ws = _ws(tmp_path)
-    rc, value, view = _gate(sinks, hook_ws, _prompt())
-    assert rc is None
-    _pending(hook_ws)
-    rc, value, view = _gate(sinks, hook_ws, _prompt(), dispatch_id="d-2")
-    assert rc is None
-    assert value == "static-decompile"
     capsys.readouterr()
 
     assert _stream_position(ws) == position, (

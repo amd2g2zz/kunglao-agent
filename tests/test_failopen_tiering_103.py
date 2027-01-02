@@ -237,16 +237,6 @@ def _load_kd():
     return mod
 
 
-def test_decide_not_frozen_by_dirty_attempts(tmp_path):
-    """场景 3：promotion_attempts: two → 决策照常产出，不整体 BLOCKED。"""
-    kd = _load_kd()
-    ws = _decide_ws(tmp_path)
-    out = kd.decide(ws)
-    assert out.get("error") is None, out
-    assert out["decision"] == "DISPATCH", out
-    assert out["top_actions"], "both claims must remain dispatchable"
-
-
 def test_priority_ratio_dirty_attempts_zero_with_feed_note():
     """场景 3 单元面：脏行按 0 计分 + feeds 诊断；干净行 attempts 不受影响。"""
     claims = [

@@ -189,15 +189,6 @@ def cockpit_summary(ws):
                     "remaining": cs_cost["remaining"]},
            "tuition": {"got_cheaper": got_cheaper(recs, "default"),
                        "n_missions": len(recs)}}
-    # #882: cockpit trio (回溯滞后 / 未归因率 / 提案待审数). Additive +
-    # fail-open: an absent backtrack state just ships zeros.
-    try:
-        from backtrack_loop import cockpit_backtrack
-        out["backtrack"] = cockpit_backtrack(ws)
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError) as exc:
-        # cockpit sampling never raises (backtrack chain is json/glob reads)
-        warn("cockpit_summary", f"{type(exc).__name__}: {exc}")
     # #14: sub-PQ progress face (per-PQ credit + difficulty damping).
     # Additive + fail-open: ledger-less or malformed workspaces ship no key
     # rather than breaking the V/D/ETA surface.

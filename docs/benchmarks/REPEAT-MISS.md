@@ -48,7 +48,7 @@ strictly wrong move and the metric isolates exactly that error. The
 outcome is applied through the driver's probe: the public sampling face
 predicts the family the round is about to draw — the SAME face the
 arm's own selection uses (the flat uniform face over an empty cell
-store under the bare arm's scheduler switch, the policy face for
+store under the bare arm's explicit flat-selection face, the policy face for
 loop/frozen) — and the probed state is restored byte-for-byte, so the
 round re-draws the identical family and the oracle verdict is the
 sticky law applied to that family. The sticky verdict rides the
@@ -70,7 +70,7 @@ per-round curve.
 |---|---|---|
 | `loop` | learning live (default) | the shipped loop |
 | `frozen` | the q-cell posterior store restored to its opening bytes before every round; the other learned faces (negative pools, termination) stay live | the posterior leg's contribution alone |
-| `bare` | `KUNGLAO_SCHEDULER=uniform` (the shipped public ablation switch): flat prior over an empty cell store, learned extras withheld | no learning at all |
+| `bare` | the explicit flat-selection face (no env switch): flat prior over an empty cell store, learned extras withheld | no learning at all |
 
 Pre-registered decision rule: the learning arm beats the frozen
 posterior, and the frozen posterior beats bare — `loop ≤ frozen ≤ bare`

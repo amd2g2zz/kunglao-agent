@@ -22,17 +22,15 @@ Pins:
 """
 from __future__ import annotations
 
-import io
 import json
 import re
-import shutil
 import sys
 
 import pytest
 import yaml
 
 from _realsample1316 import (
-    DockerRunner, ROOT, UnitSpec, WORKSPACE_SRC, generator_module,
+    DockerRunner, ROOT, UnitSpec, generator_module,
 )
 from _realsample_e2e_1316 import (
     BUNDLE_SCHEMA, RealSampleLoop, SampleContainer, SampleSolution,
@@ -45,7 +43,6 @@ for _p in (str(ROOT / "scripts"), str(ROOT / "hooks"), str(ROOT / "tests")):
         sys.path.insert(0, _p)
 
 import action_space  # noqa: E402
-import dispatch_gate  # noqa: E402
 import lib_kunglao  # noqa: E402
 import method_families  # noqa: E402
 from rlvr import consolidated_ledger as cl  # noqa: E402
@@ -55,7 +52,6 @@ from rlvr import reward_signal  # noqa: E402
 from rlvr import rollout_chain  # noqa: E402
 from rlvr import settlement_gate as gate  # noqa: E402
 from rlvr import settlement_scorer as scorer  # noqa: E402
-from _factories import write_hook_state  # noqa: E402
 
 SPEC = UnitSpec()
 STAGES = ("stage-1", "stage-2", "stage-3")
@@ -501,63 +497,3 @@ class TestActionTypeE2E:
         assert step["action_type"] == "dispatch"
         assert step["operator_actions"] == chain["operator_actions"]
 
-    def test_prompt_operator_fires_in_dispatched_envelope(
-            self, tmp_path, solution, container, monkeypatch, capsys):
-        ws, loop = _loop(tmp_path / "gate", solution, container)
-        rec = loop.run_stage("stage-1", seed=2, decision_id="dec-gate")
-        prompt = rec["decision"]["dispatch_prompt"]
-        doc = json.loads(prompt)
-        envelope = doc["kunglao_dispatch"]
-        assert envelope["prompt_template"]["template_ref"] == \
-            SPEC.action_types()["prompt_template_ref"]
-
-        gate_ws = tmp_path / "gate-ws"
-        (gate_ws / "runs").mkdir(parents=True)
-        shutil.copy2(WORKSPACE_SRC / "task_spec.yaml",
-                     gate_ws / "task_spec.yaml")
-        shutil.copy2(WORKSPACE_SRC / "claim-register.yaml",
-                     gate_ws / "claim-register.yaml")
-        (gate_ws / "claim_deps.yaml").write_text(
-            yaml.safe_dump({"depends_on": {}, "competitor_groups": {}},
-                           sort_keys=False), encoding="utf-8")
-        write_hook_state(gate_ws, active_hooks=["dispatch_gate"])
-        hypothesis = gate_ws / "hypotheses" / "H-scaffold.md"
-        hypothesis.parent.mkdir(parents=True, exist_ok=True)
-        hypothesis.write_text(
-            "---\nid: H-scaffold\nclaim_id: C-001\n"
-            "competitor_group: pq-pq-stage1\n"
-            "candidates: [scheme a, scheme b, scheme c]\n"
-            "status: open\nschema_rev: 1\n---\n\n"
-            "pq:pq-stage1\n\nstub body\n", encoding="utf-8")
-        monkeypatch.chdir(gate_ws)
-        monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({
-            "tool_name": "Agent",
-            "tool_input": {"prompt": prompt,
-                           "subagent_type": "kunglao-worker"}})))
-        rc = dispatch_gate.main()
-        captured = capsys.readouterr()
-        assert rc == 0
-        blocks = []
-        for line in captured.out.splitlines():
-            line = line.strip()
-            if not line.startswith("{"):
-                continue
-            try:
-                hook_doc = json.loads(line)
-            except ValueError:
-                continue
-            out = (hook_doc.get("hookSpecificOutput") or {}) \
-                if isinstance(hook_doc, dict) else {}
-            if out.get("additionalContext"):
-                blocks.append(out["additionalContext"])
-        rendered = [b for b in blocks if "[rollout prompt template]" in b]
-        assert rendered
-        assert "probe/v1" in rendered[0]
-        assert f"portfolio={rec['decision']['family']}" in rendered[0]
-        rows = [
-            json.loads(line)
-            for path in (gate_ws / "runs").glob("**/*.jsonl")
-            for line in path.read_text(encoding="utf-8").splitlines()
-            if line.strip()]
-        assert any(r.get("action") == "prompt_template_rendered"
-                   for r in rows)

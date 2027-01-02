@@ -505,32 +505,6 @@ LANE_AGNOSTIC_AGENTS = ("kunglao-worker", "kunglao-init-worker",
                         "kunglao-redteam")
 
 
-def _write_lane_ws(root: Path, lane: str | None) -> Path:
-    """Initialized-looking workspace (the hook's resolver needs the
-    claim-register sentinel) whose contract declares `lane`."""
-    ws = root / "malware-analysis-workspace"
-    ws.mkdir(parents=True)
-    (ws / "claim-register.yaml").write_text("claims: []\n", encoding="utf-8")
-    lines = (f"lane: {lane}\n" if lane else "") + "".join(
-        f"{k}: {v}\n" for k, v in ANCHOR_ANSWERS.items())
-    (ws / "task_spec.yaml").write_text(lines, encoding="utf-8")
-    return ws
-
-
-def _run_dispatch_gate(root: Path, ws: Path, subagent_type: str,
-                       prompt: str = "[T1] claim C-1 — test"):
-    """Feed hooks/dispatch_gate.py one PreToolUse Agent payload."""
-    payload = json.dumps({
-        "cwd": str(root),
-        "workspace": str(ws),
-        "tool_input": {"prompt": prompt, "subagent_type": subagent_type},
-    })
-    return subprocess.run(
-        [sys.executable, str(ROOT / "hooks" / "dispatch_gate.py")],
-        input=payload, capture_output=True, text=True, timeout=60,
-        cwd=str(ROOT), errors="replace")
-
-
 def test_lane_material_contracts():
     """The four malware-lane MAKER definitions (playbooks since the
     single-worker topology) declare `lane: malware`; the lane-agnostic
@@ -558,66 +532,3 @@ def test_no_dispatchable_agent_declares_a_lane():
             f"agents/{p.name}: an unexpected lane binding returned"
 
 
-def test_hook_lane_enum_matches_lane_spec():
-    """The hook repeats the enum (hooks load standalone) — pinned equal."""
-    import importlib.util
-    import lane_spec
-    spec = importlib.util.spec_from_file_location(
-        "dispatch_gate_lane_pin", ROOT / "hooks" / "dispatch_gate.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    assert tuple(mod.LANE_ENUM) == tuple(lane_spec.LANES)
-    assert mod.MALWARE_LANE == "malware"  # the binary lane selector
-
-
-@pytest.mark.parametrize("agent", MALWARE_LANE_PLAYBOOKS)
-def test_retired_specialist_name_has_no_lane_binding_to_violate(
-        tmp_path, agent):
-    """rollout-worker-topology: the specialist names are retired as
-    agents — dispatching one finds no agents/<name>.md, so the lane corridor
-    has no binding to violate: the dispatch is admitted with NO
-    lane_routing verdict (the corridor fires only on an agent definition).
-    A maker needing the malware material contract follows the playbook."""
-    ws = _write_lane_ws(tmp_path, "algorithm")
-    r = _run_dispatch_gate(tmp_path, ws, agent)
-    assert r.returncode == 0, \
-        f"{agent}: dispatch must stay admitted (no definition, no binding): " \
-        f"{r.returncode}: {r.stdout}{r.stderr}"
-    assert "lane_routing" not in r.stdout + r.stderr
-
-
-def test_malware_playbook_lane_contract_on_malware_lane(tmp_path):
-    """The material contract lives on in the playbook: dispatching the
-    single executor (kunglao-worker) for malware-lane material is admitted
-    on the malware lane (the executor is lane-agnostic; the PLAYBOOK
-    carries the material contract)."""
-    ws = _write_lane_ws(tmp_path, "malware")
-    r = _run_dispatch_gate(tmp_path, ws, "kunglao-worker")
-    assert r.returncode == 0, f"malware lane must allow the executor: {r.stderr}"
-
-
-def test_malware_playbook_lane_contract_when_lane_undeclared(tmp_path):
-    """Legacy contract (no lane field) = today's behavior — never blocked."""
-    ws = _write_lane_ws(tmp_path, None)
-    r = _run_dispatch_gate(tmp_path, ws, "kunglao-worker")
-    assert r.returncode == 0, f"legacy lane-less workspace must pass: {r.stderr}"
-
-
-def test_lane_agnostic_agent_allowed_on_non_malware_lane(tmp_path):
-    ws = _write_lane_ws(tmp_path, "algorithm")
-    r = _run_dispatch_gate(tmp_path, ws, "kunglao-worker")
-    assert r.returncode == 0, f"kunglao-worker is lane-agnostic: {r.stderr}"
-
-
-def test_lane_gate_is_pre_activation(tmp_path):
-    """The lane binding is a structural routing contract (fires even when
-    the hooks are dormant) — the same structural corridor as the tool
-    rack and MCP-prefix faces. The retired specialist name carries no
-    definition, so the corridor stays quiet for it (the #355 qualified-id
-    face resolves to the same absent file)."""
-    ws = _write_lane_ws(tmp_path, "data")
-    r = _run_dispatch_gate(tmp_path, ws, "kunglao-agent:pefile-signature")
-    assert r.returncode == 0, \
-        f"a retired specialist id must not trip the lane corridor: " \
-        f"{r.stdout}{r.stderr}"
-    assert "REJECT lane_routing" not in r.stdout + r.stderr

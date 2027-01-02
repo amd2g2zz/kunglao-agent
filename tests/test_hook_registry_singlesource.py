@@ -49,13 +49,12 @@ def test_registry_exists_in_wire_up_settings() -> None:
     # WORKGUARD, the SubagentStop closure feed, SessionStart, PreCompact
     # and UserPromptSubmit)
     assert files == frozenset({
-        "env_check_gate.py", "worker_budget.py", "dispatch_gate.py",
+        "env_check_gate.py", "worker_budget.py",
         "recall_inject.py", "heartbeat_touch.py", "worker_pulse.py",
         "state_anchor.py", "completion_gate.py", "write_guard.py",
         "orchestrator_tool_guard.py",  # #608 Bash maker-checker WARN
         "violation_capture.py",        # #718 Bash violation recorder
         "bash_fact_guard.py",          # #809 Bash facts-write lint recorder
-        "workguard_gate.py",           # issue 434 Stop WORKGUARD
         "round_closure.py",            # issue 434 SubagentStop closure feed
         "session_start.py",            # issue 434 SessionStart constitution
         "compact_continuity.py",       # issue 434 PreCompact continuity
@@ -187,8 +186,7 @@ def test_check_hooks_scans_stop_section(tmp_path: Path) -> None:
 # import time in both consumer modules. The drift tests below simulate a
 # renamed/added registry file; a hardcoded mirror would pass silently.
 
-KONG_CHAIN = ["heartbeat_touch.py", "worker_budget.py",
-              "dispatch_gate.py", "worker_pulse.py"]
+KONG_CHAIN = ["heartbeat_touch.py", "worker_budget.py", "worker_pulse.py"]
 KONG_SKIP = {"env_check_gate.py", "recall_inject.py",
              "state_anchor.py", "completion_gate.py", "write_guard.py",
              "orchestrator_tool_guard.py",
@@ -197,7 +195,7 @@ KONG_SKIP = {"env_check_gate.py", "recall_inject.py",
              # issue 434 (event-wakeup topology): the five new registry
              # faces are deployment gates restored by the full wire-up —
              # deliberately skipped by both narrow subsets.
-             "workguard_gate.py", "round_closure.py", "session_start.py",
+             "round_closure.py", "session_start.py",
              "compact_continuity.py", "user_signal_capture.py",
              "rt_read_barrier.py", "evidence_pin_guard.py",
              # #683: the substrate pair — PostToolUse recorders outside the

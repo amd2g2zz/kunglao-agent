@@ -138,46 +138,89 @@ class ChainEnvironment:
             warn("rlvr.chain_env.state",
                  f"{state.get('chain_id')}: {type(exc).__name__}: {exc}")
 
+    def _open_claims(self) -> list[str]:
+        """The OPEN (dispatchable) claim ids from the claim register —
+        the outer loop's work projection. Absent or unreadable reads as
+        the empty list; never a raise."""
+        try:
+            import yaml
+            doc = yaml.safe_load((self.ws / "claim-register.yaml")
+                                 .read_text(encoding="utf-8")) or {}
+        except (OSError, ValueError, yaml.YAMLError):
+            return []
+        rows = doc.get("claims") if isinstance(doc, dict) else doc
+        out: list[str] = []
+        for row in (rows or []):
+            if not isinstance(row, dict):
+                continue
+            cid = str(row.get("id") or "").strip()
+            if not cid:
+                continue
+            status = str(row.get("status") or "OPEN").strip().upper()
+            if status == "OPEN":
+                out.append(cid)
+        return sorted(out)
+
     def state(self) -> dict:
-        """The crash-recovery projection: the open chains (phase,
-        step index, settled steps) and the closed count. An absent or
-        unreadable state degrades to the empty projection — never a
+        """The work + crash-recovery projection: the open chains (phase,
+        step index, settled steps), the closed count and the OPEN
+        (dispatchable) claims the outer policy samples over. An absent
+        or unreadable state degrades to the empty projection — never a
         raise."""
-        out: dict = {"open_chains": {}, "terminal_chains": 0}
+        out: dict = {"open_chains": {}, "terminal_chains": 0, "claims": []}
         try:
             d = self.ws / STATE_DIR_REL
-            if not d.is_dir():
-                return out
-            for p in sorted(d.glob("state-*.json")):
-                try:
-                    doc = json.loads(p.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
-                    continue
-                if not isinstance(doc, dict) \
-                        or doc.get("schema") != STATE_SCHEMA:
-                    continue
-                cid = str(doc.get("chain_id") or "")
-                if not cid:
-                    continue
-                if doc.get("phase") == PHASE_TERMINAL:
-                    out["terminal_chains"] += 1
-                else:
-                    out["open_chains"][cid] = {
-                        "claim": doc.get("claim"),
-                        "family": doc.get("family"),
-                        "phase": doc.get("phase"),
-                        "step_index": doc.get("step_index"),
-                        "steps": doc.get("steps") or []}
-            return out
+            if d.is_dir():
+                for p in sorted(d.glob("state-*.json")):
+                    try:
+                        doc = json.loads(p.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        continue
+                    if not isinstance(doc, dict) \
+                            or doc.get("schema") != STATE_SCHEMA:
+                        continue
+                    cid = str(doc.get("chain_id") or "")
+                    if not cid:
+                        continue
+                    if doc.get("phase") == PHASE_TERMINAL:
+                        out["terminal_chains"] += 1
+                    else:
+                        out["open_chains"][cid] = {
+                            "claim": doc.get("claim"),
+                            "family": doc.get("family"),
+                            "phase": doc.get("phase"),
+                            "step_index": doc.get("step_index"),
+                            "steps": doc.get("steps") or []}
         except (OSError, ValueError) as exc:
             warn("rlvr.chain_env.state", f"{type(exc).__name__}: {exc}")
-            return out
+        out["claims"] = self._open_claims()
+        out["converged"] = self._converged()
+        return out
+
+    def _converged(self) -> bool:
+        """The read-only convergence predicate (``convergence_check.
+        converged``) over the workspace — fail-open to False when the
+        face is unavailable: an unprovable convergence is not converged."""
+        try:
+            import convergence_check as _cc
+            return bool(_cc.converged(self.ws))
+        except (ImportError, OSError, ValueError, KeyError, TypeError,
+                AttributeError, RecursionError) as exc:
+            warn("rlvr.chain_env.converged",
+                 f"{self.ws}: {type(exc).__name__}: {exc}")
+            return False
 
     @staticmethod
     def terminal(state: dict) -> bool:
-        """True when nothing is in flight: no open chain in the
-        projection."""
-        return not (state or {}).get("open_chains")
+        """True when the environment reached its terminal judgment: no
+        chain in flight, no dispatchable claim, and the read-only
+        convergence predicate (``converged``, stamped by ``state()``)
+        agrees no work is owed. A projection without the key keeps the
+        work-only reading."""
+        state = state or {}
+        if state.get("open_chains") or state.get("claims"):
+            return False
+        return bool(state.get("converged", True))
 
     # ---------------------------------------------------- the roles
 

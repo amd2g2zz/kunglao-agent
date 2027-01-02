@@ -480,7 +480,7 @@ def run_rollup(workspace: Path, claim_id: str, terminal_status: str,
     ck = _checkpoint_commit(workspace, claim_id, status_upper)
 
     # Step 4 (#8): mission-ledger settlement. The design intent already
-    # existed in prose (backtrack_loop.fake_success_flags names
+    # existed in prose (the retired fake-success flag names
     # mission_ledger.update as "the settlement point") but the call was
     # never wired, so V_m/coverage stayed at init state forever. update()
     # is idempotent and only stamps _TERMINAL_STAMPED claims, so firing it

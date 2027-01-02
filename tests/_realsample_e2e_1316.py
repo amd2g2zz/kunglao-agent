@@ -34,7 +34,6 @@ for _p in (str(ROOT / "scripts"), str(ROOT / "tests"), str(ROOT / "hooks")):
         sys.path.insert(0, _p)
 
 import action_space  # noqa: E402
-import decide_face  # noqa: E402
 import method_families  # noqa: E402
 from rlvr import chain_env  # noqa: E402
 from rlvr import consolidated_ledger as cl  # noqa: E402
@@ -308,9 +307,43 @@ class SampleProductionRunner:
         })
 
 
+def _uniform_control() -> bool:
+    """Retired-switch-free uniform control for the pinned test ablation."""
+    import os
+    return os.environ.get("KUNGLAO_SCHEDULER", "").strip() == "uniform"
+
+
+def author_chain_plan(ws, plan: dict):
+    """Author chain-plan/1 for a pending decision (the test-side
+    replacement for the retired decide_face author face): the pending
+    record must already be on disk; writes runs/chain-plan/<id>.yaml."""
+    from rlvr import chain_compiler
+    ws = Path(ws)
+    decision_id = str(plan.get("decision_id") or "")
+    pending_dir = ws / "runs" / ".chain-decisions"
+    pending_path = None
+    for cand in sorted(pending_dir.glob("pending-*.json")):
+        try:
+            doc = json.loads(cand.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(doc, dict) and str(doc.get("decision_id")) == decision_id:
+            pending_path = cand
+            break
+    if pending_path is None:
+        return None
+    plan_doc = chain_compiler.ChainCompiler(ws).compile(
+        plan, pending_path.relative_to(ws).as_posix())
+    path = ws / "runs" / "chain-plan" / f"{decision_id}.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(plan_doc, sort_keys=False,
+                                   allow_unicode=True), encoding="utf-8")
+    return path
+
+
 def selection_distribution(ws, *, seed: int = 0) -> dict:
     """The operator (method-family) draw distribution at this state."""
-    from rlvr.policy import scheduler_uniform
+    scheduler_uniform = _uniform_control
     sig = q_cells.scenario_signature(ws)
     arms = {str(f): 1.0
             for f in sorted(method_families.candidate_support(ws))}
@@ -348,7 +381,8 @@ class RealSampleLoop:
         self.chains: list[dict] = []
 
     def _family_draw(self, sig: str, decision_id: str, seed: int) -> dict:
-        from rlvr.policy import Policy, scheduler_uniform
+        from rlvr.policy import Policy
+        scheduler_uniform = _uniform_control
         if scheduler_uniform():
             arms = {str(f): 1.0
                     for f in sorted(method_families.candidate_support(
@@ -408,7 +442,7 @@ class RealSampleLoop:
         if not regret.append_receipt(self.ws, selection,
                                      decision_id=decision_id, seed=seed):
             raise AssertionError("selection receipt not appended")
-        plan_path = decide_face.author_chain_plan(self.ws, plan)
+        plan_path = author_chain_plan(self.ws, plan)
         if plan_path is None:
             raise AssertionError("chain plan not authored")
         plan_doc = yaml.safe_load(plan_path.read_text(encoding="utf-8"))

@@ -30,19 +30,17 @@ from pathlib import Path
 
 import pytest
 
-from _factories import stamp_current, write_hook_state
+from _factories import stamp_current
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-import yaml  # noqa: E402  (supply-reject fixture writes)
 
 import posteriors_case as po  # noqa: E402  (#146 arming fixture: settlement ledger)
 
 # hook-level fixtures reuse the #496 suite's builders (same test dir is on
 # sys.path under pytest's rootdir collection; test_decide_state_machine.py
 # uses the same cross-test import convention).
-from test_decision_teeth import _capability_ws, _event_rows, _run_gate  # noqa: E402
 
 
 # ---------- shared seam: capture kunglao_log.emit in-process ----------
@@ -140,18 +138,13 @@ class TestEmitActionVocabulary:
         expected = {
             # pre-existing producers (grep-verified 2026-08-20)
             "claim_migrate", "verify", "converge", "failure_blocked",
-            "dispatch", "priority_deviation", "capability_switch",
+            "dispatch", "priority_deviation",
             # #459 adopted faces
             "ask_back", "must_stop", "must_ask", "ladder_required",
             "death_verdict_rejected", "plan_stall",
             "top1_reject", "capability_reject",
             "stale_plan_on_new_evidence",
             "analysis_recorded", "analysis_blocked",
-            # #569 FAIL_OPEN audit faces
-            "decide_fail_open",
-            # owner ruling 2026-09-28 fail-closed faces (top1_fail_open
-            # retired: its only emitter now emits top1_gate_error)
-            "top1_gate_error", "capability_gate_error",
             # dark-modules observability card: the four analysis-critical
             # rlvr modules that import no logging get decision-point faces
             "settlement_ruled",
@@ -316,74 +309,6 @@ class TestAskForDirectionGateEmit:
         assert not events, f"clean pass must not emit; got {events}"
 
 
-# ---------- ① dispatch_gate REJECT faces (real subprocess) ---------------
-
-def _supply_ws(root: Path) -> Path:
-    """Workspace where the supply-admission floor rejects: a scaffolded
-    hypotheses/ carrier, a register claim with no linked open hypothesis,
-    and the gate active."""
-    ws = root / "malware-analysis-workspace"
-    ws.mkdir(parents=True)
-    (ws / "claim-register.yaml").write_text(
-        yaml.safe_dump({"claims": [
-            {"id": "C-1", "status": "OPEN",
-             "statement": "recover the header mac",
-             "answers_question": "q1"}]}, sort_keys=False),
-        encoding="utf-8")
-    (ws / "claim_deps.yaml").write_text(
-        yaml.safe_dump({"depends_on": {}, "competitor_groups": {}}),
-        encoding="utf-8")
-    (ws / "task_spec.yaml").write_text(
-        yaml.safe_dump({"primary_questions": ["q1"]}), encoding="utf-8")
-    (ws / "hypotheses").mkdir()
-    (ws / "runs").mkdir()
-    write_hook_state(ws, active_hooks=["dispatch_gate"])
-    return ws
-
-
-class TestDispatchGateRejectEmit:
-    def test_supply_reject_leaves_trace(self, tmp_path):
-        """The unified log must carry a dispatch REJECT trace — the
-        surviving hard-reject face (a claim with no linked open hypothesis
-        is refused at dispatch) lands hypothesis_supply_reject with the
-        claim and the actual rc. The retired rank-reject face is gone; the
-        REJECT-to-log contract survives on the faces that remain."""
-        root = tmp_path / "r1"
-        ws = _supply_ws(root)
-        r = _run_gate(root, ws,
-                      '{"kunglao_dispatch": {"version": 1, "claim": "C-1", '
-                      '"tier": 1, "tools": ["Read", "Write"], '
-                      '"agent": "kunglao-worker"}}\nprobe the header mac path')
-        assert r.returncode == 2, (
-            f"a hypothesis-less dispatch must be refused; "
-            f"stderr={r.stderr!r}")
-        assert "hypothesis_supply" in r.stderr, f"stderr={r.stderr!r}"
-        rows = [e for e in _event_rows(ws)
-                if e.get("action") == "hypothesis_supply_reject"]
-        assert any(e.get("claim") == "C-1" for e in rows), (
-            f"unified log must carry the REJECT trace; rows={_event_rows(ws)}")
-        # the trace carries the ACTUAL rc (a real block, not a demotion).
-        assert all(e.get("exit") == 2 for e in rows), f"rows={rows}"
-
-    def test_capability_reject_leaves_trace(self, tmp_path):
-        """#459: the capability-card REJECT face must reach the unified log
-        (trajectory-1 replay: validated frida, silent pivot to xposed)."""
-        root = tmp_path / "r2"
-        ws = _capability_ws(root)
-        r = _run_gate(root, ws,
-                      '{"kunglao_dispatch": {"version": 1, "claim": "C-1", '
-                      '"tier": 2, "tools": ["rev-xposed"]}}\n'
-                      "hook the check via xposed")
-        assert r.returncode == 0, f"#801 demotion rc0; stderr={r.stderr!r}"
-        rows = [e for e in _event_rows(ws)
-                if e.get("action") == "capability_reject"]
-        assert any(e.get("claim") == "C-1" for e in rows), (
-            f"unified log must carry the capability REJECT trace; "
-            f"rows={_event_rows(ws)}")
-        # #801: the trace carries the ACTUAL rc (format-class demotion).
-        assert all(e.get("exit") == 0 for e in rows), f"rows={rows}"
-
-
 # ---------- ① plan_drift_detector class-7 WARN face ---------------------
 
 class TestPlanDriftWarnEmit:
@@ -521,73 +446,6 @@ class TestFailureAnalysisEmit:
         assert rows and rows[-1].get("claim") == "C-1", f"got {events}"
 
 
-# ---------- ① convergence_check per-round DECISION (existing face) ------
-
-class TestConvergenceDecisionEmit:
-    def test_decision_round_emits_converge_with_counts(self, tmp, events, capsys):
-        """The per-round DECISION already reaches the log (action=converge,
-        #287); #459 makes the detail self-contained for --tail diagnosis
-        (decision + open/partial/slots/workers counts) without touching the
-        decision itself."""
-        import convergence_check as cc
-        ws = tmp / "ws"
-        ws.mkdir(parents=True)
-        (ws / "claim-register.yaml").write_text("claims: []\n", encoding="utf-8")
-        stamp_current(ws)
-        # #240: the convergence CLI hard-errors without the task_spec marker.
-        # #306: the payload face needs the oracle-anchor stamp too (a
-        # claimless register + question-less AND anchor-less task_spec is
-        # the degenerate pair) — the anchor stamp keeps this seed a
-        # legitimate feature-unused CONVERGED.
-        (ws / "task_spec.yaml").write_text(
-            "primary_questions: []\n"
-            "goal_verbatim: retrieve the family config\n"
-            "success_criterion: family named with evidence\n"
-            "verification_method: static\n",
-            encoding="utf-8")
-        rc = cc.main([str(ws), "--json"])
-        rows = _actions(events, "converge")
-        assert rows, f"every round's DECISION must emit; got {events}"
-        row = rows[-1]
-        assert row.get("exit") == rc, f"event exit must mirror rc; {row}"
-        detail = row.get("detail") or ""
-        assert "open=" in detail and "partial=" in detail, (
-            f"detail must carry the counts for tail diagnosis; got {detail!r}")
-
-    def test_decision_round_exit_code_unchanged_by_emit(self, tmp, events,
-                                                        monkeypatch):
-        """F3 (#459 review): the emit is observability only — rc identical
-        between the healthy path (event fires) and the crash path (emit
-        raises), compared against each other on a NON-trivial decision
-        state (OPEN claim -> DISPATCH rc=1), not just rc-range membership.
-        Regression anchor for '只加观测'."""
-        import kunglao_log
-        import yaml
-        import convergence_check as cc
-        ws = tmp / "ws"
-        ws.mkdir(parents=True)
-        (ws / "claim-register.yaml").write_text(yaml.safe_dump({"claims": [
-            {"id": "C-1", "status": "OPEN"}]}, sort_keys=False),
-            encoding="utf-8")
-        # #240: the convergence CLI hard-errors without the task_spec marker
-        (ws / "task_spec.yaml").write_text("primary_questions: []\n", encoding="utf-8")
-        stamp_current(ws)  # 0.1.6 gate: non-degenerate ws must carry the stamp
-        rc_with_emit = cc.main([str(ws), "--json"])  # emit fires (captured)
-        rows = _actions(events, "converge")
-        assert rows, f"emit must fire on the healthy path; got {events}"
-        assert rows[-1]["exit"] == rc_with_emit, (
-            f"event exit must mirror the healthy rc; got {rows[-1]}")
-
-        def _boom(*a, **kw):
-            raise RuntimeError("log write failed")
-
-        monkeypatch.setattr(kunglao_log, "emit", _boom)
-        rc_emit_crashed = cc.main([str(ws), "--json"])
-        assert rc_emit_crashed == rc_with_emit == 1, (
-            f"emit failure must not move the decision's exit code: "
-            f"healthy={rc_with_emit} crashed={rc_emit_crashed}")
-
-
 # ---------- ③ --tail read-only diagnostic -------------------------------
 # (CLI contract tests live in tests/test_kunglao_log.py::TestTailCli —
 # module-owned behavior; this file covers the adopted FACES.)
@@ -631,49 +489,3 @@ class TestFailOpenEmit:
             library=tmp / "lessons")
         assert r["recorded"], f"record must survive emit crash; got {r}"
 
-    def test_dispatch_reject_survives_unwritable_log(self, tmp_path):
-        """Hook side: sabotage the log face (make runs/logs a FILE so the
-        log dir cannot be created) — the dispatch REJECT must still land
-        its verdict (rc=2), independent of the trace write."""
-        root = tmp_path / "r1"
-        ws = _supply_ws(root)
-        # sabotage the LOG face: runs/logs is now a FILE, so the log dir
-        # cannot be created; the register/posteriors reads stay untouched —
-        # the verdict must not change with the log sabotage
-        (ws / "runs" / "logs").write_text("", encoding="utf-8")
-        r = _run_gate(root, ws,
-                      '{"kunglao_dispatch": {"version": 1, "claim": "C-1", '
-                      '"tier": 1, "tools": ["Read", "Write"], '
-                      '"agent": "kunglao-worker"}}\nprobe the header mac path')
-        assert r.returncode == 2, (
-            f"the REJECT must not depend on the log write; rc="
-            f"{r.returncode}, stderr={r.stderr!r}")
-        assert "hypothesis_supply" in r.stderr, f"stderr={r.stderr!r}"
-
-    def test_convergence_round_rc_survives_emit_crash(self, tmp, events,
-                                                      monkeypatch):
-        """4th fail-open face (#459 review F3): the convergence per-round
-        DECISION. Emit crash must not move the decision rc — the fail-open
-        posture the ask gate / record / REJECT anchors above already pin,
-        on a non-trivial state (OPEN claim -> DISPATCH rc=1)."""
-        import kunglao_log
-        import yaml
-        import convergence_check as cc
-        ws = tmp / "ws"
-        ws.mkdir(parents=True)
-        (ws / "claim-register.yaml").write_text(yaml.safe_dump({"claims": [
-            {"id": "C-1", "status": "OPEN"}]}, sort_keys=False),
-            encoding="utf-8")
-        # #240: the convergence CLI hard-errors without the task_spec marker
-        (ws / "task_spec.yaml").write_text("primary_questions: []\n", encoding="utf-8")
-        stamp_current(ws)  # 0.1.6 gate: non-degenerate ws must carry the stamp
-        healthy = cc.main([str(ws), "--json"])  # healthy baseline rc
-        assert _actions(events, "converge"), "sanity: healthy path emits"
-
-        def _boom(*a, **kw):
-            raise RuntimeError("log write failed")
-
-        monkeypatch.setattr(kunglao_log, "emit", _boom)
-        assert cc.main([str(ws), "--json"]) == healthy == 1, (
-            "convergence DECISION rc must survive the emit crash "
-            "(healthy != 0 -> the comparison is non-trivial)")

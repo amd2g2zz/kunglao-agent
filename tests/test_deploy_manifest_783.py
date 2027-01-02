@@ -37,7 +37,7 @@ def test_manifest_exists_and_schema():
 
 def test_manifest_covers_registry_p0():
     srcs = _srcs()
-    for must in ("hooks/dispatch_gate.py",
+    for must in ("hooks/env_check_gate.py",
                  "hooks/write_guard.py",
                  "hooks/worker_budget.py",
                  "hooks/_path_hygiene.py",

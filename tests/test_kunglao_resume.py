@@ -54,7 +54,7 @@ def _armed_ws(tmp_path: Path, *, name: str = "ws",
     """A crashed-workspace fixture: the #461-armed shape minus the session.
 
     Same claim-register/task_spec shape as
-    tests/test_convergence_completeness._make_ws (canonical decide() input).
+    the read-only convergence predicate (canonical decision_face() input).
     """
     ws = tmp_path / name
     ws.mkdir(parents=True)
@@ -188,7 +188,7 @@ def test_armed_open_workspace_rc_resumable_with_real_decision(tmp_path) -> None:
     import convergence_check as cc
     import kunglao_resume as kr
     ws = _armed_ws(tmp_path)
-    pre = cc.decide(ws)  # the pre-crash convergence output
+    pre = cc.decision_face(ws)  # the pre-crash convergence output
     brief = kr.build_brief(ws)
     assert brief["rc"] == kr.RC_RESUMABLE
     assert brief["health"]["heartbeat"]["status"] == "ALIVE"
@@ -257,7 +257,7 @@ def test_crash_drill_brief_matches_pre_crash_convergence(tmp_path) -> None:
     import convergence_check as cc
     import kunglao_resume as kr
     ws = _armed_ws(tmp_path, heartbeat_age_min=5)  # crash: no tick since
-    pre = cc.decide(ws)
+    pre = cc.decision_face(ws)
     brief = kr.build_brief(ws)
     d = brief["summary"]["decision"]
     for key in ("decision", "exit_code", "action", "open_count",
@@ -275,7 +275,7 @@ def test_decision_counters_are_ints_not_collections(tmp_path) -> None:
     import convergence_check as cc
     import kunglao_resume as kr
     ws = _armed_ws_with_active_worker(tmp_path)
-    pre = cc.decide(ws)
+    pre = cc.decision_face(ws)
     assert pre["active_workers"] == 1, (
         f"fixture must put one worker in flight, got {pre['active_workers']!r}")
     d = kr.build_brief(ws)["summary"]["decision"]
@@ -643,7 +643,7 @@ def test_text_mode_frames_the_decision_as_an_advisory_next_step(
     out = capsys.readouterr().out
     lines = [ln for ln in out.splitlines() if ln.startswith("advisory next-step:")]
     assert lines and "(exit " in lines[0]
-    assert "advisory from convergence_check.decide" in out
+    assert "advisory from convergence_check.decision_face" in out
     assert not any(ln.startswith("decision:") for ln in out.splitlines())
 
 

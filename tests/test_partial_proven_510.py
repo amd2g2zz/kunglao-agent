@@ -49,12 +49,13 @@ def _ws(tmp_path: Path, claim_status: str) -> Path:
 
 def test_proven_claim_facts_do_not_owe(tmp_path):
     """The 8B3 terminal regression: all claims PROVEN, facts unmarked —
-    zero partials, decide CONVERGED."""
-    out = cc.decide(_ws(tmp_path, "PROVEN"), emit_snapshot=False)
-    # the #466/#498 delivery face: the done verdict rides DISPATCH/exit-1
-    # with the Claim-loop-done action (the loop's break signal)
-    assert out.get("decision") == "DISPATCH" and out.get("exit_code") == 1
-    assert "Claim loop done" in str(out.get("action"))
+    zero partials owed (the verification debt the gate would report is
+    empty; the unmarked fact rows surface separately as carrier drift)."""
+    ws = _ws(tmp_path, "PROVEN")
+    assert cc._partial_facts(ws) == []
+    out = cc.decision_face(ws)
+    assert out.get("partial_count") == 0
+    assert "partial" not in out.get("action", "").lower()
 
 
 def test_refuted_negated_claim_facts_do_not_owe(tmp_path):

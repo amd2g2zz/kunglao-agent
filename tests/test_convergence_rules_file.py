@@ -26,6 +26,14 @@ MIN_SHARED = 80
 # legitimate reuse while still catching verbatim copied prose.
 ALLOWED_VOCABULARY = [
     "python scripts/convergence_check.py <workspace>",
+    "python scripts/event_loop.py <workspace> listen",
+    "python scripts/event_loop.py <workspace> status",
+    "python scripts/event_loop.py <workspace> armed",
+    "event_loop.py",
+    "policy.sample",
+    "env.run_chain",
+    "policy.observe",
+    "env.state",
     "python scripts/convergence_health.py <workspace>",
     "python scripts/failure_analysis_gate.py <workspace> <C-NN>",
     "convergence_check.py",
@@ -88,8 +96,9 @@ def test_rules_file_lte_150_lines() -> None:
 # its name in the assertion message (same detection as the former 9 tests).
 OUTLINE_MARKERS = [
     ("identity", ["orchestrator", "not an analyst"]),
-    ("first-tool-invariant", ["first tool of every round", "convergence_check"]),
-    ("decision-table", ["DISPATCH", "DISPATCH_VERIFIER", "SATURATED", "BLOCKED", "CONVERGED"]),
+    ("operator-surface", ["operator interface", "event_loop.py", "listen", "status"]),
+    ("four-step-loop", ["policy.sample", "env.run_chain", "policy.observe", "env.state"]),
+    ("convergence-predicate", ["CONVERGED", "DISPATCH"]),
     ("five-behaviors", ["self-recovery", "single-worker", "cost-is-noise",
                         "poll-workers", "false-completion-trap"]),
     ("maker-checker", ["maker-checker", "worker=maker"]),

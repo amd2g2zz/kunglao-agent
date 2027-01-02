@@ -140,7 +140,7 @@ def test_red5_digest_seeds_then_lists(tmp_path):
 # =====================================================================
 
 def test_red6_open_hypothesis_blocks_close(tmp_path):
-    from convergence_check import decide
+    from convergence_check import decision_face
     ws = tmp_path / "ws"
     ws.mkdir(parents=True)
     # #306: a healthy drained face needs the workspace contract — empty
@@ -154,9 +154,10 @@ def test_red6_open_hypothesis_blocks_close(tmp_path):
         "success_criterion: family named with evidence\n"
         "verification_method: static\n", encoding="utf-8")
     _hypo(ws, "H-001", "open")
-    d = decide(ws)
-    assert d["decision"] == "BLOCKED", \
-        f"open hypothesis at close must BLOCK, got {d['decision']}"
+    d = decision_face(ws)
+    assert d["decision"] == "DISPATCH", \
+        f"open hypothesis at close must block CONVERGED, got {d['decision']}"
+    assert "OPEN_HYPOTHESIS_AT_CLOSE" in d["gates"], d["gates"]
     assert "H-001" in d["action"], f"action must name H-001: {d['action']!r}"
     assert "hypothes" in d["action"].lower()
     assert d["open_hypothesis_count"] >= 1
@@ -168,7 +169,7 @@ def test_red6_open_hypothesis_blocks_close(tmp_path):
 # =====================================================================
 
 def test_red7_refuted_hypothesis_drain_clean(tmp_path):
-    from convergence_check import decide
+    from convergence_check import decision_face
     ws = tmp_path / "ws"
     ws.mkdir(parents=True)
     # #306: same healthy drained face as RED6 (see there).
@@ -179,7 +180,7 @@ def test_red7_refuted_hypothesis_drain_clean(tmp_path):
         "success_criterion: family named with evidence\n"
         "verification_method: static\n", encoding="utf-8")
     _hypo(ws, "H-001", "refuted", extra_fm="refuting_fact_id: F001\n")
-    d = decide(ws)
+    d = decision_face(ws)
     assert d["decision"] == "CONVERGED", \
         f"refuted hypothesis must not block close, got {d['decision']} ({d['action']!r})"
     assert d["open_hypothesis_count"] == 0

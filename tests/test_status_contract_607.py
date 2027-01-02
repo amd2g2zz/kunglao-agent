@@ -11,9 +11,7 @@ Adjudicated fix:
     the stuck list after STUCK_MINUTES → #595 STUCK_WORKERS_PRESENT).
  2. backtrack_gate.parse_status delegates to lib_kunglao.parse_worker_status
     (#444 single parse point — kills the `## Status`-only mirror).
- 3. 闭环: _act_stuck_workers reopens stuck workers' IN_PROGRESS claims →
-    OPEN (audit comment trail; never touches PROVEN/terminal).
- 4. Kicker pin: the worker-liveness has_fresh_workers behavior UNCHANGED for
+ 3. Kicker pin: the worker-liveness has_fresh_workers behavior UNCHANGED for
     planning workers (semantic change provably isolated to scan_active_workers).
 """
 from __future__ import annotations
@@ -131,35 +129,3 @@ def test_kicker_pin_planning_worker_does_not_block_kick(tmp_path):
     assert fresh is False, \
         "pin: planning workers do NOT block kicks (scan_active_workers " \
         "semantic change is isolated; converging the kicker loop is future work)"
-
-
-# ---------- 3. stuck → claim reopen 闭环 ----------
-
-def test_act_stuck_reopens_inprogress_claim(tmp_path):
-    import yaml
-    import convergence_check as cc
-    STUCK_MINUTES = lib_kunglao.STUCK_MINUTES
-    ws = tmp_path / "ws"; ws.mkdir()
-    _mk_worker(ws, "C400", "status: planning", age_min=STUCK_MINUTES + 10)
-    reg = ws / "claim-register.yaml"
-    reg.write_text(yaml.safe_dump({"claims": [
-        {"id": "C-400", "status": "IN_PROGRESS", "statement": "x"}]}), encoding="utf-8")
-    (ws / "analysis_state.txt").write_text("project_type=android\n", encoding="utf-8")
-    (ws / "claim_deps.yaml").write_text("depends_on: {}\n", encoding="utf-8")
-    facts = ws / "facts"; facts.mkdir()
-    (facts / "_INDEX.md").write_text("# _INDEX\n", encoding="utf-8")
-    # Unit-level: exercise the stuck action directly (the SCHEDULE probe
-    # path is covered by test_stuck_event_595; DRAIN-state wiring is future
-    # work — this test pins the reopen 闭环 itself).
-    import dataclasses
-    fields = {f.name: None for f in dataclasses.fields(cc._DecideInputs)}
-    fields.update(workspace=ws,
-                  stuck=[{"worker": "worker-status-C400", "age_min": STUCK_MINUTES + 10}])
-    inputs = cc._DecideInputs(**fields)
-    summary = cc._act_stuck_workers(inputs)
-    assert "C-400" in summary, f"reopen must surface in summary: {summary}"
-    data = yaml.safe_load(reg.read_text(encoding="utf-8"))
-    c400 = next(c for c in data["claims"] if c["id"] == "C-400")
-    assert c400["status"] == "OPEN", \
-        f"闭环: stuck worker's claim must reopen for dispatch (got {c400['status']})"
-    assert any("#607 reopened" in h for h in c400.get("history", [])), "audit trail"

@@ -18,7 +18,6 @@ from . import attribution
 from . import authorization
 from . import chain_compiler
 from . import commit_semantics
-from . import compose
 from . import consolidated_ledger
 from . import belief
 from . import constants_ref
@@ -40,7 +39,6 @@ from . import event_harness
 from . import event_looper
 from . import event_sources
 from . import production_terminal
-from . import expansion
 from . import face_spans
 from . import family_playbook
 from . import feature_prior
@@ -93,9 +91,10 @@ from . import skill_store
 from . import skill_usage
 from . import source_reliability
 from . import state
+from . import stopping
+from . import suppression
 from . import step_ledger
 from . import step_record
-from . import stopping
 from . import route_declaration
 from . import terminal_delivery
 from . import termination
@@ -111,7 +110,6 @@ __all__ = [
     "authorization",
     "chain_compiler",
     "commit_semantics",
-    "compose",
     "consolidated_ledger",
     "constants_ref",
     "credit_keys",
@@ -137,7 +135,6 @@ __all__ = [
     # the in-package faces (playbook) — the facade test's external scan
     # counts "from rlvr import X" forms only, so exporting it here reads as
     # decorative. The module itself is ALIVE.
-    "expansion",
     "face_spans",
     "family_playbook",
     "feature_prior",
@@ -174,20 +171,18 @@ __all__ = [
     "rollout_chain",
     "rollout_timer",
     "rollout_timer_host",
-    "signal_guard",
     "route_arms",
     "skill_store",
     "skill_usage",
-    "skill_arms",
     "skill_exemption",
     "route_ledger",
     "scalar",
     "settlement_scorer",
     "source_reliability",
     "state",
+    "suppression",
     "step_ledger",
     "step_record",
-    "stopping",
     "route_declaration",
     "terminal_delivery",
     "termination",

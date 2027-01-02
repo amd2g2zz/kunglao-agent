@@ -474,7 +474,7 @@ def test_observer_render_orders_by_registry_declaration():
 
 def test_typed_helper_refuses_a_type_mismatch():
     with pytest.raises(ValueError, match="declared as"):
-        rs.get_bool("KUNGLAO_DISPATCH_SLOTS")
+        rs.get_bool("KUNGLAO_T1_MIN_WRITES")
     with pytest.raises(ValueError, match="declared as"):
         rs.get_int("KUNGLAO_CHANNEL")
 

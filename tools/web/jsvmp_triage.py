@@ -15,7 +15,7 @@ operator.
 Usage:
   python tools/web/jsvmp_triage.py <file.js> [more.js ...] [--json]
 
-Exit 0 always (advisory lint posture, mirrors think_seat).
+Exit 0 always (advisory lint posture).
 """
 from __future__ import annotations
 

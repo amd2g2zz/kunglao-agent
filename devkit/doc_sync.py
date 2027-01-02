@@ -459,6 +459,10 @@ RLVR_CONSUMER_ALLOWLIST: dict[str, str] = {
     # the tempering constant); consumer wiring rides the outer loop
     "belief": "the segment-2 belief read face; the posterior bank's "
               "warm face carries its constant",
+    # the stop-reason leaf: its production consumer was the e2e tick's
+    # idle-breaker stop check (retired with the mechanism scheduler)
+    "stopping": "the stop-reason leaf; its tick-host consumer retired "
+                "with the loop convergence sweep",
 }
 
 

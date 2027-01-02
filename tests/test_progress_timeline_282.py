@@ -344,17 +344,6 @@ def test_resume_renders_then_reads_and_stays_scoped(tmp_path):
     assert tree() == steady, "steady-state resume must be a full no-op"
 
 
-def test_convergence_main_renders_at_checkpoint(tmp_path):
-    """Source anchor: convergence_check.main renders right after the
-    snapshot append — the tick writer — so the view stays in lockstep."""
-    source = (REPO_ROOT / "scripts" / "convergence_check.py").read_text(
-        encoding="utf-8")
-    append_at = source.index("_append_ledger(workspace, d)")
-    render_at = source.index("render_and_repair(workspace)")
-    assert append_at < render_at
-    assert "fail-open" in source[render_at:render_at + 400].lower()
-
-
 def test_brief_reports_the_progress_timeline_note(tmp_path):
     import kunglao_resume
     ws = _ws(tmp_path)

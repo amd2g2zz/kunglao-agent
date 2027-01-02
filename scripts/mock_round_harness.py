@@ -12,7 +12,7 @@ The harness is a CLIENT of the shipped public faces (harness-as-client:
 the gate measures the shipped behavior, not test doubles):
 
   selection  rlvr.policy.Policy.sample (the shipped ablation switch
-             KUNGLAO_SCHEDULER=uniform is the learning-OFF face)
+             the explicit flat selection is the learning-OFF face)
   dispatch   claims_store.begin_dispatch/commit_dispatch +
              rlvr.launch_stash.record_launch +
              rlvr.q_cells.record_dispatch_observation
@@ -475,20 +475,22 @@ def _negative_pool_face(unit: Path, out: Path, round_no: int) -> dict:
 
 # ------------------------------------------------------------- selection
 
-def _select(ws: Path, seed: int | None = None) -> dict | None:
+def _select(ws: Path, seed: int | None = None, *,
+            flat: bool = False) -> dict | None:
     """The next-round selection face (the S2/S3 observable): the
     sampler receipt's family draw + the candidate weight vector. An
     empty candidate support is the honest None (the sampler's own
     contract), never a fabricated draw. ``seed`` pins the draw (same
-    seed + same state = the same receipt — the replay wall); the
-    uniform scheduler face rides the flat prior over the open support
-    on an empty store (the learned state never influences selection)."""
+    seed + same state = the same receipt — the replay wall); ``flat``
+    is the explicit no-learning ablation draw: the flat prior over the
+    open support on an empty store (the learned state never influences
+    selection)."""
     from rlvr.state import signature_hash, snapshot
-    from rlvr.policy import Policy, scheduler_uniform
+    from rlvr.policy import Policy
     from rlvr import q_cells
     try:
         fp = signature_hash(snapshot(ws))
-        if scheduler_uniform():
+        if flat:
             from method_families import candidate_support
             receipt = q_cells.sample_method_family(
                 fp, {f: 1.0 for f in sorted(candidate_support(ws))},
@@ -694,13 +696,15 @@ def run_round(ws: Path, step: dict, *, round_no: int, seed: int,
               baseline_mass: float,
               faults: set[str] | None = None,
               ablation: tuple[dict | None, dict | None] = (None, None),
-              growth: dict | None = None) -> dict:
+              growth: dict | None = None,
+              flat: bool = False) -> dict:
     """One full loop round: select -> dispatch -> act -> stop -> rule
     -> settle -> decide -> tick -> emit. The faults set arms the F2-F4
-    hooks for this round."""
+    hooks for this round; ``flat`` is the explicit no-learning
+    selection ablation."""
     faults = faults or set()
     receipt: dict[str, Any] = {}
-    selection = _select(ws, seed=seed)
+    selection = _select(ws, seed=seed, flat=flat)
     receipt["selection"] = selection
     family = selection["family"] if selection and selection.get("family") \
         else SCENARIO_FAMILIES[0]
@@ -723,8 +727,7 @@ def run_round(ws: Path, step: dict, *, round_no: int, seed: int,
         receipt.update(_settle_leg(ws, claim, family, did, round_no,
                                    oracle, selection, faults))
     import convergence_check
-    import convergence_check
-    decision = convergence_check.decide(ws)
+    decision = convergence_check.decision_face(ws)
     receipt["decision"] = str(decision.get("decision") or "")
     receipt["tick_summary"] = tick_summary_face(
         ws, receipt["decision"],
@@ -782,7 +785,8 @@ def _f2_fault(ws: Path, claim: str, dispatch_id: str, round_no: int,
 
 def run_scenarios(unit: Path, out: Path, *, rounds: int = 2,
                   seed: int = 20261201, faults: set[str] | None = None,
-                  scenario_path: Path | None = None) -> dict:
+                  scenario_path: Path | None = None,
+                  flat: bool = False) -> dict:
     """The full harness run: seed the fixture workspace, drive N
     scripted rounds (the growth/mint faces run once, up front), return
     the run summary (per-round receipts + verdicts)."""
@@ -797,7 +801,7 @@ def run_scenarios(unit: Path, out: Path, *, rounds: int = 2,
         round_no = int(step.get("round") or 0)
         receipts.append(run_round(ws, step, round_no=round_no, seed=seed,
                                   baseline_mass=baseline, faults=faults,
-                                  growth=growth))
+                                  growth=growth, flat=flat))
     return {"workspace": str(ws), "seed": seed, "faults": sorted(faults),
             "rounds": receipts, "growth": growth}
 
@@ -807,26 +811,13 @@ def run_scenarios(unit: Path, out: Path, *, rounds: int = 2,
 def run_ablation(unit: Path, out: Path, *, rounds: int = 2,
                  seed: int = 20261201) -> dict:
     """S3's evidence: the same scenario with the learning faces armed
-    vs the shipped uniform scheduler (the PUBLIC env switch, set
-    around each off-mode run). Two independent workspaces, same
-    fixture, same seed; the accumulated selection weight vectors and
-    the total-variation delta are recorded."""
-    import os
-
-    import runtime_switches
+    vs the explicit flat-selection face (no env switch). Two independent
+    workspaces, same fixture, same seed; the accumulated selection
+    weight vectors and the total-variation delta are recorded."""
     run_on = run_scenarios(unit, out / "ablation-on", rounds=rounds,
                            seed=seed)
-    off_var = "KUNGLAO_SCHEDULER"
-    old = runtime_switches.get_str(off_var)
-    os.environ[off_var] = "uniform"
-    try:
-        run_off = run_scenarios(unit, out / "ablation-off", rounds=rounds,
-                                seed=seed)
-    finally:
-        if old == "":
-            os.environ.pop(off_var, None)
-        else:
-            os.environ[off_var] = old
+    run_off = run_scenarios(unit, out / "ablation-off", rounds=rounds,
+                            seed=seed, flat=True)
     dist_on: dict[str, float] = {}
     dist_off: dict[str, float] = {}
     for run, dist in ((run_on, dist_on), (run_off, dist_off)):

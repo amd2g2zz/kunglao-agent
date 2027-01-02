@@ -31,7 +31,7 @@ def test_deploy_local_e2e(tmp_path: Path) -> None:
     assert r1.returncode == 0, r1.stderr
 
     hooks_dir = ws / ".claude" / "hooks"
-    assert (hooks_dir / "dispatch_gate.py").is_file(), "hooks copied"
+    assert (hooks_dir / "worker_budget.py").is_file(), "hooks copied"
     assert (ws / ".claude" / "agents" / "kunglao-worker.md").is_file(), (
         "subagent definitions copied")
 

@@ -197,7 +197,7 @@ def is_open(claim: dict) -> bool:
 # the action-vocabulary issue). Verbatim move (same tuples, same order): the
 # rank output stays byte-identical under default weights, pinned by the
 # frozen capture in tests/test_action_space_12.py. The legacy module names
-# stay as aliases for the existing consumers (value_replay, think_seat, tests).
+# stay as aliases for the existing consumers (value_replay, tests).
 import action_space  # noqa: E402  (registry-sourced action field)
 
 _KEYWORD_MAP = action_space.CLAIM_ACTION_KEYWORDS

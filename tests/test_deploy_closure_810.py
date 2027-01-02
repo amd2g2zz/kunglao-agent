@@ -30,7 +30,7 @@ def test_live_run_sample_15_missing_scripts_now_deployed():
         "backtrack_gate", "convergence_check", "convergence_health",
         "env_state_probe", "feedback", "hooks_selfcheck",
         "kunglao-init", "kunglao-monitor", "kunglao_upgrade",
-        "plan_drift_detector", "references_recall", "rollup", "think_seat",
+        "plan_drift_detector", "references_recall", "rollup",
         "verify_status_watch",
     ]
     srcs = _srcs(dm.build_entries())

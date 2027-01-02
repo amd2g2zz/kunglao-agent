@@ -174,18 +174,9 @@ EMIT_ACTIONS = [
     "apkid_candidates",   # #669 hypothesis_seeder apkid→competitor_group extension
     "approach_demoted",   # issue 302 D1: approach-class demotion decision face (target_ladder)
     "ask_back",
-    "bet_filed",          # #711 falsifiable-bet filing face (think seat)
-    "bet_settled",        # #711 bet settlement (confirmed/refuted) face
     "bridge_lint_findings",  # issue 252 hypothesis-bridge cold-start lint findings (digest face)
     "candidate_landed",   # online distillation: a distilled candidate landed in the run-local tool shelf (tools-local, with provenance manifest)
-    "capability_dormant",  # #600 one-time dormant WARN face: the capability tooth is a no-op while no claim carries obstacle_for
-    "capability_gate_error",  # owner ruling 2026-09-28: _capability_guard gate ERROR -> durable fail-closed REJECT
-    "capability_probe_fail_open",  # #812: the probe consultation itself failed (infra) — fail-open trace, never gates
-    "capability_probe_reject",  # #812: dispatch-gate capability probe FAIL — the family's required fact is down, dispatch refused with an alternative arm
-    "capability_probe_unverified",  # #812: a REQUIRED family fact is skip/unprobed — dispatch proceeds, the zero-root-check visibility face (the incident: logs showed none)
     "capability_reject",
-    "capability_switch",
-    "carrier_drift",      # #829 cross-carrier consistency gate: register/_INDEX/notes/facts drift face
     "case_bank_refused",  # #110 settlement->case-bank append refused (fail-open WARN face)
     "case_priors_seeded",  # #110 cold-start case-bank prior injection face
     "case_vacuous",       # #132 cadence separation observation: a case greened under >=2 distinct candidate clients (outcome invariant across the hypothesis space — the empirical twin of #126's declared update_map)
@@ -203,10 +194,7 @@ EMIT_ACTIONS = [
     "constitution_injected",  # issue 434 SessionStart constitution injection (once per session)
     "context_manifest",  # issue 293 dispatch-assembly context inventory (cards/plan/siblings/providers)
     "converge",
-    "correction_route",  # the mechanical stuck/stale route: env_anomaly holds the replan, else full replan
     "death_verdict_rejected",
-    "decide_fail_open",   # #569 kunglao-decide._conservative_blocked exception face
-    "decision_snapshot",  # #818 batch-1: decide() per-verdict input snapshot
     "decision_turn",      # one decision turn consumed (source/gap/latency on the detail; the wake-contract instrument)
     "detector_eval",      # #127 a detector ran (detail JSON carries `detector` name + counters)
     "detector_fired",     # #127 a detector FIRED on the pathology it exists for (liveness evidence)
@@ -216,7 +204,6 @@ EMIT_ACTIONS = [
     "distill_attempt",    # online distillation: a distillation act dispatched (phase=dispatched) or the production closure's trigger signal (phase=triggered)
     "distill_result",     # online distillation: per-attempt validation + sample-as-oracle outcome (rejections and phase=refused budget refusals included)
     "distill_rollout",    # issue-365 the distillation engine: one `distill-rollout/1` attempt or consumption settlement row (item/strategy/score/product/reward in the detail)
-    "drift_verifier_passthrough",  # dispatch_gate: verifier dispatch allowed through the drift blocker (the remediation face, observed)
     "env_incident",       # #718 violation_capture traceback/env-crash face
     "env_ledger_refresh",  # #755 A5 env-manifest ledger backfill/refresh face
     "env_premise_contradiction",  # premise gate: env premise contradicts a liveness PASS — probe wins (SUSPECT + one-shot re-probe)
@@ -249,12 +236,8 @@ EMIT_ACTIONS = [
     "harness_drift",  # exp3 Part A, boundary widened by the P1 audit: a spawned session escaped its workspace and modified the integrity surface (harness: agents/hooks/skills/scripts; graded: eval/v1/tasks/**) — drift detected at session exit, files restored from HEAD, session row marked harness_contaminated (eval_loop_runner)
     "harvest_landed",     # #477 workspace script harvest landing
     "harvest_scan",       # #477 workspace script harvest sweep
-    "hypothesis_admission_fail_open",  # #109 store-read failure WARN face — admission not enforced, dispatch proceeds
-    "hypothesis_admission_reject",  # #109 PQ first-dispatch admission REJECT face (empty competitor field)
     "hypothesis_seed",    # #662 PQ scaffold seeding
     "hypothesis_superseded",  # #759 note-supersedes-hypothesis wiring (K3)
-    "hypothesis_supply_fail_open",  # supply-admission carrier-outage WARN face — not enforced, dispatch proceeds
-    "hypothesis_supply_reject",  # supply-admission REJECT face: claim without a linked open hypothesis
     "infeasible_candidate",  # #823 A4 doomed-trajectory early-stop signal
     "infeasible_filed",     # #815 gated INFEASIBLE proposal filed (DEFERRED)
     "infeasible_woken",     # #815 wake face: infeasible-DEFERRED revived
@@ -268,7 +251,6 @@ EMIT_ACTIONS = [
     "investment_arc_open",   # issue 293 hypothesis-campaign arc open: budget/max_runs/stop_condition face
     "ladder_reject",      # issue 293 target_ladder settlement-gate block face (walk/inventory/siblings)
     "ladder_required",
-    "lane_capability_reject",  # R2 env floor: dispatch into a DOWN capability refused
     "lesson_burn",
     "lesson_citation",
     "lesson_deprecated",
@@ -281,8 +263,6 @@ EMIT_ACTIONS = [
     "lifecycle_stalled",  # #58 S2 stall detector fired on the subagent
     "lifecycle_started",  # #58 S2 first subagent output observed
     "mcp_scaffold_refresh",  # #755 A4 .mcp.json init-parity backfill face
-    "mech_reject",        # #878 scheduler registry schema-gate REJECT face (fail-closed, nothing ran)
-    "mech_run",           # #878 one scheduler pass: ran/skipped/dropped mechanisms + event classes
     "mint_refused",       # issue 293 guarded-mint refusal face (hypothesis_bridge / target_ladder / claim_granularity)
     "missing_rollout",    # #800 R2 dispatch-ledger gap face: committed dispatch + terminal claim, no banked settlement (production C-005 silent lie)
     "mission_snapshot",   # #823-P1 mission ledger coverage/value checkpoint
@@ -293,30 +273,23 @@ EMIT_ACTIONS = [
     "operator_observation",  # issue 434 UserPromptSubmit operator-intent observation row (pure recording)
     "operator_sanction_deferral",  # the completion-gate operator CLI's human-only deferral seal face (loud, mint-sanction)
     "oracle_cadence_warn",  # #132 settlement-cadence loud faces: broken client (all-red) / missing registered client / case-set refusal / runner failure — never a silent skip
-    "oracle_case_error",  # one oracle case file the runner refuses: file, case id, offending field and fix hint in the detail (one row per distinct error fingerprint)
     "oracle_case_minted",  # the growth loop's mint-oracle face: a model-authored case passed admission and armed (the machine validated, never authored)
     "oracle_client_produced",  # the growth loop's client producer: the scaffold client passed load_client + the quality gate and landed (the arming gate's green face)
     "oracle_client_refused",  # the growth loop's client producer: a dead instrument refused before it landed (fail-closed arming, loud)
     "oracle_probe_t1",    # issue 429 §1 T1 ladder rung: mid-round oracle probe batch fired on a long round (verification_ladder)
     "orchestrator_mcp_reject",  # #601 main-agent direct MCP host-channel REJECT face (orchestrator_tool_guard)
     "orchestrator_tool_violation",  # #608 orchestrator Bash-face analysis-binary WARN (emitted since #608; registered late — its literal hides behind a parenthesized emit arg)
-    "plan_drift_crashed",  # #102 dispatch_gate: plan_drift --auto crash face (fail-open, observed)
     "plan_repair_overdue",  # issue-281 drift REJECT un-repaired past the bounded window (escalation face)
     "plan_repair_verified",  # issue-281 drift amendment landed within the window (verification face)
     "plan_review",        # #822 stage-plan review ritual: maintain/adjust/replan verdict face
     "plan_stall",
     "platform_run_start",  # the run-start support-matrix row: host class declared (duties proceed) or undeclared (loud refusal, closure duties refused)
-    "policy_action",  # the event-loop face's one-ledger-row-per-turn action record (actor=event_loop)
-    "policy_state_projected",  # #769 the round close projected runs/policy-state.json (scripts/policy_state; the statusline policy face's producer row)
     "posterior_update",  # #157 record_posteriors per-verdict Bernoulli delta (alpha/beta before->after + report-hash trigger) — belief evolution as an event stream
     "pq_claims_minted",  # the event-loop decide face seeded the unanswered task_spec primary questions (claims born OPEN with their answers_question link)
     "pq_posterior_update",  # record_pq_updates per-event PQ-categorical delta (signed delta_h_bits + h_standing_bits + applied/skipped status) — ΔH goes live
     "priority_deviation",
     "probe_infra_dead",  # issue 303 D2 dead-instrument routing: a probe that cannot prove liveness produced NO evidence — infra repair item, never a business observation
-    "probe_price",  # issue-760 pricing face: the supply-admission read's advisory price trace at the approval point
-    "probe_price_fail_open",  # issue-760 pricing face: the price read's outage trace (never gates)
     "promotion_refused",  # a ->PROVEN transition attempt refused by the register evidence gate (one row per refused claim)
-    "prompt_template_rendered",  # dispatch_gate Card A: an envelope-declared prompt_template rendered at the ALLOW tail (template id + version in the detail)
     "proven_waiver_used",  # #819 justified waiver consumed by the PROVEN evidence gate
     "rank_feeds",        # #157/#792 priority_ratio per-RUN case-value feeds + input fingerprint (claims/evidence/posterior hashes; rng_base retired as null) — replayable ranking
     "read_targets_advisory",  # coordinates-first dispatch (v1 phase: advisory) — read_targets block status (ok/missing/opt_out/malformed), logged never gating
@@ -330,8 +303,6 @@ EMIT_ACTIONS = [
     "reject",             # hooks/env_check_gate teammate-pollution reject face (#233)
     "renew",              # #619 hook_activation TTL renewal face
     "result_digest",      # #58 S2b result-summary face: files_written/claims_touched/verdict
-    "retro_policy",       # policy retro window face (advisory step)
-    "retro_report",       # #882 settlement retro report face (runs/<ts>-retro-<claim>.md)
     "rho_checkpoint",     # #823 P2 N-arm V/D/ETA shadow signal face
     "rho_pair",          # #823-P2 (rho,z) checkpoint pairing face
     "rollout_budget_armed",  # the rollout timer committed a budget (start face; budget/base/coeff ride detail)
@@ -370,9 +341,7 @@ EMIT_ACTIONS = [
     "toolfirst_pass",     # #880 tool-first gate pass face w/ (keyword→tool) attribution payload
     "toolfirst_reject",   # #880 tool-first gate reject face w/ attribution payload
     "toolfirst_search",   # issue 243 provenance: one row per cited tool-search --find result (keywords -> hit|none)
-    "top1_gate_error",    # retired gate face kept as a durable word for historical rows
     "top1_reject",
-    "trace_allocated",    # #879 dispatch_gate mission-stable trace allocation face
     "trajectory_query",   # rc7 s0a: the on-demand chain query CLI (scripts/trajectory_query) — one row per query, the A1 cost face sees the call
     "triples_regenerated",  # the triples read view: rows extracted + drop counts per reason in detail (a_arm join-miss class)
     "upgrade",            # #726 kunglao_upgrade summary (N->M migration)

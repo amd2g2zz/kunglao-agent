@@ -50,10 +50,6 @@ subcommands:
 # (router --help wording), slash (operator slash-command face that owns the
 # operation).
 cli:
-  decide:
-    usage: "kunglao decide <workspace> [--json]"
-    summary: "convergence decision (M1)"
-    slash: "driven inside /kunglao-agent:analysis"
   verify:
     usage: "kunglao verify <workspace> <fact_id> [--json]"
     summary: "M3 VERIFY (L1 mechanical + L2 redteam)"

@@ -359,7 +359,7 @@ def test_decide_exposes_w15(tmp_path):
     """咨询层 machine path: decide() carries done_artifact_violations as a
     diagnostic field WITHOUT changing the decision matrix (branch structure is
     #443's, untouched)."""
-    from convergence_check import decide
+    from convergence_check import decision_face as decide
     ws = _make_ws(tmp_path)
     (ws / "facts").mkdir()
     (ws / "facts" / "F001-strings.md").write_text("fact\n", encoding="utf-8")
@@ -420,11 +420,11 @@ def _mixed_workspace(tmp_path) -> Path:
 
 def test_two_layer_consistency_same_fixture(tmp_path):
     """AC-3 behavioral: on ONE fixture (both line shapes + a .wt-* worktree),
-    the advisory layer (convergence_check.decide) and the hook layer
+    the advisory layer (convergence_check.decision_face) and the hook layer
     (worker_budget.check_workers_lt_3) must report the SAME active count.
     Re-forking either side onto a private parser (e.g. an anchored variant that
     misses the pipe shape) breaks this equality."""
-    from convergence_check import decide
+    from convergence_check import decision_face as decide
     from worker_budget import check_workers_lt_3
     ws = _mixed_workspace(tmp_path)
     d = decide(ws)

@@ -155,8 +155,6 @@ RECALL_PINS = (
     ("scripts/consolidate_ledgers.py", "live_path"),
     ("scripts/kunglao_log.py", "live_path"),
     ("scripts/kunglao_log.py", "dead_entry"),
-    ("hooks/dispatch_gate.py", "live_path"),
-    ("hooks/dispatch_gate.py", "vocabulary"),
     ("tools/validate_index.py", "vocabulary"),
     # rc7 s0c: the tick-unit vocabulary the census learned (the stale-
     # verify threshold's *_TICKS policy constants + the "tick unit" prose)

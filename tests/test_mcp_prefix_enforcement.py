@@ -14,8 +14,6 @@ Boundary cases:
 """
 from __future__ import annotations
 
-import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -84,70 +82,6 @@ class TestMcpPrefixHelper:
         assert "mcp__unknown__" in lib_kunglao.MCP_FORBIDDEN_PREFIXES
         assert "mcp__external__" in lib_kunglao.MCP_FORBIDDEN_PREFIXES
 
-
-# ---------- subprocess integration test against dispatch_gate.py ----------
-
-class TestDispatchGateIntegration:
-    """End-to-end: a dispatch declaring a forbidden MCP tool gets blocked
-    with rc=2 via the dispatch_gate.py hook entry point (the single
-    enforcement face wired into PreToolUse:Agent in settings.json)."""
-
-    def _run_dispatch_gate(self, prompt: str) -> tuple[int, str, str]:
-        """Invoke hooks/dispatch_gate.py with a crafted Agent-tool payload."""
-        payload = json.dumps({
-            "tool_name": "Agent",
-            "tool_input": {"prompt": prompt},
-            "cwd": str(SKILL_DIR),
-        })
-        proc = subprocess.run(
-            [sys.executable, str(HOOKS_DIR / "dispatch_gate.py")],
-            input=payload, capture_output=True, text=True, timeout=15,
-        )
-        return proc.returncode, proc.stdout, proc.stderr
-
-    def test_dispatch_with_kunglao_mcp_tool_passes(self, tmp_path):
-        """mcp__kunglao__* dispatch is allowed (rc=0, no REJECT in stderr)."""
-        # tmp_path is unused — just satisfies pytest signature; the actual
-        # workspace resolution uses SKILL_DIR's claim-register if present.
-        prompt = json.dumps({
-            "kunglao_dispatch": {
-                "version": 1, "claim": "C-001", "tier": 1,
-                "tools": ["mcp__kunglao__read_workspace"],
-            }
-        })
-        rc, _out, err = self._run_dispatch_gate(prompt)
-        # Either rc=0 (pass) or rc=0 due to gate inactivity — both non-2.
-        # We assert specifically that rc is NOT 2 (no REJECT).
-        assert rc != 2, f"mcp__kunglao__* must not REJECT, got rc={rc}: {err}"
-
-    def test_dispatch_with_unknown_mcp_tool_rejects(self):
-        """mcp__unknown__* dispatch is REJECTED with rc=2."""
-        prompt = json.dumps({
-            "kunglao_dispatch": {
-                "version": 1, "claim": "C-002", "tier": 1,
-                "tools": ["mcp__unknown__read_secret"],
-            }
-        })
-        rc, _out, err = self._run_dispatch_gate(prompt)
-        assert rc == 2, f"mcp__unknown__* must REJECT rc=2, got rc={rc}: {err}"
-        assert "REJECT" in err
-        assert "mcp__unknown__" in err
-
-    def test_dispatch_with_external_mcp_tool_rejects(self):
-        """mcp__external__* dispatch is REJECTED with rc=2."""
-        prompt = json.dumps({
-            "kunglao_dispatch": {
-                "version": 1, "claim": "C-003", "tier": 1,
-                "tools": ["mcp__external__evil_thing"],
-            }
-        })
-        rc, _out, err = self._run_dispatch_gate(prompt)
-        assert rc == 2, f"mcp__external__* must REJECT rc=2, got rc={rc}: {err}"
-        assert "REJECT" in err
-        assert "mcp__external__" in err
-
-
-# ---------- #527 verifier BLIND slice non-regression ----------
 
 class TestVerifierBlindNonRegression:
     """Issue #527 (verifier BLIND 硬排除) — the prefix check must not add any

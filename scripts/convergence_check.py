@@ -1,67 +1,42 @@
-#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""convergence_check.py - the "should I dispatch right now?" decision (v1.9).
+"""convergence_check.py — THE read-only convergence predicate (re #1304).
 
-Companion to priority_ratio.py:
-  priority_ratio.py  → "given I'm dispatching, WHICH claim is highest-value?"
-  convergence_check  → "SHOULD I be dispatching at all, or am I converged / saturated / blocked?"
+The decide() dispatch state machine is retired: the outer loop is the
+four-step policy loop (scripts/event_loop.py chain_cycle) and its
+environment terminal judgment consumes ``converged(workspace)``. This
+module is a pure read face:
 
-This exists because the #1 failure mode across 8 sessions / 6 workspaces was
-notification-driven idling: the agent finished processing a worker result and
-went idle with open claims + free slots, waiting to be poked. SKILL.md v1.9
-makes convergence-driven dispatch the core behavior; this script is the
-executable form of that check, so the agent has a concrete tool rather than
-aspirational prose.
+  converged(workspace) -> bool
+      THE convergence predicate: the DRAIN stage is clean — schema valid,
+      no open claim and no partial fact, and none of the completeness /
+      hypothesis / contradiction / anomaly / oracle / worker gates fire.
+      Never dispatches, never writes; a read fault fails closed.
 
-Decision matrix:
-  open_claims>0 AND free_slots>0           → DISPATCH       (run priority_ratio.py, dispatch top)
-  partial_facts>0 AND free_slots>0         → DISPATCH_VERIFIER
-  open_claims>0 AND free_slots==0          → SATURATED      (poll workers, don't idle)
-  open_claims==0 AND partial_facts==0      → CONVERGED      (loop done, write report)
-  open_claims>0 AND all open are blocked   → BLOCKED        (escalate with specifics)
-  non-empty malformed primary_questions    → INVALID        (escalate, target undefined)
+  decision_face(workspace) -> dict
+      the read-only decision face the monitor/eval faces parse:
+      ``decision`` is CONVERGED (the predicate holds) or DISPATCH (work
+      remains) plus the work counters the pulse displays.
 
-Exit codes (machine-readable for hooks — consumer contract, see the
-registry constant block for #99):
-  0 = CONVERGED (nothing to do)
-  1 = DISPATCH (open work + free slots)
-  2 = DISPATCH_VERIFIER (partial facts need checking)
-  3 = SATURATED (busy, poll)
-  4 = BLOCKED (open work but all blocked — escalate); INVALID (bad task_spec) reuses this
-     so hooks that accept returncodes 0–4 keep parsing the JSON decision.
-  5 = PARK (#634: suspended on external gates — legal idle with wake_condition)
-  64 = MISSING_WORKSPACE (#240: the resolved directory is NOT a kunglao
-     workspace — missing claim-register.yaml and/or task_spec.yaml; the
-     caller passed a wrong path or ran from a non-workspace cwd)
-  65 = CRASHED (#99: the check itself crashed — stdout {"decision": "CRASHED"},
-     traceback on stderr; never a decided state)
-  66 = EMPTY_WORKSPACE (#306: emptiness-grade identity — both markers EXIST
-     but carry an empty payload: task_spec with no live primary_questions
-     and no oracle-anchor stamp + a claim register with zero claims. Init's
-     anchor intake runs before every scaffold write, so a healthy workspace
-     can never look like this; hard error, never a verdict)
-  67 = VERSION_MISMATCH (0.1.6 sweep: the workspace format stamp is
-     absent or != the executing skill version — older AND newer refuse;
-     the transactional kunglao_upgrade is the only path forward)
+The module also keeps the read-only helpers other faces import
+(_parse_primary_questions, partial_fact_ages, _active_blockers,
+_open_claims, _append_ledger, record_operator_action, constitution).
 
-Usage:
+CLI:
   python scripts/convergence_check.py <workspace>          # human-readable
   python scripts/convergence_check.py <workspace> --json   # machine-readable
-#240: resolution is fail-closed — explicit arg wins, else the manifest
-workspace_dir sibling, else cwd; the resolved directory must contain
-claim-register.yaml AND task_spec.yaml, else the check hard-errors
-("not a kunglao workspace", exit 64) instead of ever emitting a verdict.
+
+Exit codes: 0 = CONVERGED, 1 = DISPATCH, 64 = missing workspace,
+65 = crashed on the decision face, 66 = empty workspace, 67 = version
+mismatch. (scripts/contracts.py owns the byte values.)
 """
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from enum import Enum
 from pathlib import Path
 
 import yaml
@@ -77,8 +52,6 @@ from retract_claim import RETRACTED, TERMINAL_WITH_RETRACTED
 # workers that are GONE (silent > DEAD_WORKER_MINUTES, liveness_policy).
 # Consumed inside _act_stuck_workers so the dead band rides the existing
 # STUCK_WORKERS_PRESENT path (no parallel detector, no second scan pass).
-import worker_death as _worker_death
-from liveness_policy import DEAD_WORKER_MINUTES as _DEAD_WORKER_MINUTES
 # #342: the VERIFY_STALE threshold (single source, liveness_policy #597),
 # wall-clock minutes — the retired tick unit re-expressed (rc7 s0c).
 from liveness_policy import (  # noqa: F401 — re-exported for the #342 face
@@ -116,17 +89,14 @@ WORKSPACE_MARKERS = ("claim-register.yaml", "task_spec.yaml")
 # EXIT_CRASHED=65 (64 taken by MISSING_WORKSPACE; a crash must never share
 # EXIT_DISPATCH's byte — stdout {"decision": "CRASHED"}, stderr traceback)
 # lives with the definition.
-from contracts import (EXIT_BLOCKED, EXIT_CONVERGED, EXIT_CRASHED,  # noqa: E402
+from contracts import (EXIT_CONVERGED, EXIT_CRASHED,  # noqa: E402
                        EXIT_DISPATCH, EXIT_EMPTY_WORKSPACE,
-                       EXIT_MISSING_WORKSPACE, EXIT_PARK,
-                       EXIT_SATURATED, EXIT_VERIFY,
-                       EXIT_VERSION_MISMATCH)
+                       EXIT_MISSING_WORKSPACE, EXIT_VERSION_MISMATCH)
 
 
 from harness_common import utc_now  # #863 Family F: single source (was a local def)
 import oracle_anchors  # noqa: E402  # #306: the intake stamp vocabulary (task_spec anchors)
 from kunglao_log import warn
-from ws_yaml import canonical_dump as _canonical_dump  # #524 AD2  # canonical warn: ONE implementation (process-wide dedupe + ledger face)
 
 
 # #103 exception tiering: the exception family a JUDGMENT-INPUT reader
@@ -1043,129 +1013,14 @@ def _failure_blocked(workspace: Path) -> list:
         return []
 
 
-# ===================== #443: decide() explicit state machine =====================
-# The pre-#443 decide() was a 13-branch elif pile: order was the semantics,
-# comments were the spec, and every incident's cheapest fix was "insert one
-# more elif" (D1 mechanism proliferation, issue #443 evidence 1/2). The
-# decision is now an explicit (State, Event) machine:
-#   - priority / mutual exclusion live in STAGE_PROBES (ordered event lists)
-#   - outcomes live in TRANSITIONS ((State, Event) -> (State, action builder))
-#   - a new gate is a table row, never a new elif rung
-# Gate SEMANTICS and every action string are byte-identical to the
-# pre-refactor chain — proven per-case by tests/test_decide_regression_anchor.py
-# (frozen snapshot channel; the live-baseline channel retired 2026-09-05,
-# see the re-pin header there).
-
-
-class State(str, Enum):
-    """Machine states: 3 evaluation stages + 6 terminal verdicts.
-
-    SCHEMA  — task_spec schema check (fail-closed first: a malformed
-              primary_questions means the convergence target is undefined)
-    DRAIN   — opens==0 and partials==0: is the loop REALLY done?
-              (#17/M2 completeness + #147 completion transaction)
-    SCHEDULE — open/partial work exists: can we dispatch right now?
-    Terminal states carry the verdict via VERDICTS."""
-
-    SCHEMA = "SCHEMA"
-    DRAIN = "DRAIN"
-    SCHEDULE = "SCHEDULE"
-    INVALID = "INVALID"
-    CONVERGED = "CONVERGED"
-    DISPATCH = "DISPATCH"
-    DISPATCH_VERIFIER = "DISPATCH_VERIFIER"
-    SATURATED = "SATURATED"
-    BLOCKED = "BLOCKED"
-    PARK = "PARK"  # #634: suspended on external gates — legal idle, wake_condition mandatory
-
-
-class Event(str, Enum):
-    """Gate events, named with LANDED vocabulary only (#446 F-lesson: no
-    second taxonomy). Sources: #77 schema, #17/M2 completeness, DESIGN S8
-    C0 note layer, #147 discovery/contradiction, #495 failure three-artifact
-    protocol, #497 ladder flavors."""
-
-    # SCHEMA stage
-    SCHEMA_INVALID = "SCHEMA_INVALID"            # #77 malformed primary_questions
-    WORK_PENDING = "WORK_PENDING"                # opens or partials non-empty
-    DRAINED = "DRAINED"                          # complementary to WORK_PENDING
-    # DRAIN stage (probe order = the historical incident order)
-    ORPHAN_TERMINAL_CLAIM = "ORPHAN_TERMINAL_CLAIM"    # M2 completeness gate
-    PRIMARY_Q_UNVERIFIED = "PRIMARY_Q_UNVERIFIED"      # M2: BLIND-verified PROVEN, not STAMP
-    NOTE_LAYER_GAP = "NOTE_LAYER_GAP"                  # DESIGN §8 C0
-    OPEN_HYPOTHESIS_AT_CLOSE = "OPEN_HYPOTHESIS_AT_CLOSE"  # #662 unadjudicated hypothesis gate
-    DISCOVERY_UNCONSUMED = "DISCOVERY_UNCONSUMED"     # #147 discovery consumption
-    GLOBAL_CONTRADICTION = "GLOBAL_CONTRADICTION"     # #147 completion transaction
-    ANOMALY_DETECTED = "ANOMALY_DETECTED"           # #663 anomaly observation gate
-    # #98: DRAIN worker gates. The DRAIN probe table had ZERO worker
-    # predicates — worker data was collected into the snapshot but never
-    # consulted — so an all-IN_PROGRESS claim surface (excluded from opens
-    # by _open_claims, by design) drained straight to CONVERGED over live
-    # work. STUCK is shared with SCHEDULE (one #595 semantics, two stages);
-    # ACTIVE is DRAIN-only (SCHEDULE already routes work by claim face).
-    STUCK_WORKERS_PRESENT = "STUCK_WORKERS_PRESENT"   # #595 SCHEDULE / #98 DRAIN: stuck workers gate both stages
-    ACTIVE_WORKERS_PRESENT = "ACTIVE_WORKERS_PRESENT"  # #98 DRAIN: live worker on a drained claim surface
-    ORACLE_CASE_RED = "ORACLE_CASE_RED"               # #108 DRAIN: runner verdict joins the completion transaction; #147: the declared-coverage gate composes into the same acceptance face
-    DRAIN_CLEAN = "DRAIN_CLEAN"                        # DRAIN catch-all
-    # SCHEDULE stage
-    WORK_AND_FREE_SLOT = "WORK_AND_FREE_SLOT"
-    PARTIALS_AND_FREE_SLOT = "PARTIALS_AND_FREE_SLOT"
-    WORK_NO_FREE_SLOT = "WORK_NO_FREE_SLOT"
-    FAILURE_ARTIFACTS_DUE = "FAILURE_ARTIFACTS_DUE"    # #495: analysis lacks
-    #      validated_capability / identified_obstacle (or is absent/stale)
-    LADDER_REQUIRED_BLOCKER = "LADDER_REQUIRED_BLOCKER"    # #497 climb flavor
-    LADDER_EXHAUSTED_BLOCKER = "LADDER_EXHAUSTED_BLOCKER"  # #497 exhaustion marker
-    UNEXPECTED_STATE = "UNEXPECTED_STATE"                  # SCHEDULE catch-all
-    # #342: SCHEDULE, evaluated FIRST — a PARTIAL fact older than N ticks
-    # (liveness_policy.VERIFY_STALE_MINUTES, default 60) forces the
-    # verifier dispatch before any claim dispatch, so a healthy claim
-    # frontier can no longer starve the verify chain. The #595 shape (an
-    # event inserted before the saturation tail so one state can never be
-    # masked by dispatchable work), applied to verification timeliness.
-    # Fresh partials keep current priority: without a stale fact the probe
-    # list reads exactly as before (#342 restraint: verification cadence
-    # only — no distillation/note/recall trigger here or anywhere).
-    VERIFY_STALE = "VERIFY_STALE"
-    # Verification-debt gate: D above the policy threshold with
-    # verifiable debt on the books forces the verifier dispatch ahead of
-    # every scheduling flavor below — including the blocked tail, so a
-    # loop can never read BLOCKED while unverified work that others
-    # depend on waits (the debt exists, so verification IS the
-    # highest-priority action).
-    DEBT_GATE = "DEBT_GATE"
-    # #670 intake-level (NOT in DRAIN) - the REFUSE verdict aborts intake
-    # BEFORE convergence_check starts; the name exists for observability.
-    JADX_INFEASIBLE = "JADX_INFEASIBLE"
-    # issue-1005 S8 dispatch-reject feedback: the gate's rc=2 tail writes
-    # a dispatch-reject row (rlvr.dispatch_reject) and the machine reads
-    # it back — a verdict whose dispatch the gate keeps refusing must
-    # never repeat forever. Two gradations of one condition (the
-    # ladder-flavor precedent: probe-ordered events, static targets):
-    #   REJECT_SEEN     — a live claim is 1..MAX-1 same-reason
-    #                           rejects deep: PARK backoff (the loop has
-    #                           no actionable move; the wake condition is
-    #                           the gate's fix path / re-anchor)
-    #   REJECT_RETRY_EXHAUSTED — a live claim hit REJECT_RETRY_MAX (same
-    #                           claim, same reason): terminal BLOCKED
-    #                           whose action carries the disposition
-    #                           algebra's route-ledger word (consumed,
-    #                           never a new vocabulary entry)
-    REJECT_SEEN = "REJECT_SEEN"
-    REJECT_RETRY_EXHAUSTED = "REJECT_RETRY_EXHAUSTED"
-
-
-# Terminal state -> (decision, exit_code). Single binding point: a new
-# verdict can no longer drift from its exit code.
-VERDICTS = {
-    State.INVALID: ("INVALID", EXIT_BLOCKED),
-    State.CONVERGED: ("CONVERGED", EXIT_CONVERGED),
-    State.DISPATCH: ("DISPATCH", EXIT_DISPATCH),
-    State.DISPATCH_VERIFIER: ("DISPATCH_VERIFIER", EXIT_VERIFY),
-    State.SATURATED: ("SATURATED", EXIT_SATURATED),
-    State.BLOCKED: ("BLOCKED", EXIT_BLOCKED),
-    State.PARK: ("PARK", EXIT_PARK),
-}
-
+# ===================== the read-only convergence predicate =====================
+# The decide() dispatch state machine is retired (#1304): the outer loop is
+# the four-step policy loop and its environment terminal judgment consumes
+# ``converged(workspace)`` below. This face is PURE READS — it computes the
+# DRAIN-stage judgment (no open claim, no partial fact, and none of the
+# completeness / hypothesis / contradiction / anomaly / oracle / worker
+# gates fire) plus the read-only work summary the monitor faces display.
+# Never dispatches, never writes.
 
 @dataclass
 class _DecideInputs:
@@ -1194,16 +1049,10 @@ class _DecideInputs:
     failure_blocked_open: list
     _discovery_reason: str | None = field(default=None, repr=False)
     _contradiction_reason: str | None = field(default=None, repr=False)
-    _ladder_ids: list | None = field(default=None, repr=False)
-    _stale_partials: list | None = field(default=None, repr=False)
     _anomalies: list | None = field(default=None, repr=False)
     _open_hyps: list | None = field(default=None, repr=False)
     _oracle: dict | None = field(default=None, repr=False)
     _goal_op: dict | None = field(default=None, repr=False)
-    _debt_face: dict | None = field(default=None, repr=False)
-    _debt_module: object | None = field(default=None, repr=False)
-    _reject_face: dict | None = field(default=None, repr=False)
-    _reject_module: object | None = field(default=None, repr=False)
 
     def open_hypotheses(self) -> list:
         """#662 unadjudicated-hypothesis gate input (lazy + cached).
@@ -1394,87 +1243,6 @@ class _DecideInputs:
             self._contradiction_reason = reason
         return self._contradiction_reason
 
-    def stale_partials(self) -> list:
-        """#342 VERIFY_STALE gate input (lazy + cached, the ladder-scan
-        cost profile): per-PARTIAL age rows from partial_fact_ages — the
-        ONE age reader shared with the verify_backlog face.
-
-        Fail-open on layer errors only (unreadable facts face -> [] -> the
-        event never fires); per-fact unreadable dates already degrade to
-        stale=False inside the reader."""
-        if self._stale_partials is None:
-            try:
-                self._stale_partials = partial_fact_ages(
-                    self.workspace, self.partials)
-            except _GATE_INPUT_EXC:
-                self._stale_partials = []
-        return self._stale_partials
-
-    def debt_face(self) -> dict:
-        """Verification-debt face (lazy + cached): D over the unverified-
-        but-depended-on claims, read by the rlvr leaf module. Fail-open
-        to the ZERO face (D=0, the pre-feature behavior) on any IO/
-        parse/shape degradation — a broken registry must never
-        manufacture debt, and the reader degrades loudly (warn) inside
-        the leaf. The module handle rides along so the gate threshold
-        stays single-sourced with the leaf's policy constant."""
-        if self._debt_face is None:
-            face = {"D": 0.0, "per_claim": {}, "slope": None, "top": None,
-                    "verifiable_open": []}
-            try:
-                from rlvr import verification_debt as _vd
-                face = _vd.debt(self.workspace)
-                self._debt_module = _vd
-            except _GATE_INPUT_EXC as exc:
-                warn("debt_face",
-                     f"{type(exc).__name__}: {exc} (reading zero debt)")
-            self._debt_face = face
-        return self._debt_face
-
-    def reject_face(self) -> dict:
-        """issue-1005 S8 dispatch-reject feedback face (lazy + cached).
-
-        Pure read over the experience family's dispatch-reject rows via
-        the rlvr leaf (``rlvr.dispatch_reject.feedback_face``) — the
-        machine reads rows, never hooks. Fail-open to the EMPTY face on
-        any layer error: a broken ledger must never manufacture feedback
-        or sink decide(); the leaf degrades loudly (one warn) inside
-        itself. The module handle rides along so the terminal action's
-        disposition word stays single-sourced with the leaf's derivation
-        (the algebra's route-ledger gate word)."""
-        if self._reject_face is None:
-            face = {"rows": 0, "by_claim": {}, "active": [], "exhausted": [],
-                    "retry_max": None}
-            try:
-                from rlvr import dispatch_reject as _dr
-                face = _dr.feedback_face(self.workspace)
-                self._reject_module = _dr
-            except _GATE_INPUT_EXC as exc:
-                warn("reject_face",
-                     f"{type(exc).__name__}: {exc} (reading the empty "
-                     f"reject face)")
-            self._reject_face = face
-        return self._reject_face
-
-    def ladder_exhausted_ids(self) -> list:
-        """#497 ladder-exhaustion marker (ask_for_direction_gate.
-        find_ladder_exhaustion): promotion_attempts >= 3 with an empty
-        method-ladder candidates list — the only blocker flavor that stays
-        must-ask. Consumed ONLY to flavor the all-open-blocked event: both
-        ladder flavors share one verdict+action today (decide() does not own
-        the must-ask/climb split, #497's ask gate does), so an import
-        failure degrades the event label, never the decision (fail-open)."""
-        if self._ladder_ids is None:
-            try:
-                import ask_for_direction_gate as afdg
-                ids = list(afdg.find_ladder_exhaustion(self.workspace))
-            except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # fail-open: telemetry side channel (event-label flavor only)
-                warn("ladder_exhausted_ids", f"{type(exc).__name__}: {exc}")
-                ids = []
-            open_ids = {c["id"] for c in self.opens}
-            self._ladder_ids = [i for i in ids if i in open_ids]
-        return self._ladder_ids
-
 
 def _decide_inputs(workspace: Path) -> _DecideInputs:
     """Snapshot one workspace into the explicit state object (#443 design §4).
@@ -1513,7 +1281,7 @@ def _decide_inputs(workspace: Path) -> _DecideInputs:
         unblocked_open=unblocked_open, failure_blocked_open=failure_blocked_open)
 
 
-# ---- event predicates (each is ONE gate; composition lives in data) ----
+# ---- gate predicates (each is ONE read-only gate) ----
 
 def _pq_schema_invalid(s: _DecideInputs) -> bool:
     # #77: a non-empty malformed primary_questions means the run's
@@ -1573,43 +1341,6 @@ def _drain_clean(s: _DecideInputs) -> bool:
     return True  # DRAIN catch-all (tail invariant, see tests)
 
 
-def _work_and_free_slot(s: _DecideInputs) -> bool:
-    return bool(s.unblocked_open) and s.free_slots > 0
-
-
-def _partials_and_free_slot(s: _DecideInputs) -> bool:
-    return bool(s.partials) and s.free_slots > 0
-
-
-def _verify_stale(s: _DecideInputs) -> bool:
-    # #342: verification-slot forcing — ANY partial fact older than
-    # VERIFY_STALE takes the free slot BEFORE claim dispatch, so a
-    # healthy claim frontier can never starve the verify chain (the
-    # #595 insert-before-saturation shape). Free-slot condition mirrors
-    # the sibling slot events: without a slot the machine reads SATURATED
-    # (poll) — never DISPATCH_VERIFIER it cannot act on.
-    return any(r.get("stale") for r in s.stale_partials()) \
-        and s.free_slots > 0
-
-
-def _debt_gate(s: _DecideInputs) -> bool:
-    # Verification debt above the policy threshold with verifiable
-    # claims on the books: verify is the highest-priority action. Unlike
-    # the fact-age gate this one carries no free-slot condition by
-    # design — the debt gate must stay able to preempt the BLOCKED tail
-    # (all-open-blocked with verifiable debt is the diagnosed failure
-    # shape), and a verifier dispatch queued over a busy cap still beats
-    # a blocked verdict that pays nothing down. D == gate does not fire
-    # (strict >).
-    face = s.debt_face()
-    if not face["verifiable_open"]:
-        return False
-    gate = getattr(s._debt_module, "DEBT_GATE", None)
-    if gate is None:
-        return False  # module absent: the zero face already said no
-    return float(face["D"]) > float(gate)
-
-
 def _stuck_workers_present(s: _DecideInputs) -> bool:
     # #595: silent-detect — collected stuck_workers were never consumed by the
     # machine. Firing here escalates to BLOCKED so orchestrator intervention
@@ -1641,666 +1372,204 @@ def _oracle_case_red(s: _DecideInputs) -> bool:
     return bool(s.oracle_blocks() or s.coverage_blocks())
 
 
-def _work_no_free_slot(s: _DecideInputs) -> bool:
-    return bool(s.unblocked_open) and s.free_slots == 0
-
-
-def _failure_artifacts_due(s: _DecideInputs) -> bool:
-    # #495: claims with a failed attempt whose analysis is absent/stale or
-    # lacks validated_capability / identified_obstacle cannot be re-dispatched
-    # or marked NEGATIVE until reasoned about.
-    return bool(s.failure_blocked_open)
-
-
-def _all_open_blocked(s: _DecideInputs) -> bool:
-    return bool(s.opens) and not s.unblocked_open
-
-
-def _ladder_exhausted_blocker(s: _DecideInputs) -> bool:
-    # #497 marker flavor: blocked-open work where the ladder was climbed.
-    return _all_open_blocked(s) and bool(s.ladder_exhausted_ids())
-
-
-def _ladder_required_blocker(s: _DecideInputs) -> bool:
-    # #497 climb flavor: blocked-open work, ladder not (yet) exhausted.
-    return _all_open_blocked(s) and not s.ladder_exhausted_ids()
-
-
-def _reject_other_moves(s: _DecideInputs, bounced: set) -> list:
-    # issue-1005 S8, the no-other-move guard: the BOUNCED claims are
-    # subtracted from the dispatchable set before "another move exists"
-    # is decided — a rejected dispatch's journal undo rolls its claim
-    # back to OPEN, so the bounced claim itself sits in unblocked_open
-    # and would mask the stuck face forever (one reject row per tick,
-    # nothing terminates) for the first-dispatch bounce class.
-    return [c for c in s.unblocked_open
-            if str(c.get("id")) not in bounced]
-
-
-def _reject_retry_exhausted(s: _DecideInputs) -> bool:
-    # issue-1005 S8, the terminal flavor: a live claim whose dispatch
-    # the gate rejected REJECT_RETRY_MAX times for the same reason, and
-    # the loop has no OTHER actionable move (nothing dispatchable once
-    # the bounced claims are subtracted, nothing in flight). The face
-    # is INDEPENDENT of the partial surface — an at-max OPEN claim with
-    # zero partial facts is just as unable to act as the audited
-    # partial-only shape; requiring partials here would strand the
-    # at-max claim on the pre-reject verdicts (or the unexpected tail).
-    face = s.reject_face()
-    if s.active != 0 or not face["exhausted"]:
+def _carrier_drift(s: _DecideInputs) -> bool:
+    """#829: a carrier-drift workspace (facts / index / claims disagree)
+    is never CONVERGED — the read-only carrier-consistency check."""
+    try:
+        import carrier_consistency as _ccar
+        return not _ccar.check(s.workspace)["ok"]
+    except (ImportError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
+        warn("convergence_check.carrier_drift", f"{type(exc).__name__}: {exc}")
         return False
-    return not _reject_other_moves(
-        s, set(face["exhausted"]) | set(face["active"]))
 
 
-def _dispatch_rejected(s: _DecideInputs) -> bool:
-    # issue-1005 S8, the backoff flavor: a live claim is 1..MAX-1
-    # same-reason rejects deep AND the loop has no other move (nothing
-    # dispatchable once the bounced claims are subtracted, nothing in
-    # flight) — park with the fix path instead of re-emitting the
-    # verdict whose dispatch just bounced. A busy or otherwise-
-    # dispatchable loop is not stuck: the feedback stays silent there
-    # and the pre-reject verdicts stand.
-    face = s.reject_face()
-    if s.active != 0 or not face["active"]:
+#: the DRAIN-stage gates: any firing gate means NOT converged
+_DRAIN_GATES = (
+    _orphan_terminal, _pq_unverified, _note_layer_gap,
+    _open_hypothesis_at_close, _discovery_unconsumed,
+    _global_contradiction, _anomaly_detected, _oracle_case_red,
+    _stuck_workers_present, _active_workers_present, _carrier_drift,
+)
+
+
+def _workspace_markers_present(ws: Path) -> bool:
+    """The identity floor of a verdictable workspace: at least one
+    workspace marker exists (claim register, task spec, or facts index)."""
+    return ((ws / "claim-register.yaml").exists()
+            or (ws / "task_spec.yaml").exists()
+            or (ws / "facts" / "_INDEX.md").exists())
+
+
+def converged(workspace) -> bool:
+    """THE read-only convergence predicate: a workspace is CONVERGED when
+    the DRAIN stage is clean — the schema is valid, no open claim or
+    partial fact remains, and none of the completeness / hypothesis /
+    contradiction / anomaly / oracle / worker gates fire. Pure reads;
+    never dispatches, never writes; a read fault or a non-workspace
+    directory fails closed (not converged) with one canonical warn."""
+    ws = Path(workspace)
+    if not _workspace_markers_present(ws):
         return False
-    return not _reject_other_moves(
-        s, set(face["active"]) | set(face["exhausted"]))
-
-
-def _unexpected_state(s: _DecideInputs) -> bool:
-    return True  # SCHEDULE catch-all (tail invariant, see tests)
-
-
-_EVENT_PREDICATES = {
-    Event.SCHEMA_INVALID: _pq_schema_invalid,
-    Event.WORK_PENDING: _work_pending,
-    Event.DRAINED: _drained,
-    Event.ORPHAN_TERMINAL_CLAIM: _orphan_terminal,
-    Event.PRIMARY_Q_UNVERIFIED: _pq_unverified,
-    Event.NOTE_LAYER_GAP: _note_layer_gap,
-    Event.OPEN_HYPOTHESIS_AT_CLOSE: _open_hypothesis_at_close,
-    Event.DISCOVERY_UNCONSUMED: _discovery_unconsumed,
-    Event.GLOBAL_CONTRADICTION: _global_contradiction,
-    Event.ANOMALY_DETECTED: _anomaly_detected,
-    Event.DRAIN_CLEAN: _drain_clean,
-    Event.WORK_AND_FREE_SLOT: _work_and_free_slot,
-    Event.PARTIALS_AND_FREE_SLOT: _partials_and_free_slot,
-    Event.VERIFY_STALE: _verify_stale,
-    Event.DEBT_GATE: _debt_gate,
-    Event.STUCK_WORKERS_PRESENT: _stuck_workers_present,
-    Event.ACTIVE_WORKERS_PRESENT: _active_workers_present,
-    Event.ORACLE_CASE_RED: _oracle_case_red,
-    Event.WORK_NO_FREE_SLOT: _work_no_free_slot,
-    Event.FAILURE_ARTIFACTS_DUE: _failure_artifacts_due,
-    Event.LADDER_REQUIRED_BLOCKER: _ladder_required_blocker,
-    Event.LADDER_EXHAUSTED_BLOCKER: _ladder_exhausted_blocker,
-    Event.REJECT_SEEN: _dispatch_rejected,
-    Event.REJECT_RETRY_EXHAUSTED: _reject_retry_exhausted,
-    Event.UNEXPECTED_STATE: _unexpected_state,
-}
-
-
-# ---- action builders (strings byte-identical to the pre-#443 chain) ----
-
-def _act_invalid(s: _DecideInputs) -> str:
-    return f"INVALID task_spec primary_questions: {s.pq_error}"
-
-
-def _act_orphans(s: _DecideInputs) -> str:
-    orphan_ids = [o["id"] for o in s.orphans]
-    return (f"Cannot CONVERGE: {len(s.orphans)} orphan terminal claim(s) {orphan_ids} "
-            f"have no answers_question -> link them to a primary_question or reopen.")
-
-
-def _act_pq_unverified(s: _DecideInputs) -> str:
-    uv_ids = [u["question"] for u in s.unverified_pqs]
-    return (f"Cannot CONVERGE: primary_questions {uv_ids} lack PROVEN answering claims "
-            f"(need BLIND-verified PROVEN, not STAMP/unverified). "
-            f"Dispatch verifier or rework answering claims.")
-
-
-def _act_note_gap(s: _DecideInputs) -> str:
-    return (f"Note-layer (DESIGN S8 C0) not satisfied: primary_questions {s.pq_note_gaps} "
-            f"lack a note with verify_status=passes (link: note.claim_id -> claim.answers_question). "
-            f"Run verify-note.py before delivery.")
-
-
-def _scan_proven_facts(workspace: Path) -> dict[str, str]:
-    """Lightweight _INDEX scan for PROVEN fact id->conclusion map (fail-open).
-
-    Same pattern as _partial_facts (line 164). No schema validation, no YAML
-    parsing, no exceptions on malformed rows."""
-    idx = workspace / "facts" / "_INDEX.md"
-    if not idx.exists():
-        return {}
-    proven: dict[str, str] = {}
+    if _degenerate_reason(ws) is not None:
+        return False
     try:
-        text = idx.read_text(encoding="utf-8", errors="replace")
-    except OSError:  # #103: only a read can fail here — narrowed, no blanket
-        return {}
-    for line in text.splitlines():
-        if "|" not in line:
-            continue
-        parts = [p.strip() for p in line.split("|")]
-        if len(parts) < 4:
-            continue
-        # #507: content-based (fact_id, status) via the #505 row parser —
-        # the positional parts[1] read skipped PROVEN rows in the
-        # leading-pipe 5-column shape workers actually hand-write, so the
-        # contradiction heuristic ran on a silently-shrunk PROVEN set.
-        fid, status = _row_fact_and_status(parts)
-        if fid is not None and status == "PROVEN":
-            tail = [p for p in parts if p and p != fid]
-            proven[fid] = tail[-1] if tail else ""
-    return proven
+        snap = _decide_inputs(ws)
+        if _pq_schema_invalid(snap) or _work_pending(snap) or not _drained(snap):
+            return False
+        return not any(gate(snap) for gate in _DRAIN_GATES)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RecursionError, yaml.YAMLError) as exc:
+        warn("convergence_check.converged", f"{type(exc).__name__}: {exc}")
+        return False
 
 
-# Negation keywords for Path B (candidate heuristic). Lowercase; matched
-# after lowercasing the conclusion text.
-_NEGATION_KEYWORDS = ("not ", "never ", "rather than ", "instead of ", "is not ", "are not ")
+def _firing_gates(s: _DecideInputs) -> list[dict]:
+    """The firing DRAIN gates in gate order, each {gate, reason}: the
+    read-only reasons a workspace is not CONVERGED. Pure reads."""
+    out: list[dict] = []
+    if _pq_schema_invalid(s):
+        out.append({"gate": "PQ_SCHEMA_INVALID",
+                    "reason": f"INVALID task_spec primary_questions: {s.pq_error}"})
+    if _orphan_terminal(s):
+        ids = [o["id"] for o in s.orphans]
+        out.append({"gate": "ORPHAN_TERMINAL",
+                    "reason": (f"{len(s.orphans)} orphan terminal claim(s) "
+                               f"{ids} have no answers_question")})
+    if _pq_unverified(s):
+        uv = [u["question"] for u in s.unverified_pqs]
+        out.append({"gate": "PQ_UNVERIFIED",
+                    "reason": (f"primary_questions {uv} lack PROVEN "
+                               f"answering claims")})
+    if _note_layer_gap(s):
+        out.append({"gate": "NOTE_LAYER_GAP",
+                    "reason": (f"primary_questions {s.pq_note_gaps} lack a "
+                               f"note with verify_status=passes")})
+    if _open_hypothesis_at_close(s):
+        hyps = s.open_hypotheses()
+        ids = ", ".join(h.id for h in hyps)
+        out.append({"gate": "OPEN_HYPOTHESIS_AT_CLOSE",
+                    "reason": (f"{len(hyps)} open hypothesis(ies) {ids} — "
+                               f"adjudicate before delivery")})
+    if _discovery_unconsumed(s):
+        out.append({"gate": "DISCOVERY_UNCONSUMED",
+                    "reason": s.discovery_reason()})
+    if _global_contradiction(s):
+        out.append({"gate": "GLOBAL_CONTRADICTION",
+                    "reason": s.contradiction_reason()})
+    if _anomaly_detected(s):
+        out.append({"gate": "ANOMALY_DETECTED",
+                    "reason": (f"{len(s.anomaly_reason())} anomaly fact(s) "
+                               f"above threshold")})
+    if _oracle_case_red(s):
+        blocks = list(s.oracle_blocks()) + list(s.coverage_blocks())
+        out.append({"gate": "ORACLE_CASE_RED",
+                    "reason": "; ".join(b for b in blocks if b)})
+    if _stuck_workers_present(s):
+        stems = ", ".join(f"{w['worker']} ({w['age_min']}m)"
+                          for w in s.stuck)
+        out.append({"gate": "STUCK_WORKERS_PRESENT",
+                    "reason": f"Stuck worker(s) detected: {stems}"})
+    if _active_workers_present(s):
+        out.append({"gate": "ACTIVE_WORKERS_PRESENT",
+                    "reason": f"{s.active} worker(s) still in flight"})
+    if _carrier_drift(s):
+        out.append({"gate": "CARRIER_DRIFT",
+                    "reason": "carrier drift: facts/index/claims disagree"})
+    return out
 
 
-def _detect_contradiction(hyp_body: str, candidates: list[str],
-                          proven: dict[str, str]) -> str | None:
-    """Return an annotation snippet if hyp_body / candidates are contradicted
-    by a PROVEN fact, else None.
-
-    Path A — explicit PROVEN fact reference in hypothesis body:
-      scans hyp_body for F<digits> patterns, verifies each is in `proven`.
-    Path B — candidate negation heuristic:
-      for each PROVEN fact conclusion containing a negation keyword,
-      checks whether a candidate appears after the negation keyword.
-    Both paths are fail-open: any exception produces None."""
-    try:
-        # Path A: explicit fact ID in body
-        for m in re.finditer(r"F[-\s]?(\d+)", hyp_body):
-            fid = f"F{m.group(1)}"
-            if fid in proven:
-                snippet = proven[fid][:80]
-                return f"Contradicted: {fid} (conclusion: {snippet})"
-        # Path B: candidate negation
-        for fid, conclusion in proven.items():
-            lc = conclusion.lower()
-            for kw in _NEGATION_KEYWORDS:
-                idx2 = lc.find(kw)
-                if idx2 >= 0:
-                    after = lc[idx2 + len(kw):].rstrip(".,;")
-                    for cand in candidates:
-                        if cand.lower() == after:
-                            snippet = conclusion[:80]
-                            return f"Contradicted: {fid} ({kw.rstrip()} {cand}, conclusion: {snippet})"
-    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # fail-open: telemetry side channel (annotation flavor on an already-blocking verdict)
-        warn("contradiction_scan", f"{type(exc).__name__}: {exc}")
-    return None
-
-
-def _act_open_hypothesis(s: _DecideInputs) -> str:
-    hyps = s.open_hypotheses()
-    ids = ", ".join(h.id for h in hyps)
-    base = (f"Cannot CONVERGE: {len(hyps)} open hypothesis(ies) {ids} — "
-            f"adjudicate before delivery (refute via refuting_fact_id / "
-            f"supersede via superseded_by, per #528 state machine). Scaffold "
-            f"candidates=[] must be filled or refuted.")
-    # Scan PROVEN facts for contradiction annotations
-    try:
-        proven = _scan_proven_facts(s.workspace)
-    except OSError:  # #103: annotation input, read-only failure mode — narrowed
-        proven = {}
-    annotations: list[str] = []
-    for h in hyps:
-        ann = _detect_contradiction(h.body, h.candidates, proven)
-        if ann:
-            annotations.append(f"  {h.id}: {ann}")
-    if annotations:
-        return base + "\n" + "\n".join(annotations)
-    return base
-
-
-def _act_discovery(s: _DecideInputs) -> str:
-    return f"Cannot CONVERGE: {s.discovery_reason()}"
-
-
-def _act_contradiction(s: _DecideInputs) -> str:
-    return (f"Cannot CONVERGE: {s.contradiction_reason()} -> resolve via "
-            f"fact_contradiction_gate or supersedes links.")
-
-
-def _act_anomaly(s: _DecideInputs) -> str:
-    anomalies = s.anomaly_reason()
-    items = "; ".join(
-        f"{a['fact_id']} score={a['score']:.3f} ({a['top_dimension']})"
-        for a in anomalies
-    )
-    return (f"Cannot CONVERGE: {len(anomalies)} anomaly fact(s) above threshold "
-            f"(review or refute; co-resident notes in notes/<fact_id>.md): {items}")
-
-
-def _act_converged(s: _DecideInputs) -> str:
-    return ("Claim loop done - all open claims closed, partials verified, primary_questions PROVEN "
-            "with verify_status=passes notes, completion transaction clean (zero global "
-            "contradictions, zero unconsumed discoveries, PROVEN provenance). STOP dispatch; deliver")
-
-
-def _act_dispatch_top(s: _DecideInputs) -> str:
-    return (f"Run priority_ratio.py and dispatch the top claim. "
-            f"{len(s.unblocked_open)} unblocked open claim(s), {s.free_slots} free slot(s).")
-
-
-def _act_verify_partials(s: _DecideInputs) -> str:
-    return (f"Dispatch a verifier for {len(s.partials)} partial fact(s). "
-            f"Do NOT declare PROVEN without sign-off.")
-
-
-def _act_verify_stale(s: _DecideInputs) -> str:
-    # #342: the action NAMES the stalest partial — the orchestrator must
-    # know exactly what to verify without re-deriving the age scan.
-    stale = [r for r in s.stale_partials() if r.get("stale")]
-    if not stale:  # unreachable via the machine; keep the verdict decided
-        return _act_verify_partials(s)
-    worst = max(stale, key=lambda r: r.get("age_minutes") or 0.0)
-    age = worst.get("age_minutes")
-    age_text = f"{age:g}" if isinstance(age, (int, float)) else "unknown"
-    return (f"Verification backlog: partial fact {worst['fact']} unverified "
-            f"for {age_text} min (> {_effective_stale_minutes(s.workspace):g}"
-            f"). Dispatch a verifier for the stalest partial - do NOT "
-            f"declare PROVEN without sign-off.")
-
-
-def _act_debt(s: _DecideInputs) -> str:
-    # Names the highest-debt claim so the orchestrator can verify
-    # without re-deriving the scan; the threshold rides the leaf's
-    # policy constant (single source).
-    face = s.debt_face()
-    top = face.get("top")
-    gate = getattr(s._debt_module, "DEBT_GATE", 0.0)
-    n = len(face.get("verifiable_open") or [])
-    return (f"Verification debt D={face.get('D')} above gate {gate}: "
-            f"{n} unverified-but-depended-on claim(s). Dispatch a verifier "
-            f"for {top} first - do NOT dispatch new analysis onto "
-            f"unverified debt.")
-
-
-def _act_saturated_queue(s: _DecideInputs) -> str:
-    return (f"All {WORKER_CAP} slots busy with {len(s.unblocked_open)} open claim(s) queued. "
-            f"Poll workers - do not wait idly.")
-
-
-def _act_active_workers(s: _DecideInputs) -> str:
-    # #98 DRAIN leg: healthy in-flight work on a drained claim face. SATURATED
-    # (busy: poll) rather than BLOCKED (escalate) — nothing is wrong, the loop
-    # is simply not done. Delivery over live work is forbidden either way.
-    return (f"{s.active} worker(s) still in flight on an otherwise-drained "
-            f"claim surface ({s.free_slots} free slot(s) under cap {WORKER_CAP}). "
-            f"Poll workers - do not deliver; re-check convergence after they report.")
-
-
-def _act_oracle_red(s: _DecideInputs) -> str:
-    # #108: name the offending cases — the orchestrator fixes the
-    # implementation (or the case) and re-runs oracle_runner.py.
-    # #147: the declared-coverage reasons ride the same face. A pure
-    # coverage block (no case verdict exists to name) gets the coverage
-    # directive verbatim, plus the v0.1.5 SKELETON marker (explicitly
-    # interim): the segment boundary is a POLICY point over the designed
-    # action space and currently routes through failure-analysis routing;
-    # the policy-driven action space is the #12/#13/#59 v0.2 design
-    # landing — no operators/rollouts are implemented here.
-    cov = s.coverage_blocks()
-    case_blocks = s.oracle_blocks()
-    marker = (" [interim #147] the segment boundary routes through "
-              "failure-analysis routing; the policy-driven action space "
-              "is the #12/#13/#59 v0.2 design landing.")
-    if cov and not case_blocks:
-        return (f"Cannot CONVERGE: {cov[0]} -> deliver the declared "
-                f"verification: arm and pass oracle cases via "
-                f"oracle_runner.py (required/unknown generalization), or "
-                f"complete goal-operationalization.yaml first."
-                f"{marker}")
-    blocks = "; ".join(case_blocks + cov)
-    return (f"Cannot CONVERGE: oracle runner verdict is not clean ({blocks}) "
-            f"-> fix the implementation or strengthen the case, re-run "
-            f"oracle_runner.py. A red or pending-instrumented case is not "
-            f"satisfiable: 'unknown' is not 'pass' (#108)."
-            f"{marker if cov else ''}")
-
-
-def _act_stuck_workers(s: _DecideInputs) -> str:
-    """#595: a worker older than STUCK_MINUTES is the loud signal we were
-    silently collecting. Escalate to BLOCKED + drop a per-workspace
-    ``runs/.stuck-report.md`` so the orchestrator can see WHICH worker is
-    stuck and for HOW LONG. Report write is non-fatal (try/except) — the
-    state machine must still return a verdict even on a read-only filesystem
-    or a permission error. Order probe (SCHEDULE index 2) gates this: it
-    fires BEFORE WORK_NO_FREE_SLOT/FAILURE/LADDER/UNEXPECTED, so a stuck
-    worker always wins over those flavors.
-
-    #11 composition: stuck entries flagged ``dead`` (silent >
-    DEAD_WORKER_MINUTES — the worker is GONE, backtrack_gate territory ends)
-    additionally get a death record with the artifact snapshot
-    (runs/.worker-death-<stem>.json) BEFORE the reopen, so the report, the
-    summary, and the reopened claim's history line all reference it: the
-    resume contract is continue-from-the-snapshot, not redo-from-zero."""
-    stems = ", ".join(f"{w['worker']} ({w['age_min']}m)" for w in s.stuck)
-    summary = (f"Stuck worker(s) detected: {stems}. "
-               f"Older than {_load_worker_lib().STUCK_MINUTES}m with status "
-               f"in-progress. Orchestrator intervention required before any "
-               f"further dispatch.")
-    dead = [w for w in s.stuck if w.get("dead")]
-    death_paths: list = []
-    if dead:
-        try:
-            death_paths = _worker_death.write_death_records(s.workspace, dead)
-        except OSError:
-            death_paths = []
-    try:
-        report = s.workspace / "runs" / ".stuck-report.md"
-        report.parent.mkdir(parents=True, exist_ok=True)
-        lines = [f"# Stuck Workers Report (#595)", ""]
-        lines.append(f"Workspace: {s.workspace}")
-        lines.append(f"Detected: {len(s.stuck)} worker(s) older than "
-                     f"{_load_worker_lib().STUCK_MINUTES}m still in-progress.")
-        lines.append("")
-        lines.append("## Workers")
-        for w in s.stuck:
-            suffix = ""
-            if w.get("dead"):
-                suffix = (f" — **DEAD** (silent > {_DEAD_WORKER_MINUTES}m, "
-                          f"death record: runs/"
-                          f"{_worker_death.RECORD_NAME.format(stem=w['worker'])})")
-            lines.append(f"- **{w['worker']}** — age {w['age_min']} min{suffix}")
-        lines.append("")
-        if dead:
-            lines.append("## Dead workers (#11)")
-            for w in dead:
-                rec = _worker_death.record_path(s.workspace, w["worker"])
-                lines.append(f"- **{w['worker']}** — gone (no writes > "
-                             f"{_DEAD_WORKER_MINUTES}m). Death record: "
-                             f"{rec.name} carries the artifact snapshot "
-                             f"(已完成产物清单).")
-            lines.append("")
-        lines.append("## Action")
-        lines.append("Investigate each worker above. Either: (a) restart the "
-                     "worker if it is genuinely hung, or (b) close the worker "
-                     "if the claim should be re-dispatched. Do NOT dispatch "
-                     "more work while stuck workers remain.")
-        if dead:
-            lines.append("")
-            lines.append("### Death-resume contract (#11)")
-            lines.append("For each DEAD worker above: its claim was flipped "
-                         "back to OPEN with the death record referenced. "
-                         "Dispatch a RESUME claim that reads the death "
-                         "record's artifacts list first — verify and absorb "
-                         "the existing products, continue from where the "
-                         "worker died. Do NOT redo from zero.")
-        report.write_text("\n".join(lines), encoding="utf-8")
-    except OSError as exc:
-        # Non-fatal: the verdict and summary still surface to the caller.
-        warn("stuck_report_write", f"{type(exc).__name__}: {exc}")
-    if dead:
-        # #11: the guidance line matters as much as the mechanism — name the
-        # records and the continue-from contract right in the decide summary.
-        rec_names = ", ".join(
-            f"runs/{_worker_death.RECORD_NAME.format(stem=w['worker'])}"
-            for w in dead)
-        summary += (f" Dead worker(s) (no writes > {_DEAD_WORKER_MINUTES}m): "
-                    f"{len(dead)}. Death record(s) with artifact snapshot: "
-                    f"{rec_names}. Resume contract: dispatch a RESUME claim "
-                    f"referencing the artifacts list — continue from where "
-                    f"the worker died, do not redo from zero.")
-        if death_paths:
-            summary += f" ({len(death_paths)} record(s) written this scan.)"
-    # #607 闭环: a stuck worker must FREE its claim — claim_expiry covers
-    # IN_PROGRESS but has zero mechanical callers, so the loop had NO machine
-    # path out of IN_PROGRESS. Reopen stuck workers' IN_PROGRESS claims →
-    # OPEN with an audit comment. Fail-open: register IO must not block the
-    # verdict. Never touches PROVEN/terminal claims.
-    try:
-        reopened = _reopen_stuck_claims(s)
-        if reopened:
-            summary += (f" Reopened {len(reopened)} stuck IN_PROGRESS claim(s) "
-                        f"→ OPEN for re-dispatch: {', '.join(reopened)}.")
-    except OSError as exc:
-        # fail-open: register IO must not block the verdict.
-        warn("stuck_reopen", f"{type(exc).__name__}: {exc}")
-    return summary
-
-
-def _reopen_stuck_claims(s: _DecideInputs) -> list[str]:
-    """#607: map stuck worker stems → claim ids → flip IN_PROGRESS → OPEN.
-
-    Worker stem convention is ``worker-status-<claim-ish>-<suffix>``; match by
-    prefix (``worker-status-C-400*`` → claim ``C-400``). Returns the reopened
-    claim ids; OSError family propagates to the caller's fail-open.
-    #11: claims reopened from DEAD workers get a death-record-referencing
-    history line — that reference IS the resume signal."""
-    import yaml as _yaml
-    reg = s.workspace / "claim-register.yaml"
-    if not reg.exists():
-        return []
-    data = _yaml.safe_load(reg.read_text(encoding="utf-8")) or {}
-    claims = data.get("claims") or []
-    prefixes = []
-    dead_prefixes: dict[str, str] = {}
-    for w in s.stuck:
-        stem = w["worker"].removeprefix("worker-status-")
-        # strip ONE trailing retry/version token (C-400v2 → C-400, C400v2 →
-        # C400) but never the id's own digits (C-400 stays C-400: only a
-        # trailing [vV]<digits> suffix or a separate hyphenated numeric tail
-        # is removed).
-        m = re.search(r"^(.*?)[vV]\d+$", stem) or re.search(r"^(.*)-\d+$", stem)
-        pfx = m.group(1) if m and m.group(1) else stem
-        prefixes.append(pfx)
-        if w.get("dead"):
-            dead_prefixes[_worker_death.norm_key(pfx)] = w["worker"]
-    reopened: list[str] = []
-    now = utc_now()
-    norm = lambda x: x.replace("-", "").replace("_", "").lower()
-    for c in claims:
-        cid = c.get("id")
-        if not cid or c.get("status") != "IN_PROGRESS":
-            continue
-        # shape-insensitive compare: C400 ≡ C-400 (worker stems drop the id's hyphen)
-        matched_dead = next((stem for pfx_key, stem in dead_prefixes.items()
-                             if norm(cid) == pfx_key
-                             or norm(cid).startswith(pfx_key)
-                             or pfx_key.startswith(norm(cid))), None)
-        if any(norm(cid) == norm(p) or norm(cid).startswith(norm(p))
-               or norm(p).startswith(norm(cid)) for pfx in prefixes for p in [pfx]):
-            c["status"] = "OPEN"
-            hist = c.setdefault("history", [])
-            if matched_dead:
-                hist.append(
-                    f"#11 death-resume reopened from IN_PROGRESS (worker dead; "
-                    f"record: runs/"
-                    f"{_worker_death.RECORD_NAME.format(stem=matched_dead)}) "
-                    f"{now}")
-            else:
-                hist.append(f"#607 reopened from IN_PROGRESS (worker stuck) {now}")
-            reopened.append(cid)
-    if reopened:
-        data["_audit"] = (data.get("_audit") or []) + [
-            f"#607 stuck-worker reopen: {', '.join(reopened)} @ {now}"]
-        reg.write_text(_canonical_dump(data), encoding="utf-8")
-    return reopened
-
-
-def _act_failure_analysis(s: _DecideInputs) -> str:
-    return (f"{len(s.failure_blocked_open)} claim(s) have a failed attempt with no "
-            f"failure_analysis: {s.failure_blocked_ids}. "
-            f"Run failure_analysis_gate.py <ws> to reason about WHY the method failed before "
-            f"re-dispatch or NEGATIVE.")
-
-
-def _act_all_blocked(s: _DecideInputs) -> str:
-    # Shared by both #497 ladder flavors (same verdict today; the flavor
-    # split point for a future must-ask/climb fork is one table row).
-    return (f"All {len(s.opens)} open claim(s) are blocked. "
-            f"Resolve blockers: {s.blockers or 'none on disk'}.")
-
-
-def _act_reject_backoff(s: _DecideInputs) -> str:
-    # issue-1005 S8 backoff flavor: PARK's wake condition IS the gate's
-    # fix path — name the claim, the reason face, and the count so the
-    # orchestrator re-anchors instead of re-emitting the bounced verdict.
-    face = s.reject_face()
-    parts = []
-    for claim in face["active"]:
-        slot = face["by_claim"].get(claim, {})
-        parts.append(f"{claim} x{slot.get('count')} "
-                     f"({slot.get('reason')})")
-    return ("Dispatch reject backoff: the gate rejected the dispatch "
-            f"for {', '.join(parts)}. PARK the loop here — fix the gate "
-            f"reason (or re-anchor the dispatch) and re-decide; the loop "
-            f"wakes on the next allowed dispatch or a changed claim face. "
-            f"Do NOT repeat the same dispatch.")
-
-
-def _act_reject_exhausted(s: _DecideInputs) -> str:
-    # issue-1005 S8 terminal flavor: the disposition word is the leaf's
-    # derivation (the algebra's route-ledger gate word, single-sourced;
-    # the module handle is always set when this event fires — the face
-    # produced it). The stuck-guard facts ride so the terminal decision
-    # is auditable in one read.
-    face = s.reject_face()
-    word = getattr(s._reject_module, "EXHAUSTED_DISPOSITION",
-                   "ATTEMPTED_EXHAUSTED")
-    parts = []
-    for claim in face["exhausted"]:
-        slot = face["by_claim"].get(claim, {})
-        parts.append(f"{claim} x{slot.get('count')} "
-                     f"({slot.get('reason')})")
-    return (f"DISPOSITION {word}: the gate rejected the dispatch for "
-            f"{', '.join(parts)} — REJECT_RETRY_MAX "
-            f"(={face['retry_max']}) same-claim same-reason rejects with "
-            f"partial_count={len(s.partials)}, open_count={len(s.opens)}, "
-            f"active_workers={s.active}. The loop cannot act on this "
-            f"claim: settle it through the disposition producer "
-            f"(rlvr.disposition, route-ledger gate) or intervene on the "
-            f"gate reason. Do NOT re-dispatch until the reason changes.")
-
-
-def _act_unexpected(s: _DecideInputs) -> str:
-    return "Unexpected state - investigate manually."
-
-
-# ---- the declared composition: probe order + transitions (all data) ----
-
-STAGE_PROBES = {
-    # SCHEMA: fail-closed schema check FIRST (a malformed convergence target
-    # must never reach dispatch), then the work/drain fork.
-    State.SCHEMA: [Event.SCHEMA_INVALID, Event.WORK_PENDING, Event.DRAINED],
-    # DRAIN: the pre-#443 completion-transaction order, frozen by the
-    # regression anchor (orphan > unverified > note-gap > discovery >
-    # contradiction > clean). #98: worker gates sit AFTER that frozen order
-    # (every completeness gate keeps its verdict priority) but BEFORE the
-    # DRAIN_CLEAN catch-all — a drained claim face with live/stuck workers
-    # is busy (SATURATED: poll) or escalated (BLOCKED: #595 action, which
-    # also frees the stuck claims per #607), never CONVERGED. STUCK precedes
-    # ACTIVE: a stuck worker is also counted active, and its escalation must
-    # win. #108: the oracle verdict joins right after the frozen
-    # completeness order and before the worker liveness gates — a red case
-    # is an acceptance-face fact about the analysis itself (escalate), a
-    # different class from worker bookkeeping (poll).
-    State.DRAIN: [Event.ORPHAN_TERMINAL_CLAIM, Event.PRIMARY_Q_UNVERIFIED,
-                  Event.NOTE_LAYER_GAP, Event.OPEN_HYPOTHESIS_AT_CLOSE,
-                  Event.DISCOVERY_UNCONSUMED,
-                  Event.GLOBAL_CONTRADICTION, Event.ANOMALY_DETECTED,
-                  Event.ORACLE_CASE_RED,
-                  Event.STUCK_WORKERS_PRESENT, Event.ACTIVE_WORKERS_PRESENT,
-                  Event.DRAIN_CLEAN],
-    # SCHEDULE: dispatchable work first, then saturation, then WHY nothing
-    # is dispatchable (#495 failure artifacts, #497 ladder flavors), then
-    # the catch-all (reachable: opens==0 + partials>0 + slots==0).
-    # #595: STUCK_WORKERS_PRESENT at index 2 — silent-detect fires BEFORE
-    # the saturation/failure/ladder tail so a stuck worker can never be
-    # masked by an unblocked-open claim whose dispatch would collide.
-    # #342: VERIFY_STALE at index 0 — a PARTIAL fact older than
-    # VERIFY_STALE first (the verifier can never be starved), then
-    # PARTIALS_AND_FREE_SLOT BEFORE claim dispatch (#484 completion:
-    # maker-checker interleave — verify what exists before making more;
-    # the seven-round starved-verifier failure mode is this slot's old
-    # order). WORK_AND_FREE_SLOT follows; verification landing consumes
-    # the partials so the next tick returns to DISPATCH.
-    # issue-1005 S8: the dispatch-reject feedback pair now sits at the
-    # FRONT (pushing the indexes above down — the prepend precedent, the
-    # insert-before-saturation shape): the verdict whose dispatch
-    # the gate keeps refusing must never mask the feedback, so
-    # escalation (REJECT_RETRY_EXHAUSTED, terminal BLOCKED) precedes the
-    # backoff (REJECT_SEEN, PARK) and both precede the
-    # verify-forcing flavors. When the feedback is silent the probe list
-    # reads exactly as before.
-    State.SCHEDULE: [Event.REJECT_RETRY_EXHAUSTED, Event.REJECT_SEEN,
-                     Event.VERIFY_STALE, Event.DEBT_GATE,
-                     Event.PARTIALS_AND_FREE_SLOT, Event.WORK_AND_FREE_SLOT,
-                     Event.STUCK_WORKERS_PRESENT, Event.WORK_NO_FREE_SLOT,
-                     Event.FAILURE_ARTIFACTS_DUE,
-                     Event.LADDER_EXHAUSTED_BLOCKER, Event.LADDER_REQUIRED_BLOCKER,
-                     Event.UNEXPECTED_STATE],
-}
-
-TRANSITIONS = {
-    (State.SCHEMA, Event.SCHEMA_INVALID): (State.INVALID, _act_invalid),
-    (State.SCHEMA, Event.WORK_PENDING): (State.SCHEDULE, None),
-    (State.SCHEMA, Event.DRAINED): (State.DRAIN, None),
-    (State.DRAIN, Event.ORPHAN_TERMINAL_CLAIM): (State.BLOCKED, _act_orphans),
-    (State.DRAIN, Event.PRIMARY_Q_UNVERIFIED): (State.SATURATED, _act_pq_unverified),
-    (State.DRAIN, Event.NOTE_LAYER_GAP): (State.DISPATCH_VERIFIER, _act_note_gap),
-    (State.DRAIN, Event.OPEN_HYPOTHESIS_AT_CLOSE): (State.BLOCKED, _act_open_hypothesis),
-    (State.DRAIN, Event.DISCOVERY_UNCONSUMED): (State.DISPATCH, _act_discovery),
-    (State.DRAIN, Event.GLOBAL_CONTRADICTION): (State.BLOCKED, _act_contradiction),
-    (State.DRAIN, Event.ANOMALY_DETECTED): (State.BLOCKED, _act_anomaly),
-    # #98: worker predicates on the drained claim face — one #595 stuck
-    # semantics shared with SCHEDULE (same builder: stuck report + #607
-    # reopen), plus the DRAIN-only busy-poll face for live workers.
-    (State.DRAIN, Event.STUCK_WORKERS_PRESENT): (State.BLOCKED, _act_stuck_workers),
-    (State.DRAIN, Event.ACTIVE_WORKERS_PRESENT): (State.SATURATED, _act_active_workers),
-    # #108: the acceptance face escalates — a red/pending-instrumented case
-    # means the analysis is wrong or unfinished, BLOCKED (fix + re-run the
-    # runner), never a poll verdict.
-    (State.DRAIN, Event.ORACLE_CASE_RED): (State.BLOCKED, _act_oracle_red),
-    (State.DRAIN, Event.DRAIN_CLEAN): (State.CONVERGED, _act_converged),
-    (State.SCHEDULE, Event.VERIFY_STALE): (State.DISPATCH_VERIFIER, _act_verify_stale),
-    (State.SCHEDULE, Event.DEBT_GATE): (State.DISPATCH_VERIFIER, _act_debt),
-    (State.SCHEDULE, Event.WORK_AND_FREE_SLOT): (State.DISPATCH, _act_dispatch_top),
-    (State.SCHEDULE, Event.PARTIALS_AND_FREE_SLOT): (State.DISPATCH_VERIFIER, _act_verify_partials),
-    (State.SCHEDULE, Event.STUCK_WORKERS_PRESENT): (State.BLOCKED, _act_stuck_workers),
-    (State.SCHEDULE, Event.WORK_NO_FREE_SLOT): (State.SATURATED, _act_saturated_queue),
-    (State.SCHEDULE, Event.FAILURE_ARTIFACTS_DUE): (State.BLOCKED, _act_failure_analysis),
-    (State.SCHEDULE, Event.LADDER_REQUIRED_BLOCKER): (State.BLOCKED, _act_all_blocked),
-    (State.SCHEDULE, Event.LADDER_EXHAUSTED_BLOCKER): (State.BLOCKED, _act_all_blocked),
-    (State.SCHEDULE, Event.UNEXPECTED_STATE): (State.SATURATED, _act_unexpected),
-    # issue-1005 S8: the dispatch-reject feedback pair — the backoff
-    # PARKs (the legal-idle verdict face; the wake condition rides the
-    # action), the exhaustion goes terminal BLOCKED whose action names
-    # the disposition word (the algebra's route-ledger gate word; no new
-    # vocabulary entry). Rows, not branches — the STATE_TABLE pattern.
-    (State.SCHEDULE, Event.REJECT_RETRY_EXHAUSTED): (State.BLOCKED, _act_reject_exhausted),
-    (State.SCHEDULE, Event.REJECT_SEEN): (State.PARK, _act_reject_backoff),
-}
-
-# SCHEMA -> one stage -> verdict; the bound is a cycle guard, not a semantic.
-_MACHINE_MAX_STEPS = 4
-
-
-def _run_machine(snap: _DecideInputs):
-    """Drive the declared machine over one snapshot: probe the stage's
-    events in STAGE_PROBES order, take the first fire, follow TRANSITIONS,
-    stop at a verdict state. Fail-closed on table gaps → the pre-#443
-    'Unexpected state' fallback (never silently report progress)."""
-    state = State.SCHEMA
-    for _ in range(_MACHINE_MAX_STEPS):
-        event = None
-        for candidate in STAGE_PROBES[state]:
-            if _EVENT_PREDICATES[candidate](snap):
-                event = candidate
-                break
-        transition = TRANSITIONS.get((state, event)) if event is not None else None
-        if transition is None:
-            break  # undeclared (state, event): conservative fallback below
-        state, build_action = transition
-        if state in VERDICTS:
-            return state, build_action(snap)
-    return State.SATURATED, _act_unexpected(snap)
+def decision_face(workspace) -> dict:
+    """The read-only decision face the monitor/eval faces parse:
+    ``decision`` is CONVERGED (the predicate holds) or DISPATCH (work
+    remains); the doc carries the work counters and diagnostics the pulse
+    displays, with the firing-gate reasons under ``reasons``/``gates``.
+    A degenerate workspace raises SystemExit(EXIT_EMPTY_WORKSPACE) (#306);
+    unreadable bytes propagate to the caller's crash face (#99)."""
+    ws = Path(workspace)
+    if not _workspace_markers_present(ws):
+        return {"decision": "DISPATCH", "exit_code": EXIT_DISPATCH,
+                "converged": False,
+                "action": "not a kunglao workspace — claim-register.yaml "
+                          "and task_spec.yaml must exist",
+                "gates": [], "reasons": [],
+                "open_count": 0, "open_claims": [], "partial_count": 0,
+                "free_slots": 0, "active_workers": 0, "stuck_workers": [],
+                "failure_blocked": [], "active_blockers": [],
+                "done_artifact_violations": []}
+    reason = _degenerate_reason(ws)  # #306 emptiness-grade identity
+    if reason is not None:
+        print(f"ERROR: degenerate kunglao workspace: {ws} ({reason})",
+              file=sys.stderr)
+        raise SystemExit(EXIT_EMPTY_WORKSPACE)
+    snap = _decide_inputs(ws)
+    schema_bad = _pq_schema_invalid(snap)
+    pending = _work_pending(snap)
+    drained = not schema_bad and not pending and _drained(snap)
+    if schema_bad:
+        gates = [{"gate": "PQ_SCHEMA_INVALID",
+                  "reason": f"INVALID task_spec primary_questions: {snap.pq_error}"}]
+    elif drained:
+        gates = _firing_gates(snap)
+    else:
+        gates = []
+    is_conv = drained and not gates
+    if is_conv:
+        action = "write the report; the analysis converged"
+    elif gates:
+        action = ("Cannot CONVERGE: "
+                  + "; ".join(g["reason"] for g in gates))
+    else:
+        action = (f"run the four-step loop: event_loop.py <ws> listen "
+                  f"({len(snap.opens)} open claim(s), "
+                  f"{len(snap.partials)} partial fact(s))")
+    decision = {
+        "decision": "CONVERGED" if is_conv else "DISPATCH",
+        "exit_code": EXIT_CONVERGED if is_conv else EXIT_DISPATCH,
+        "converged": is_conv,
+        "action": action,
+        "gates": [g["gate"] for g in gates],
+        "reasons": gates,
+        "open_claims": snap.opens,
+        "open_count": len(snap.opens),
+        "unblocked_open_count": len(snap.unblocked_open),
+        "blocked_open_count": len(snap.blocked_claims),
+        "failure_blocked": snap.failure_blocked_ids,
+        "partial_facts": snap.partials,
+        "partial_count": len(snap.partials),
+        "anomalies": snap.anomaly_reason(),
+        "anomaly_count": len(snap.anomaly_reason()),
+        "open_hypotheses": [{"id": h.id, "claim_id": h.claim_id,
+                             "competitor_group": h.competitor_group}
+                            for h in snap.open_hypotheses()],
+        "open_hypothesis_count": len(snap.open_hypotheses()),
+        "active_workers": snap.active,
+        "free_slots": snap.free_slots,
+        "worker_cap": WORKER_CAP,
+        "stuck_workers": snap.stuck,
+        "done_artifact_violations": snap.done_violations,
+        "active_blockers": snap.blockers,
+        "orphan_claims": snap.orphans,
+        "unverified_primary_qs": snap.unverified_pqs,
+        "note_layer_gaps": snap.pq_note_gaps,
+        "pq_parse_error": snap.pq_error,
+        "oracle": snap.oracle_face(),
+    }
+    op = snap.goal_op()
+    if not op["legacy"]:
+        cov = snap.coverage_blocks()
+        decision["declared_coverage"] = {
+            "declared": bool(op["present"] and op["valid"]),
+            "generalization": op["generalization"],
+            "declared_ts": op["declared_ts"],
+            "stamped": bool(op["declared_ts"]),
+            "post_dispatch": op["post_dispatch"],
+            "armed_cases": len(snap.armed_cases()),
+            "status": ("declared" if op["present"] and op["valid"]
+                       else "invalid" if op["present"] else "undeclared"),
+            "blocks": cov,
+        }
+    return decision
 
 
 def _degenerate_reason(workspace: Path) -> str | None:
@@ -2327,10 +1596,9 @@ def _degenerate_reason(workspace: Path) -> str | None:
     probe only refuses DEMONSTRABLY empty payloads. (#275 split: silence
     about data is #99's face; absence of data is ours.)
 
-    Lives inside decide() (not only _require_workspace) because kunglao.py
-    cmd_decide, kunglao-decide and kunglao_resume call cc.decide()
-    directly — the router face must never read a CONVERGED off a rotted
-    workspace either.
+    Read by decision_face() (raises EXIT_EMPTY_WORKSPACE) and converged()
+    (returns False) — no consumer may read a CONVERGED off a rotted
+    workspace.
     """
     try:
         reg = _load_yaml(workspace / "claim-register.yaml")
@@ -2349,392 +1617,6 @@ def _degenerate_reason(workspace: Path) -> str | None:
             "verification_method) AND claim-register.yaml holds zero "
             "claims — intake never really happened or the contract files "
             "rotted after intake")
-
-
-def decide(workspace: Path, *, emit_snapshot: bool = True, stop_token: str = "") -> dict:
-    reason = _degenerate_reason(workspace)  # #306 emptiness-grade identity
-    if reason is not None:
-        print(f"ERROR: degenerate kunglao workspace: {workspace} ({reason})", file=sys.stderr)
-        raise SystemExit(EXIT_EMPTY_WORKSPACE)
-    snap = _decide_inputs(workspace)
-    state, action = _run_machine(snap)
-    decision, exit_code = VERDICTS[state]
-    decision = {
-        "decision": decision,
-        "exit_code": exit_code,
-        "action": action,
-        "open_claims": snap.opens,
-        "open_count": len(snap.opens),
-        "unblocked_open_count": len(snap.unblocked_open),
-        "blocked_open_count": len(snap.blocked_claims),
-        "failure_blocked": snap.failure_blocked_ids,
-        "partial_facts": snap.partials,
-        "partial_count": len(snap.partials),
-        "anomalies": snap.anomaly_reason(),
-        "anomaly_count": len(snap.anomaly_reason()),
-        "open_hypotheses": [{"id": h.id, "claim_id": h.claim_id,
-                             "competitor_group": h.competitor_group}
-                            for h in snap.open_hypotheses()],
-        "open_hypothesis_count": len(snap.open_hypotheses()),
-        "active_workers": snap.active,
-        "free_slots": snap.free_slots,
-        "worker_cap": WORKER_CAP,
-        "stuck_workers": snap.stuck,
-        # W-15 (#444): workers reporting done whose declared artifacts: files
-        # are missing / explicitly none. Diagnostic field — decision branches
-        # untouched. schema-safe:
-        # schemas/convergence-check-output.json additionalProperties: true.
-        "done_artifact_violations": snap.done_violations,
-        "active_blockers": snap.blockers,
-        # M2 completeness diagnostics
-        "orphan_claims": snap.orphans,
-        "unverified_primary_qs": snap.unverified_pqs,
-        "note_layer_gaps": snap.pq_note_gaps,
-        "pq_parse_error": snap.pq_error,
-    }
-    # #108: the honest progress face — per-case red/green/pending counts,
-    # ALWAYS present (the issue's primary progress signal, the replacement
-    # for open_count in heartbeat reports). Without a verdict file the face
-    # carries all-zero counts + an explicit absent marker.
-    decision["oracle"] = snap.oracle_face()
-    # issue-1005 S8: the reject feedback face, attached ONLY when reject
-    # rows exist (the conditional-key precedent — the frozen anchor
-    # matrix has no reject-bearing case and stays byte-valid unchanged).
-    # The face rides every decision so consumers see the
-    # counts, the reason, and the exhausted set in one read.
-    _rej = snap.reject_face()
-    if _rej["by_claim"]:
-        decision["dispatch_rejects"] = {
-            "by_claim": _rej["by_claim"],
-            "active": _rej["active"],
-            "exhausted": _rej["exhausted"],
-            "retry_max": _rej["retry_max"],
-        }
-    # #147: the declared-coverage face — the #128 generalization declaration
-    # exactly as the gate read it. Attached ONLY when the workspace carries
-    # a coverage contract (goal-operationalization.yaml or task-oracle.yaml);
-    # a true-legacy workspace predates the contract and keeps its
-    # byte-frozen decide() shape (the #829 conditional-key precedent — the
-    # frozen anchor matrix has no contract-bearing case and stays valid
-    # without a re-pin).
-    op = snap.goal_op()
-    if not op["legacy"]:
-        cov = snap.coverage_blocks()
-        decision["declared_coverage"] = {
-            "declared": bool(op["present"] and op["valid"]),
-            "generalization": op["generalization"],
-            "declared_ts": op["declared_ts"],
-            "stamped": bool(op["declared_ts"]),
-            "post_dispatch": op["post_dispatch"],
-            "armed_cases": len(snap.armed_cases()),
-            "status": ("declared" if op["present"] and op["valid"]
-                       else "invalid" if op["present"] else "undeclared"),
-            "blocks": cov,
-        }
-    # Verification-debt face, attached only when debt is on the books
-    # (conditional-key: zero-debt decisions stay byte-identical to the
-    # frozen anchor corpus). Names the highest-debt claim beside the
-    # measured total + slope.
-    if snap.debt_face()["D"] > 0:
-        face = snap.debt_face()
-        decision["verification_debt"] = {
-            "D": face["D"], "slope": face["slope"], "top": face["top"],
-        }
-    # #634 Part A: PARK — every open claim waits on an EXTERNAL gate
-    # (blocker external:true), no active workers, no partials pending.
-    # That is legal idle, not a coerced BLOCKED/DISPATCH that burns ticks
-    # on dispatch_gate rejections. Emits reason + wake_condition drawn
-    # from the external blockers (revive via mission_stall.revive).
-    if decision["decision"] in ("BLOCKED", "DISPATCH"):
-        try:
-            reg_p = _load_yaml(Path(workspace) / "claim-register.yaml")
-            opens_p = [c for c in (reg_p.get("claims") or [])
-                       if str(c.get("status") or "").upper() == "OPEN"]
-            ext = [c for c in opens_p
-                   if c.get("blocked") and c.get("external")]
-            if (opens_p and len(ext) == len(opens_p)
-                    and not snap.partials and snap.active == 0):
-                wake = "; ".join(
-                    f"{c.get('id')}: {c.get('blocker')}" for c in ext)
-                decision["decision"] = "PARK"
-                decision["exit_code"] = EXIT_PARK
-                decision["reason"] = ("all open claims gated on external "
-                                      "blockers; no active workers; no "
-                                      "pending partials")
-                decision["wake_condition"] = wake
-        except (OSError, ValueError, yaml.YAMLError, KeyError, TypeError, AttributeError) as exc:  # fail-open: advisory PARK downgrade; failure keeps the machine verdict
-            warn("park_downgrade", f"{type(exc).__name__}: {exc}")
-    # #634: mission-level stall fingerprint — ΔV_m flat K checkpoints while
-    # open work remains. Proposal semantics: annotate + emit, never mutate
-    # the verdict (P3's Q-table consumes it for ordering). Key attached ONLY
-    # when stalled (byte-frozen anchors stay identical otherwise — #829
-    # conditional-key precedent).
-    try:
-        from mission_stall import stall_mission
-        ms = stall_mission(workspace, emit=emit_snapshot)
-        if ms.get("stalled"):
-            decision["mission_stall"] = ms
-            # #823-P3: stall response face — THINK bet guidance (always-on
-            # since #51). Conditional-key (anchored snapshots stay identical
-            # when no stall is present).
-            try:
-                from think_seat import bets_owed as _bets_owed
-                decision["stall_response"] = {
-                    "bets_owed": _bets_owed(Path(workspace)),
-                    "guidance": ("stall confirmed - file a falsifiable "
-                                 "bet via think_seat.file_bet "
-                                 "(predicted_observation required); the "
-                                 "bet leads the next dispatch"),
-                }
-            except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # fail-open: advisory face only
-                warn("stall_response", f"{type(exc).__name__}: {exc}")
-            if emit_snapshot:
-                from kunglao_log import emit as _emit_stall
-                _emit_stall(workspace, actor="convergence_check",
-                            action="mission_stall",
-                            detail=json.dumps(ms, ensure_ascii=False))
-    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:  # fail-open: fingerprint unavailable → no annotation
-        warn("mission_stall_face", f"{type(exc).__name__}: {exc}")
-    # #823 A2: N-arm first-order value signals — shadow posture (always-on
-    # since #51: the dict gains the `value_signals` key and one shadow emit).
-    import rho_checkpoint
-    # #829: cross-carrier consistency — CONVERGED may not stand on drifting
-    # carriers. Checker exception counts as drift (fail-closed for the
-    # CONVERGED verdict only; other decisions unaffected, no deadlock).
-    if decision["decision"] == "CONVERGED":
-        try:
-            from carrier_consistency import check as _carrier_check
-            cv = _carrier_check(workspace)
-        except Exception as exc:  # noqa: BLE001 — fail-closed via explicit violation: drift includes checker error (#103: intentional blanket, keep)
-            cv = {"ok": False,
-                  "violations": ["(x) carrier checker error: " + str(exc)]}
-        if not cv.get("ok", True):
-            if emit_snapshot:
-                from kunglao_log import emit as _emit_drift
-                _emit_drift(workspace, actor="convergence_check",
-                            action="carrier_drift",
-                            detail=json.dumps(
-                                {"violations": cv["violations"]},
-                                ensure_ascii=False))
-            decision["decision"] = "DISPATCH"
-            decision["exit_code"] = 1
-            decision["carrier_drift"] = cv["violations"]
-    # issue-136 terminal credit assignment: a CONFIRMED master-green closure
-    # writes the task-terminal settlement row — the arc-close credit ledger
-    # (enabling chain + premise_corrections, the issue-130 graph read
-    # closure-side) into the EXISTING kunglao_log ledger (no new organ).
-    # Runs AFTER the carrier-drift gate so a drifted carrier never credits a
-    # closure. Fail-open (observability never gates the verdict);
-    # emit_snapshot=False (resume read-only contract) never writes; the
-    # decide() dict is untouched (byte-frozen anchors — the ledger row IS
-    # the artifact). Arc-deduped inside (repeated CONVERGED ticks = one
-    # row; settlements after the last row = new arc, fresh row).
-    if decision["decision"] == "CONVERGED" and emit_snapshot:
-        try:
-            from terminal_settlement import write_terminal_settlement
-            write_terminal_settlement(workspace)
-        except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:  # fail-open per issue-275 WARN policy
-            warn("terminal_settlement", f"{type(exc).__name__}: {exc}")
-    # the settler dispatch face: parked informed inputs the settler has
-    # NOT ruled on yet. Conditional key (byte-frozen anchors stay
-    # identical when nothing is parked — the conditional-key precedent
-    # above): the loop dispatches kunglao-settler for these (the sweep
-    # only emits settle.pending; the write side converged on the gate).
-    try:
-        from rlvr import settlement_gate as _gate
-        _pending = _gate.pending_rulings(workspace)
-        if _pending:
-            decision["pending_settlements"] = _pending
-    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # advisory read face, never the verdict
-        warn("pending_settlements", f"{type(exc).__name__}: {exc}")
-    # per-file oracle case problems. Conditional key (byte-frozen anchors
-    # stay identical when every case loads or no case directory exists):
-    # visibility only — a refused case never stops dispatching and is no
-    # blocker file, so the verdict machine is untouched. The reporter is a
-    # pure read; a failure inside it leaves one rate-limited warning.
-    try:
-        _case_errors = _oracle_case_errors(workspace)
-        if _case_errors:
-            decision["oracle_case_errors"] = _case_errors
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError, RuntimeError) as exc:  # advisory read face, never the verdict
-        warn("oracle_case_errors", f"{type(exc).__name__}: {exc}")
-    # the growth trigger surface (conditional key — the byte-frozen
-    # anchors rule): a BLOCKED decision with un-minted situational
-    # unknowns carries the mint-claim trigger rows; any other decision
-    # (or a clean pending set) leaves the key ABSENT. Visibility only —
-    # the mint action is the orchestrator's authored choice, the
-    # machine never mints on its own. A pure read; a failure inside it
-    # leaves one rate-limited warning.
-    try:
-        _mint_rows = mint_pending_surface(workspace)
-        if _mint_rows and decision["decision"] == "BLOCKED":
-            decision["mint_pending"] = _mint_rows
-    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # advisory read face, never the verdict
-        warn("mint_pending", f"{type(exc).__name__}: {exc}")
-    # emit_snapshot=False (resume's #466 read-only contract) must quiesce
-    # the #51 always-on recording too: signals are computed and attached
-    # identically, but the value/rho persistence stays off (#51 regression:
-    # resume appended rho rows + wrote runs/infeasible-state.json).
-    result = rho_checkpoint.attach_signals(workspace, decision, emit=emit_snapshot)
-    if emit_snapshot:
-        if stop_token:
-            result["stop_token"] = str(stop_token)
-        _emit_decision_snapshot(workspace, result)
-        _emit_oracle_case_error_events(workspace,
-                                       result.get("oracle_case_errors"))
-        # the per-tick audit join row (host=decide): the verdict face the
-        # loop just computed, joined with the round's durable rows. The
-        # read-only resume contract (emit_snapshot=False) suppresses the
-        # whole block, this row included. Fail-open: the row never gates
-        # the verdict.
-        try:
-            from tick_summary import emit_tick_summary
-            emit_tick_summary(
-                workspace, host="decide",
-                decision=str(result.get("decision") or "") or None,
-                targets=[str(c.get("id") or "") for c in
-                         (result.get("open_claims") or [])
-                         if isinstance(c, dict)])
-        except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:  # observability never gates
-            warn("tick_summary", f"{type(exc).__name__}: {exc}")
-    return result
-
-
-def mint_pending_surface(workspace: Path) -> list[dict]:
-    """The growth-loop trigger surface: the workspace's un-minted
-    situational unknowns (plan_epistemics.pending_mint — derived
-    MUST-MASTER unknowns no claim's answers_question covers). [] is the
-    clean no-growth verdict. A pure read; faults degrade to [] (the
-    surface never blocks the decision)."""
-    try:
-        import plan_epistemics
-        return plan_epistemics.pending_mint(Path(workspace))
-    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # advisory read face
-        warn("mint_pending_surface", f"{type(exc).__name__}: {exc}")
-        return []
-
-
-def _oracle_case_errors(workspace: Path) -> list[dict]:
-    """The oracle runner's per-file case problems for this workspace; []
-    when it carries no case directory, or one holding only link stubs
-    (id + target_pq documents nothing attempts to run). A pure read."""
-    cases_dir = Path(workspace).joinpath(*ORACLE_CASES_REL)
-    if not cases_dir.is_dir():
-        return []
-    import oracle_runner
-    if not oracle_runner.holds_runner_cases(cases_dir):
-        return []
-    return oracle_runner.case_errors(cases_dir)
-
-
-def _emit_oracle_case_error_events(ws, errors) -> None:
-    """One ``oracle_case_error`` event per distinct error fingerprint, ever
-    (kunglao_log.emit_once keeps the emitted keys, so repeated decisions
-    stay quiet). Fail-open: logging must never block the decision."""
-    try:
-        from kunglao_log import emit_once
-        for err in errors or ():
-            fingerprint = hashlib.sha256(json.dumps(
-                [err["file"], err["case"], err["field"], err["error"]],
-                ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
-            emit_once(ws, "orchestrator", "oracle_case_error", fingerprint,
-                      artifact=f"oracle/cases/{err['file']}",
-                      detail=json.dumps({**err, "fingerprint": fingerprint},
-                                        ensure_ascii=False, sort_keys=True))
-    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:  # fail-open: event emission, never the verdict
-        warn("oracle_case_error_emit", f"{type(exc).__name__}: {exc}")
-
-
-def _emit_decision_snapshot(ws, d: dict) -> None:
-    """#818 batch-1: ONE decision_snapshot event per verdict (actor=
-    convergence_check): claims status counts + top-5 priority (id, score).
-    Fail-open — logging must never block the decision (issue-287 contract)."""
-    try:
-        reg = _load_yaml(Path(ws) / "claim-register.yaml")
-        claims = reg.get("claims") or []
-        counts: dict = {}
-        for c in claims:
-            st = (c.get("status") or "UNKNOWN").upper()
-            counts[st] = counts.get(st, 0) + 1
-        top: list = []
-        try:
-            import priority_ratio as pr
-            rows = pr.priority_ratio(claims, {}, pr.EvidenceView())
-            top = [{"id": r.claim_id, "score": round(float(r.score), 4)}
-                   for r in rows[:5]]
-        except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # fail-open: telemetry side channel (top-5 preview inside the snapshot)
-            warn("decision_snapshot_top", f"{type(exc).__name__}: {exc}")
-            top = []
-        from kunglao_log import emit
-        snap = {"decision": d.get("decision"), "status_counts": counts,
-                "top_priorities": top}
-        snap.update({k: d[k] for k in ("pending_settlements", "stop_token")
-                     if d.get(k)})
-        emit(ws, actor="convergence_check", action="decision_snapshot",
-             detail=json.dumps(snap, ensure_ascii=False))
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError, RuntimeError, yaml.YAMLError) as exc:  # fail-open: snapshot emit, issue-287 contract
-        warn("decision_snapshot", f"{type(exc).__name__}: {exc}")
-
-
-def _human(d: dict) -> str:
-    lines = []
-    lines.append(f"=== CONVERGENCE CHECK: {d['decision']} ===")
-    lines.append(f"action: {d['action']}")
-    lines.append("")
-    lines.append(f"open claims:    {d['open_count']} ({d['unblocked_open_count']} unblocked, {d['blocked_open_count']} blocked)")
-    lines.append(f"partial facts:  {d['partial_count']}")
-    lines.append(f"workers:        {d['active_workers']}/{d['worker_cap']} active -> {d['free_slots']} free slot(s)")
-    if d["stuck_workers"]:
-        lines.append(f"stuck (> {_load_worker_lib().STUCK_MINUTES}m): {d['stuck_workers']}")
-    if d.get("done_artifact_violations"):
-        w15 = [f"{v['worker']} ({v['kind']}: {', '.join(v['missing']) or 'no files'})"
-               for v in d["done_artifact_violations"]]
-        lines.append(f"w15 (done without files): {'; '.join(w15)}")
-    pend = d.get("pending_settlements") or []
-    if pend:
-        first = pend[0]
-        lines.append(f"settler pending: {len(pend)} — dispatch kunglao-settler "
-                     f"for {first['claim']} ({first['path']})")
-    if d["active_blockers"]:
-        lines.append(f"blockers:       {d['active_blockers']}")
-    case_errors = d.get("oracle_case_errors") or []
-    if case_errors:
-        first = case_errors[0]
-        lines.append(f"oracle case errors: {len(case_errors)} — "
-                     f"{first['file']} (field {first['field'] or 'n/a'}): "
-                     f"{first['fix']}")
-    o = d.get("oracle")  # #108: the honest progress face (always present)
-    if o is not None:
-        if o.get("absent"):
-            lines.append("oracle cases:   no runner status (absent)")
-        else:
-            line = (f"oracle cases:   {o['green']} green / {o['red']} red / "
-                    f"{o['pending']} pending")
-            if o.get("low_discriminativity"):
-                line += (f" (low-discriminativity: {o['low_discriminativity']}"
-                         f" — strengthen those cases)")
-            lines.append(line)
-    dc = d.get("declared_coverage")  # #147: the declared-coverage face
-    if dc is not None:
-        lines.append(f"declared coverage: {dc['status']} "
-                     f"(generalization: {dc['generalization']}, "
-                     f"armed cases: {dc['armed_cases']})")
-    if d.get("failure_blocked"):
-        lines.append(f"failure-blocked: {d['failure_blocked']} (run failure_analysis_gate.py <ws> before re-dispatch or NEGATIVE)")
-    if d["open_claims"] and d["open_count"] <= 12:
-        lines.append("")
-        lines.append("open claims:")
-        for c in d["open_claims"]:
-            flags = []
-            if c["blocked"]:
-                flags.append("blocked")
-            if c["id"] in d.get("failure_blocked", []):
-                flags.append("failure-blocked")
-            flag = f" [{','.join(flags)}]" if flags else ""
-            lines.append(f"  {c['id']:>8}  {c['status']}{flag}")
-    return "\n".join(lines)
 
 
 def _require_workspace(raw: str | None) -> Path:
@@ -2771,68 +1653,33 @@ def _require_workspace(raw: str | None) -> Path:
     return workspace
 
 
+
+def _human(d: dict) -> str:
+    lines = [f"=== CONVERGENCE CHECK: {d['decision']} ===",
+             f"action: {d['action']}", ""]
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="kunglao-agent convergence check - should I dispatch?")
+    parser = argparse.ArgumentParser(
+        description="kunglao-agent read-only convergence predicate")
     parser.add_argument("workspace", nargs="?", default=None, help="workspace root")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     args = parser.parse_args(argv)
-
     workspace = _require_workspace(args.workspace)
-
-    # #99: decide() is untrusted input territory (claim-register.yaml is
-    # hand- and hook-edited YAML). An unguarded crash exits rc=1 — the SAME
-    # byte as EXIT_DISPATCH — so rc-based consumers read the crash as
-    # "dispatch now". Contain it: distinct EXIT_CRASHED byte, machine-
-    # readable stdout, traceback preserved on stderr.
     try:
-        d = decide(workspace)
-    except Exception:  # noqa: BLE001 — #99: any crash must leave the decided-state byte space
+        d = decision_face(workspace)
+    except Exception:  # noqa: BLE001 — a crash must never read as a decision
         import traceback
         traceback.print_exc()
         print(json.dumps({"decision": "CRASHED"}, ensure_ascii=False))
         return EXIT_CRASHED
-    _append_ledger(workspace, d)  # silent side channel for convergence_health.py
-    # issue-282: refresh the rendered progress.txt timeline at the checkpoint —
-    # the snapshot append above is the tick-axis writer, so this is the one
-    # place the render is guaranteed to be in lockstep with the axis.
-    # Fail-open: a render failure never blocks the decision (issue-287 contract
-    # shape: observability side channel).
-    try:
-        from progress_timeline import render_and_repair
-        render_and_repair(workspace)
-    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:  # fail-open, never silent: the
-        # render face skips leave their own stderr trace inside; this arm
-        # covers a render-face CRASH, observed per the issue-275 WARN policy.
-        print(f'[kunglao-agent] progress timeline render skipped: {exc!r}',
-              file=sys.stderr)
-    # #287 observability: mirror the convergence decision to the structured
-    # event log. #459: detail now carries the decision plus the counts a
-    # `kunglao_log --tail` diagnosis needs (no second read of the register).
-    # Guarded — logging must never block the decision.
-    try:
-        from kunglao_log import emit
-        emit(workspace, actor="orchestrator", action="converge",
-             detail=(f"{d['decision']} open={d['open_count']} "
-                     f"partial={d['partial_count']} slots={d['free_slots']} "
-                     f"workers={d['active_workers']}"),
-             exit=d["exit_code"])
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError, RuntimeError) as exc:  # fail-open: event-log mirror, #287
-        warn("converge_mirror", f"{type(exc).__name__}: {exc}")
     if args.json:
         print(json.dumps(d, indent=2, ensure_ascii=False))
     else:
         print(_human(d))
     return d["exit_code"]
 
-
-
-
-# ------------------------------------------------------- session constitution
-# The once-per-session CONSTITUTION (static decision semantics) moved here
-# from the retired /loop prompt face: convergence_check owns the decision
-# semantics, so the human-language rendering rides it. The SessionStart
-# hook injects it; deterministic for a given workspace.
 
 def _difficulty_guidance(ws: str) -> str:
     """the difficulty-aware red-team rigor line ("" below hard).
@@ -2852,41 +1699,35 @@ def _difficulty_guidance(ws: str) -> str:
 
 
 def constitution(ws: str) -> str:
-    """(a) The once-per-session CONSTITUTION — the static decision
-    semantics carried out of the cron body. Injected by the SessionStart
+    """(a) The once-per-session CONSTITUTION — the static operator
+    contract of the four-step policy loop. Injected by the SessionStart
     hook; deterministic for a given workspace so sessions are comparable.
     """
     skill_dir = Path(__file__).resolve().parent.parent  # kunglao-agent/
     cc = str(skill_dir / "scripts" / "convergence_check.py")
+    loop = str(skill_dir / "scripts" / "event_loop.py")
     go = str(skill_dir / "scripts" / "goal_operationalization.py")
     orr = str(skill_dir / "scripts" / "oracle_runner.py")
     diff_line = _difficulty_guidance(ws)
-    return f"""[kunglao-agent CONSTITUTION — injected once per session; the cron heartbeat no longer repeats it]
-Decision semantics (run `python {cc} {ws} --json`, read `decision`, then act — every decision MUST produce a convergence-advancing action; no action = idle fault):
-   DISPATCH   -> dispatch priority_ratio.py top action, no idling
-   DISPATCH_VERIFIER -> dispatch the verifier the decision names
-   BLOCKED    -> self-recover (resolve / stale_blocker_prune) or reactivate the failed claim
-                 worker death: any runs/.worker-death-*.json surfaced by the decision/stuck report ->
+    return f"""[kunglao-agent CONSTITUTION — injected once per session]
+OUTER LOOP (the one loop; four steps, strictly in order):
+   state = env.state(); while not env.terminal(state):
+       action = policy.sample(state) -> env.run_chain(action, runner)
+       -> policy.observe(result.steps) -> env.state()
+OPERATOR INTERFACE (never drive per-turn decisions by hand):
+   start: `uv run python {loop} <ws> listen --session <id>`
+   query: `uv run python {loop} <ws> status` (armed / session state)
+   stop:  terminate the resident loop process
+   read-only convergence predicate: `python {cc} <ws> --json` -> CONVERGED | DISPATCH
+      CONVERGED -> run the closing checklist (blind_gate sign-off spot-check + kunglao-verify.py
+                   L1 re-run) + handoff-check PASS first, then stop the loop process (no cleanup
+                   before convergence — deletion breaks dispatch)
+      DISPATCH  -> work remains: the resident loop samples the next chain and observes its steps
+   worker death: any runs/.worker-death-*.json surfaced by the decision/stuck report ->
                  dispatch a RESUME claim per record: read its artifacts list FIRST, verify + absorb
                  the existing products, continue from where the worker died — do NOT redo from zero
-                 growth: a decision carrying mint_pending names the un-minted situational unknowns —
-                 propose each as pq_id + question + candidates (2+ real competitors) + promotion_gate
-                 and mint through plan_epistemics --mint-file (the machine validates and books entropy;
-                 a judgeable sub-goal with no instrument takes orchestration.mint_oracle: AUTHOR the
-                 case YAML yourself, mint_oracle_case.py --case-file validates and arms it)
-                 verification-undeclared BLOCKED (zero open claims, action names empty
-                 goal-operationalization.yaml fields) -> complete the PRE-DISPATCH CONTRACT; there
-                 is no claim to self-recover while the delivery contract is unaudited
-   DEFERRED   -> check whether reactivation is possible (e.g. VM reachable again -> restore the claim)
-   PARK       -> legal idle on external gates: record the wake_condition, then stop the heartbeat
-                 (revive via mission_stall.py when the wake condition is met); a tick rc=2 with
-                 idle_circuit_breaker is a MANDATORY stop — do not re-tick through it
-   SATURATED  -> poll all active workers (no idle waiting)
-   CONVERGED  -> run the closing checklist (blind_gate sign-off spot-check + kunglao-verify.py L1
-                 re-run) + handoff-check PASS first, then stop the heartbeat (no cleanup before
-                 convergence — deletion breaks dispatch)
-PRE-DISPATCH CONTRACT (do once, before the first dispatch — while it is unaudited EVERY decide is
-BLOCKED and CONVERGED is unreachable, no matter how good the deliverable is):
+PRE-DISPATCH CONTRACT (do once, before the first dispatch — while it is unaudited the convergence
+predicate stays DISPATCH, no matter how good the deliverable is):
    1. goal-operationalization.yaml passes `python {go} <ws>/goal-operationalization.yaml`
       (draft: true = unaudited: fill deliverables/acceptance/not_done/diff_vs_verbatim/
       probe_cases/constraint_witness (every not_done row needs a check: probe or a
@@ -2898,9 +1739,6 @@ BLOCKED and CONVERGED is unreachable, no matter how good the deliverable is):
 WRITE CONTRACTS (the guards refuse and the FIRST refusal burns wall — know them up front):
    facts/F<NNN>.md MUST carry frontmatter id: F<NNN> + type: fact + title + status;
    claim-register.yaml ONLY via scripts/ws_yaml.py set|del — direct Bash/Edits are refused (#516).
-Per-turn output contract: every loop turn lands ONE structured ledger action row
-(kunglao_log actor=event_loop action=policy_action) naming what the turn advanced
-(dispatched/probed/reanchored/waited); a turn with none = idle fault.
 Worker pings use SendMessage "[ping HH:MM] step? stuck? eta?" and append replies to
 runs/.ping-log.jsonl (isolation boundary: no agent teams; the orchestrator->worker ping is the
 sanctioned channel).{diff_line}"""

@@ -401,14 +401,18 @@ def run_round(ws: Path, round_no: int) -> tuple[int | None, list[str]]:
         top = actions[0]
         sequence.append(top.claim_id)
 
-        # #105: the dispatch declares its intent through the gate's own
+        # #105: the dispatch declares its intent through the production
         # record path (the producer runs/roi-intents.jsonl).
-        import dispatch_gate as dgate
-        dgate._record_dispatch_intent(
+        import roi_settlement
+        family = CLAIM_FAMILY[top.claim_id]
+        roi_settlement.record_intent(
             ws, top.claim_id,
-            _DISPATCH_PROMPT.format(claim_id=top.claim_id, round_no=round_no,
-                                    family=CLAIM_FAMILY[top.claim_id]),
-            {"tool_input": {"subagent_type": "kunglao-worker"}})
+            method="kunglao-worker",
+            context_tags=["oracle-replay", f"{family}-composite"],
+            uncertainty=(f"round {round_no} verification — does the "
+                         f"{family} composite reproduce every captured "
+                         f"sign value"),
+            expected_artifact="oracle-verdict")
 
         # #108: the oracle is the only judge — the claim's linked client
         # runs the whole case set; #106: real verdicts update the ledger.

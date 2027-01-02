@@ -544,7 +544,7 @@ def _credit(ledger: list, files: dict) -> dict:
 
 def _numeric_cell(cell) -> dict | None:
     """{alpha, beta} as numbers — the numeric entries only; None when the
-    cell carries none (policy_state.posterior_summary's rule)."""
+    cell carries none (the retired posterior_summary rule)."""
     if not isinstance(cell, dict):
         return None
     numbers = {key: float(cell[key]) for key in ("alpha", "beta")
@@ -554,7 +554,7 @@ def _numeric_cell(cell) -> dict | None:
 
 def _cells(receipt: dict) -> dict:
     """Per action kind, the recorded Thompson cell: the latest candidate of
-    each kind wins (``policy_state.posterior_summary``'s rule)."""
+    each kind wins (the retired posterior_summary rule)."""
     candidates = receipt.get("candidates")
     cells = {}
     for doc in candidates.values() if isinstance(candidates, dict) else ():

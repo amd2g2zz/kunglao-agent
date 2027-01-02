@@ -11,7 +11,8 @@ Scope split vs scripts/external_kicker.py (#39) — design D1
 
 READ-ONLY CONTRACT (#466 dispatch constraint): resume writes nothing — no
 heartbeat start, no TTL renew, no dispatch, no state file. In particular it
-calls convergence_check.decide() directly and NEVER convergence_check.main()
+calls convergence_check.decision_face() directly and NEVER
+convergence_check.main()
 (main() appends to .convergence_ledger.jsonl and emits a kunglao_log event).
 Re-arming a dead workspace is init's job (#461 bootstrap, merged fa08fd3);
 resume only ADVISES the chain.
@@ -40,9 +41,9 @@ write-on-diff, fail-open, and never block the brief. The narrative sidecar
 keeps its preservation role (it is no longer a progress face; the
 projection is).
 
-Decision source: convergence_check.decide() — the #443 state machine. The
-next-step text is a LOOKUP keyed by the decision name (mirrors the
-convergence-loop rule §3 table); resume never recomputes a decision.
+Decision source: convergence_check.decision_face() — the read-only
+convergence predicate. The next-step text is a LOOKUP keyed by the decision
+name (CONVERGED / DISPATCH); resume never recomputes a decision.
 
 Exit codes (design D2):
   0  RC_RESUMABLE  state coherent, heartbeat alive, next step actionable
@@ -122,8 +123,8 @@ HEARTBEAT_ROW = "runs/.heartbeat.json"
 RESUME_LEDGER_NAME = ".convergence_ledger.jsonl"
 LEDGER_NAME = RESUME_LEDGER_NAME  # .convergence_ledger.jsonl
 
-# Next-step lookup — the convergence-loop rule §3 decision table, verbatim
-# semantics. Lookup ONLY: the decision itself always comes from cc.decide().
+# Next-step lookup — the read-only predicate's two decisions. Lookup ONLY:
+# the decision itself always comes from cc.decision_face().
 NEXT_STEP_BY_DECISION = {
     "CONVERGED": ("loop is done — run the handoff checklist (blind_gate "
                   "spot-check + kunglao-verify L1 + --heartbeat-check) "
@@ -131,15 +132,6 @@ NEXT_STEP_BY_DECISION = {
     "DISPATCH": ("dispatch the priority_ratio top claim (<=3 workers "
                  "cap + tier gate); worker done -> verify facts -> update "
                  "claim-register + _INDEX"),
-    "DISPATCH_VERIFIER": ("dispatch an independent verifier for the partial "
-                          "fact(s) — no PROVEN without sign-off"),
-    "SATURATED": ("poll ALL active workers before anything else (behavior "
-                  "#4 — no idle waiting while slots are full)"),
-    "BLOCKED": ("self-recovery first (behavior #1: L1 same-MCP mode swap -> "
-                "L2 skill setup.sh -> L3 env-fix worker); ladder exhausted "
-                "-> escalate to the human"),
-    "INVALID": ("fix task_spec primary_questions first — the loop refuses to "
-                "run on an invalid value function"),
 }
 NO_REGISTER_STEP = ("decision unavailable — claim-register.yaml missing; "
                     "restore or re-initialize the register before continuing")
@@ -156,11 +148,13 @@ REARM_ADVICE = (
     "no timers)"
 )
 
-# SEAM (issue #370 family): decide is injected under a private name so
-# tests can pin the decision without building exotic fixtures; production
-# always runs the real #443 machine.
-from functools import partial
-_decide = partial(cc.decide, emit_snapshot=False)  # #466 read-only contract: resume must not write
+# SEAM (issue #370 family): the decision face is injected under a private
+# name so tests can pin the decision without building exotic fixtures;
+# production always runs the read-only convergence predicate.
+def _decide(ws):
+    """The read-only decision face (convergence_check.decision_face) —
+    #466 contract: resume must not write."""
+    return cc.decision_face(ws)
 
 
 from harness_common import utc_now as _utc_now  # #863 Family F: single source (was a local def)
@@ -704,7 +698,7 @@ def build_brief(ws) -> dict:
 # ---------- render ----------
 
 def _fmt_count(v) -> str:
-    """decide()'s counters (open_count / partial_count / active_workers /
+    """decision_face()'s counters (open_count / partial_count / active_workers /
     free_slots / worker_cap) are INTs — active_workers is a COUNT
     (convergence_check._DecideInputs.active: int), never a worker list.
     Render the int directly; '-' only when the decision is withheld
@@ -736,7 +730,7 @@ def render_text(brief: dict) -> str:
              f"({', '.join(b['health']['blockers']) or 'none'})")
 
     L.append("")
-    L.append("## state summary (advisory from convergence_check.decide — not recomputed)")
+    L.append("## state summary (advisory from convergence_check.decision_face — not recomputed)")
     d = b["summary"]["decision"]
     if d is None:
         L.append("advisory next-step: WITHHELD (claim-register missing — never approximated)")

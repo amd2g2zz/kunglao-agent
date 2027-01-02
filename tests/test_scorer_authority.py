@@ -189,7 +189,7 @@ def _pulse_expected_top(ws: Path) -> str:
     """The ranker's top among the claims cc would still count open (the
     pulse's own eligibility filter)."""
     import convergence_check as cc
-    cc_open = {c.get("id") for c in cc.decide(ws).get("open_claims", [])
+    cc_open = {c.get("id") for c in cc.decision_face(ws).get("open_claims", [])
                if c.get("id")}
     for a in _authority_rank(ws, rng_posterior=False):
         if a.claim_id in cc_open:

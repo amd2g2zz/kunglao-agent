@@ -163,27 +163,19 @@ class TestPulseDispatchPath:
         assert "TASKSTOP" not in ctx
         assert "DECISION: DISPATCH" in ctx
 
-    def test_blocked_decision_fails_the_completion_mechanically(
-            self, tmp_path, capsys, monkeypatch) -> None:
-        """A SATURATED/BLOCKED convergence state must mark the worker
-        completion failed (rc=3) with the pulse as stderr context — the
-        orchestrator cannot proceed past it silently."""
+    def test_pulse_carries_the_read_only_predicate_decision(
+            self, tmp_path, capsys) -> None:
+        """The pulse renders the read-only predicate's decision: three
+        in-progress workers plus an open claim is still DISPATCH (active
+        workers never make the completion fail), and the pulse never blocks."""
         ws = _pulse_ws(tmp_path)
         write_hook_state(ws, active_hooks=["worker_pulse"])
-        # cap the claim slots: three in-progress workers -> saturated shape
         for i in range(3):
             _status_file(ws, f"W-{i}", "in-progress", age_min=0)
         rc = wp.main(_dispatch_payload(ws))
-        err = capsys.readouterr().err
         out = capsys.readouterr().out
-        if rc == 3:
-            assert "[worker_pulse]" in err
-            assert "DECISION" in err
-            assert out == ""
-        else:
-            # the saturation shape depends on the cap constants; a clean
-            # completion is still contract-true — pin whichever face fired
-            assert rc == 0 and "DECISION" in out
+        assert rc == 0
+        assert "DECISION: DISPATCH" in out
 
     def test_stale_non_dispatch_pulse_only_names_stale_workers(
             self, tmp_path, capsys) -> None:

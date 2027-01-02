@@ -11,9 +11,7 @@ envelope and prompt-operator render are exercised end to end.
 """
 from __future__ import annotations
 
-import io
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -36,11 +34,8 @@ from rlvr import reward_signal  # noqa: E402
 from rlvr import scalar  # noqa: E402
 from rlvr import settlement_scorer as scorer  # noqa: E402
 import action_space  # noqa: E402
-import decide_face  # noqa: E402
-import dispatch_gate  # noqa: E402
 import lib_kunglao  # noqa: E402
 import method_families  # noqa: E402
-from _factories import write_hook_state  # noqa: E402
 
 SPEC = UnitSpec()
 REAL_DEFECTS = SPEC.defects("real")
@@ -329,12 +324,21 @@ def _tmp_root():
 
 
 def test_actiontype_chain_plan_draws_dynamic_operator_and_envelope():
+    import event_loop
+    from rlvr import chain_compiler, chain_env
     ws = _decision_ws(_tmp_root())
-    rc = decide_face.decide_once(ws, seed=2)
-    assert rc == decide_face.DECIDE_RC_CHAIN_PLAN
-    plans = sorted((ws / "runs" / "chain-plan").glob("*.yaml"))
-    assert plans, "chain plan persisted"
-    plan = yaml.safe_load(plans[-1].read_text(encoding="utf-8"))
+    action = event_loop.OuterPolicy(ws, seed=2).sample(
+        chain_env.ChainEnvironment(ws).state())
+    assert action["action"] == "run_chain"
+    assert action["family"] == "dynamic-trace"
+    plan = chain_compiler.ChainCompiler(ws).compile({
+        "decision_id": action["decision_id"], "claim": action["claim"],
+        "family": action["family"], "signature": "sig",
+        "decision_context": {
+            "schema": "decision-context/1", "posterior": {},
+            "negative_knowledge": {}, "dependencies": {},
+            "evidence": {}, "budget": {"fraction": 1.0}},
+    }, "runs/.chain-decisions/pending.json")
     assert plan["family"] == "dynamic-trace"
     actions = [row["action"] for row in plan["actions"]]
     assert actions[0] == "orchestration.dispatch"
@@ -368,76 +372,3 @@ def test_actiontype_chain_plan_draws_dynamic_operator_and_envelope():
             drawn.add(sample.get("family"))
     assert "dynamic-trace" in drawn
     assert drawn <= set(method_families.candidate_support(ws))
-
-
-def _gate_ws(root: Path) -> Path:
-    ws = root / "gate"
-    (ws / "runs").mkdir(parents=True, exist_ok=True)
-    shutil.copy2(WORKSPACE_SRC / "task_spec.yaml", ws / "task_spec.yaml")
-    shutil.copy2(WORKSPACE_SRC / "claim-register.yaml",
-                 ws / "claim-register.yaml")
-    (ws / "claim_deps.yaml").write_text(
-        yaml.safe_dump({"depends_on": {}, "competitor_groups": {}},
-                       sort_keys=False), encoding="utf-8")
-    write_hook_state(ws, active_hooks=["dispatch_gate"])
-    hyp = ws / "hypotheses" / "H-scaffold.md"
-    hyp.parent.mkdir(parents=True, exist_ok=True)
-    hyp.write_text(
-        "---\nid: H-scaffold\nclaim_id: C-002\n"
-        "competitor_group: pq-pq-stage2\n"
-        "candidates: [scheme a, scheme b, scheme c]\n"
-        "status: open\nschema_rev: 1\n---\n\npq:pq-stage2\n\nstub body\n",
-        encoding="utf-8")
-    return ws
-
-
-def test_actiontype_prompt_operator_fires_in_dispatch_envelope(
-        tmp_path, monkeypatch, capsys):
-    ws = _decision_ws(tmp_path)
-    assert decide_face.decide_once(ws, seed=2) == \
-        decide_face.DECIDE_RC_CHAIN_PLAN
-    plan = yaml.safe_load(
-        sorted((ws / "runs" / "chain-plan").glob("*.yaml"))[-1]
-        .read_text(encoding="utf-8"))
-    env = dict(plan["actions"][0]["envelope"])
-    env["prompt_template"] = {
-        "action": "probe",
-        "template_ref": SPEC.action_types()["prompt_template_ref"],
-        "params": {"portfolio": "dynamic-trace", "rank": 2, "arms": 3,
-                   "potential_based": True, "leader": "arm-frida"},
-    }
-    prompt = json.dumps({"kunglao_dispatch": env})
-    gate_ws = _gate_ws(tmp_path)
-    monkeypatch.chdir(gate_ws)
-    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(
-        {"tool_name": "Agent",
-         "tool_input": {"prompt": prompt,
-                        "subagent_type": "kunglao-worker"}})))
-    rc = dispatch_gate.main()
-    captured = capsys.readouterr()
-    assert rc == 0
-    blocks = []
-    for line in captured.out.splitlines():
-        line = line.strip()
-        if not line.startswith("{"):
-            continue
-        try:
-            doc = json.loads(line)
-        except ValueError:
-            continue
-        out = (doc.get("hookSpecificOutput") or {}) \
-            if isinstance(doc, dict) else {}
-        if out.get("additionalContext"):
-            blocks.append(out["additionalContext"])
-    rendered = [b for b in blocks if "[rollout prompt template]" in b]
-    assert rendered, "the rendered operator block rides the worker prompt"
-    block = rendered[0]
-    assert "probe/v1" in block
-    assert "portfolio=dynamic-trace" in block
-    assert "leader=arm-frida" in block
-    assert "[1/2 s1_context]" in block and "[2/2 s2_directive]" in block
-    rows = [json.loads(line)
-            for path in (gate_ws / "runs").glob("**/*.jsonl")
-            for line in path.read_text(encoding="utf-8").splitlines()
-            if line.strip()]
-    assert any(r.get("action") == "prompt_template_rendered" for r in rows)

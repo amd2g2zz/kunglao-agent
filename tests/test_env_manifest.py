@@ -14,7 +14,6 @@ with the #478 deployment ledger) with ONE loading point:
     (consumed, not modified) > conservative default;
   * layout_conventions: hook hot path — garbage never raises, falls back to
     the pre-#450 literals (byte-identical backward-compat anchor);
-  * the layout literals in dispatch_gate._resolve_workspace /
     convergence_check._resolve_ws / lib_kunglao.iter_worker_states are read
     from the manifest — absent manifest keeps behavior byte-identical;
   * `--render` emits the env documentation section (needs_vm / identity /
@@ -467,37 +466,6 @@ def test_layout_conventions_garbage_never_raises(tmp_path, capsys):
 
 
 # ---------- 5. consumer wiring: literal收敛 (backward-compat anchor) ----------
-
-def test_dispatch_resolve_workspace_default_layout(tmp_path):
-    """Absent manifest: dispatch_gate._resolve_workspace behaves exactly as
-    pre-#450 (cwd/malware-analysis-workspace first, then cwd, gated on
-    claim-register.yaml)."""
-    from dispatch_gate import _resolve_workspace
-    parent = tmp_path / "run"
-    ws = parent / "malware-analysis-workspace"
-    ws.mkdir(parents=True)
-    (ws / "claim-register.yaml").write_text("claims: []\n", encoding="utf-8")
-    assert _resolve_workspace({"cwd": str(parent)}) == ws
-    # non-workspace dir -> None (silent, pre-#450 behavior)
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    assert _resolve_workspace({"cwd": str(empty)}) is None
-
-
-def test_dispatch_resolve_workspace_custom_layout(tmp_path):
-    """A manifest layout override changes WHERE the gate looks for the
-    workspace — the literal is a manifest reference now (#450 AC 4)."""
-    from dispatch_gate import _resolve_workspace
-    parent = tmp_path / "run"
-    parent.mkdir()
-    _write_manifest(parent / "malware-analysis-workspace",
-                    {"version": 1, "layout": {"workspace_dir": "malws",
-                                              "claim_register": "claims.yaml"}})
-    ws = parent / "malws"
-    ws.mkdir()
-    (ws / "claims.yaml").write_text("claims: []\n", encoding="utf-8")
-    assert _resolve_workspace({"cwd": str(parent)}) == ws
-
 
 def test_convergence_resolve_ws_default_layout(tmp_path, monkeypatch):
     from convergence_check import _resolve_ws

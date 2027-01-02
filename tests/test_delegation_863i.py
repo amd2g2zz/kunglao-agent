@@ -210,10 +210,6 @@ K_RESIDUAL_PINS = {
     # #616: +1 loads — reset_continuity_baseline reads loop_registered from
     # .heartbeat.json to preserve it across the baseline rebuild.
     "infeasible_signal": (2, 2),
-    # (2, 0): the noop-breaker cluster moved in from the retired tick
-    # face, and its two heartbeat-file gate reads died with the credential
-    # face (the session-dead gate is the event loop now)
-    "mechanism_scheduler": (2, 0),
     # the crystallization write-back: read faces delegate through
     # rlvr.marl/strategy_store; the one residual load is the revocation
     # rewrite's raw-line parse (needs the original bytes to preserve).

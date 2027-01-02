@@ -352,7 +352,6 @@ def test_real_tree_reports_atomic_write_redefinitions(real_scan: dict) -> None:
                    if e["kind"] == "redefinition" for m in e["members"]}
 
     assert "scripts/kunglao_record.py::_atomic_write" in definitions
-    assert "scripts/policy_state.py::_atomic_write" in definitions
     assert "scripts/rlvr/route_ledger.py::_atomic_write" in definitions
 
 

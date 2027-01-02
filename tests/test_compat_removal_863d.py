@@ -62,36 +62,3 @@ def test_convergence_check_scan_active_workers_shell_removed():
     assert "_scan_active_workers" not in _src("scripts/convergence_check.py")
 
 
-def test_dispatch_gate_import_failure_is_explicit_not_v0_fallback(monkeypatch):
-    """#863 Package 2 item 5 (RED first): with the DISPATCH_RE re-export and
-    its local v0 regex fallback retired, a lib_kunglao import failure must
-    surface as an explicit (None, reason) — never a silent degrade to
-    v0-only parsing (the #444 no-silent-fallback precedent)."""
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location(
-        "_dispatch_gate_863d_probe", ROOT / "hooks" / "dispatch_gate.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-
-    def _boom():
-        raise ImportError("simulated lib_kunglao outage")
-    monkeypatch.setattr(mod, "load_hooks_lib", _boom)
-    claim_id, reason = mod._parse_dispatch("[T2 tools=x] claim C-007")
-    assert claim_id is None
-    assert "lib_kunglao import failed" in reason
-
-
-def test_dispatch_gate_dispatch_regex_reexport_removed():
-    """#863 Package 2 item 5: the compat re-export of the retired v0 regex is
-    gone from dispatch_gate, together with its in-module v0 fallback.
-
-    The canonical regex lives in hooks/lib_kunglao.py (retirement-gate
-    owner); the gate now fails explicitly when lib_kunglao is unimportable
-    (see the import-failure pin above) instead of silently degrading to
-    v0-only parsing."""
-    src = _src("hooks/dispatch_gate.py")
-    assert "DISPATCH_RE" not in src, (
-        "the dispatch_gate compat re-export was retired by 863-d — the regex "
-        "owner is hooks/lib_kunglao.py; do not resurrect")
-    assert "v0-local-fallback" not in src

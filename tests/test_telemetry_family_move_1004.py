@@ -66,7 +66,6 @@ import rlvr.prediction_ledger as pl  # noqa: E402
 import rlvr.state as rstate  # noqa: E402
 import rlvr.step_ledger as sl  # noqa: E402
 import rlvr.triples as tr  # noqa: E402
-import dispatch_gate as dg  # noqa: E402
 import rlvr.learning_seal as seal  # noqa: E402
 
 INTERVENTION_STAMP = "intervention/1"
@@ -81,6 +80,24 @@ TELEMETRY_LEGACY_RELS = (
     "runs/situation-stream.jsonl",
     "runs/strategy-log.jsonl",
 )
+
+
+STRATEGY_MARKER_RE = __import__("re").compile(r"\[strategy\s+([^\]]+)\]")
+
+
+def _log_strategy_dispatch(ws: Path, claim_id: str, prompt_text: str) -> None:
+    """The strategy-log/1 dispatch row (the dispatch_gate ALLOW-tail
+    writer retired with #1304; the telemetry-family write shape is
+    unchanged)."""
+    m = STRATEGY_MARKER_RE.search(prompt_text or "")
+    row = {
+        "schema": STRATEGY_STAMP,
+        "ts": "2026-11-08T00:00:00Z", "event": "dispatch",
+        "strategy": m.group(1) if m else "default",
+        "declared": m is not None, "claim": claim_id,
+        "attempts_at_snapshot": 0,
+    }
+    cl.append(ws, "telemetry", row)
 
 
 def _family_rows(ws: Path) -> list[dict]:
@@ -116,11 +133,9 @@ class TestApiCompatibility:
             (rstate.__name__, "append_snapshot"):
                 ["ws", "trigger", "tick", "ts"],
             (rstate.__name__, "read_situations"): ["ws"],
-            (dg.__name__, "_log_strategy_dispatch"):
-                ["ws", "claim_id", "prompt_text"],
         }
         mod_of = {sl.__name__: sl, pl.__name__: pl,
-                  rstate.__name__: rstate, dg.__name__: dg}
+                  rstate.__name__: rstate}
         for (mod_name, name), params in expect.items():
             got = list(inspect.signature(
                 getattr(mod_of[mod_name], name)).parameters)
@@ -178,7 +193,7 @@ class TestApiCompatibility:
             self, tmp_path):
         ws = tmp_path / "ws"
         ws.mkdir()
-        dg._log_strategy_dispatch(ws, "C-1", "go [strategy s1]")
+        _log_strategy_dispatch(ws, "C-1", "go [strategy s1]")
         rows = _family_rows(ws)
         assert len(rows) == 1
         assert rows[0]["schema"] == STRATEGY_STAMP
@@ -210,7 +225,7 @@ class TestSingleGuardLock:
         sl.record_intervention(ws, trigger="t", actor="a", subject="s")
         pl.register(ws, "C-1", "statement", "discriminator", actor="a")
         rstate.append_snapshot(ws, trigger="terminal")
-        dg._log_strategy_dispatch(ws, "C-1", "[strategy s1] go")
+        _log_strategy_dispatch(ws, "C-1", "[strategy s1] go")
         # the consolidated append's lock is the ONE guard
         assert (ws / "runs" / ".telemetry.lock").exists()
         # no per-module lock rel ever appears
@@ -235,7 +250,7 @@ class TestStrategyStamp:
     def test_prefix_discipline_no_cross_schema_leak(self, tmp_path):
         ws = tmp_path / "ws"
         ws.mkdir()
-        dg._log_strategy_dispatch(ws, "C-1", "[strategy s1] go")
+        _log_strategy_dispatch(ws, "C-1", "[strategy s1] go")
         rstate.append_snapshot(ws, trigger="terminal")
         sl.record_intervention(ws, trigger="t", actor="a", subject="s")
         strategies = cl.read(ws, "telemetry",
@@ -295,24 +310,16 @@ class TestSealInterplay:
 # ---------- 6. the read faces ride the family ----------
 
 class TestReadFacesRide:
-    def test_pq_first_dispatch_face_sees_family_rows(self, tmp_path):
-        import yaml
+    def test_dispatch_row_is_read_back_by_the_triples_join(self, tmp_path):
         ws = tmp_path / "ws"
-        (ws / "runs").mkdir(parents=True)
-        (ws / "claim-register.yaml").write_text(yaml.safe_dump(
-            {"claims": [
-                {"id": "C-1", "answers_question": "q1"},
-                {"id": "C-2", "answers_question": "q1"}]}),
-            encoding="utf-8")
-        qmap = {"C-1": "q1", "C-2": "q1"}
-        assert dg._pq_dispatched_before(ws, "q1", qmap) is False
-        dg._log_strategy_dispatch(ws, "C-2", "go [strategy s1]")
-        assert dg._pq_dispatched_before(ws, "q1", qmap) is True
+        ws.mkdir()
+        _log_strategy_dispatch(ws, "C-2", "go [strategy s1]")
+        assert tr._strategy_arm_by_claim(ws).get("C-2") == "s1"
 
     def test_triples_join_reads_family_rows(self, tmp_path):
         ws = tmp_path / "ws"
         ws.mkdir()
-        dg._log_strategy_dispatch(ws, "C-3", "go [strategy exploit-b]")
+        _log_strategy_dispatch(ws, "C-3", "go [strategy exploit-b]")
         assert tr._strategy_arm_by_claim(ws) == {"C-3": "exploit-b"}
 
     def test_window_boundary_resolves_identically_in_both_faces(
@@ -344,14 +351,11 @@ class TestReadFacesRide:
                  "attempts_at_snapshot": 0}
                 for i in range(_tr.STRATEGY_LOG_MAX + 5)]
         _write_rows(ws, "runs/telemetry.jsonl", rows)
-        # OUTSIDE the window: BOTH faces read no C-2 history
-        assert dg._pq_dispatched_before(ws, "q1", qmap) is False
+        # OUTSIDE the window: the join reads no C-2 history
         assert "C-2" not in tr._strategy_arm_by_claim(ws)
         assert "C-9" in tr._strategy_arm_by_claim(ws)  # inside: visible
-        # a fresh C-2 dispatch slides the claim back INSIDE the window:
-        # BOTH faces resolve it, identically
-        dg._log_strategy_dispatch(ws, "C-2", "go [strategy exploit-c]")
-        assert dg._pq_dispatched_before(ws, "q1", qmap) is True
+        # a fresh C-2 dispatch slides the claim back INSIDE the window
+        _log_strategy_dispatch(ws, "C-2", "go [strategy exploit-c]")
         assert tr._strategy_arm_by_claim(ws).get("C-2") == "exploit-c"
 
     def test_rl_sampler_exit_fingerprint_reads_the_family(self, tmp_path):
@@ -361,7 +365,7 @@ class TestReadFacesRide:
         spec.loader.exec_module(lg)
         ws = tmp_path / "ws"
         ws.mkdir()
-        dg._log_strategy_dispatch(ws, "C-1",
+        _log_strategy_dispatch(ws, "C-1",
                                   "retry declaring the sampled exit "
                                   "[strategy sampled]")
         fp = next(f for f in lg.load_fingerprints()["fingerprints"]

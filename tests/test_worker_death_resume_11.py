@@ -46,7 +46,6 @@ SCRIPTS = ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-import convergence_check as cc  # noqa: E402
 import worker_death as wd  # noqa: E402
 import liveness_policy as lp  # noqa: E402
 from _hooks_path import load_hooks_lib  # noqa: E402
@@ -162,13 +161,7 @@ def test_death_record_written_with_artifact_snapshot(tmp_path: Path) -> None:
     _artifact(ws, "facts/_scaffold-old.md", age_min=70)  # BEFORE dispatch -> out
     _worker(ws, "C-1", age_min=45)                    # last activity: -45m
 
-    snap = cc._DecideInputs(
-        workspace=ws, opens=[], partials=[], active=1,
-        stuck=[_dead_stuck_entry("worker-status-C-1")],
-        done_violations=[], free_slots=2, blockers=[], failure_blocked_ids=[],
-        orphans=[], unverified_pqs=[], pq_note_gaps=[], pq_error=None,
-        blocked_claims=[], unblocked_open=[], failure_blocked_open=[])
-    cc._act_stuck_workers(snap)
+    wd.write_death_records(ws, [_dead_stuck_entry("worker-status-C-1")])
 
     rec_path = ws / "runs" / ".worker-death-worker-status-C-1.json"
     assert rec_path.exists(), f"death record missing at {rec_path}"
@@ -197,13 +190,7 @@ def test_death_record_excludes_worker_state_and_machine_files(
     (ws / "runs" / ".stuck-report.md").write_text("x", encoding="utf-8")
     _worker(ws, "C-1", age_min=45)
 
-    snap = cc._DecideInputs(
-        workspace=ws, opens=[], partials=[], active=1,
-        stuck=[_dead_stuck_entry("worker-status-C-1")],
-        done_violations=[], free_slots=2, blockers=[], failure_blocked_ids=[],
-        orphans=[], unverified_pqs=[], pq_note_gaps=[], pq_error=None,
-        blocked_claims=[], unblocked_open=[], failure_blocked_open=[])
-    cc._act_stuck_workers(snap)
+    wd.write_death_records(ws, [_dead_stuck_entry("worker-status-C-1")])
 
     rec = json.loads(
         (ws / "runs" / ".worker-death-worker-status-C-1.json")
@@ -223,13 +210,7 @@ def test_death_record_anchor_fallback_chain(tmp_path: Path) -> None:
 
     # (a) no anchors at all -> approximate, flagged in the record
     _reg(ws, [{"id": "C-2", "status": "IN_PROGRESS"}])
-    snap = cc._DecideInputs(
-        workspace=ws, opens=[], partials=[], active=1,
-        stuck=[_dead_stuck_entry("worker-status-C-2")],
-        done_violations=[], free_slots=2, blockers=[], failure_blocked_ids=[],
-        orphans=[], unverified_pqs=[], pq_note_gaps=[], pq_error=None,
-        blocked_claims=[], unblocked_open=[], failure_blocked_open=[])
-    cc._act_stuck_workers(snap)
+    wd.write_death_records(ws, [_dead_stuck_entry("worker-status-C-2")])
     rec = json.loads(
         (ws / "runs" / ".worker-death-worker-status-C-2.json")
         .read_text(encoding="utf-8"))
@@ -258,53 +239,6 @@ def test_death_record_anchor_fallback_chain(tmp_path: Path) -> None:
 
 # ---------- 3. resume contract ------------------------------------------------
 
-def test_decide_writes_death_record_and_reopens_claim(tmp_path: Path) -> None:
-    """#11 e2e: dead worker + IN_PROGRESS claim -> BLOCKED, death record on
-    disk, claim flipped OPEN with a death-record-referencing history line."""
-    ws = _ws(tmp_path)
-    _reg(ws, [{"id": "C-1", "status": "IN_PROGRESS"},
-              {"id": "C-2", "status": "OPEN", "blocked": True}])
-    _ts(ws)
-    _dispatch_ctx(ws, "C-1", age_min=60)
-    _artifact(ws, "facts/F001-heat.md", age_min=50)
-    _worker(ws, "C-1", age_min=45)
-
-    decision = cc.decide(ws)
-    assert decision["decision"] == "BLOCKED", decision
-    assert (ws / "runs" / ".worker-death-worker-status-C-1.json").exists()
-
-    reg = yaml.safe_load(
-        (ws / "claim-register.yaml").read_text(encoding="utf-8"))
-    c1 = next(c for c in reg["claims"] if c["id"] == "C-1")
-    assert c1["status"] == "OPEN", \
-        f"dead worker's claim must be re-dispatchable (OPEN), got {c1['status']}"
-    hist = "\n".join(c1.get("history") or [])
-    assert ".worker-death-" in hist, \
-        "reopened claim history must reference the death record"
-
-
-def test_resume_guidance_present_in_report_and_summary(tmp_path: Path) -> None:
-    """The orchestrator must be TOLD what to do: stuck report + decide
-    summary carry the death-resume instruction (continue-from, not redo)."""
-    ws = _ws(tmp_path)
-    _reg(ws, [{"id": "C-1", "status": "IN_PROGRESS"}])
-    _ts(ws)
-    _dispatch_ctx(ws, "C-1", age_min=60)
-    _artifact(ws, "facts/F001-heat.md", age_min=50)
-    _worker(ws, "C-1", age_min=45)
-
-    snap = cc._decide_inputs(ws)
-    summary = cc._act_stuck_workers(snap)
-
-    report = (ws / "runs" / ".stuck-report.md").read_text(encoding="utf-8")
-    assert ".worker-death-" in report, \
-        "stuck report must point at the death record"
-    assert "resume" in report.lower(), "report must carry resume guidance"
-    assert ".worker-death-" in summary, "summary must point at the death record"
-    assert "resume" in summary.lower(), "summary must carry resume guidance"
-    assert "not redo" in summary.lower() or "continue from" in summary.lower()
-
-
 def test_constitution_carries_death_resume_instruction() -> None:
     """#11: the tick decision contract must say what a worker-death event
     means: dispatch a RESUME claim, continue-from. Event-wakeup restructure
@@ -320,50 +254,6 @@ def test_constitution_carries_death_resume_instruction() -> None:
 
 
 # ---------- 4. guards ---------------------------------------------------------
-
-def test_live_worker_no_death_event(tmp_path: Path) -> None:
-    """No false positives: fresh worker -> no death record, claim untouched."""
-    ws = _ws(tmp_path)
-    _reg(ws, [{"id": "C-1", "status": "IN_PROGRESS"}])
-    _ts(ws)
-    _worker(ws, "C-1", age_min=5)
-
-    cc.decide(ws)
-    assert not (ws / "runs" / ".worker-death-worker-status-C-1.json").exists()
-    reg = yaml.safe_load(
-        (ws / "claim-register.yaml").read_text(encoding="utf-8"))
-    assert reg["claims"][0]["status"] == "IN_PROGRESS"
-
-
-def test_stuck_not_dead_no_death_event(tmp_path: Path) -> None:
-    """20-40 min = backtrack_gate's territory (#38): stuck report fires, but
-    NO death record — death is reserved for the gone-worker band."""
-    ws = _ws(tmp_path)
-    _reg(ws, [{"id": "C-1", "status": "IN_PROGRESS"},
-              {"id": "C-2", "status": "OPEN", "blocked": True}])
-    _ts(ws)
-    _worker(ws, "C-1", age_min=25)
-
-    cc.decide(ws)
-    assert (ws / "runs" / ".stuck-report.md").exists(), "still #595 stuck"
-    assert not (ws / "runs" / ".worker-death-worker-status-C-1.json").exists(), \
-        "stuck-but-alive worker must not produce a death event"
-
-
-def test_terminal_claim_no_death_event(tmp_path: Path) -> None:
-    """A dead worker file over an already-terminal claim is debris, not a
-    half-done claim — no death event, nothing to resume."""
-    ws = _ws(tmp_path)
-    _reg(ws, [{"id": "C-1", "status": "PROVEN"}])
-    _ts(ws)
-    _artifact(ws, "facts/F001-heat.md", age_min=50)
-    _worker(ws, "C-1", age_min=45)
-
-    snap = cc._decide_inputs(ws)
-    cc._act_stuck_workers(snap)
-    assert not (ws / "runs" / ".worker-death-worker-status-C-1.json").exists(), \
-        "terminal claim must not get a death event"
-
 
 def test_death_record_idempotent_across_scans(tmp_path: Path) -> None:
     """Two scans, one death record: no duplicates, no content rewrite."""

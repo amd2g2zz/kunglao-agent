@@ -45,7 +45,6 @@ for _p in (str(ROOT), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import convergence_check as cc  # noqa: E402
 import rlvr.consolidated_ledger as consolidated_ledger  # noqa: E402
 import rlvr.dispatch_reject as dispatch_reject  # noqa: E402
 import worker_budget_sinks as sinks  # noqa: E402
@@ -239,39 +238,6 @@ class TestWorkerBudgetRejectWritesTheRow:
 # ---------- 2. the decision consumes the hook-produced rows ----------
 
 class TestWorkerBudgetRejectReachesTheDecision:
-    def test_hook_row_flips_the_decision_to_park(self, tmp_path) -> None:
-        """One hook-produced reject on the live claim: the decision
-        leaves the repeat-forever verdict and parks with a backoff note
-        naming the claim and the refusing gate — never a re-emitted
-        DISPATCH_VERIFIER whose dispatch just bounced."""
-        root = tmp_path
-        ws = _stuck_ws(root)
-        assert cc.decide(ws, emit_snapshot=False)["decision"] == \
-            "DISPATCH_VERIFIER", "baseline: the stuck shape repeats"
-        assert _run_hook(root, ws, REJECT_PROMPT).returncode == 2
-        d = cc.decide(ws, emit_snapshot=False)
-        assert d["decision"] == "PARK", d["action"]
-        assert "C-1" in d["action"] and "worker_budget.snapshot" in d["action"]
-        assert d["dispatch_rejects"]["active"] == ["C-1"]
-        assert d["exit_code"] == cc.EXIT_PARK
-
-    def test_hook_row_escalates_at_the_retry_max(self, tmp_path) -> None:
-        """The audited loop's terminal face: the hook row plus repeats
-        of the same claim + reason to the pinned retry max go terminal
-        BLOCKED carrying the disposition word — no fourth verifier
-        re-emission."""
-        root = tmp_path
-        ws = _stuck_ws(root)
-        assert _run_hook(root, ws, REJECT_PROMPT).returncode == 2
-        _seed_reject(ws, n=dispatch_reject.REJECT_RETRY_MAX - 1,
-                     base_ts="2026-11-05T12:00:01Z")
-        d = cc.decide(ws, emit_snapshot=False)
-        assert d["decision"] == "BLOCKED", d["action"]
-        assert dispatch_reject.EXHAUSTED_DISPOSITION in d["action"]
-        assert REASON in d["action"]
-        assert d["exit_code"] == cc.EXIT_BLOCKED
-        assert d["dispatch_rejects"]["exhausted"] == ["C-1"]
-
     def test_dot_reason_counts_normally(self, tmp_path) -> None:
         """The namespaced reason token (dots included) is a plain count
         key: same claim + same namespaced reason groups to the retry

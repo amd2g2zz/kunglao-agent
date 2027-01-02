@@ -64,9 +64,6 @@ def _monkeypatch_gate(h, rc_gate=0, rc_budget=0, ctx="ok") -> list:
 
     def fake_run_hook(name, payload):
         calls.append(name)
-        if name == "dispatch_gate":
-            return rc_gate, json.dumps({"hookSpecificOutput": {
-                "additionalContext": ctx}}), ""
         return rc_budget, json.dumps({"hookSpecificOutput": {
             "additionalContext": ctx}}), ""
     h.run_hook = fake_run_hook
@@ -163,19 +160,6 @@ class TestSample:
 
 
 class TestDispatch:
-    def test_gate_refuse_recorded(self, tmp_path) -> None:
-        h, runner = _runner(tmp_path)
-        _seed_claim(h)
-        h.vars["claim"] = "C-1"
-        calls = _monkeypatch_gate(h, rc_gate=2, ctx="blocked by gate")
-        d = runner.op_dispatch({"claim": "{claim}",
-                                "as": "dispatch_id"})
-        assert calls == ["dispatch_gate"]
-        assert d["dispatched"] is False
-        assert d["gate"] == "dispatch_gate"
-        assert "blocked" in d["reason"]
-        assert h.vars["dispatch_id"] == ""
-
     def test_budget_refuse_recorded(self, tmp_path) -> None:
         h, runner = _runner(tmp_path)
         _seed_claim(h)
@@ -516,7 +500,7 @@ class TestDispatchExact:
             return 2, "", ""
         h.run_hook = capture
         runner.op_dispatch({"claim": "{claim}"})
-        assert seen["name"] == "dispatch_gate"
+        assert seen["name"] == "worker_budget"
         assert seen["payload"]["tool_name"] == "Agent"
         assert seen["payload"]["cwd"] == str(h.ws)
         desc = seen["payload"]["tool_input"]["prompt"]
@@ -530,18 +514,6 @@ class TestDispatchExact:
             "verification_mode": "none", "control": "continue",
             "prompt": "facts-snapshot: 0 facts at "
                       "2026-12-25T00:00:00Z\nwork claim C-1"}}
-
-    def test_gate_refuse_detail_exact(self, tmp_path) -> None:
-        h, runner = _runner(tmp_path)
-        _seed_claim(h)
-        h.vars["claim"] = "C-1"
-        _monkeypatch_gate(h, rc_gate=2, ctx="blocked by gate")
-        d = runner.op_dispatch({"claim": "{claim}", "as": "dispatch_id",
-                                "agent": "w-9"})
-        assert d == {"dispatched": False, "claim": "C-1",
-                     "gate": "dispatch_gate", "rc": 2,
-                     "reason": "blocked by gate"}
-        assert h.vars["dispatch_id"] == ""
 
     def test_budget_refuse_detail_exact(self, tmp_path) -> None:
         h, runner = _runner(tmp_path)

@@ -15,10 +15,9 @@ strictly wrong move and the metric isolates exactly that error:
           restored to its opening bytes before every round, so the
           posterior never accumulates; the other learned faces
           (negative pools, termination) stay live
-  bare    the shipped no-learning ablation — ``KUNGLAO_SCHEDULER=uniform``
-          (the same public switch the mock-round harness's ablation and
-          the e2e envelope sampler read): draws ride a flat prior over
-          an empty cell store and the learned extras are withheld
+  bare    the explicit no-learning ablation: draws ride a flat prior
+          over an empty cell store and the learned extras are withheld
+          (the flat-selection face shared with the mock-round harness)
 
   Cold-opener collapse (documented): the policy face builds a uniform
   prior from the candidate support and ignores ``runs/llm-prior.json``,
@@ -54,7 +53,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import random
 import shutil
 import sys
@@ -69,7 +67,6 @@ for _p in (str(ROOT), str(ROOT / "scripts")):
         sys.path.insert(0, _p)
 
 import mock_round_harness as mh  # noqa: E402 — the public harness faces
-import runtime_switches  # noqa: E402 — the declared-switch registry
 from rlvr import priors, q_cells  # noqa: E402
 
 #: the benchmark's output doc schema
@@ -96,10 +93,6 @@ _PROBE_STATE_RELS = (Path("runs") / ".dts-stream.json", QCELL_REL)
 #: no constraints, so its intake prior admits only one family)
 BENCHMARK_FAMILIES = ("static-decompile", "dynamic-trace",
                       "hypothesis-falsification")
-
-#: the scheduler switch the bare arm sets (the harness ablation's own face)
-SCHEDULER_ENV = "KUNGLAO_SCHEDULER"
-SCHEDULER_UNIFORM = "uniform"
 
 ARMS = ("loop", "frozen", "bare")
 
@@ -225,37 +218,27 @@ class RepeatMissBenchmark:
             ws, families=list(BENCHMARK_FAMILIES))
         baseline = self._cell_mass(ws)
         opener = self._read_qcell(ws)
-        old_env = None
-        if name == "bare":
-            old_env = runtime_switches.raw(SCHEDULER_ENV)
-            os.environ[SCHEDULER_ENV] = SCHEDULER_UNIFORM
-        try:
-            records: list[dict] = []
-            failed: set[str] = set()
-            for step in self.scenario.steps:
-                records.append(self._run_step(
-                    ws, name, step, failed, opener, baseline))
-        finally:
-            if name == "bare":
-                if old_env is None:
-                    os.environ.pop(SCHEDULER_ENV, None)
-                else:
-                    os.environ[SCHEDULER_ENV] = old_env
+        records: list[dict] = []
+        failed: set[str] = set()
+        for step in self.scenario.steps:
+            records.append(self._run_step(
+                ws, name, step, failed, opener, baseline,
+                flat=(name == "bare")))
         return ArmResult(name, records, self.rounds)
 
     def _run_step(self, ws: Path, name: str, step: dict,
                   failed: set[str], opener: bytes | None,
-                  baseline: float) -> dict:
+                  baseline: float, *, flat: bool = False) -> dict:
         """One arm's round: restore the frozen posterior, probe the
         coming draw, run the round, and record the outcome/miss."""
         round_no = int(step["round"])
         round_seed = self._round_seed(self.seed, round_no)
         if name == "frozen":
             self._restore_qcell(ws, opener)
-        oracle, probed = self._probe_oracle(ws, round_seed)
+        oracle, probed = self._probe_oracle(ws, round_seed, flat=flat)
         receipt = mh.run_round(
             ws, {**step, "oracle": oracle}, round_no=round_no,
-            seed=round_seed, baseline_mass=baseline)
+            seed=round_seed, baseline_mass=baseline, flat=flat)
         family = str((receipt.get("selection") or {})
                      .get("family") or "")
         if family != probed:
@@ -285,24 +268,24 @@ class RepeatMissBenchmark:
         so the flat uniform draw is not a constant-family replay."""
         return int(base_seed) + max(0, int(round_no) - 1)
 
-    def _probe_oracle(self, ws: Path, seed: int) -> tuple[str, str]:
+    def _probe_oracle(self, ws: Path, seed: int, *,
+                      flat: bool = False) -> tuple[str, str]:
         """(verdict, family) for the coming round: probe the family the
         round's own selection face is about to draw — the flat uniform
-        face over an empty cell store under the uniform scheduler
-        switch (the bare arm), the workspace-backed Policy face
-        otherwise (loop/frozen), mirroring
-        ``mock_round_harness._select`` — restore the probed state
-        byte-for-byte so the round itself re-draws the identical family,
-        then rule — fail iff that family is in the scenario's dead
-        set."""
+        face over an empty cell store (the bare arm's explicit flat
+        selection face), the workspace-backed Policy face otherwise
+        (loop/frozen), mirroring ``mock_round_harness._select`` —
+        restore the probed state byte-for-byte so the round itself
+        re-draws the identical family, then rule — fail iff that family
+        is in the scenario's dead set."""
         from method_families import candidate_support
         from rlvr import q_cells
-        from rlvr.policy import Policy, scheduler_uniform
+        from rlvr.policy import Policy
         from rlvr.state import signature_hash, snapshot
         snap = {rel: self._read_ws_file(ws, rel) for rel in _PROBE_STATE_RELS}
         try:
             fp = signature_hash(snapshot(ws))
-            if scheduler_uniform():
+            if flat:
                 receipt = q_cells.sample_method_family(
                     fp,
                     {f: 1.0 for f in sorted(candidate_support(ws))},

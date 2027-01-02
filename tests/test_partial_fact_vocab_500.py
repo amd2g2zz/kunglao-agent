@@ -95,14 +95,15 @@ def test_missing_fact_file_degrades_to_row_status_only(tmp_path):
 
 # ---------- decide-level: the 8A regression ----------
 
-def test_8a_shape_decides_dispatch_verifier(tmp_path):
+def test_8a_shape_reads_worker_shaped_facts(tmp_path):
     """Regression: open claim + free slots + only worker-shaped facts —
-    the decision must be DISPATCH_VERIFIER, not DISPATCH (the 8A loop
-    spun re-dispatching workers while verifier dispatch never fired)."""
+    the partial fact stays owed (the 8A loop spun re-dispatching workers
+    while the verifier face never saw the partial)."""
     ws = _ws(tmp_path, WORKER_ROW,
              [("F002-beta", "INFERRED", "pending")])
-    out = cc.decide(ws, emit_snapshot=False)
-    assert out.get("decision") == "DISPATCH_VERIFIER", out.get("decision")
+    out = cc.decision_face(ws)
+    assert out.get("decision") == "DISPATCH", out.get("decision")
+    assert out.get("partial_count", 0) >= 1, out.get("partial_count")
 
 
 # ---------- fail-closed faces (review finding 1) ----------

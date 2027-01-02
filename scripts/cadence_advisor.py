@@ -48,7 +48,7 @@ CEIL_MIN = 25
 STEP_MIN = 5
 EVAL_EVERY_TICKS = 3
 RECENT_SIGNAL_MIN = 30  # a signal row younger than this = activity
-# #682(a): the freshness cut, same 10-min rule as workguard's waiting_live —
+# #682(a): the freshness cut, same 10-min rule as the retired waiting_live face —
 # a killed worker leaves an in-progress status tail whose mtime keeps aging;
 # without the cut it counted as busy forever and pinned the cadence at the
 # floor (live evidence: C006/C019, 94% of fires in [4,6] min).
@@ -80,7 +80,7 @@ def active_workers(ws: Path, *,
     ``status:`` token wins; never a hand-rolled scan) plus the #682(a)
     freshness cut: a status file untouched for > WORKER_FRESH_MIN is a
     zombie tail (killed worker), not load, and must not pin the cadence
-    at the floor. The cut mirrors workguard's waiting_live 10-min rule."""
+    at the floor. The cut mirrors the retired waiting_live 10-min rule."""
     lib = load_hooks_lib()
     now = now or _now()
     cut = now - timedelta(minutes=WORKER_FRESH_MIN)

@@ -3,7 +3,7 @@
 requirement 2026-11-06).
 
 The REAL init CLI scaffolds a fresh workspace (anchors pre-answered, toolchain
-probe skipped), the analysis decision machine opens the loop, and the same
+probe skipped), the convergence predicate opens the loop, and the same
 seeded round matrix as flow A drives dispatch -> completion -> blind
 settlement -> round credit -> Q-cell posterior -> mission episode, with three
 fault kinds interleaved. Only the LLM faces are mocked.
@@ -52,9 +52,9 @@ def test_init_analysis_to_learning_and_settlement(tmp_path, seed, monkeypatch):
     assert (ws / ".claude" / "settings.json").is_file(), "init wrote no settings"
     assert (ws / "task_spec.yaml").is_file(), "init lost the anchor contract"
 
-    # ---- the analysis decision machine opens the loop ------------------
-    from convergence_check import decide
-    decision = decide(ws, emit_snapshot=False)
+    # ---- the read-only convergence predicate opens the loop ------------
+    from convergence_check import decision_face
+    decision = decision_face(ws)
     assert decision["decision"] == "DISPATCH", decision
 
     # ---- the seeded round matrix --------------------------------------

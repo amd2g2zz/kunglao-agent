@@ -30,7 +30,7 @@ one ``{"systemMessage": "RL: lead=..."}`` line on stdout — the Claude
 Code user-facing hook message field — so the operator's scrolling
 transcript shows what the RL just decided (method lead in force + its
 age + the last settlement) without opening runs/*.jsonl by hand. The
-line is rate-limited per DECISION (scripts/rl_digest.py owns the marker
+line is rate-limited per DECISION (the retired digest face owned the marker
 and the template): an unchanged round stays silent, and none in force
 renders nothing at all.
 
@@ -411,7 +411,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
         state after a closure is the drained one).
       - W1: the compose single-point composes + versions ONE
         round-strategy object per decision event
-        (rlvr.compose.compose + write_strategy; tick = the round axis —
+        (the retired strategy compose face; tick = the round axis —
         priority_ratio.round_index, machine-independent, never a wall
         clock). Compose dedups by content_hash, so repeated stops on an
         unchanged workspace re-write nothing — the per-decision-event
@@ -426,7 +426,7 @@ def _kernel_faces(ws: Path, session_id: str = "",
         runs/distill-trigger.json the orchestrator's tick reads. Budget
         is checked here so the row carries the honest refusal.
       - RL digest face (round-closure visibility): one user-visible line
-        per NEW decision (scripts/rl_digest.emit — template + rate limit
+        per NEW decision (the retired digest emit — template + rate limit
         live there), printed as ``{"systemMessage": ...}`` so the
         transcript shows the lead in force + age + last settlement.
 
@@ -477,44 +477,6 @@ def _kernel_faces(ws: Path, session_id: str = "",
     # the terminal stop faces (the fact index flush backstop) —
     # hosted in _terminal_bus_faces, run after the audit/wake faces
     _terminal_bus_faces(ws)
-    # #769: the policy-state projection — ONE runs/policy-state.json per
-    # round close, projected from the same plan receipts the dispatch
-    # gate lands (candidates / admitted / chosen / posterior summary /
-    # round / ts). The operator's statusline reads it without opening
-    # ledgers; the policy-state-fresh liveness fingerprint reads it as
-    # the face-fired evidence. Fail-open inside its own cage.
-    try:
-        with scripts_on_path():
-            import policy_state
-            policy_state.run_face(ws)
-    except (ImportError, OSError, ValueError, KeyError) as exc:  # projection face, never blocks
-        warn("round_closure_policy_state", f"{type(exc).__name__}: {exc}")
-    try:
-        with scripts_on_path():
-            import priority_ratio  # the round axis (machine-independent)
-            from rlvr import compose
-            obj = compose.compose(ws, tick=priority_ratio.round_index(ws))
-            compose.write_strategy(ws, obj)
-    except (ImportError, OSError, ValueError, KeyError) as exc:  # kernel face, never blocks
-        warn("round_closure_compose", f"{type(exc).__name__}: {exc}")
-    # The RL digest line — ONE user-visible line per new
-    # decision (rate-limited + rendered by scripts/rl_digest.py). It runs
-    # AFTER the compose face so it reads the strategy object just versioned
-    # (and the one in force when compose is caged); the systemMessage
-    # envelope is the Claude Code field rendered in the transcript.
-    # Card B2: the envelope carries the chain narrative too (the pending
-    # chain-open / stage / settle lines + the settle snapshot at settle
-    # events, all throttled inside rl_digest) — a display-only addition
-    # inside this same cage; the decision line's rate limit is untouched.
-    try:
-        with scripts_on_path():
-            import rl_digest
-            digest_line = rl_digest.emit_transcript(ws)
-        if digest_line:
-            print(json.dumps({"systemMessage": digest_line},
-                             ensure_ascii=False))
-    except Exception as exc:  # noqa: BLE001 — decision face, never blocks
-        warn("round_closure_digest", f"{type(exc).__name__}: {exc}")
     try:
         with scripts_on_path():
             import verification_ladder

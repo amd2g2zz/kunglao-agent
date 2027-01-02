@@ -46,8 +46,8 @@ from _realsample1316 import (  # noqa: E402
     ARTIFACT_SRC, DockerRunner, UnitSpec, WORKSPACE_SRC)
 from _realsample_e2e_1316 import (  # noqa: E402
     RealSampleLoop, SampleContainer, SampleProductionRunner,
-    SampleSolution, SampleWorkspace, TrajectoryBundle, BUNDLE_SCHEMA)
-import decide_face  # noqa: E402
+    SampleSolution, SampleWorkspace, TrajectoryBundle, BUNDLE_SCHEMA,
+    author_chain_plan)
 import method_families  # noqa: E402
 from rlvr import chain_env  # noqa: E402
 from rlvr import decision_context  # noqa: E402
@@ -562,7 +562,7 @@ class EngagementLoop(RealSampleLoop):
         if not regret.append_receipt(self.ws, selection,
                                      decision_id=decision_id, seed=seed):
             raise AssertionError("selection receipt not appended")
-        plan_path = decide_face.author_chain_plan(self.ws, plan)
+        plan_path = author_chain_plan(self.ws, plan)
         if plan_path is None:
             raise AssertionError("chain plan not authored")
         plan_doc = yaml.safe_load(plan_path.read_text(encoding="utf-8"))

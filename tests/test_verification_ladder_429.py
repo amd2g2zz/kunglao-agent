@@ -384,18 +384,6 @@ class TestMainlineLedger:
 # ---------- wiring: registry, gate, runner face ------------------------------
 
 class TestWiring:
-    def test_mechanism_registered_in_the_registry(self):
-        import mechanism_scheduler as ms
-        entries, errors = ms.load_registry()
-        assert not errors
-        names = {e["name"] for e in entries}
-        assert "oracle_probe_t1" in names
-        entry = next(e for e in entries if e["name"] == "oracle_probe_t1")
-        assert entry["entry"] == "scripts/verification_ladder.py"
-        assert entry["trigger"]["gate"] == "long_round"
-        assert entry["cost_class"] in ("cheap", "medium", "expensive")
-        assert entry["cockpit_signal"]
-
     def test_record_experience_wires_ladder_faces(self, tmp_path, monkeypatch):
         """The runner's worker-return recording face fires the round-close
         queue and the mainline settlement (fail-open cage unchanged)."""

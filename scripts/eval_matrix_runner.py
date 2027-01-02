@@ -164,9 +164,8 @@ EVAL_ROOT_ENV = "KUNGLAO_EVAL_ROOT"
 # ambient shell value can never masquerade as a declared arm value.
 # KUNGLAO_EVAL_ROUND_SEED joins them: the (unit, round) pairing anchor
 # is the plan's derivation, never an ambient value
-STRIPPED_ENV = ("KUNGLAO_RECALL", "KUNGLAO_EXPANSION",
-                "KUNGLAO_PREDICT_BEFORE_TRY", "KUNGLAO_SCHEDULER",
-                "KUNGLAO_PLAYBOOK", "KUNGLAO_EVAL_ROUND_SEED",
+STRIPPED_ENV = ("KUNGLAO_RECALL", "KUNGLAO_PLAYBOOK",
+                "KUNGLAO_EVAL_ROUND_SEED",
                 SEED_STORE_ENV, EXPORT_STORE_ENV)
 
 VALID_FACES = ("loop", "cc-default", "cc-warm-context")

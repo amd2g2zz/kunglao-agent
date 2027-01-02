@@ -262,7 +262,7 @@ def build_entries() -> list[dict]:
     # method_families.yaml is the fail-closed vocabulary registry the
     # dispatch gate validates against (unmirrored => every deployed
     # dispatch REJECTs); mechanisms.yaml / tool_tiers.yaml are the same
-    # class (read by deployed mechanism_scheduler / tool_tiers). The
+    # class (read by deployed tool_tiers). The
     # #810 full-mirror rationale extends verbatim: data assets belong to
     # the mirror, trimming is forbidden.
     for p in sorted(SKILL_SCRIPTS.glob("*.yaml")):

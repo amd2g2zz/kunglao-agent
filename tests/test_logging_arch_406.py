@@ -129,9 +129,9 @@ def test_no_module_level_warn_copies_outside_the_skip_set():
 def test_migrated_modules_expose_the_canonical_warn():
     """Spot-pins: migrated modules' `warn` IS kunglao_log.warn (same
     function object) — one implementation, not a re-binding wrapper."""
-    import mechanism_scheduler as ms
+    import convergence_check as cc
     import statusline_snapshot as sls
-    assert ms.warn is kl.warn
+    assert cc.warn is kl.warn
     assert sls.warn is kl.warn
 
 
@@ -158,7 +158,7 @@ def test_no_import_cycle_kunglao_log_stays_leaf():
 def test_dedupe_is_process_wide_across_modules(capsys):
     """THE documented semantics change: two modules warning the same
     (op, reason) in one process collapse to ONE stderr line."""
-    import mechanism_scheduler as ms
+    import convergence_check as ms
     kl.warn("shared_op_406", "same reason")
     ms.warn("shared_op_406", "same reason")
     lines = [ln for ln in capsys.readouterr().err.splitlines()
@@ -175,15 +175,19 @@ def test_dedupe_refires_when_reason_changes(capsys):
     assert len(lines) == 2
 
 
-def test_stderr_message_carries_caller_module_tag(tmp_path, capsys):
+def test_stderr_message_carries_caller_module_tag(tmp_path, capsys, monkeypatch):
     """The console face keeps the module token the old per-module copies
     printed, derived from the caller's file — diagnosability preserved."""
-    import mechanism_scheduler as ms
-    blocked = tmp_path / "blocker"
-    blocked.write_text("not a directory", encoding="utf-8")
-    ms._write_state(blocked / "ws", {})
+    import difficulty_thresholds
+    import convergence_check as cc
+
+    def _boom(_ws):
+        raise OSError("bad probe")
+
+    monkeypatch.setattr(difficulty_thresholds, "guidance_line", _boom)
+    cc._difficulty_guidance(str(tmp_path))
     err = capsys.readouterr().err
-    assert "[kunglao-agent] mechanism_scheduler WARN (fail-open): " in err
+    assert "[kunglao-agent] convergence_check WARN (fail-open): " in err
 
 
 # ------------------------------------------------- 3. ledger persistence

@@ -79,7 +79,7 @@ def _router_subcommands() -> set[str]:
     group members, not top-level UX — the lookbehind keeps the loose
     `sub.add_parser` prefix from matching `seal_sub.add_parser`)."""
     found = set(ADD_PARSER_RE.findall(ROUTER.read_text(encoding="utf-8")))
-    assert len(found) == 10, f"router subcommand anchor drifted: {sorted(found)}"
+    assert len(found) == 9, f"router subcommand anchor drifted: {sorted(found)}"
     return found
 
 
@@ -99,13 +99,14 @@ def _cli_registry() -> dict:
 # 1. registration — pyproject [project.scripts] + build backend
 # ---------------------------------------------------------------------------
 
-def test_router_has_ten_subcommands() -> None:
+def test_router_has_nine_subcommands() -> None:
     """Anchor: the router exposes the #416 surface plus `chains`
     (the operational chain-history read, #1238 H-B) and the operator
     seal group (nested verb: `kunglao seal provision` — the
-    learning-key provisioning face)."""
+    learning-key provisioning face); `decide` retired with the
+    convergence state machine (#1304)."""
     assert _router_subcommands() == {
-        "decide", "verify", "record", "health",
+        "verify", "record", "health",
         "resume", "check-stale", "upgrade", "analysis",
         "chains", "seal",
     }

@@ -220,7 +220,7 @@ def test_wire_up_preserves_existing_keys(tmp_path, fake_home):
 
 def _write_project_settings(ws: Path, hook_files: list[str] | None = None) -> Path:
     hook_files = hook_files or ["heartbeat_touch.py", "worker_budget.py",
-                                "dispatch_gate.py", "worker_pulse.py"]
+                                "worker_pulse.py"]
     p = ws / ".claude" / "settings.json"
     p.parent.mkdir(parents=True, exist_ok=True)
     pre = [{"matcher": "Agent", "hooks": [
