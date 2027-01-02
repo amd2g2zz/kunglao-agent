@@ -330,20 +330,6 @@ def test_reject_then_redispatch_replays_624(tmp_path) -> None:
 
 # ------------------------------------------------- 4. the saga is deleted
 
-def test_dispatch_gate_saga_grep_clean() -> None:
-    """Pin 4: no undo_dispatch_anchor / reopen_claim_no_worker /
-    cancel_step_open CALL remains in dispatch_gate (a historical note in
-    a comment is documentation; a call or import is the saga)."""
-    import re
-    src = (ROOT / "hooks" / "dispatch_gate.py").read_text(encoding="utf-8")
-    for name in ("undo_dispatch_anchor", "reopen_claim_no_worker",
-                 "cancel_step_open"):
-        assert not re.search(rf"\b{name}\s*\(", src), \
-            f"compensation saga call remains: {name}"
-        assert f"import {name}" not in src and f"{name}," not in src, \
-            f"compensation saga import remains: {name}"
-
-
 def test_worker_budget_tail_routes_through_store() -> None:
     src = (ROOT / "hooks" / "worker_budget_sinks.py").read_text(
         encoding="utf-8")

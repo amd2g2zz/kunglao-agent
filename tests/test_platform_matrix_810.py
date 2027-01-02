@@ -230,26 +230,6 @@ def test_chmod_checked_applies_on_posix(tmp_path):
     assert stat.S_IMODE(target.stat().st_mode) == 0o644
 
 
-def _compose_atomic(path, text):
-    import importlib
-    compose = importlib.import_module("rlvr.compose")
-    return compose._atomic_write_text(path, text)
-
-
-def test_compose_atomic_write_nt_replay(tmp_path, nt_chmod):
-    path = tmp_path / "card.md"
-    _compose_atomic(path, "hello #810")
-    assert path.read_text(encoding="utf-8") == "hello #810"
-    assert nt_chmod == []
-
-
-@_SKIP_NT
-def test_compose_atomic_write_posix_mode_kept(tmp_path):
-    path = tmp_path / "card.md"
-    _compose_atomic(path, "hello")
-    assert stat.S_IMODE(path.stat().st_mode) == 0o644
-
-
 def test_common_atomic_write_skips_chmod_on_nt(tmp_path, nt_chmod,
                                                monkeypatch):
     import _common

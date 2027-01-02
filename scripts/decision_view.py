@@ -118,28 +118,34 @@ def _age_s(ts, now: datetime) -> float | None:
     return round(max(0.0, (now - then).total_seconds()), 1)
 
 
+#: the round-strategy file face (runs/round-strategy/tick-NNNN.yaml)
+STRATEGY_DIR_REL = Path("runs") / "round-strategy"
+STRATEGY_SCHEMA = "round-strategy/1"
+
+
 def _method_lead(ws: Path) -> str | None:
     """The round strategy's leading method family; None when no strategy
     object exists, its schema is unknown, or the field is empty
     (fail-open — the family is context, never a gate)."""
-    try:
-        from rlvr import compose  # lazy: the package is heavier than a face
-        doc = compose.read_strategy(ws)
-    # RecursionError escapes read_yaml's own guard (deeply-nested strategy
-    # YAML); the module-level yaml import keeps the tuple evaluable even
-    # when the lazy rlvr import itself fails
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError, RecursionError, yaml.YAMLError) as exc:
-        warn("decision_view.strategy", f"{type(exc).__name__}: {exc}")
+    directory = Path(ws) / STRATEGY_DIR_REL
+    if not directory.is_dir():
         return None
-    if not isinstance(doc, dict) or doc.get("schema") != compose.SCHEMA:
-        return None
-    dispatch = doc.get("dispatch")
-    lead = dispatch.get("method_lead") if isinstance(dispatch, dict) else None
-    if lead is None:
-        return None
-    lead = str(lead).strip()
-    return lead or None
+    for path in reversed(sorted(directory.glob("tick-*.yaml"))):
+        try:
+            doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            warn("decision_view.strategy", f"{type(exc).__name__}: {exc}")
+            continue
+        if not isinstance(doc, dict) or doc.get("schema") != STRATEGY_SCHEMA:
+            continue
+        dispatch = doc.get("dispatch")
+        lead = (dispatch.get("method_lead")
+                if isinstance(dispatch, dict) else None)
+        if lead is None:
+            return None
+        lead = str(lead).strip()
+        return lead or None
+    return None
 
 
 # ------------------------------------------------------------- faces

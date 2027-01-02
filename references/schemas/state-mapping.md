@@ -29,9 +29,8 @@ maker never writes `PROVEN`; verifier/method provenance rides
 `provenance` / `creator` / `verified`, never the status token.
 `verify_status` is the separate verifier-gate field and is never inherited:
 a maker fact stays `pending` until the gate runs. The delivery face
-(`hooks/dispatch_gate.py::_delivery_verified`) accepts a fact as
-verified-delivery when its `status` is `PROVEN` or `VERIFIED`, or its
-`verify_status` is `passes`.
+accepts a fact as verified-delivery when its `status` is `PROVEN` or
+`VERIFIED`, or its `verify_status` is `passes`.
 
 Note: `confidence_zh` values are the schema's literal five-verb glosses, pinned by
 `scripts/lint_facts.py` (`VALID_CONFIDENCE_ZH` / `CONFIDENCE_ZH_RULES`) — they stay Chinese

@@ -5,14 +5,13 @@ files:
   hooks/compact_continuity.py: 4
   hooks/completion_gate.py: 40
   hooks/cost_input_capture.py: 9
-  hooks/dispatch_gate.py: 189
   hooks/env_check_gate.py: 30
   hooks/gate_policy.py: 11
   hooks/heartbeat_touch.py: 14
   hooks/lib_kunglao.py: 54
   hooks/orchestrator_tool_guard.py: 24
   hooks/recall_inject.py: 34
-  hooks/round_closure.py: 13
+  hooks/round_closure.py: 12
   hooks/rt_read_barrier.py: 2
   hooks/session_start.py: 6
   hooks/skill_cue_gate.py: 1
@@ -23,9 +22,8 @@ files:
   hooks/worker_budget.py: 7
   hooks/worker_budget_core.py: 47
   hooks/worker_budget_gates.py: 121
-  hooks/worker_budget_sinks.py: 115
-  hooks/worker_pulse.py: 18
-  hooks/workguard_gate.py: 2
+  hooks/worker_budget_sinks.py: 109
+  hooks/worker_pulse.py: 17
   hooks/write_guard.py: 38
   scripts/_boot.py: 2
   scripts/_entry.py: 6
@@ -41,7 +39,6 @@ files:
   scripts/arms_policy.py: 7
   scripts/ask_for_direction_gate.py: 57
   scripts/backtrack_gate.py: 6
-  scripts/backtrack_loop.py: 24
   scripts/bench_analyze.py: 1
   scripts/bench_answer_key.py: 2
   scripts/bench_grade.py: 1
@@ -69,11 +66,10 @@ files:
   scripts/consolidate_ledgers.py: 1
   scripts/context_budget.py: 12
   scripts/contracts.py: 12
-  scripts/convergence_check.py: 182
+  scripts/convergence_check.py: 96
   scripts/convergence_health.py: 13
   scripts/cost_gate.py: 2
   scripts/dead_letter.py: 5
-  scripts/decide_face.py: 2
   scripts/decision_lint.py: 1
   scripts/decision_pending.py: 10
   scripts/dep_surface_gate.py: 1
@@ -86,7 +82,7 @@ files:
   scripts/dispatch_context.py: 22
   scripts/dual_gate.py: 4
   scripts/e2e/audit.py: 10
-  scripts/e2e/checkpoints.py: 98
+  scripts/e2e/checkpoints.py: 97
   scripts/e2e/evidence.py: 1
   scripts/e2e/llm_faces.py: 15
   scripts/e2e/model.py: 7
@@ -121,8 +117,8 @@ files:
   scripts/eval_tf_graders.py: 1
   scripts/eval_tf_shadow.py: 2
   scripts/eval_toolflex.py: 6
-  scripts/event_loop.py: 8
-  scripts/event_taxonomy.py: 172
+  scripts/event_loop.py: 7
+  scripts/event_taxonomy.py: 154
   scripts/evidence_certify.py: 10
   scripts/evidence_dag.py: 1
   scripts/exogenous.py: 7
@@ -138,10 +134,10 @@ files:
   scripts/goal_operationalization.py: 2
   scripts/guardian_kpi.py: 5
   scripts/harness_common.py: 2
-  scripts/hook_activation.py: 133
+  scripts/hook_activation.py: 132
   scripts/hook_exit_codes.py: 10
-  scripts/hooks_selfcheck.py: 60
-  scripts/hypothesis_bridge.py: 34
+  scripts/hooks_selfcheck.py: 59
+  scripts/hypothesis_bridge.py: 33
   scripts/hypothesis_seeder.py: 21
   scripts/hypothesis_store.py: 14
   scripts/incremental_telemetry.py: 4
@@ -153,18 +149,17 @@ files:
   scripts/install_reference.py: 4
   scripts/instrument_menu.py: 15
   scripts/intake_battery.py: 6
-  scripts/intake_promise.py: 12
+  scripts/intake_promise.py: 11
   scripts/jadx_exec.py: 21
-  scripts/kunglao-decide.py: 11
   scripts/kunglao-init.py: 282
   scripts/kunglao-monitor.py: 13
   scripts/kunglao-status.py: 1
   scripts/kunglao.py: 24
   scripts/kunglao_eval.py: 7
   scripts/kunglao_export.py: 6
-  scripts/kunglao_log.py: 74
+  scripts/kunglao_log.py: 72
   scripts/kunglao_record.py: 10
-  scripts/kunglao_resume.py: 28
+  scripts/kunglao_resume.py: 26
   scripts/kunglao_status.py: 10
   scripts/kunglao_upgrade.py: 152
   scripts/kunglao_verify.py: 30
@@ -179,7 +174,6 @@ files:
   scripts/loop_state.py: 5
   scripts/mcp_probe.py: 36
   scripts/mcp_repair.py: 1
-  scripts/mechanism_scheduler.py: 24
   scripts/method_families.py: 7
   scripts/migrate_facts.py: 12
   scripts/mission_ledger.py: 27
@@ -198,7 +192,6 @@ files:
   scripts/plan_reviser.py: 7
   scripts/plan_stages.py: 5
   scripts/platform_paths.py: 2
-  scripts/policy_state.py: 3
   scripts/posteriors_case.py: 7
   scripts/prediction_hit_rate.py: 3
   scripts/premature_termination_detect.py: 27
@@ -218,7 +211,7 @@ files:
   scripts/reference_link_walk.py: 1
   scripts/references_recall.py: 30
   scripts/refutation_propagate.py: 7
-  scripts/register_proven_gate.py: 24
+  scripts/register_proven_gate.py: 23
   scripts/release_check_selfcheck.py: 4
   scripts/release_receipt.py: 5
   scripts/replay_ruler.py: 15
@@ -232,12 +225,10 @@ files:
   scripts/rlvr/attribution.py: 4
   scripts/rlvr/chain_env.py: 1
   scripts/rlvr/commit_semantics.py: 2
-  scripts/rlvr/compose.py: 14
   scripts/rlvr/consolidated_ledger.py: 1
   scripts/rlvr/crystallize.py: 1
   scripts/rlvr/episode_pool.py: 5
   scripts/rlvr/episode_schema.py: 5
-  scripts/rlvr/expansion.py: 4
   scripts/rlvr/family_playbook.py: 6
   scripts/rlvr/feature_prior.py: 4
   scripts/rlvr/interruption.py: 8
@@ -254,7 +245,7 @@ files:
   scripts/rlvr/posteriors.py: 7
   scripts/rlvr/prediction_ledger.py: 6
   scripts/rlvr/priors.py: 18
-  scripts/rlvr/q_cells.py: 116
+  scripts/rlvr/q_cells.py: 117
   scripts/rlvr/recipe_arms.py: 28
   scripts/rlvr/reward.py: 10
   scripts/rlvr/reward_signal.py: 2
@@ -269,6 +260,7 @@ files:
   scripts/rlvr/skill_store.py: 1
   scripts/rlvr/state.py: 24
   scripts/rlvr/step_ledger.py: 11
+  scripts/rlvr/suppression.py: 1
   scripts/rlvr/termination.py: 1
   scripts/rlvr/triples.py: 14
   scripts/rlvr/winrate.py: 14
@@ -286,8 +278,7 @@ files:
   scripts/stale_blocker_prune.py: 1
   scripts/state_signature.py: 2
   scripts/status_defs.py: 4
-  scripts/statusline_snapshot.py: 101
-  scripts/strategy_sections.py: 2
+  scripts/statusline_snapshot.py: 93
   scripts/structural_check.py: 2
   scripts/summary_discriminator.py: 4
   scripts/target_ladder.py: 27
@@ -296,7 +287,6 @@ files:
   scripts/template_render.py: 2
   scripts/template_version.py: 3
   scripts/terminal_settlement.py: 9
-  scripts/think_seat.py: 21
   scripts/tier_rules.py: 2
   scripts/tool_error_policy.py: 1
   scripts/tool_tiers.py: 11
@@ -305,7 +295,7 @@ files:
   scripts/toolchain_install.py: 63
   scripts/toolchain_negotiation.py: 30
   scripts/troubleshooting_gate.py: 1
-  scripts/tuition_curve.py: 5
+  scripts/tuition_curve.py: 4
   scripts/update_index.py: 4
   scripts/user_signal.py: 3
   scripts/value_replay.py: 5
@@ -315,9 +305,8 @@ files:
   scripts/verify_status_watch.py: 4
   scripts/wait_dispose.py: 8
   scripts/winrate_curve.py: 5
-  scripts/wire_up_settings.py: 60
+  scripts/wire_up_settings.py: 59
   scripts/worker_death.py: 9
-  scripts/workguard.py: 6
   scripts/write_gate.py: 12
   scripts/write_guard_unlock.py: 2
   scripts/ws_layout.py: 11

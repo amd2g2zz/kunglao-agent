@@ -139,21 +139,6 @@ def test_deferred_claim_exits_candidates(tmp_path, monkeypatch):
     assert is_open({"id": "C-def", "status": "DEFERRED"}) is False
 
 
-# ---------- 3. stall_response ----------
-
-def test_stall_response_present(tmp_path, monkeypatch):
-    monkeypatch.delenv("KUNGLAO_VALUE_ALGO", raising=False)
-    ws = _mk_decide_ws(tmp_path)
-    for _ in range(4):
-        ml.value_m(ws)
-    import convergence_check as cc
-    d = cc.decide(ws, emit_snapshot=False)
-    assert d["mission_stall"]["stalled"] is True  # #634 标注仍在
-    resp = d.get("stall_response")
-    assert isinstance(resp, dict) and "bets_owed" in resp
-    assert "file_bet" in resp["guidance"]
-
-
 # ---------- decide fixture ----------
 
 def _mk_decide_ws(tmp_path):

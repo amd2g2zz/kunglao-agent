@@ -93,61 +93,7 @@ def _write_table(tmp_path: Path, rows: list[dict]) -> Path:
     return p
 
 
-def _set_flag(value: str | None, monkeypatch):
-    if value is None:
-        monkeypatch.delenv(fp.FLAG_ENV, raising=False)
-    else:
-        monkeypatch.setenv(fp.FLAG_ENV, value)
-
-
 # --------------------------------------------- 1. flag-gated inertness
-
-def test_flag_defaults_off(monkeypatch):
-    """The learning face is OFF by default (an arm must declare it on)."""
-    _set_flag(None, monkeypatch)
-    assert fp.enabled() is False
-
-
-def test_flag_declared_values(monkeypatch):
-    _set_flag("1", monkeypatch)
-    assert fp.enabled() is True
-    _set_flag("0", monkeypatch)
-    assert fp.enabled() is False
-    _set_flag("yes", monkeypatch)
-    assert fp.enabled() is True
-
-
-def test_flag_off_receipt_is_byte_identical(tmp_path, monkeypatch):
-    """Spec R1 (WS3 form): flag off via the explicit "0" opt-out (or on
-    without a table) = the pre-change kernel, byte-identical receipts
-    for the same store + seed."""
-    store = q_cells.InMemoryStore([
-        {"schema": q_cells.OBS_SCHEMA, "ts": "t", "source": "settlement",
-         "signature_hash": "5e5e5e5e5e5e", "method_family": "fam-a",
-         "claim": None, "agent": None, "credit": 1.0}])
-    table = _write_table(tmp_path, [
-        _table_row("r-1", _features(),
-                   [_outcome("fam-a", settled=True, credit=1.0)])])
-    _set_flag("0", monkeypatch)
-    r1 = q_cells.sample_method_family(
-        "5e5e5e5e5e5e", {"fam-a": 0.5, "fam-b": 0.5}, store,
-        features=_features(), feature_table=table, rng=None)
-    r2 = q_cells.sample_method_family(
-        "5e5e5e5e5e5e", {"fam-a": 0.5, "fam-b": 0.5}, store, rng=None)
-    assert json.dumps(r1, sort_keys=True) == json.dumps(r2, sort_keys=True)
-
-
-def test_flag_on_without_table_stays_inert(tmp_path, monkeypatch):
-    _set_flag("1", monkeypatch)
-    store = q_cells.InMemoryStore([])
-    r1 = q_cells.sample_method_family(
-        "5e5e5e5e5e5e", {"fam-a": 0.5, "fam-b": 0.5}, store,
-        features=_features(), feature_table=tmp_path / "absent.jsonl",
-        rng=None)
-    r2 = q_cells.sample_method_family(
-        "5e5e5e5e5e5e", {"fam-a": 0.5, "fam-b": 0.5}, store, rng=None)
-    assert json.dumps(r1, sort_keys=True) == json.dumps(r2, sort_keys=True)
-
 
 # ------------------------------------------------------ 2. similarity
 
@@ -333,59 +279,6 @@ def test_pool_shares_the_one_shrink_cap():
         2.0 + q_cells.SHRINK_CAP, abs=1e-9)
 
 
-def test_sampler_threads_the_pool_when_flag_on(tmp_path, monkeypatch):
-    """Flag on + table + features: the receipt's candidates carry the
-    additive feature_prior block and the pool changes the posterior."""
-    _set_flag("1", monkeypatch)
-    feats = _features()
-    table = _write_table(tmp_path, [
-        _table_row("r-1", feats, [
-            _outcome("fam-a", act_result="landed")] * 6),
-        _table_row("r-2", feats, [
-            _outcome("fam-b", act_result="timeout")] * 6),
-    ])
-    store = q_cells.InMemoryStore([])
-    r = q_cells.sample_method_family(
-        "5e5e5e5e5e5e", {"fam-a": 0.5, "fam-b": 0.5}, store,
-        features=feats, feature_table=table, rng=None)
-    cand = r["candidates"]["fam-a"]
-    assert cand["feature_prior"]["rows"] == 6
-    assert cand["feature_prior"]["pool_success"] == pytest.approx(6.0)
-    # empty store: anchor = pool alone -> m = 7/8, w = 6 -> alpha =
-    # 1 + 6*(7/8) = 6.25, beta = 1 + 6*(1/8) = 1.75
-    assert cand["alpha"] == pytest.approx(6.25, abs=1e-9)
-    assert cand["beta"] == pytest.approx(1.75, abs=1e-9)
-    # fam-b: the identical-features pool of failures mirrors it
-    assert r["candidates"]["fam-b"]["alpha"] == pytest.approx(
-        1.75, abs=1e-9)
-    assert r["candidates"]["fam-b"]["beta"] == pytest.approx(
-        6.25, abs=1e-9)
-    # the receipt's top-level keys stay additive-compatible (schema
-    # unchanged; no key removed)
-    assert r["schema"] == q_cells.SAMPLE_SCHEMA
-
-
-def test_flag_on_without_matching_rows_receipt_stays_identical(
-        tmp_path, monkeypatch):
-    """Flag on, table present, but NO row matches any candidate
-    family: zero-row pools never ride the receipt and the receipt is
-    byte-identical to flag-off (the receipt-level inertness pin)."""
-    _set_flag("1", monkeypatch)
-    feats = _features()
-    table = _write_table(tmp_path, [
-        _table_row("r-other", _features(lane="dynamic"),
-                   [_outcome("unrelated-family", act_result="landed")])])
-    store = q_cells.InMemoryStore([])
-    r1 = q_cells.sample_method_family(
-        "5e5e5e5e5e5e", {"fam-a": 0.5, "fam-b": 0.5}, store,
-        features=feats, feature_table=table, rng=None)
-    _set_flag(None, monkeypatch)
-    r2 = q_cells.sample_method_family(
-        "5e5e5e5e5e5e", {"fam-a": 0.5, "fam-b": 0.5}, store, rng=None)
-    assert json.dumps(r1, sort_keys=True) == json.dumps(r2, sort_keys=True)
-    assert "feature_prior" not in r1["candidates"]["fam-a"]
-
-
 # ------------------------------------------------- 4. probe-arm ranking
 
 def test_cold_start_ranks_probes_above_methods():
@@ -488,8 +381,7 @@ def test_prescan_report_item_still_wins(tmp_path):
     assert p2["prescan"]["apkid"]["state"] == "degraded"
 
 
-def test_obligation_flag_off_is_status_quo(tmp_path, monkeypatch):
-    _set_flag(None, monkeypatch)
+def test_obligation_is_status_quo(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "task_spec.yaml").write_text("lane: malware\n",
@@ -499,23 +391,6 @@ def test_obligation_flag_off_is_status_quo(tmp_path, monkeypatch):
     assert ob["lane"] == "malware"
     assert ob["required"] == list(intake_promise.OBLIGATION)
     assert "#669" in ob["note"]
-
-
-def test_obligation_flag_on_is_probes_as_arms(tmp_path, monkeypatch):
-    _set_flag("1", monkeypatch)
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    (ws / "task_spec.yaml").write_text("lane: malware\n",
-                                       encoding="utf-8")
-    p = intake_promise.build(_report(), {"lane": "malware"}, ws)
-    ob = p["prescan_obligation"]
-    assert ob["required"] == []
-    assert "ranked" in ob
-    # the ranked order IS the prior's ranking over the SAME workspace
-    # features (cold ws here: every probe category unknown)
-    expected = fp.rank_arms(fp.features_from_workspace(ws), {})
-    assert ob["ranked"] == expected
-    assert all(a["kind"] == "probe" for a in ob["ranked"])
 
 
 def test_capability_checks_surface_untouched():

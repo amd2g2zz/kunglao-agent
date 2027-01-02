@@ -45,7 +45,7 @@ DEBT_GATE / AGE_SATURATION_HOURS / AGE_WEIGHT_CAP are documented policy
 constants. Consumers:
   - convergence_check  — the scheduling gate (debt above the gate routes
     the verifier first; blocked-with-verifiable-debt becomes unreachable)
-  - rlvr.compose       — the strategy object's debt face + seam section
+  - the strategy seam  — the strategy object's debt face + seam section
   - statusline_snapshot — the ``vd`` chip face
 """
 from __future__ import annotations

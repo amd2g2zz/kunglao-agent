@@ -83,7 +83,7 @@ def test_hooks_resolve_workspace_delegates_to_canonical():
         {},
     ]
 
-    sites = ["dispatch_gate", "env_check_gate", "recall_inject"]
+    sites = ["env_check_gate", "recall_inject"]
     drifted = {}
     for name in sites:
         mod = _import(name)
@@ -113,7 +113,7 @@ def test_hooks_resolve_workspace_docstrings_do_not_claim_dispatch_equivalence():
     say 'delegate to hooks.lib_kunglao.resolve_workspace_canonical' so
     future readers do not chase a phantom dispatch_gate copy."""
     expected_phrase = "resolve_workspace_canonical"
-    sites = ["dispatch_gate", "env_check_gate", "recall_inject"]
+    sites = ["env_check_gate", "recall_inject"]
     bad = {}
     for name in sites:
         path = HOOKS / f"{name}.py"

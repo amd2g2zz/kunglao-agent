@@ -56,7 +56,7 @@ resume <workspace> [--json]`) and covers:
 | rc | verdict | meaning |
 |---|---|---|
 | 0 | RESUMABLE | state coherent, loop armed (live listener + refs non-empty) — the COMMAND follows through after the safe preconditions (see Handoff contract); the CLI itself only reads |
-| 1 | NEEDS-MANUAL | a manual step first: loop not armed (SessionStart auto-arms a detached listener; if it is still unarmed, register manually: `event_loop.py <ws> register --session <id>`), missing claim-register, or BLOCKED/INVALID decision |
+| 1 | NEEDS-MANUAL | a manual step first: loop not armed (SessionStart auto-arms a detached listener; if it is still unarmed, start the resident loop manually: `event_loop.py <ws> listen`), missing claim-register, or a non-converged decision |
 | 2 | NO-STATE | nothing to resume — initialize with `/kunglao-agent:init` |
 
 ## Handoff contract — read-only CLI, follow-through command
@@ -72,12 +72,11 @@ Two faces, one contract:
      → run `hook_activation.py <ws> --renew` first, then continue;
   2. loop not armed, stale-workspace gate (rc 5), or rc 1/2 → STOP and
      surface the documented manual path; never auto-dispatch;
-  3. otherwise execute the decision's next step from the brief:
-     `DISPATCH_VERIFIER` → dispatch an independent verifier for the named
-     partial facts; `DISPATCH` → the priority top claim; `SATURATED` →
-     poll the active workers; `CONVERGED` → run the handoff checklist;
-     `BLOCKED` → the self-recovery ladder; `INVALID` → fix
-     `task_spec.primary_questions` first.
+  3. otherwise follow the brief's next step: `CONVERGED` → run the
+     handoff checklist; `DISPATCH` → start the resident loop
+     (`event_loop.py <ws> listen`) — the loop samples the next chain
+     itself; an unreadable workspace → repair the named entry face
+     (re-init / upgrade / `task_spec.primary_questions`) first.
   When the command cannot execute the step itself it hands off explicitly
   to `/kunglao-agent analysis <workspace>` — it never silently stops.
 - The dead-session split stands: the event-loop listener

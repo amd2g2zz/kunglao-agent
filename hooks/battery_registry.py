@@ -136,7 +136,7 @@ def load_registry(path: Path | None = None,
                   ) -> tuple[list[dict], list[str]]:
     """Load + validate the battery registry. Returns (entries, errors);
     errors non-empty means the registry is BROKEN and the launch gate
-    refuses (fail-closed). Mirrors mechanism_scheduler.load_registry's
+    refuses (fail-closed). Mirrors the retired registry loader's
     contract, with the #805 prerequisites added."""
 
 

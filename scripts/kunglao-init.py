@@ -2983,7 +2983,7 @@ def emit_activation_handoff(ws) -> int:
     el = Path(__file__).resolve().with_name("event_loop.py")
     print("kunglao-init: next steps (mechanical, copy-paste):")
     print(f"  1. arm hooks   : python {ha} {ws} --tier advisory "
-          "(or --set-active dispatch_gate,worker_pulse) — hooks stay "
+          "(or --set-active worker_pulse) — hooks stay "
           "dormant until this Phase-0 arm (default-inactive)")
     print(f"  2. arm the wake: python {el} {ws} register --session "
           "<orchestrator-session> — a LIVE listener process is the "

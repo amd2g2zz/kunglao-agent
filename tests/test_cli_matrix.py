@@ -10,7 +10,6 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 CLIS = [
     "kunglao.py",
-    "kunglao-decide.py",
     "kunglao-verify.py",
     "kunglao-record.py",
     "kunglao-monitor.py",

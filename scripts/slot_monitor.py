@@ -63,26 +63,16 @@ def _read_json(p: Path) -> dict | None:
 
 
 def _worker_cap() -> int | None:
-    """The 3-slot contract's single-source read (mirror kept by workguard)."""
+    """The 3-slot contract's single-source read (convergence_check)."""
     try:
         import convergence_check as cc  # noqa: PLC0415 - lazy, one read
 
         return int(cc.WORKER_CAP)
     except (ImportError, AttributeError, TypeError, ValueError) as exc:
-        # degraded read, second source (int(WORKER_CAP) may miss/mistype)
         from kunglao_log import warn
         warn("slot_worker_cap", f"convergence_check: "
              f"{type(exc).__name__}: {exc}")
-        try:
-            import workguard as wg  # noqa: PLC0415
-
-            return int(wg.WORKER_CAP)
-        except (ImportError, AttributeError, TypeError, ValueError) as exc:
-            # no source: report cap=null (degraded, warned)
-            from kunglao_log import warn
-            warn("slot_worker_cap", f"workguard: "
-                 f"{type(exc).__name__}: {exc}")
-            return None
+        return None
 
 
 def _age_s(text: str, mtime: float, now: datetime) -> float:

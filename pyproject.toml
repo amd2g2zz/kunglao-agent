@@ -133,7 +133,6 @@ max-complexity = 12
 "devkit/gc/test_gc.py" = ["E501"]
 "devkit/gc/worktree_gc.py" = ["C901"]
 "hooks/completion_gate.py" = ["C901"]
-"hooks/dispatch_gate.py" = ["C901", "E501"]
 "hooks/env_check_gate.py" = ["E501"]
 "hooks/heartbeat_touch.py" = ["E501"]
 "hooks/lib_kunglao.py" = ["E501"]
@@ -147,7 +146,6 @@ max-complexity = 12
 "scripts/active_intervention.py" = ["E501"]
 "scripts/ask_for_direction_gate.py" = ["C901", "E501"]
 "scripts/backtrack_gate.py" = ["C901", "E501"]
-"scripts/backtrack_loop.py" = ["C901"]
 "scripts/bench_answer_key.py" = ["C901"]
 "scripts/bench_grade.py" = ["E501"]
 "scripts/bench_intake.py" = ["C901"]
@@ -185,7 +183,6 @@ max-complexity = 12
 "scripts/hypothesis_seeder.py" = ["C901", "E501"]
 "scripts/infeasible_proposal.py" = ["E501"]
 "scripts/init_channel_default.py" = ["E501"]
-"scripts/kunglao-decide.py" = ["E501"]
 "scripts/kunglao-digest.py" = ["E501"]
 "scripts/kunglao-init.py" = ["C901", "E501"]
 "scripts/kunglao-monitor.py" = ["E501"]
@@ -199,7 +196,6 @@ max-complexity = 12
 "scripts/lint_facts.py" = ["C901", "E501"]
 "scripts/local_gate.py" = ["E501"]
 "scripts/loop_state.py" = ["E501"]
-"scripts/mechanism_scheduler.py" = ["C901"]
 "scripts/migrate_facts.py" = ["C901", "E501"]
 "scripts/plan_drift_detector.py" = ["C901", "E501"]
 "scripts/premature_termination_detect.py" = ["E501"]
@@ -301,7 +297,6 @@ e2e_only = ["devkit/quality_gates.py",
             "scripts/event_loop.py",
             "scripts/acceptance_check.py",
             "scripts/wire_up_settings.py",
-            "scripts/decide_face.py",
             "scripts/e2e/checkpoints.py",
             "scripts/e2e/runtime.py",
             "scripts/rlvr/__init__.py",
@@ -317,7 +312,6 @@ e2e_only = ["devkit/quality_gates.py",
             "scripts/rlvr/reward_signal.py",
             "devkit/experiments/ope_randomized_1034.py",
             "scripts/rlvr/rubric.py",
-            "hooks/dispatch_gate.py",
             "hooks/lib_kunglao.py",
             "hooks/rt_read_barrier.py",
             "hooks/round_closure.py",
@@ -332,14 +326,11 @@ e2e_only = ["devkit/quality_gates.py",
             "scripts/eval_matrix_report.py",
             "scripts/event_taxonomy.py",
             "scripts/mock_round_harness.py",
-            "scripts/rl_digest.py",
             "scripts/status_narration.py",
             "scripts/rlvr/commit_semantics.py",
-            "scripts/rlvr/compose.py",
             "scripts/rlvr/consolidated_ledger.py",
             "scripts/rlvr/crystallize.py",
             "scripts/rlvr/dashboard.py",
-            "scripts/rlvr/expansion.py",
             "scripts/rlvr/feature_prior.py",
             "scripts/rlvr/launch_stash.py",
             "scripts/rlvr/meta_context.py",
@@ -378,7 +369,30 @@ e2e_only = ["devkit/quality_gates.py",
             "scripts/scalar_settlement.py",
             "scripts/tc_journal.py",
             "scripts/verification_ladder.py",
-            "scripts/verifier_integrity.py"]
+            "scripts/verifier_integrity.py",
+            "hooks/compact_continuity.py",
+            "scripts/hook_activation.py",
+            "scripts/hooks_selfcheck.py",
+            "scripts/intake_promise.py",
+            "scripts/register_proven_gate.py",
+            "scripts/rlvr/suppression.py",
+            "scripts/slot_monitor.py",
+            "scripts/statusline_snapshot.py",
+            "scripts/tuition_curve.py",
+            "devkit/wiring_gate.py",
+            "hooks/battery_registry.py",
+            "hooks/worker_pulse.py",
+            "scripts/cadence_advisor.py",
+            "scripts/claims_view.py",
+            "scripts/deploy_manifest.py",
+            "scripts/detector_liveness.py",
+            "scripts/e2e/model.py",
+            "scripts/hypothesis_bridge.py",
+            "scripts/kunglao-init.py",
+            "scripts/kunglao_log.py",
+            "scripts/rlvr/verification_debt.py",
+            "scripts/rollup.py",
+            "tools/web/jsvmp_triage.py"]
 pytest_add_cli_args_test_selection = ["tests/test_env_governance_1274.py",
                                       "tests/test_runtime_switches_985.py",
                                       "tests/test_premise_gate_340.py",
@@ -412,7 +426,6 @@ pytest_add_cli_args_test_selection = ["tests/test_env_governance_1274.py",
                     "scripts/eval_matrix_runner.py",
                     "scripts/eval_split_lint.py",
                     "scripts/plan_drift_detector.py",
-                    "scripts/planner_handler.py",
                     "scripts/rlvr/dispatch_reject.py",
                     "scripts/rlvr/route_declaration.py",
                     "scripts/rlvr/signal_guard.py",

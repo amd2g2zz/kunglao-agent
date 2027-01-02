@@ -808,7 +808,6 @@ REJECT_NAMES = [
     'plan',
     'toolfirst', 'snapshot', 'devreason', 'envfresh',
     'granularity',  # issue 241: claim granularity discipline
-    'methodfamily',  # #432: method-family vocabulary gate
     'branchbudget',  # #690: the branch act budget (retries)
     'batteryreg',  # issue 805: the hook battery registration launch gate
     'envelope',  # P6 guards: tier wall/call/spend envelope TIMEOUT gate
@@ -843,7 +842,6 @@ REJECT_FIX_KEYWORDS = {
     'envfresh': 'env_repair_l1',   # #475: L1 repair script must be named
     'granularity': 'claim_granularity.py',  # issue 241: the mint entrypoint
     'costbreaker': 'KUNGLAO_COST_BREAKER',  # the recorded operator escape
-    'methodfamily': 'method_families.yaml',  # #432: the registry path
     'branchbudget': 'branch_budget',  # #690: the exhausted budget names itself
     'envelope': 'envelope_timeout',  # P6 guards: the terminal row names the repair
     'readtargets': 'read_targets',  # coordinates-first v2 gate names the field

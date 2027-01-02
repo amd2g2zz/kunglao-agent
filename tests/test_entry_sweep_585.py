@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""tests/test_entry_sweep_585.py — #585: the 8 kunglao-* entry scripts share
+"""tests/test_entry_sweep_585.py — #585: the 7 kunglao-* entry scripts share
 one __main__ dispatcher.
 
 Adjudicated scope: the FULL 89-file sweep collides with every feature branch
-— this PR lands the LIMITED form first: the 8 kunglao-*.py entry scripts.
+— this PR lands the LIMITED form first: the kunglao-*.py entry scripts.
 Contract preserved (#370): the router (kunglao.py) imports main(argv) from
 these modules to pass the caller's workspace — the dispatcher only replaces
 the `if __name__` boilerplate, never the callable.
@@ -18,8 +18,8 @@ ENTRY_SCRIPTS = sorted((ROOT / "scripts").glob("kunglao-*.py"))
 ENTRY_NAMES = [p.name for p in ENTRY_SCRIPTS]
 
 
-def test_eight_entries_present():
-    assert len(ENTRY_NAMES) == 8, f"expected the 8 entries, got {ENTRY_NAMES}"
+def test_seven_entries_present():
+    assert len(ENTRY_NAMES) == 7, f"expected the 7 entries, got {ENTRY_NAMES}"
 
 
 def test_entry_module_exists_and_importable():

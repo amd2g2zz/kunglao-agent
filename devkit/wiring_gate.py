@@ -22,7 +22,7 @@ product switch registry.
 
 Production entrypoints (declared):
   * ``scripts/event_loop.py``, ``scripts/kunglao-init.py``,
-    ``scripts/decide_face.py``, ``scripts/settle_round_credit.py``;
+    ``scripts/settle_round_credit.py``;
   * every ``hooks/*.py`` file (hooks execute as scripts);
   * any other ``scripts/*.py`` file carrying an ``if __name__ ==
     "__main__"`` guard (a CLI face).
@@ -69,7 +69,6 @@ SCOPES = ("scripts", "hooks")
 EXPLICIT_ENTRYPOINTS = frozenset({
     "scripts/event_loop.py",
     "scripts/kunglao-init.py",
-    "scripts/decide_face.py",
     "scripts/settle_round_credit.py",
 })
 NON_PRODUCTION_PREFIXES = ("tests/", "scripts/e2e/", "experiments/")

@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """tests/test_bp_matrix_faces_546.py — the blocked-path measurement
 faces (#546): the corpus-root redirection (eval/ is intermediate-
-process material; the delta runs against the operator's LOCAL corpus),
-the expansion ablation switch (KUNGLAO_EXPANSION=0 = the L3 off-arm),
+process material; the delta runs against the operator's LOCAL corpus)
 and the two blocked-path family contract rows.
 """
 from __future__ import annotations
@@ -32,14 +31,6 @@ def test_corpus_root_env_override(monkeypatch, tmp_path):
 def test_corpus_root_defaults_to_repo_eval(monkeypatch):
     monkeypatch.delenv("KUNGLAO_EVAL_ROOT", raising=False)
     assert eval_dataset.EVAL_ROOT == ROOT / "eval"
-
-
-def test_expansion_off_switch_is_pinned():
-    src = (ROOT / "scripts" / "e2e" / "checkpoints.py").read_text(
-        encoding="utf-8")
-    body = src.split("def _maybe_expand")[1].split("def _maybe_distill")[0]
-    assert 'KUNGLAO_EXPANSION' in body
-    assert 'get_bool("KUNGLAO_EXPANSION")' in body
 
 
 def test_blocked_path_families_have_contract_rows():

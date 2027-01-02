@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""#829 tests: carrier consistency five rules + decide() downgrade hook."""
+"""#829 tests: carrier consistency five rules + the convergence gate."""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from carrier_consistency import check  # noqa: E402
-from convergence_check import decide  # noqa: E402
+from convergence_check import decision_face  # noqa: E402
 
 
 def _mk_ws(tmp_path, status="PROVEN"):
@@ -138,22 +138,20 @@ def test_e_duplicate_yaml_keys(tmp_path):
     assert any("(e)" in v for v in r["violations"])
 
 
-def test_decide_downgrades_converged_on_drift(tmp_path):
+def test_decision_face_downgrades_converged_on_drift(tmp_path):
     ws = _mk_ws(tmp_path)
     _fact(ws, "F001", "PARTIAL")
     _index(ws, ["F001 | VERIFIED | C-1 | x"])
     (ws / "task_spec.yaml").unlink(missing_ok=True)
-    d = decide(ws)
+    d = decision_face(ws)
     assert d["decision"] == "DISPATCH", d["decision"]
-    assert "carrier_drift" in d
-    assert "carrier_drift" in _ledger_actions(ws)
+    assert d["exit_code"] == 1
 
 
-def test_decide_all_consistent_still_converged(tmp_path):
+def test_decision_face_all_consistent_still_converged(tmp_path):
     ws = _mk_ws(tmp_path)
     _fact(ws, "F001", "VERIFIED", verified=True, by_run="r1.md")
     _index(ws, ["F001 | VERIFIED | C-1 | random conclusion text"])
     (ws / "task_spec.yaml").unlink(missing_ok=True)
-    d = decide(ws)
+    d = decision_face(ws)
     assert d["decision"] == "CONVERGED", d
-    assert "carrier_drift" not in d

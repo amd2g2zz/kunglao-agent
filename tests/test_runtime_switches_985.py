@@ -37,10 +37,7 @@ REGISTRY_MODULE = "scripts/runtime_switches.py"
 #: the two switches an evaluation arm must declare explicitly (the
 #: supply face plus the learning flag whose silence would otherwise
 #: contaminate an ablation reading)
-ARM_DECLARED = {
-    "KUNGLAO_RECALL",
-    "KUNGLAO_PREDICT_BEFORE_TRY",
-}
+ARM_DECLARED = {"KUNGLAO_RECALL"}
 
 
 # ------------------------------------------------ 1. the read scan
@@ -366,8 +363,7 @@ def test_polarity_supply_protection_on_learning_off():
     learning = {n for n, s in rs.SWITCHES.items()
                 if s.type == "bool" and s.direction == "learning"}
     assert "KUNGLAO_RECALL" in supply
-    assert {"KUNGLAO_PREDICT_BEFORE_TRY",
-            "KUNGLAO_PLAYBOOK"} <= learning
+    assert "KUNGLAO_PLAYBOOK" in learning
     for name in supply | protection:
         assert rs.SWITCHES[name].default is True, (
             f"{name}: supply/protection silence must default ON")
@@ -384,9 +380,9 @@ def test_unknown_switch_fails_closed():
 
 
 def test_unparseable_bool_value_fails_closed(monkeypatch):
-    monkeypatch.setenv("KUNGLAO_PREDICT_BEFORE_TRY", "sometimes")
-    with pytest.raises(ValueError, match="KUNGLAO_PREDICT_BEFORE_TRY"):
-        rs.get_bool("KUNGLAO_PREDICT_BEFORE_TRY")
+    monkeypatch.setenv("KUNGLAO_PLAYBOOK", "sometimes")
+    with pytest.raises(ValueError, match="KUNGLAO_PLAYBOOK"):
+        rs.get_bool("KUNGLAO_PLAYBOOK")
 
 
 def test_typed_helpers_and_defaults(monkeypatch):
@@ -452,7 +448,6 @@ def test_learning_switches_default_off(monkeypatch):
 
     # the surviving learning switches default OFF; the former component
     # ablation switches retired with the meta-policy
-    assert rs.SWITCHES["KUNGLAO_PREDICT_BEFORE_TRY"].default is False
     assert rs.SWITCHES["KUNGLAO_PLAYBOOK"].default is False
 
 
@@ -464,7 +459,7 @@ def test_learning_switch_declared_on_is_read(monkeypatch):
 # ------------------------------------------------ 4. declaration surfaces
 
 
-def test_arm_matrix_declares_recall_and_the_predict_flag():
+def test_arm_matrix_declares_recall():
     doc = yaml.safe_load(MATRIX.read_text(encoding="utf-8"))
     arms = doc["arms"]
     for arm in arms:
@@ -494,13 +489,11 @@ def test_matrix_stripped_env_covers_the_declared_arms():
 
     stripped = set(STRIPPED_ENV)
     assert ARM_DECLARED <= stripped
-    assert {"KUNGLAO_EXPANSION", "KUNGLAO_SCHEDULER",
-            "KUNGLAO_PLAYBOOK"} <= stripped
+    assert "KUNGLAO_PLAYBOOK" in stripped
 
 
 def test_dispatch_context_carries_declared_values(tmp_path, monkeypatch):
     monkeypatch.delenv("KUNGLAO_RECALL", raising=False)
-    monkeypatch.delenv("KUNGLAO_PREDICT_BEFORE_TRY", raising=False)
     import dispatch_context as dc
 
     ws = tmp_path / "ws"
@@ -512,15 +505,13 @@ def test_dispatch_context_carries_declared_values(tmp_path, monkeypatch):
     block = ctx["runtime_switches"]
     assert block["schema"] == "runtime-switches/1"
     assert block["declared_defaults"]["KUNGLAO_RECALL"] is True
-    assert block["declared_defaults"]["KUNGLAO_PREDICT_BEFORE_TRY"] is False
     assert block["values"]["KUNGLAO_RECALL"] is True
-    assert block["values"]["KUNGLAO_PREDICT_BEFORE_TRY"] is False
     assert block["sources"]["KUNGLAO_RECALL"] == "default"
     assert json.dumps(block)  # deterministic, serialisable context
 
 
 def test_dispatch_context_reports_env_source(tmp_path, monkeypatch):
-    monkeypatch.setenv("KUNGLAO_PREDICT_BEFORE_TRY", "1")
+    monkeypatch.setenv("KUNGLAO_RECALL", "0")
     import dispatch_context as dc
 
     ws = tmp_path / "ws"
@@ -530,8 +521,8 @@ def test_dispatch_context_reports_env_source(tmp_path, monkeypatch):
     block = dc.build_dispatch_context(
         ws=ws, claim_id="C-001", tier=1, tools=[], agent_name="worker"
     )["runtime_switches"]
-    assert block["values"]["KUNGLAO_PREDICT_BEFORE_TRY"] is True
-    assert block["sources"]["KUNGLAO_PREDICT_BEFORE_TRY"] == "env"
+    assert block["values"]["KUNGLAO_RECALL"] is False
+    assert block["sources"]["KUNGLAO_RECALL"] == "env"
 
 
 # ------------------------------------------------ 5. Gate 10

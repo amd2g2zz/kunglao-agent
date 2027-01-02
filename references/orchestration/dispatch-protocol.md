@@ -2,7 +2,7 @@
 
 ## Why
 
-`hooks/dispatch_gate.py` currently parses the prompt with the regex `[T<N> tools=...] claim <C-NN>`:
+The retired dispatch admission gate parsed the prompt with the regex `[T<N> tools=...] claim <C-NN>`:
 - on parse failure it `return 0` (silent) — **recognition failure emits no observable signal**
 - no version field; a minor regex change breaks it (MITRE L2-9)
 - when the orchestrator's prompt format changes, the gate fails silently
@@ -46,7 +46,7 @@ Fields:
 - `task`: optional, free-text task description
 - **`reversible`: optional, boolean (#447 mechanical-first, LLM backstops recall)** — the agent explicitly
   declares whether this dispatch is irreversible. `"reversible": false` is a **language-independent** must-stop
-  signal: `hooks/dispatch_gate.py` HARD_PAUSEs on the structural field directly, no natural-language
+  signal: the dispatch admission face HARD_PAUSEs on the structural field directly, no natural-language
   inference. Default = true (ordinary dispatch).
 
   Who decides reversible's value: the mechanical layer runs first (a command-grammar hit on `vmrun delete` /
@@ -133,7 +133,7 @@ When the gate fails to parse:
 
 ## Dispatch prompt markers (#496 decision teeth, declarative)
 
-Three in-prompt markers are consumed by `hooks/dispatch_gate.py`, all through the declarative channel of
+Three in-prompt markers are consumed by the dispatch admission faces, all through the declarative channel of
 "judge semantically, execute mechanically" (prose enumeration is never exhaustive; markers are enumerable):
 
 - **`agent-reasoning: <reason>`** — when the dispatch target is not priority_ratio's (#499 sole authoritative
@@ -152,7 +152,7 @@ Three in-prompt markers are consumed by `hooks/dispatch_gate.py`, all through th
 
 ## See
 
-- `hooks/dispatch_gate.py` — implementation
+- `hooks/worker_budget_sinks.py` — dispatch admission implementation
 - `hooks/lib_kunglao.py` — `parse_dispatch(text)` shared parsing
 - `scripts/priority_ratio.py` — capability-card pure criteria + strategy novelty consumption (#496)
 - `openspec/changes/issue-452-dispatch-protocol/` — full spec/design

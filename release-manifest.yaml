@@ -27,13 +27,11 @@ assets:
     - hooks/battery.yaml   # issue 805: the hook battery's registration face (fail-closed launch prerequisite)
     - hooks/battery_registry.py   # issue 805: registry loader/validator/launch gate (不入册不许跑 for the hook battery)
     - hooks/completion_gate.py
-    - hooks/dispatch_gate.py
     - hooks/gate_policy.py   # #801 Face 2: gate-layering authority (five HARD classes + demotion + warn breaker)
     - hooks/env_check_gate.py
     - hooks/compact_continuity.py   # #434 PreCompact strategy continuity
     - hooks/heartbeat_touch.py
     - hooks/round_closure.py   # #434 SubagentStop round-closure feed
-    - hooks/workguard_gate.py   # #434 Stop WORKGUARD
     - hooks/user_signal_capture.py  # #868 UserPromptSubmit user-signal capture
     - hooks/lib_kunglao.py
     - hooks/recall_inject.py   # #268 wired by wire_up_settings.py:152
@@ -196,9 +194,8 @@ assets:
     - references/
 
 clis:
-  # The 9 independent CLIs (tests/test_cli_matrix.py) — each must answer --help with exit 0.
+  # The independent CLIs (tests/test_cli_matrix.py) — each must answer --help with exit 0.
   - scripts/kunglao.py
-  - scripts/kunglao-decide.py
   - scripts/kunglao-verify.py
   - scripts/kunglao-record.py
   - scripts/kunglao-monitor.py
@@ -210,7 +207,6 @@ clis:
 
 router_subcommands:
   # kunglao.py unified entry point surface (each must answer --help with exit 0).
-  - decide
   - verify
   - record
   - health

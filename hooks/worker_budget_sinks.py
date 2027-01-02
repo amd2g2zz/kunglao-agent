@@ -58,21 +58,6 @@ from pathlib import Path
 
 import yaml  # noqa: E402 — narrow catch faces reference yaml.YAMLError
 
-# #432: the method-family vocabulary owner (scripts/ sibling — importable
-# because the _esp406 bootstrap above already put scripts/ on sys.path; the
-# deploy manifest ships method_families.py + method_families.yaml with the
-# other scripts). THE single field-validation chokepoint lives in this
-# file's pre_check (the facts-snapshot/devreason field-validation zone);
-# dispatch_gate.py deliberately stays method_family-free so the envelope
-# contract has ONE owner (a second leg there would resurrect the
-# two-vocabularies drift the closed registry exists to prevent). A partial
-# deployment without the module degrades the gate to a fail-closed REJECT
-# (never a crash, never a silent open) — _method_family_gate checks None.
-try:
-    import method_families as _mf432
-except ImportError:  # partial-deploy lifeline shape
-    _mf432 = None
-
 """worker_budget_sinks — Pre+Post ToolUse entry points (pre_check / post_check / main).
 
 #568: extracted from worker_budget.py. Sinks orchestrate the gates over
@@ -370,24 +355,6 @@ REJECT_FIXES: dict[str, dict[str, str]] = {
             'STALE: re-run the env probe to refresh the snapshot, then '
             're-dispatch; (3) if L1 cannot repair (VM lease gone), fix the '
             'root cause (re-lease the VM / re-attach the device) and re-init.'
-        ),
-    },
-    'methodfamily': {
-        'additionalContext': (
-            '#432 method-family vocabulary gate: the declared APPROACH is '
-            'not countable — either the declared token is outside the '
-            'registered vocabulary (or the other(...) escape is '
-            'malformed), or the task_spec constraint layer forbids the '
-            'approach (the reject message names which). Fix: declare '
-            '"method_family": "<token>" on the kunglao_dispatch v1 '
-            'envelope with a registered token. The token names the '
-            'approach — the Q(state signature, method family) key — '
-            'NEVER the tool chain. Registered tokens live in '
-            '<skill>/scripts/method_families.yaml (mined vocabulary; see '
-            'method_families.derivation.md). No registered approach fits? '
-            'Declare other(<one-line what this actually is>) — the line is '
-            'quarantined, triaged via `python scripts/method_families.py '
-            '--triage <ws>`, and promoted only by a reviewed registry diff.'
         ),
     },
 }
@@ -739,164 +706,18 @@ def _apply_worker_brief(tool_input: dict, paths: dict, claim,
 def _accept_dispatch_input(payload: dict, paths: dict, *, claim, agent,
                            dispatch_id, tier, tools, view, family,
                            verifier_role: bool = False) -> bool:
-    """Fold the method-adoption rewrite and the K11 worker brief into ONE
-    accepted tool_input, stage the execution receipt, and emit the single
-    PreToolUse updatedInput on stdout. Returns the deferred_observation
-    flag for _dispatch_lifecycle."""
+    """Fold the K11 worker brief into ONE accepted tool_input and emit the
+    single PreToolUse updatedInput on stdout. Never writes learning
+    state (the hook-side method-decision staging retired with #1304)."""
+    del agent, dispatch_id, tier, tools, view
     accepted = payload.get("tool_input") or {}
     accepted = _apply_worker_brief(accepted, paths, claim, family=family,
-                                   dispatch_id=dispatch_id,
                                    verifier_role=verifier_role)
-    deferred = _stage_method_decision(
-        payload, paths, claim=claim, agent=agent, dispatch_id=dispatch_id,
-        tier=tier, tools=tools, view=view, accepted_input=accepted)
     if accepted != payload.get("tool_input"):
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "updatedInput": accepted,
         }}, ensure_ascii=False))
-    return deferred
-
-
-def _input_digest(tool_input: dict) -> str:
-    canonical = json.dumps(tool_input, sort_keys=True, ensure_ascii=False)
-    return hashlib.sha256(canonical.encode()).hexdigest()
-
-
-def _stage_method_decision(payload: dict, paths: dict, *, claim, agent,
-                           dispatch_id, tier, tools, view,
-                           accepted_input: dict | None = None) -> bool:
-    """Stage host hook calls until PostToolUse proves that they ran."""
-    call_key = _tool_call_key(payload)
-    if call_key is None or not paths.get("workspace"):
-        return False  # direct consumers already own their execution boundary
-    if not view or not view.get("actual_method_family") or not dispatch_id:
-        return True
-    try:
-        from _common import atomic_write_text
-        from rlvr import learning_seal, q_cells
-
-        accepted = (accepted_input if accepted_input is not None
-                    else payload["tool_input"])
-        receipt = learning_seal.sign_row({
-            "tool_call_key": call_key,
-            "input_sha256": _input_digest(accepted),
-            "claim": claim, "agent": agent, "dispatch_id": dispatch_id,
-            "tier": tier, "tools": tools, "sampler_view": view,
-            "signature": q_cells.scenario_signature(paths["workspace"]),
-        })
-        path = (Path(paths["workspace"]) / q_cells.DISPATCH_DECISION_REL
-                / f"{dispatch_id}-{call_key}.json")
-        atomic_write_text(path, json.dumps(receipt, ensure_ascii=False), unique=True)
-    except (ImportError, OSError, ValueError, TypeError) as exc:  # missing receipt leaves credit unknown
-        warn("method_family.stage", f"{type(exc).__name__}: {exc}")
-    return True
-
-
-def _record_executed_method(payload: dict, paths: dict) -> None:
-    """Publish only after the host reports running the accepted input."""
-    call_key = _tool_call_key(payload)
-    ws = paths.get("workspace")
-    if call_key is None or not ws:
-        return
-    try:
-        from rlvr import consolidated_ledger, learning_seal, q_cells
-
-        matches = list((Path(ws) / q_cells.DISPATCH_DECISION_REL).glob(
-            f"*-{call_key}.json"))
-        if len(matches) != 1:
-            return
-        path = matches[0]
-        receipt = json.loads(path.read_text(encoding="utf-8"))
-        tool_input = payload.get("tool_input", {})
-        if not learning_seal.trusted_rows([receipt], op="dispatch.decision"):
-            return
-        if (receipt.get("tool_call_key") != call_key
-                or _input_digest(tool_input) != receipt["input_sha256"]):
-            return
-        with consolidated_ledger.family_lock(ws, "settlement"):
-            if not any(r.get("dispatch_id") == receipt["dispatch_id"]
-                       for r in q_cells.dispatch_rows(ws)):
-                recorded = _qcell_record_dispatch(
-                    paths, tool_input["prompt"], receipt["claim"], receipt["agent"],
-                    receipt["dispatch_id"], tier=receipt["tier"], tools=receipt["tools"],
-                    sampler_view=receipt["sampler_view"], signature=receipt["signature"])
-                if not recorded:
-                    return
-        path.unlink()
-    except FileNotFoundError:
-        return
-    except (ImportError, OSError, ValueError, TypeError) as exc:  # telemetry, never worker enforcement
-        warn("method_family.executed", f"{type(exc).__name__}: {exc}")
-
-
-def _qcell_record_dispatch(paths: dict, prompt: str, cid: str | None,
-                           agent_name: str,
-                           dispatch_id: str | None = None,
-                           tier=None, tools=None,
-                           sampler_view: dict | None = None,
-                           signature: str | None = None) -> bool:
-    """#429 §4: record the (signature_hash, method_family) observation
-    at the dispatch ALLOW tail — the Q-cell data spine for the TS
-    envelope sampler (scripts/rlvr/q_cells.py).
-
-    Fail-open telemetry ONLY: a failure here never turns an ALLOW into
-    anything else, and the #432 vocabulary gate stays the sole
-    ENFORCEMENT face. This hook imports rlvr.q_cells (never
-    state_signature directly — the #396 freeze pins the decision faces
-    import-clean); the signature is computed inside the module. A
-    missing accepted method leaves no observation."""
-    try:
-        from rlvr import q_cells as _qc429
-        meta = None
-        try:
-            meta = load_hooks_lib().parse_dispatch_json(prompt)[3]
-        except (ImportError, ValueError, TypeError):  # envelope parse best-effort
-            meta = None
-        result = _qc429.record_dispatch_observation(
-            paths.get('workspace'), prompt, envelope_meta=meta,
-            claim=cid, agent=agent_name, dispatch_id=dispatch_id,
-            tier=tier, tools=tools, sampler_view=sampler_view,
-            **({"signature": signature} if signature else {}))
-        if result.get("appended"):
-            # the chain registry's mint at the dispatch ALLOW tail — its
-            # own fail-open cage, NEVER the observation cage below: a
-            # chain failure must not flip this function's result (the
-            # executed-method confirmation reads it to decide whether to
-            # consume the dispatch decision file).
-            # chain-decision-execution-binding task 3: the gate view's
-            # decision id (the s1 contract key, present exactly when a
-            # pending decision bound this dispatch) rides the chain
-            # mint — the chain names its decision.
-            _chain_open_face(paths.get('workspace'), cid, result, meta,
-                             dispatch_id, agent_name,
-                             decision_id=(sampler_view or {}).get(
-                                 'decision_id'))
-        return bool(result["appended"])
-    except (ImportError, OSError, ValueError, KeyError) as exc:  # telemetry, never the gate
-        warn('qcell_record', f'{type(exc).__name__}: {exc}')
-        return False
-
-
-def _chain_open_face(ws, cid, result, meta, dispatch_id, agent_name,
-                     decision_id=None) -> None:
-    """Mint the rollout chain for one ALLOWED dispatch (one subagent
-    session = one chain). Rides its own fail-open cage: a chain failure
-    is one canonical warn and never touches the observation result.
-    ``decision_id`` — the pending chain decision the gate view bound to
-    this dispatch (chain-decision-execution-binding task 3): stamped on
-    the open row so the chain names its decision."""
-    try:
-        from rlvr import rollout_chain
-        meta_map = meta if isinstance(meta, dict) else {}
-        rollout_chain.open(ws=ws, claim=cid,
-                           method_family=result.get("family"),
-                           action=str(meta_map.get("action_type")
-                                     or "dispatch"),
-                           params=dict(meta_map),
-                           dispatch_id=dispatch_id, agent=agent_name,
-                           decision_id=decision_id)
-    except (ImportError, OSError, ValueError) as exc:  # telemetry, never the gate
-        warn('qcell_chain_open', f'{type(exc).__name__}: {exc}')
+    return False
 
 
 def _dispatch_lifecycle(paths: dict, tier: int, tools: list[str],
@@ -904,8 +725,7 @@ def _dispatch_lifecycle(paths: dict, tier: int, tools: list[str],
                         prompt: str = '',
                         method_family: str | None = None,
                         dispatch_id: str | None = None,
-                        sampler_view: dict | None = None,
-                        record_observation: bool = True) -> None:
+                        sampler_view: dict | None = None) -> None:
     """#461: apply the dispatch linkage at the approval point — renew the
     activation TTL (auto --renew), complete the active set, flip phase to
     DISPATCH (via hook_activation.dispatch_linkage), and append the
@@ -924,7 +744,7 @@ def _dispatch_lifecycle(paths: dict, tier: int, tools: list[str],
     if not ws:
         return
     ws_path = Path(ws)
-    fam = f' method_family={method_family}' if method_family and record_observation else ''
+    fam = f' method_family={method_family}' if method_family else ''
     try:
         if _ha_link is not None:
             _ha_link.dispatch_linkage(ws_path)
@@ -939,12 +759,7 @@ def _dispatch_lifecycle(paths: dict, tier: int, tools: list[str],
     except (OSError, ValueError) as exc:  # linkage never blocks dispatch
         print(f'[kunglao-agent] dispatch linkage WARN (fail-open): '
               f'{type(exc).__name__}: {exc}', file=sys.stderr)
-    # #429 §4: the round-layer observation (s_r = state-sig/1 at dispatch,
-    # method_family declared on the envelope) — the sampler's data spine.
-    # Fail-open inside; rejected dispatches above never reach this line.
-    if record_observation:
-        _qcell_record_dispatch(paths, prompt, cid, agent_name, dispatch_id,
-                               tier=tier, tools=tools, sampler_view=sampler_view)
+    del prompt, dispatch_id, sampler_view  # dispatch observation retired (#1304)
 
 
 def _resolve_dispatch_agent(payload: dict, prompt_text: str) -> str | None:
@@ -984,173 +799,6 @@ def _is_verifier_role_dispatch(payload: dict, prompt_text: str) -> bool:
         return load_hooks_lib().is_verifier_role_dispatch(payload, prompt_text)
     except (ImportError, ValueError, TypeError):  # degraded copy: breaker applies
         return False
-
-
-def _strategic_declared_face(ws) -> dict | None:
-    """issue-1005 S5: the LAST strategic-action declaration row's
-    declared face — the PREFERRED declared-face source for the
-    reconciliation view (the dispatch seam's own record of the
-    strategic route; appended history, last row wins). None on absence
-    or outage: the envelope family face stays the fallback and the view
-    keeps its pre-change shape. Fail-open: telemetry never blocks the
-    gate (one rate-limited warn)."""
-    try:
-        from rlvr import route_declaration as _sa  # noqa: PLC0415 — lazy
-        row = _sa.latest_declaration(ws)
-        if row is None:
-            return None
-        return {"declared_route": row.get("route"),
-                "declared_propensity": row.get("propensity"),
-                "declared_propensity_interpretation":
-                    "historical_smoothed_frequency" if row.get("declared") is True else None,
-                "declared_source": _sa.SCHEMA}
-    except (ImportError, OSError, ValueError) as exc:  # telemetry, never the gate
-        warn('strategic_declaration.face', f'{type(exc).__name__}: {exc}')
-        return None
-
-
-def _arm_context_of(meta) -> dict | None:
-    """The dispatch envelope's arm dims as the sampler's arm_context —
-    the SAME dims the ALLOW tail's write face keys the dispatch row
-    with, so the gate's own draw addresses the keyed cell the bank will
-    write (None when the envelope carries none of them: the pre-change
-    unkeyed read face)."""
-    if not isinstance(meta, dict):
-        return None
-    ctx = {}
-    for key in ("context_recipe", "verification_mode", "tier",
-                "agent_type"):
-        if key in meta:
-            ctx[key] = meta[key]
-    return ctx or None
-
-
-def _pending_chain_decision(ws, cid) -> dict | None:
-    """The pending chain decision that binds THIS dispatch's family
-    (chain-decision-execution-binding D2/D3). None = absent, expired or
-    already consumed — the legacy declared/sampled path stays
-    byte-identical. Fail-open: a store outage never blocks the gate."""
-    if not ws or not cid:
-        return None
-    try:
-        from rlvr import rollout_chain  # noqa: PLC0415 — lazy
-        return rollout_chain.pending_decision(ws, cid)
-    except (ImportError, OSError, ValueError) as exc:  # telemetry, never the gate
-        warn('chain_decision.pending', f'{type(exc).__name__}: {exc}')
-        return None
-
-
-def _consume_pending_chain_decision(ws, cid, dispatch_id) -> bool:
-    """One-shot consumption stamp (``consumed_by``) after the decision's
-    family passed validation. Fail-open: telemetry never flips the gate."""
-    if not ws or not cid or not dispatch_id:
-        return False
-    try:
-        from rlvr import rollout_chain  # noqa: PLC0415 — lazy
-        return bool(rollout_chain.mark_pending_consumed(ws, cid, dispatch_id))
-    except (ImportError, OSError, ValueError) as exc:  # telemetry, never the gate
-        warn('chain_decision.consume', f'{type(exc).__name__}: {exc}')
-        return False
-
-
-def _bind_pending_decision(ws, cid, declared):
-    """chain-decision-execution-binding D2: the pending decision leg.
-    Returns ``(decision_family, pending, conflict)`` — a live pending
-    decision's family IS the authoritative declared family (the code's
-    existing ``actual = declared or sampled`` rule makes it execute); a
-    conflict is the envelope declaring a different family (recorded as a
-    warn + the view's ``decision_conflict``, never an override — the
-    decision wins). An empty family means no live pending decision."""
-    pending = _pending_chain_decision(ws, cid)
-    decision_family = str(pending.get('family') or '') if pending else ''
-    conflict = bool(decision_family and declared
-                    and decision_family != declared)
-    if conflict:
-        warn('chain_decision.conflict',
-             f'{cid}: envelope declared {declared} but decision '
-             f'{pending.get("decision_id")} names {decision_family} — '
-             'the decision wins')
-    return decision_family, pending, conflict
-
-
-def _stamp_pending_view(view, pending, conflict, envelope_declared) -> dict:
-    """The binding's receipt on the reconciliation view: the decision id
-    and, on conflict, the envelope's family (the decision wins). The view
-    rides the dispatch observation row; no new telemetry word."""
-    if not pending:
-        return view
-    view = dict(view or {})
-    view['decision_id'] = str(pending.get('decision_id') or '')
-    if conflict:
-        view['decision_conflict'] = str(envelope_declared)
-    return view
-
-
-def _method_family_gate(paths: dict, prompt: str, cid: str | None,
-                        row_agent: str, tier: int,
-                        tools: list, dispatch_id: str | None = None,
-                        verifier_role: bool = False,
-                        ) -> tuple[int | None, str | None, dict | None]:
-    """Resolve one method decision and enforce current dispatch eligibility.
-
-    A supported draw can supply an omitted declaration; an explicit one may
-    deviate subject to vocabulary/task constraints. A verifier-role dispatch
-    never binds or consumes a pending chain decision. Return (reject code or
-    None, accepted method or None, decision view); a cold sampler and absent
-    declaration leave the method unspecified.
-    """
-    if cid is None:
-        return (None, None, None)
-    if _mf432 is None:
-        # partial deployment without the registry module — the gate cannot
-        # see, so it must not wave the dispatch through (fail-closed)
-        return (_reject(
-            'methodfamily',
-            'method-family registry module unavailable (scripts/'
-            'method_families.py not importable) — fail-closed per the '
-            '2026-09-28 owner ruling; repair the deployment.', paths,
-            claim=cid), None, None)
-    mf_meta = None
-    try:
-        mf_meta = load_hooks_lib().parse_dispatch_json(prompt)[3]
-    except (ImportError, ValueError, TypeError):  # envelope parse is best-effort
-        mf_meta = None
-    declared = _mf432.declared_value(mf_meta, prompt)
-    envelope_declared = declared
-    decision_family, pending, conflict = (
-        ('', None, False) if verifier_role
-        else _bind_pending_decision(paths.get('workspace'), cid, declared))
-    declared = decision_family or declared
-    # the policy owns the draw (#1301): the gate records what was
-    # declared - it never samples, reconciles, or rewrites the family
-    view = {"actual_method_family": declared or None,
-            "method_source": "declared" if declared else None,
-            "sampled_family": None, "propensity": None,
-            "prior_source": None, "deviates": False}
-    mf_value = declared
-    view = _stamp_pending_view(view, pending, conflict, envelope_declared)
-    if not mf_value:
-        return (None, None, None)
-    # the ws threads the overlay admission path: a discovered arm
-    # validates only when THIS workspace carries its expansion receipt
-    mf_ok, mf_msg = _mf432.validate_method_family(
-        mf_value, ws=paths.get('workspace'))
-    if not mf_ok:
-        return (_reject('methodfamily', mf_msg, paths, claim=cid), None, None)
-    from rlvr.policy import method_constraint_violation  # noqa: PLC0415
-    restriction = method_constraint_violation(paths.get('workspace'), mf_value)
-    if restriction:
-        return (_reject('methodfamily', restriction + '; sampler propensity cannot authorize it', paths, claim=cid), None, None)
-    # one-shot consumption ONLY after the family passed validation: a
-    # dispatch rejected above leaves the decision consumable.
-    if pending and _consume_pending_chain_decision(
-            paths.get('workspace'), cid, dispatch_id):
-        view['decision_consumed_by'] = str(dispatch_id)
-    # #804 usage merge (R3): the reconciliation view rides the dispatch
-    # observation row (the ALLOW tail's lifecycle record), never a
-    # parallel ledger. The vocabulary is open — a well-formed token is
-    # a legal arm, no quarantine route exists.
-    return (None, mf_value, view)
 
 
 def _read_targets_row(paths: dict, prompt: str,
@@ -1255,8 +903,7 @@ def _gate_battery(checks: list, paths: dict, payload: dict,
     try:
         import battery_registry
         _unregistered = battery_registry.launch_gate(
-            {n for n, _ in checks} | {'snapshot', 'priority',
-                                      'methodfamily'})
+            {n for n, _ in checks} | {'snapshot', 'priority'})
         if _unregistered:
             return _reject('batteryreg', _unregistered, paths, claim=cid)
     except ImportError as _exc:  # a registry-module trouble
@@ -1511,15 +1158,10 @@ def pre_check(payload: dict, paths: dict) -> int:
     except (ImportError, OSError) as exc:  # telemetry face, never the verdict
         print(f'[kunglao-agent] dispatch-id mint WARN (fail-open): '
               f'{type(exc).__name__}: {exc}', file=sys.stderr)
-    # #432 method-family vocabulary gate — the single validation
-    # chokepoint (see _method_family_gate). Placed as the LAST validation
-    # leg before the ALLOW-tail side effects: dispatches REJECTED by any
-    # battery gate keep their pre-#432 faces byte-identical.
-    mf_rc, mf_value, mf_view = _method_family_gate(
-        paths, prompt, cid, row_agent, tier, tools,
-        dispatch_id=_did800, verifier_role=verifier_role)
-    if mf_rc is not None:
-        return mf_rc
+    # the declared family (read-only; the learning sampler gate retired
+    # with #1304 — the loop owns the family draw now)
+    mf_value = _envelope_family(prompt)
+    mf_view = None
     # issue 805: the battery's LIVENESS EVIDENCE — a full pass lands ONE
     # durable row (gate=worker_battery, msg=check names) so the per-check
     # fingerprints in devkit/liveness_fingerprints.json can distinguish
@@ -1531,7 +1173,7 @@ def pre_check(payload: dict, paths: dict) -> int:
         _gt805.append_row(
             paths.get('workspace'), 'worker_battery', 0,
             msg=','.join(sorted(n for n, _ in checks) +
-                        ['methodfamily', 'priority', 'snapshot']))
+                        ['priority', 'snapshot']))
     except (ImportError, OSError, ValueError) as _exc:  # evidence never gates
         warn('battery_pass_row', f'{type(_exc).__name__}: {_exc}')
     worker_id = agent_name or f'w{int(time.time())}'
@@ -1560,12 +1202,12 @@ def pre_check(payload: dict, paths: dict) -> int:
     # q-cell pending row, and survives to settlement attribution
     # (production 2026-10-21/22: rows were claim-alias keyed, the key
     # NULL on 100% of settlement rows). Fail-open telemetry.
-    deferred_observation = _accept_dispatch_input(
+    _accept_dispatch_input(
         payload, paths, claim=cid, agent=row_agent, dispatch_id=_did800,
         tier=tier, tools=tools, view=mf_view, family=mf_value, verifier_role=verifier_role)
     _dispatch_lifecycle(paths, tier, tools, cid, row_agent, prompt=prompt,
                         method_family=mf_value, dispatch_id=_did800,
-                        sampler_view=mf_view, record_observation=not deferred_observation)
+                        sampler_view=mf_view)
     # #800: the approval-point side effects are ONE claims_store
     # transaction — intent journal first, then the steps (anchor nonce,
     # launch stash, ONE atomic register rewrite carrying the #624 flip +
@@ -2006,7 +1648,6 @@ def post_check(payload: dict, paths: dict) -> int:
         except (OSError, ValueError, RuntimeError) as exc:
             warn("deliverable_checker", f"{type(exc).__name__}: {exc}")
         _bind_dispatch_agent(paths, payload)
-    _record_executed_method(payload, paths)
     worker_id = payload.get('tool_input', {}).get('name') or ''
     tool_result = str(payload.get('tool_result', ''))
     # #880: BEFORE remove_worker — the [active_workers] entry carries the

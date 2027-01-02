@@ -167,11 +167,13 @@ class TestInnerStateMachine:
         env = chain_env.ChainEnvironment(ws)
         state = env.state()
         assert isinstance(state, dict)
-        assert env.terminal(state) is True  # no open chain -> terminal
+        assert state["claims"] == ["C-001"]  # the open claim is work
+        assert env.terminal(state) is False
         runner = MockRunner()
         out = env.run_chain(_action(), runner)
         assert out["terminal"] in ("solved", "failed")
         state = env.state()
+        assert state["claims"] == []  # the mint turned the claim terminal
         assert env.terminal(state) is True  # the chain closed
 
     def test_open_chain_reads_not_terminal(self, tmp_path):

@@ -42,7 +42,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "devkit"))
 
 import subagent_review as sr  # noqa: E402
-from _factories import write_hook_state
 
 
 # The incident's artifacts (#462 evidence 1), restaged as the behavior
@@ -191,108 +190,6 @@ def _write_yaml(path: Path, data: dict) -> None:
     path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False),
                     encoding="utf-8")
 
-
-def _activate_hooks(ws: Path) -> None:
-    """Make dispatch_gate ACTIVE on this workspace (v1.9.7 TTL)."""
-    write_hook_state(ws, active_hooks=["dispatch_gate"])
-
-
-def _dispatch_ws(root: Path, validated_capability: str) -> Path:
-    """ghidra-family replay of the trajectory-1 card shape (the
-    test_decision_teeth _capability_ws fixture with the family swapped):
-    C-1 failed once, the #495 analysis is COMPLETE and records
-    validated_capability=<family text>."""
-    ws = root / "malware-analysis-workspace"
-    ws.mkdir(parents=True)
-    _write_yaml(ws / "claim-register.yaml", {"claims": [
-        {"id": "C-1", "status": "OPEN", "promotion_attempts": 1,
-         "statement": "decompile the config-parsing routine"}]})
-    _write_yaml(ws / "claim_deps.yaml",
-                {"depends_on": {}, "competitor_groups": {}})
-    _write_yaml(ws / "task_spec.yaml", {"primary_questions": []})
-    _write_yaml(ws / "analyses" / "failure-C-1.yaml", {
-        "claim": "C-1", "covers_attempt": 1,
-        "method_assumption": "the shelf decompiler covers the target",
-        "assumption_validity": "justified",
-        "next_method": "keep the validated family",
-        "next_method_source": "reference-hit",
-        "validated_capability": validated_capability,
-        "identified_obstacle": "none",
-    })
-    _activate_hooks(ws)
-    return ws
-
-
-def _run_dispatch_gate(root: Path, ws: Path, prompt: str
-                       ) -> subprocess.CompletedProcess:
-    script = REPO_ROOT / "hooks" / "dispatch_gate.py"
-    payload = json.dumps({
-        "cwd": str(root),
-        "workspace": str(ws),
-        "tool_input": {"prompt": prompt},
-    })
-    return subprocess.run(
-        [sys.executable, str(script)],
-        input=payload, capture_output=True, text=True, timeout=60,
-        cwd=str(REPO_ROOT), errors="replace",
-    )
-
-
-class TestScenario1DispatchCapabilityCrossCheck:
-    """The dispatch-layer companion of ①: the worker's dispatch prompt
-    declares its intended tool family; the #496 capability-card guard
-    cross-asserts it against the validated card at the Agent-tool face.
-    Proves the cross-check holds for the ghidra/decompile family, not
-    just the frida/xposed trajectory it was built on."""
-
-    def test_ghidra_family_in_hand_passes(self, tmp_path: Path) -> None:
-        ws = _dispatch_ws(
-            tmp_path,
-            "ghidra headless decompile reaches the config-parsing routine")
-        r = _run_dispatch_gate(
-            tmp_path, ws,
-            '{"kunglao_dispatch": {"version": 1, "claim": "C-1", '
-            '"tier": 1, "tools": ["ghidra-decompile-functions"]}}\n'
-            'decompile the string routine')
-        assert r.returncode == 0, (
-            f"validated ghidra card + ghidra dispatch is family-in-hand; "
-            f"rc={r.returncode}, stderr={r.stderr!r}, stdout={r.stdout!r}")
-
-    def test_switch_off_validated_family_rejected(self, tmp_path: Path) -> None:
-        ws = _dispatch_ws(
-            tmp_path,
-            "x64dbg conditional trace reaches the anti-debug check")
-        r = _run_dispatch_gate(
-            tmp_path, ws,
-            '{"kunglao_dispatch": {"version": 1, "claim": "C-1", '
-            '"tier": 1, "tools": ["ghidra-decompile-functions"]}}\n'
-            'decompile the string routine')
-        # #801: format-class demotion — switch verdict + disproof marker
-        # stay, the call proceeds rc 0.
-        assert r.returncode == 0, (
-            f"validated x64dbg card + ghidra dispatch is an undisproved "
-            f"family switch (demoted); rc={r.returncode}, stderr={r.stderr!r}")
-        assert "REJECT capability" in r.stderr, f"stderr={r.stderr!r}"
-        assert "capability-disproof" in r.stdout, (
-            f"fix guidance must teach the disproof marker; "
-            f"stdout={r.stdout!r}")
-
-    def test_switch_with_disproof_passes(self, tmp_path: Path) -> None:
-        ws = _dispatch_ws(
-            tmp_path,
-            "x64dbg conditional trace reaches the anti-debug check")
-        prompt = (
-            '{"kunglao_dispatch": {"version": 1, "claim": "C-1", '
-            '"tier": 1, "tools": ["ghidra-decompile-functions"]}}\n'
-            "decompile the string routine\n"
-            "capability-disproof: x64dbg (trace diverged at the unpacking "
-            "stub — see analyses/failure-C-1.yaml)")
-        r = _run_dispatch_gate(tmp_path, ws, prompt)
-        assert r.returncode == 0, (
-            f"showing the card failed must pass; stderr={r.stderr!r}")
-
-
-# ---------- ② legal review passes ----------------------------------------
 
 class TestScenario2LegalReviewPasses:
     @pytest.mark.parametrize("citation", LEGAL_TOOL_CITATIONS)

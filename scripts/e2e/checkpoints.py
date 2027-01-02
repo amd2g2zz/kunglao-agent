@@ -562,34 +562,6 @@ from e2e.envelopes import (  # noqa: E402 — after the module-level context
     _verifier_envelope, _worker_envelope)
 
 
-# the harness-without-learning face: the env var flips the envelope
-# sampler's behavior policy to flat-uniform over the registered
-# vocabulary (the measurement arm that isolates the LEARNING's value as
-# warm-DTS minus this face). Exact match only — any other value (set or
-# unset) leaves the learned face byte-identical.
-SCHEDULER_ENV = "KUNGLAO_SCHEDULER"
-SCHEDULER_UNIFORM = "uniform"
-
-
-def _scheduler_uniform() -> bool:
-    """True when the run demands the flat scheduler face: the envelope
-    prior goes flat (1.0 everywhere), the draw reads an EMPTY store
-    (every cell posterior stays the day-one Beta(1,1)) and the learned
-    extras are withheld — the learned state never influences selection."""
-    import runtime_switches  # noqa: PLC0415 — lazy leaf import
-    return runtime_switches.get_str(SCHEDULER_ENV) == SCHEDULER_UNIFORM
-
-
-def _uniform_propensity(receipt: dict) -> float:
-    """The flat scheduler's OPE weight: the uniform policy picks any of
-    the K candidates with marginal probability exactly 1/K (an
-    exchangeable draw — every family's theta rides the same Beta(1,1),
-    so no family is a priori favored). The MC face would estimate the
-    LEARNED policy's propensity, which this arm forswears."""
-    k = len(receipt.get("candidates") or {})
-    return round(1.0 / max(k, 1), 4)
-
-
 def _stamp_ope_propensity(ctx: RunContext, receipt: dict | None,
                           declared: bool, method_family: str,
                           fingerprint: str | None) -> None:
@@ -612,9 +584,6 @@ def _stamp_ope_propensity(ctx: RunContext, receipt: dict | None,
     receipt.update(method_decision(receipt, method_family if declared else None))
     if declared:
         receipt["declared"] = True
-    elif receipt.get("scheduler") == SCHEDULER_UNIFORM:
-        receipt["propensity"] = _uniform_propensity(receipt)
-        receipt["probability_source"] = "uniform_exact"
     elif (receipt["sampled_family"] == method_family
           and (weight := receipt["conditional_sampler_weight"])):
         receipt["propensity"] = round(weight, 4)
@@ -644,19 +613,10 @@ def _sample_envelope_family(ws, require_family: str | None = None,
         fingerprint = rlvr_state.signature_hash(rlvr_state.snapshot(ws))
         from rlvr import dts_stream  # noqa: PLC0415 — lazy leaf
         rng = dts_stream.decision_draw(ws, seed=seed).rng
-        if _scheduler_uniform():
-            receipt = q_cells.sample_method_family(
-                fingerprint, {family: 1.0 for family in sorted(prior)},
-                q_cells.InMemoryStore(()), rng=rng)
-            receipt["scheduler"] = SCHEDULER_UNIFORM
-            receipt["prior_source"] = "registry"
-            receipt["candidate_sources"] = {
-                family: ["registry"] for family in prior}
-        else:
-            from rlvr.policy import Policy
-            receipt = Policy(store=q_cells.InMemoryStore(()), rng=rng).sample(
-                fingerprint, candidates={f: 1.0 for f in sorted(prior)},
-                arm_context=_DISPATCH_ARM_CONTEXT)
+        from rlvr.policy import Policy
+        receipt = Policy(store=q_cells.InMemoryStore(()), rng=rng).sample(
+            fingerprint, candidates={f: 1.0 for f in sorted(prior)},
+            arm_context=_DISPATCH_ARM_CONTEXT)
         if receipt is None:
             return "", None
         return str(receipt["family"]), receipt
@@ -1670,45 +1630,6 @@ def _settle_quota_backoff(ctx: RunContext, claim: str, act: object) -> None:
         kunglao_log.warn("e2e.quota_backoff", f"{type(exc).__name__}: {exc}")
 
 
-# The discovery-move ablation switch (the five-arm capability matrix):
-# an exact "0" holds the expand act out of the tick tail for the whole
-# session — the arm's declared state, not a failure. Any other value
-# (unset included) leaves the move armed.
-EXPANSION_DISABLE_ENV = "KUNGLAO_EXPANSION"
-
-
-def _maybe_expand(ctx: RunContext, dispatched: set[str],
-                  detail: dict) -> None:
-    """#546 WS4 wiring: the discovery-layer move. When the workspace's
-    obstacle evidence reaches EXPAND_OBSTACLE_K and at least one
-    collapse arm holds — a tried family is termination-dead, or the
-    loop is stalled over the sanctioned faces (the state snapshot's
-    obstacle digest + the termination verdicts; the stall face is a
-    mechanical read over the transition ledger's potential column, and
-    a failure to read it degrades to the family-death-only predicate;
-    rlvr.obstacles is never imported, the 396 freeze wall holds), spend
-    ONE act per run generating novel attack hypotheses OUTSIDE the
-    failed set. The stall arm only SPENDS the move — it never kills,
-    parks, downweights, or writes anything; the option-death estimator
-    keeps sole authority over parking. The frozen model generates
-    (runs/expansion-hypotheses.json, schema expansion-hypotheses/1);
-    rlvr.expansion.admit adjudicates (feature-keyed novelty — a
-    renamed dead arm never spends the move); the receipt lands
-    runs/expansion/E-<n>.json; the admitted family tokens then
-    register into the workspace overlay (runs/discovered-families.yaml)
-    so the vocabulary gate can enumerate — and, receipt-gated,
-    validate — dispatches declaring them. That registry-admission step
-    never touches the repo registry bytes; without the workspace's own
-    receipt chain the gate stays closed. The capability face:
-    fail-open, never breaks the loop. The ablation face:
-    KUNGLAO_EXPANSION=0 disables the move entirely (the L3 off-arm of
-    the blocked-path 2x2 delta)."""
-    import runtime_switches as _runtime_switches
-    if not _runtime_switches.get_bool("KUNGLAO_EXPANSION"):
-        return
-    return
-
-
 def _maybe_distill(ctx: RunContext, detail: dict) -> None:
     """Online distillation tick step: scan the workspace for miss
     signals (the worker's shelf-miss marker / an unknown-format probe
@@ -1991,42 +1912,13 @@ def _external_stop_record(ctx: RunContext) -> dict:
 
 
 def _tick_prelude(ctx: RunContext, detail: dict, total_ms: int):
-    """Budget guard + the noop-breaker pass + adjudication; returns
-    (terminal_or_None, breaker_verdict, total_ms). The retired cron
-    tick's stagnation surrogate (rc 2 idle breaker) is preserved: the
-    breaker state machine now lives in mechanism_scheduler, and the
-    externally-checkable stop checker still gates its stop."""
+    """Budget guard face; returns (terminal_or_None, None, total_ms)."""
     if not _guard_budget(ctx):
         return (_record(ctx, "C6", "loop", model.BLOCKED, None,
                         None, total_ms,
                         {**detail, "stop_class": "budget-exhausted"}),
                 None, total_ms)
-    import mechanism_scheduler as _ms
-    fp = _ms.state_fingerprint(ctx.ws)
-    br = _ms.noop_breaker(ctx.ws, fp,
-                          premise_hash=_ms.premise_digest(ctx.ws))
-    if br["tripped"]:
-        # the idle circuit breaker is a STAGNATION surrogate — it
-        # may only terminate the loop when the externally checkable stop
-        # checker agrees (route-ledger exhaustion / corroborated wall /
-        # spent budget). A refusal is recorded and the pass proceeds; the
-        # declared budget and the tick cap remain the hard bounds.
-        from rlvr import stopping as _stopping  # noqa: PLC0415 — lazy
-        stop_record = _external_stop_record(ctx)
-        if _stopping.may_terminate(stop_record):
-            return (_record(ctx, "C6", "loop", model.BLOCKED, 2,
-                            None, total_ms,
-                            {**detail, "stop_class": "idle-circuit-breaker",
-                             "stop_reasons": list(
-                                 _stopping.stop_reasons(stop_record))}),
-                    None, total_ms)
-        audit.emit(str(ctx.ws), "orchestrator", "stop_refused",
-                   detail={"stop_class": "idle-circuit-breaker",
-                           "tick": detail.get("ticks"),
-                           "reasons": list(
-                               _stopping.stop_reasons(stop_record))})
-        return None, br, total_ms
-    return None, br, total_ms
+    return None, None, total_ms
 
 
 def _no_open_claims(ctx: RunContext) -> bool:
@@ -2314,10 +2206,6 @@ def _loop_one_tick(ctx: RunContext, dispatched: set[str], detail: dict,
     # online distillation tick step: one bounded act per tick when a
     # miss signal fires with budget (a capability, never the loop)
     _maybe_distill(ctx, detail)
-    # the discovery move: the trigger's collapse evidence (stacked
-    # obstacles + a dead arm or a stalled loop) => one expand act per
-    # run (a capability, never the loop)
-    _maybe_expand(ctx, dispatched, detail)
     # #518 PR-2 (W4): the frozen-posterior alarm rides every tick tail
     _posterior_drift_check(ctx)
     ctx.sleep_fn(tick_wait_seconds)

@@ -5,7 +5,7 @@ issue 434): strategy continuity across compaction.
 
 Compaction historically evaporated the round's operating context with no
 bridge. This hook injects a compact-continuity note through the versioned
-strategy seam (scripts/strategy_sections.py): the note carries the current
+strategy seam: the note carries the current
 strategy POINTER (runs/round-strategy.json when the object exists) plus
 the standing rule that the strategy must survive the compact. The seam's
 producer lands later; until it does the note still fires with the pointer
@@ -69,12 +69,6 @@ def process_event(payload: dict) -> int:
     if ws is None:
         return 0
     pointer = None
-    try:
-        with scripts_on_path():
-            import strategy_sections
-            pointer = strategy_sections.pointer(ws)
-    except ImportError as exc:  # seam failure degrades, never blocks
-        warn("compact_continuity_seam", f"{type(exc).__name__}: {exc}")
     trigger = str(payload.get("trigger") or "auto")
     note = _note_text(pointer, trigger)
     try:
@@ -158,12 +152,6 @@ def _note_text(pointer: str | None, trigger: str) -> str:
 def continuity_note(ws: Path, trigger: str) -> str:
     """Test seam: the note for a workspace (pointer resolved here)."""
     pointer = None
-    try:
-        with scripts_on_path():
-            import strategy_sections
-            pointer = strategy_sections.pointer(ws)
-    except ImportError as exc:  # seam failure degrades, never blocks
-        warn("compact_continuity_seam", f"{type(exc).__name__}: {exc}")
     return _note_text(pointer, trigger)
 
 

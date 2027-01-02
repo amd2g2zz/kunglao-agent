@@ -37,10 +37,10 @@ FAST_MODULES = frozenset({
     "test_carrier_consistency_829", "test_case_admission_301", "test_case_bank_110", "test_case_bank_49", "test_challenge_ledger_909",
     "test_changelog", "test_claim_granularity_241", "test_claim_status_guard", "test_classification_collapse_581", "test_claudemd_g2g3_758",
     "test_closure_contract_628_629", "test_cockpit_worker_tokens_1005", "test_coldstart_digest_528", "test_compat_removal_863d", "test_completion_gate_optout",
-    "test_common_leaf", "test_completion_transaction", "test_contract_docs", "test_context_budget_300", "test_convergence_completeness", "test_convergence_health_rollup",
+    "test_common_leaf", "test_completion_transaction", "test_contract_docs", "test_context_budget_300", "test_convergence_health_rollup",
     "test_convergence_health_stalled_2", "test_convergence_rules_file", "test_convergence_ws_identity_240", "test_course_distill_165", "test_coverage_floor_520",
     "test_coverage_policy_564", "test_crypto_algorithms", "test_dead_code_removal", "test_dead_letter",
-    "test_decide_regression_anchor", "test_decide_state_machine", "test_decision_pending", "test_decision_surface_anchor", "test_decision_view_688",
+    "test_decision_pending", "test_decision_surface_anchor", "test_decision_view_688",
     "test_declaration_scan", "test_declared_coverage_147", "test_delegation_863i", "test_deobf_composition",
     "test_deploy_closure_810", "test_deploy_inversion_783", "test_dep_surface_gate_467", "test_detector_utilization_127", "test_difficulty_thresholds_16",
     "test_digest", "test_digest_sec_g_528", "test_disasm_constant_check", "test_dispatch_background_704",
@@ -51,7 +51,6 @@ FAST_MODULES = frozenset({
     "test_env_dotenv", "test_env_negative_rule", "test_eval_dataset_299", "test_eval_harness", "test_eval_registry_561b4",
     "test_evals_fixture_530",
     "test_evals_schema", "test_event_schema_255", "test_evidence_index",
-    "test_expand_trigger_546",
     "test_expected_hashlock_828", "test_experience_freeze_396", "test_experience_triples_396", "test_ex3_bucket_calibration_429",
     "test_ex4_attribution_trap_461", "test_ex6_option_death_461", "test_fact_expected_binding", "test_fail_closed_gates", "test_failopen_tiering_103", "test_failure_registry_530",
     "test_feedback", "test_fix_98_deadlock", "test_fix_guard_304",
@@ -63,8 +62,7 @@ FAST_MODULES = frozenset({
     "test_hypothesis_bridge_252", "test_hypothesis_seeder", "test_hypothesis_store_528", "test_icd203_alignment", "test_ida_pro_unlock_46",
     "test_index_capability_annotations", "test_index_docs_contract", "test_infeasible_proposal_815", "test_infeasible_signal",
     "test_inference_blind_scope", "test_init_completeness", "test_init_handoff_593_598", "test_init_marker_625",
-    "test_intake_promise_813", "test_issue238_role_contracts", "test_kunglao_core_loop", "test_kunglao_decide",
-    "test_kunglao_log_channel_699", "test_kunglao_redteam_verdict_layer", "test_ledger_stdlib_584", "test_lessons_nursery",
+    "test_intake_promise_813", "test_issue238_role_contracts", "test_kunglao_core_loop", "test_kunglao_log_channel_699", "test_kunglao_redteam_verdict_layer", "test_ledger_stdlib_584", "test_lessons_nursery",
     "test_lessons_telemetry", "test_lessons_tombstone", "test_lessons_trigger_precision", "test_lint_facts_532",
     "test_liveness_policy_597", "test_machine_check_contract", "test_max_retries_604", "test_mechanisms_retirement",
     "test_migrate_facts_809", "test_milestone_readouts_585",
@@ -101,8 +99,8 @@ FAST_MODULES = frozenset({
     "test_status_defs", "test_status_upgrade_536", "test_strategy_metrics", "test_structural_check",
     "test_stuck_event_595", "test_subcommand_zeroarg_ux", "test_summary_discriminator_826", "test_summary_fake_826",
     "test_syspath_hygiene_671", "test_t0_capability_697", "test_tagged_logging_293", "test_taint_wiring", "test_tc_journal_396", "test_terminal_superseded",
-    "test_syspath_hygiene_671", "test_t0_capability_697", "test_taint_wiring", "test_terminal_settlement_136", "test_terminal_superseded",
-    "test_think_bets_711", "test_tier_rules", "test_tier_contract_680", "test_timeline_v2_586", "test_tool_first_243",
+    "test_syspath_hygiene_671", "test_t0_capability_697", "test_taint_wiring", "test_terminal_superseded",
+    "test_tier_rules", "test_tier_contract_680", "test_timeline_v2_586", "test_tool_first_243",
     "test_tool_first_proof_630",
     "test_tool_tiers_812", "test_tool_value_881", "test_toolchain_negotiation", "test_toolchain_next_action",
     "test_toolchain_stdio", "test_ttl_warn_613", "test_tuition_p4", "test_unidbg_harness_template",
@@ -118,7 +116,7 @@ FAST_MODULES = frozenset({
 SLOW_MODULES = frozenset({
     "test_acceptance",   # nested pinned smoke pytest run
     "test_load_lock",    # nested pytest probes of the machine-local lock
-    "test_dispatch_gate_237_passthrough",  # #237 D2 hook-interaction (subprocess dispatch_gate runs)
+    # #237 D2 hook-interaction (subprocess dispatch_gate runs)
     "test_stalled_remedy_full_cycle_249",  # issue-249 pinned full cycle (real detector CLI + pre_check + mint)
 })
 

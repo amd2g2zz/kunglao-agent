@@ -43,7 +43,6 @@ import random
 import sys
 from pathlib import Path
 
-import worker_budget_sinks as sinks
 
 _HERE = Path(__file__).parent
 sys.path.insert(0, str(_HERE))
@@ -129,83 +128,9 @@ def _draw(ws: Path, family: str) -> str:
 # 1. the dispatch observation records recipe + propensity + source
 # ---------------------------------------------------------------------------
 
-def test_dispatch_records_recipe_propensity_and_source(tmp_path, capsys):
-    """#695 T2: the approval point's q-cell dispatch row carries the
-    recipe triple. Declaring exactly what the gate's sampler draws is
-    the on-policy face (source=sampled); declaring a different arm is
-    the off-policy face (source=declared, propensity = its probability
-    under the sampler). Both rows persist with explicit values."""
-    ws = tmp_path / 'ws'
-    arms = None
-    from rlvr import recipe_arms
-    arms = recipe_arms.arm_ids_for(_FAM)
-    assert len(arms) >= 3, arms
-    on_policy = _draw(ws, _FAM)
-    off_policy = next(a for a in arms if a != on_policy)
-
-    rc = sinks.pre_check(_dispatch_payload(_full_prompt(_FAM, on_policy)),
-                         _min_paths(ws))
-    assert rc == 0, capsys.readouterr().err
-    row = _dispatch_rows(ws)[-1]
-    assert row['recipe_id'] == on_policy
-    assert row['recipe_source'] == 'sampled'
-    assert isinstance(row['recipe_propensity'], float)
-    assert 0.0 < row['recipe_propensity'] <= 1.0
-
-    # the #690 sync barrier is workspace-global (no dispatch while a
-    # prior step is unsettled) — the off-policy face gets its own ws
-    ws2 = tmp_path / 'ws2'
-    rc = sinks.pre_check(
-        _dispatch_payload(_full_prompt(_FAM, off_policy, claim='C-002')),
-        _min_paths(ws2))
-    assert rc == 0, capsys.readouterr().err
-    row = _dispatch_rows(ws2)[-1]
-    assert row['recipe_id'] == off_policy
-    assert row['recipe_source'] == 'declared'
-    assert isinstance(row['recipe_propensity'], float)
-    assert 0.0 < row['recipe_propensity'] < 1.0
-
-
 # ---------------------------------------------------------------------------
 # 2. settlement banks credit against recipe_id — never a worker narrative
 # ---------------------------------------------------------------------------
-
-def test_settlement_banks_credit_against_recipe_without_worker_narrative(
-        tmp_path, capsys):
-    """#695 T3: the dispatch records a recipe; a worker narrative then
-    CLAIMS a different toolchain was used (the #881 tool_value pattern —
-    worker-written ``steps:`` lines). The settlement (observe_settlement,
-    the #678 trusted chain) banks its credit against the DISPATCH row's
-    recipe_id: the narrative cannot move the bank, and the fold shows
-    the credited arm."""
-    from rlvr import q_cells, recipe_arms
-    ws = tmp_path / 'ws'
-    arms = recipe_arms.arm_ids_for(_FAM)
-    declared = _draw(ws, _FAM)
-    lying = next(a for a in arms if a != declared)
-
-    rc = sinks.pre_check(_dispatch_payload(_full_prompt(_FAM, declared)),
-                         _min_paths(ws))
-    assert rc == 0, capsys.readouterr().err
-    # the worker's own narrative claims a DIFFERENT toolchain — the
-    # narrative channel the #881 table used to trust; the bank must not.
-    runs = ws / 'runs'
-    runs.mkdir(parents=True, exist_ok=True)
-    (runs / 'worker-status-w-test.md').write_text(
-        'steps:\n- executed recipe ' + lying + ' on the target\n',
-        encoding='utf-8')
-
-    bank = q_cells.observe_settlement(ws, 'C-001', 0.8)
-    assert bank['matched'] and bank['appended'], bank
-    settle = [r for r in _obs_rows(ws) if r.get('source') == 'settlement']
-    assert len(settle) == 1, settle
-    assert settle[0]['recipe_id'] == declared      # the dispatch row, not the prose
-    assert settle[0]['recipe_propensity'] == bank['recipe_propensity']
-    assert settle[0]['credit'] == 0.8
-    fold = recipe_arms.arm_fold(ws)
-    assert fold[declared]['success'] == 0.8
-    assert fold[lying]['success'] == 0.0           # the narrative banked nothing
-
 
 # ---------------------------------------------------------------------------
 # 3. >= 3 arms per family; the floor weight is never deleted
@@ -250,61 +175,6 @@ def test_recipe_arms_floor_weight_never_deleted(tmp_path):
 # ---------------------------------------------------------------------------
 # 4. no new REJECT surface for tool choice
 # ---------------------------------------------------------------------------
-
-def test_no_new_reject_surface_for_tool_choice(tmp_path, capsys):
-    """#695 acceptance (c): deviation from the sampler draw is a
-    recorded decision, never a gate — and an UNREGISTERED recipe is
-    recorded too (propensity 0.0: the draw could never have chosen it),
-    still never rejected. ``pre_check`` returns 0 in both cases and one
-    ``recipe_deviation`` event per deviating dispatch lands in the
-    unified log."""
-    import event_taxonomy as et
-    from rlvr import recipe_arms
-    assert 'recipe_deviation' in et.EMIT_ACTIONS
-    ws = tmp_path / 'ws'
-    arms = recipe_arms.arm_ids_for(_FAM)
-    off_policy = next(a for a in arms if a != _draw(ws, _FAM))
-
-    rc = sinks.pre_check(_dispatch_payload(_full_prompt(_FAM, off_policy)),
-                         _min_paths(ws))
-    assert rc == 0, capsys.readouterr().err
-    evs = _events(ws, 'recipe_deviation')
-    assert len(evs) == 1, evs
-    det = _detail(evs[0])
-    assert det['declared'] == off_policy
-    assert det['sampled'] != off_policy
-    assert isinstance(det['propensity'], float)
-    assert det['registered'] is True
-
-    # an unregistered recipe: recorded, propensity 0.0, NEVER rejected
-    # (fresh ws — the #690 barrier is workspace-global)
-    ws2 = tmp_path / 'ws2'
-    rc = sinks.pre_check(
-        _dispatch_payload(
-            _full_prompt(_FAM, 'not-a-registered-recipe', claim='C-003')),
-        _min_paths(ws2))
-    assert rc == 0, capsys.readouterr().err
-    row = _dispatch_rows(ws2)[-1]
-    assert row['recipe_id'] == 'not-a-registered-recipe'
-    assert row['recipe_source'] == 'declared'
-    assert row['recipe_propensity'] == 0.0
-    det = _detail(_events(ws2, 'recipe_deviation')[-1])
-    assert det['registered'] is False
-
-    # the none-gap dispatch (a grammar-valid family with NO registered
-    # arms): the row carries NO recipe keys at all (review-1: source
-    # "none" must not trip the emit gate)
-    ws3 = tmp_path / 'ws3'
-    rc = sinks.pre_check(
-        _dispatch_payload(
-            _full_prompt('custom-smt-trace', None, claim='C-004')),
-        _min_paths(ws3))
-    assert rc == 0, capsys.readouterr().err
-    row = _dispatch_rows(ws3)[-1]
-    assert 'recipe_id' not in row
-    assert 'recipe_propensity' not in row
-    assert 'recipe_source' not in row
-
 
 # ---------------------------------------------------------------------------
 # 5. S2-shape replay: arm-level separation before any online switch

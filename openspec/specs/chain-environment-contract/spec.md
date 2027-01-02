@@ -72,12 +72,17 @@ A verdict SHALL book only when a verified `settler:<subagent id>` identity whose
 
 ### Requirement: The phase SHALL persist for crash recovery
 
-The environment SHALL persist one state document per chain (phase, step index, settled steps) atomically per phase transition; `state()` projects the open chains; `terminal(state)` reports whether anything is in flight. An absent or unreadable state degrades to the empty projection without raising.
+The environment SHALL persist one state document per chain (phase, step index, settled steps) atomically per phase transition; `state()` projects the open chains, the closed count and the OPEN (dispatchable) claims; `terminal(state)` reports whether any work remains (no open chain and no open claim). An absent or unreadable state degrades to the empty projection without raising.
 
 #### Scenario: Crash mid-phase reads recoverable
 
 - **WHEN** the state document shows a non-terminal phase
 - **THEN** `state()` reports the chain open with its phase and step index, and a resumed run can continue from the persisted phase
+
+#### Scenario: The open claims are the outer loop's work projection
+
+- **WHEN** the register carries an OPEN claim and no chain is in flight
+- **THEN** `state()` lists the claim in `claims`, `terminal(state)` is False, and the four-step loop samples a `run_chain` action for it
 
 ### Requirement: Verification SHALL resolve through the single redteam record
 

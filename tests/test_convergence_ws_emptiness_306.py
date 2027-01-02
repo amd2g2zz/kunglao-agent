@@ -114,15 +114,16 @@ def test_zero_byte_task_spec_and_empty_register_hard_error(tmp_path, capsys):
     _assert_empty_workspace_error(excinfo, capsys.readouterr())
 
 
-def test_decide_direct_call_raises_the_same_byte(tmp_path):
-    """kunglao.py cmd_decide / kunglao-decide / kunglao_resume call
-    cc.decide() directly (never main) — the probe must live on the shared
-    path so the router can never read a CONVERGED off a rotted workspace
-    either."""
+def test_decision_face_direct_call_raises_the_same_byte(tmp_path):
+    """kunglao_resume calls cc.decision_face() directly (never main) — the
+    probe must live on the shared path so the router can never read a
+    CONVERGED off a rotted workspace either; converged() reads it as
+    not-converged (fail-closed)."""
     ws = _rotted_ws(tmp_path)
     with pytest.raises(SystemExit) as excinfo:
-        cc.decide(ws)
+        cc.decision_face(ws)
     assert excinfo.value.code == cc.EXIT_EMPTY_WORKSPACE
+    assert cc.converged(ws) is False
 
 
 # ------------------------------------------------------------------
@@ -182,10 +183,10 @@ def test_template_scaffold_is_not_misjudged_as_rotted(tmp_path, capsys):
     assert rc != cc.EXIT_EMPTY_WORKSPACE, (
         f"the template scaffold must not be misjudged as rotted: "
         f"stderr={captured.err[-300:]}")
-    # the placeholder question keeps the loop honest: SATURATED (unanswered
+    # the placeholder question keeps the loop honest: DISPATCH (unanswered
     # primary question), never the degenerate CONVERGED
-    assert '"decision": "SATURATED"' in captured.out
-    assert rc == cc.EXIT_SATURATED
+    assert '"decision": "DISPATCH"' in captured.out
+    assert rc == cc.EXIT_DISPATCH
 
 
 # ------------------------------------------------------------------

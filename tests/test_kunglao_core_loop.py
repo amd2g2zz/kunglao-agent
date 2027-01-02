@@ -66,7 +66,7 @@ def make_claim_reg(ws: Path, claims: list[dict]) -> Path:
     return reg
 
 
-# ---------- convergence_check: 5-branch decision matrix ----------
+# ---------- convergence_check: read-only predicate (CONVERGED | DISPATCH) ----------
 def test_convergence_check(tmp: Path) -> None:
     # Each branch: minimal workspace state -> expected decision + exit_code
     ws = tmp / "cc"
@@ -75,51 +75,15 @@ def test_convergence_check(tmp: Path) -> None:
 
     # Branch 1: CONVERGED (no open, no partial)
     make_claim_reg(ws, [{"id": "C-1", "status": "PROVEN"}])
-    d = cc.decide(ws)
+    d = cc.decision_face(ws)
     check("cc.converged", d["decision"] == "CONVERGED" and d["exit_code"] == 0, str(d))
+    check("cc.predicate_true", cc.converged(ws) is True)
 
-    # Branch 2: DISPATCH (open + free slots)
+    # Branch 2: DISPATCH (open claim = work pending)
     make_claim_reg(ws, [{"id": "C-1", "status": "PROVEN"}, {"id": "C-2", "status": "OPEN"}])
-    d = cc.decide(ws)
+    d = cc.decision_face(ws)
     check("cc.dispatch", d["decision"] == "DISPATCH" and d["exit_code"] == 1, str(d))
-
-    # Branch 3: SATURATED (open + no free slots) — simulate 3 active workers
-    (ws / "runs" / "worker-status-w1.md").write_text("## Status\nstatus: in-progress\n", encoding="utf-8")
-    (ws / "runs" / "worker-status-w2.md").write_text("## Status\nstatus: in-progress\n", encoding="utf-8")
-    (ws / "runs" / "worker-status-w3.md").write_text("## Status\nstatus: in-progress\n", encoding="utf-8")
-    d = cc.decide(ws)
-    check("cc.saturated", d["decision"] == "SATURATED" and d["exit_code"] == 3, str(d))
-
-    # Branch 4: BLOCKED (open but all blocked) — via failure_analysis_gate scan
-    make_claim_reg(ws, [{"id": "C-1", "status": "PROVEN"},
-                        {"id": "C-2", "status": "OPEN", "attempts": 3,
-                         "extra": {"answers_question": "q1"}}])
-    (ws / "runs" / "worker-status-w1.md").unlink()
-    (ws / "runs" / "worker-status-w2.md").unlink()
-    (ws / "runs" / "worker-status-w3.md").unlink()
-    # C-2 arms via a fail settlement on a target_pq-linked oracle case
-    # (#146: settlement-derived arming — promotion_attempts is not a
-    # writer-backed signal)
-    import posteriors_case as po
-    cdir = ws / "oracle" / "cases"
-    cdir.mkdir(parents=True)
-    (cdir / "case-c-2.yaml").write_text(
-        "id: case-c-2\ntarget_pq: q1\n", encoding="utf-8")
-    led = po.PosteriorLedger.load(ws)
-    led.cases["case-c-2"] = po.CasePosterior("case-c-2", alpha=1.0, beta=2.0)
-    led.save(ws)
-    d = cc.decide(ws)
-    check("cc.blocked", d["decision"] == "BLOCKED" and d["exit_code"] == 4, str(d))
-
-    # Branch 5: DISPATCH_VERIFIER (partial facts + free slots) — the
-    # claim must be NON-terminal (#510: a PROVEN claim's facts owe
-    # nothing; that shape is the delivery face, pinned separately)
-    make_claim_reg(ws, [{"id": "C-1", "status": "PARTIALLY-VERIFIED"}])
-    facts = ws / "facts"
-    facts.mkdir()
-    (facts / "_INDEX.md").write_text("F001 | PARTIAL | C-1 | test\n", encoding="utf-8")
-    d = cc.decide(ws)
-    check("cc.dispatch_verifier", d["decision"] == "DISPATCH_VERIFIER" and d["exit_code"] == 2, str(d))
+    check("cc.predicate_false", cc.converged(ws) is False)
 
     # Ledger append works (idempotent) — real signature needs open_claims + active_blockers
     cc._append_ledger(ws, {"decision": "DISPATCH", "open_count": 1, "open_claims": [{"id": "C-2"}], "partial_count": 0, "active_workers": 0, "active_blockers": [], "facts_total": 1})

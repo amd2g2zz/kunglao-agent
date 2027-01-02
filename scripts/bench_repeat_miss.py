@@ -42,7 +42,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
+import random
 import shutil
 import sys
 from pathlib import Path
@@ -56,7 +56,6 @@ for _p in (str(ROOT), str(ROOT / "scripts")):
         sys.path.insert(0, _p)
 
 import mock_round_harness as mh  # noqa: E402 — the public harness faces
-import runtime_switches  # noqa: E402 — the declared-switch registry
 from rlvr import priors, q_cells  # noqa: E402
 
 #: the benchmark's output doc schema
@@ -83,10 +82,6 @@ _PROBE_STATE_RELS = (Path("runs") / ".dts-stream.json", QCELL_REL)
 #: no constraints, so its intake prior admits only one family)
 BENCHMARK_FAMILIES = ("static-decompile", "dynamic-trace",
                       "hypothesis-falsification")
-
-#: the scheduler switch the bare arm sets (the harness ablation's own face)
-SCHEDULER_ENV = "KUNGLAO_SCHEDULER"
-SCHEDULER_UNIFORM = "uniform"
 
 ARMS = ("loop", "frozen", "bare")
 
@@ -212,57 +207,57 @@ class RepeatMissBenchmark:
             ws, families=list(BENCHMARK_FAMILIES))
         baseline = self._cell_mass(ws)
         opener = self._read_qcell(ws)
-        old_env = None
-        if name == "bare":
-            old_env = runtime_switches.raw(SCHEDULER_ENV)
-            os.environ[SCHEDULER_ENV] = SCHEDULER_UNIFORM
-        try:
-            records: list[dict] = []
-            failed: set[str] = set()
-            for step in self.scenario.steps:
-                round_no = int(step["round"])
-                if name == "frozen":
-                    self._restore_qcell(ws, opener)
-                oracle = self._probe_oracle(ws, failed)
-                receipt = mh.run_round(
-                    ws, {**step, "oracle": oracle}, round_no=round_no,
-                    seed=self.seed, baseline_mass=baseline)
-                family = str((receipt.get("selection") or {})
-                             .get("family") or "")
-                missed = bool(oracle == "fail" and family
-                              and family in failed)
-                if oracle == "fail" and family:
-                    failed.add(family)
-                records.append({
-                    "round": round_no,
-                    "claim": str(step["claim"]),
-                    "oracle": oracle,
-                    "family": family,
-                    "weights": dict((receipt.get("selection") or {})
-                                    .get("weights") or {}),
-                    "decision": str(receipt.get("decision") or ""),
-                    "missed": missed,
-                    "failed_before": sorted(failed) if missed else []})
-        finally:
-            if name == "bare":
-                if old_env is None:
-                    os.environ.pop(SCHEDULER_ENV, None)
-                else:
-                    os.environ[SCHEDULER_ENV] = old_env
+        flat = name == "bare"
+        records: list[dict] = []
+        failed: set[str] = set()
+        for step in self.scenario.steps:
+            round_no = int(step["round"])
+            if name == "frozen":
+                self._restore_qcell(ws, opener)
+            oracle = self._probe_oracle(ws, failed, flat=flat)
+            receipt = mh.run_round(
+                ws, {**step, "oracle": oracle}, round_no=round_no,
+                seed=self.seed, baseline_mass=baseline, flat=flat)
+            family = str((receipt.get("selection") or {})
+                         .get("family") or "")
+            missed = bool(oracle == "fail" and family
+                          and family in failed)
+            if oracle == "fail" and family:
+                failed.add(family)
+            records.append({
+                "round": round_no,
+                "claim": str(step["claim"]),
+                "oracle": oracle,
+                "family": family,
+                "weights": dict((receipt.get("selection") or {})
+                                .get("weights") or {}),
+                "decision": str(receipt.get("decision") or ""),
+                "missed": missed,
+                "failed_before": sorted(failed) if missed else []})
         return ArmResult(name, records, self.rounds)
 
-    def _probe_oracle(self, ws: Path, failed: set[str]) -> str:
+    def _probe_oracle(self, ws: Path, failed: set[str], *,
+                      flat: bool = False) -> str:
         """The law's verdict for the coming round: probe the family the
         sampler is about to draw (the public sampling face over the
         live workspace state), restore the probed state byte-for-byte so
         the round itself re-draws the identical family, then rule — fail
-        iff that family is in the scenario's dead set."""
+        iff that family is in the scenario's dead set. ``flat`` probes
+        the explicit flat-selection ablation draw."""
         from rlvr.policy import Policy
         from rlvr.state import signature_hash, snapshot
         snap = {rel: self._read_ws_file(ws, rel) for rel in _PROBE_STATE_RELS}
-        receipt = Policy(ws, seed=self.seed).sample(
-            signature_hash(snapshot(ws)),
-            decision_id="bench-probe")
+        if flat:
+            from method_families import candidate_support
+            from rlvr import q_cells
+            receipt = q_cells.sample_method_family(
+                signature_hash(snapshot(ws)),
+                {f: 1.0 for f in sorted(candidate_support(ws))},
+                q_cells.InMemoryStore(()), rng=random.Random(self.seed))
+        else:
+            receipt = Policy(ws, seed=self.seed).sample(
+                signature_hash(snapshot(ws)),
+                decision_id="bench-probe")
         family = str((receipt or {}).get("family") or "")
         for rel, data in snap.items():
             self._write_ws_file(ws, rel, data)

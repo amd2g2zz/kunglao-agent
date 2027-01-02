@@ -315,15 +315,6 @@ class TestJ3PlanStateMachine:
         # semantic anchor retained after tracker-ref cleanup (#790 sweep)
         assert "LEARN" in text or "revision-N" in text
 
-    def test_skill_carries_suggest_revision_contract(self) -> None:
-        """SKILL contract: suggest_revision (rc=3) REQUIRES a revision segment;
-        'no change' is also recorded — silence is not an outcome."""
-        skill = (ROOT / "skills" / "kunglao-agent" / "SKILL.md").read_text(
-            encoding="utf-8")
-        assert "plan_reviser.py --check" in skill
-        assert "suggest_revision" in skill
-        assert "--apply" in skill
-
 
 class TestJ3Triggers:
     def test_blocker_trigger_fires_on_newer_blocker(self, tmp_path) -> None:

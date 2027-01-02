@@ -14,7 +14,7 @@ and safety direction. Effective values may be steered per run; the
 run actually steers (the active-overrides face). Raw reads outside the
 registry are allowlisted below; anything else fails closed.
 
-Declared switches: 84 (6 host environment facts, 10 raw-read allowlist names).
+Declared switches: 75 (6 host environment facts, 10 raw-read allowlist names).
 
 ## supply — knowledge/context supply faces
 
@@ -38,11 +38,8 @@ silence defaults ON: a missing guard is the failure it exists to prevent
 | `KUNGLAO_T1_MIN_INTERVAL_MIN` | float | `30.0` | operator | `scripts/verification_ladder.py` | debounce floor between tier-1 probe batches, minutes |
 | `KUNGLAO_T2_STALL_MIN` | float | `60.0` | operator | `scripts/verification_ladder.py` | tier-2 stall threshold, minutes |
 | `KUNGLAO_PREMISE_EXPIRY_MIN` | float | `60.0` | operator | `scripts/premise_gate.py` | premise expiry sweep horizon, minutes (the tick unit re-expressed in wall-clock units — rc7 s0d) |
-| `KUNGLAO_NOOP_BREAKER_N` | int | `6` | operator | `scripts/mechanism_scheduler.py` | consecutive noop ticks before the heartbeat breaker trips |
 | `KUNGLAO_CRASHED_STOP_N` | int | `3` | operator | `scripts/e2e/checkpoints.py` | consecutive crashed acts before the loop stops |
 | `KUNGLAO_LIVENESS_WS` | str | `` | operator | `devkit/quality_gates.py` | liveness workspace; unset -> the documented loud local SKIP, set-but-invalid -> the gate failure path |
-| `KUNGLAO_CREDIT_AUTHORITY_K` | int | `25` | operator | `scripts/rlvr/q_cells.py` | settled rounds below which the LLM prior dominates the family draw (#1241) |
-| `KUNGLAO_CREDIT_AUTHORITY_M` | int | `10` | operator | `scripts/rlvr/q_cells.py` | rounds span over which credit authority ramps from the prior to the theta (#1241) |
 
 ## learning — learning-state and ablation faces
 
@@ -50,9 +47,7 @@ silence defaults OFF: an arm that forgets to declare a learning switch would sil
 
 | Name | Type | Default | Declared | Owner | Semantics |
 |---|---|---|---|---|---|
-| `KUNGLAO_PREDICT_BEFORE_TRY` | bool | `False` | arm | `scripts/intake_promise.py` | feature-conditioned prior activation; OFF unless an arm declares it |
 | `KUNGLAO_PLAYBOOK` | bool | `False` | operator | `scripts/eval_loop_runner.py` | eval-only; reader: eval_loop_runner's family-playbook session block (the warm-vs-cold A/B read and write legs); exact 1 enables |
-| `KUNGLAO_SCHEDULER` | str | `` | operator | `scripts/e2e/checkpoints.py` | flat-scheduler switch; exact uniform flattens the learned prior at the production sampling entries (checkpoints.py envelope sampler scheduler face and the loop's chain decision) |
 
 ## ops — timeouts, paths, host configuration
 
@@ -67,9 +62,6 @@ no polarity rule; the default is documented per switch
 | `KUNGLAO_VM_HOST` | str | `` | operator | `scripts/env_check.py` | VM/dynamic-channel host |
 | `KUNGLAO_VM_SHELL_PORT` | str | `9876` | operator | `scripts/toolchain.py` | VM shell port (validated by the call-site defensive parser) |
 | `KUNGLAO_FRIDA_PORT` | str | `1337` | operator | `scripts/toolchain.py` | frida server port (validated by the call-site defensive parser) |
-| `KUNGLAO_MECH_BUDGET_S` | float | `90.0` | operator | `scripts/mechanism_scheduler.py` | mechanism scheduler budget seconds |
-| `KUNGLAO_DISPATCH_SLOTS` | int | `1` | operator | `scripts/event_loop.py` | explicit dispatch-slot parameter (1..5) gating the dispatch arm |
-| `KUNGLAO_MECH_PASS_ON_BEAT` | bool | `True` | operator | `scripts/event_loop.py` | A16: run the registry mechanism pass (run_due) on worker/settle beats — default ON (the registered mechanisms are production behavior); set an exact 0 only where the subprocess wall-clock cost is prohibitive (CI/eval harnesses may opt out explicitly) |
 | `KUNGLAO_WORKER_REAP_TOLERANCE_MIN` | int | `150` | operator | `scripts/event_loop.py` | A14 worker-status silence tolerance (minutes) before the reap-window probe flags a worker |
 | `KUNGLAO_SDK_PLUGIN_DIR` | str | `` | operator | `scripts/eval_sdk_session.py` | SDK session plugin root |
 | `KUNGLAO_SDK_BUDGET_USD` | str | `` | operator | `scripts/eval_sdk_session.py` | SDK session budget |
@@ -117,7 +109,6 @@ no polarity rule; the default is documented per switch
 | `KUNGLAO_DOCKER_CONTAINER` | str | `` | operator | `scripts/toolchain.py` | docker-over-ssh container name |
 | `KUNGLAO_E2E_MAX_PARALLEL` | int | `3` | operator | `scripts/e2e/checkpoints.py` | e2e wave bound, floor 1 |
 | `KUNGLAO_LUBY_BASE_S` | int | `1800` | operator | `scripts/e2e/checkpoints.py` | Luby restart ladder base seconds |
-| `KUNGLAO_EXPANSION` | bool | `True` | operator | `scripts/e2e/checkpoints.py` | eval-only; reader: e2e checkpoints' loop-expansion move; exact 0 disables (pr-operational default) |
 | `KUNGLAO_OUT` | str | `/out` | operator | `scripts/acceptance_check.py` | acceptance-check output root |
 | `KUNGLAO_TIMEOUT` | int | `1800` | operator | `scripts/acceptance_check.py` | acceptance-check timeout seconds |
 | `KUNGLAO_MUTATION_BUDGET` | int | `50` | operator | `scripts/acceptance_check.py` | acceptance-check mutation budget |

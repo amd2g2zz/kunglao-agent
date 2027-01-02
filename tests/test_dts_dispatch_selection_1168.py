@@ -35,7 +35,6 @@ for p in (SCRIPTS,):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-import event_loop  # noqa: E402
 import intake_draft  # noqa: E402
 import pq_claims  # noqa: E402
 from rlvr import consolidated_ledger as _cl  # noqa: E402
@@ -292,52 +291,3 @@ def test_loop_seam_writes_the_seed_prior_once(tmp_path):
 # ----------------------------------------------- the chain decision wiring
 
 
-def test_chain_decision_uses_the_selection_law(tmp_path):
-    ws = _ws(tmp_path)
-    st = event_loop.LoopState(ws)
-    st.dispatchable = 5
-    picks = {event_loop.chain_decision(ws, st, seed=seed)["claim"]
-             for seed in range(12)}
-    assert len(picks) >= 2, picks
-    plan = event_loop.chain_decision(ws, st, seed=3)
-    sel = plan["decision_context"]["selection"]
-    assert sel["schema"] == "dispatch-selection/1"
-    assert sel["chosen"] == plan["claim"]
-    assert sel["family"] == plan["family"]
-    assert len(sel["candidates"]) == 5
-    for cand in sel["candidates"].values():
-        assert {"theta", "value", "cost", "ratio"} <= set(cand)
-
-
-def test_pending_record_carries_the_selection(tmp_path):
-    ws = _ws(tmp_path)
-    st = event_loop.LoopState(ws)
-    st.dispatchable = 5
-    seen: dict = {}
-
-    def executor(w, action, s):
-        import json
-        base = Path(w) / "runs" / ".chain-decisions"
-        files = sorted(base.glob("pending-*.json"))
-        if files:
-            seen["doc"] = json.loads(files[-1].read_text(encoding="utf-8"))
-
-    assert event_loop.decide_chain(ws, st, {"run_chain": executor},
-                                   seed=5) is True
-    doc = seen["doc"]
-    selection = doc["decision_context"]["selection"]
-    assert selection["chosen"] == doc["claim"]
-    assert doc["claim"] in selection["candidates"]
-    chosen = selection["candidates"][doc["claim"]]
-    assert chosen["value"] > 0.0 and chosen["cost"] > 0.0
-
-
-def test_chain_decision_replays_under_the_session_seed(tmp_path):
-    ws = _ws(tmp_path)
-    st = event_loop.LoopState(ws)
-    st.dispatchable = 5
-    first = event_loop.chain_decision(ws, st, seed=11)
-    second = event_loop.chain_decision(ws, st, seed=11)
-    assert first["claim"] == second["claim"]
-    assert first["decision_context"]["selection"] == \
-        second["decision_context"]["selection"]

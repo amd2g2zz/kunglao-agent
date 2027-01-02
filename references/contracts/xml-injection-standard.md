@@ -56,9 +56,8 @@ contract (#459 discipline: only faces with real producers are mapped).
 ```
 
 ### `<gate-verdict>` — gate REJECT/PASS messages
-Producer: `hooks/dispatch_gate.py` verdict faces (top1/capability/tools_rack/
-mcp_prefix REJECT, must-stop refusal, failure-blocked injection) and
-`hooks/worker_budget_sinks.py::_reject` (all worker_budget REJECT names).
+Producer: `hooks/worker_budget_sinks.py::_reject` (every dispatch
+admission REJECT name).
 The verdict text AND its repair path sit INSIDE the tag. Stderr summaries are
 the operator channel — untagged.
 ```xml

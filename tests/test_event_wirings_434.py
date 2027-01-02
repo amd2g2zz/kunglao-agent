@@ -28,9 +28,8 @@ NEW_WIRINGS = {
     "PreCompact": "compact_continuity.py",
     "UserPromptSubmit": "user_signal_capture.py",
 }
-# plus the WORKGUARD Stop entry (own suite covers behavior; this file pins
-# the REGISTRATION of all five).
-STOP_WIRING = ("Stop", "workguard_gate.py")
+# plus the Stop completion gate (this file pins the REGISTRATION of all five).
+STOP_WIRING = ("Stop", "completion_gate.py")
 NEW_HOOK_FILES = frozenset(list(NEW_WIRINGS.values()) + [STOP_WIRING[1]])
 
 
@@ -70,10 +69,6 @@ class TestRegistrationTables:
             assert (event, "", hf) in deployed, (
                 f"deployed wiring missing {event} -> {hf}")
         assert ("Stop", "", STOP_WIRING[1]) in deployed
-
-    def test_workguard_registered_in_activation_vocabulary(self):
-        import hook_activation
-        assert "workguard_gate" in hook_activation.ALL_HOOKS
 
     def test_subset_skip_tables_account_for_new_files(self):
         """hooks_selfcheck pins its file set to the registry via
@@ -169,35 +164,6 @@ class TestKernelRoundClosure462:
         assert queue["schema"] == "t2-queue/1"
         assert queue["dispatched"], "the closure drains the queue head"
         assert queue["dispatched"][0]["claim_id"] == "C-1"
-
-    def test_round_closure_composes_and_versions_the_strategy(
-            self, tmp_path, capsys):
-        import round_closure
-        from rlvr import ledger as rl
-        import yaml
-        ws = _mk_ws(tmp_path)
-        for rid in ("task/k1", "task/k2"):
-            rl.record(ws, kind="task", anchor=rid, signals=[
-                {"type": "method_family", "source": "envelope",
-                 "value": "static-decompile", "ts": "t"}], rollout_id=rid)
-            rl.settle(ws, rid, {"reward": 1.0, "band": "SETTLED_GREEN",
-                                "rule_id": "unit-test",
-                                "evidence_refs": [rid]})
-        write_hook_state(ws, active_hooks=["completion_gate"])
-        rc = round_closure.main_with_payload(self._payload(ws))
-        capsys.readouterr()
-        assert rc == 0
-        ticks = sorted((ws / "runs" / "round-strategy").glob("tick-*.yaml"))
-        assert ticks, "the compose host must version the strategy object"
-        obj = yaml.safe_load(ticks[-1].read_text(encoding="utf-8"))
-        assert obj["schema"] == "round-strategy/1"
-        # the learned method-lead seam is retired: dispatch renders the
-        # silence contract (lead None; the intake-prior seed is the only
-        # lead source), the warm path rides the scheduled cards
-        assert obj["dispatch"]["method_lead"] is None
-        assert obj["dispatch"]["anti_hints"] == []
-        assert obj["hooks"]["cards"] == []
-        assert obj["composed_from"] == ["task/k1", "task/k2"]
 
     def test_kernel_faces_stay_fail_open(self, tmp_path, capsys):
         """A COMPOSE-face failure must never disturb the closure: the

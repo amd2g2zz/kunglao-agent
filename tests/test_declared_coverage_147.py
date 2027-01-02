@@ -47,12 +47,57 @@ TESTS = Path(__file__).parent
 if str(TESTS) not in sys.path:  # sibling-module import under and outside pytest
     sys.path.insert(0, str(TESTS))
 
+import yaml
+
 import convergence_check as cc
 import goal_operationalization as go
 
-# Anchor builders: the converged-workspace factory shape is shared with the
-# #443 matrix and the #108 block in test_decide_state_machine.py.
-import test_decide_regression_anchor as anchor
+
+class _Anchor:
+    """The converged-workspace factory shape (claim / task_spec / note /
+    facts builders) used by the #147 fixtures."""
+
+    CLEAN_INDEX = "# facts\n"
+
+    @staticmethod
+    def ws(base: Path, name: str) -> Path:
+        ws = base / name
+        (ws / "runs").mkdir(parents=True)
+        return ws
+
+    @staticmethod
+    def reg(ws: Path, claims: list[dict]) -> None:
+        (ws / "claim-register.yaml").write_text(
+            yaml.safe_dump({"claims": claims}, sort_keys=False,
+                           allow_unicode=True), encoding="utf-8")
+
+    @staticmethod
+    def ts(ws: Path, text: str) -> None:
+        (ws / "task_spec.yaml").write_text(text, encoding="utf-8")
+
+    @staticmethod
+    def pq_canonical(qid: str = "q1", need: str = "model_selection") -> str:
+        return (f"primary_questions:\n  - id: {qid}\n    q: what is it\n"
+                f"    need: {need}\n")
+
+    @classmethod
+    def fact_dir(cls, ws: Path, index: str | None = None) -> None:
+        fdir = ws / "facts"
+        fdir.mkdir(parents=True, exist_ok=True)
+        (fdir / "_INDEX.md").write_text(index or cls.CLEAN_INDEX,
+                                        encoding="utf-8")
+
+    @staticmethod
+    def notes(ws: Path, notes: dict[str, tuple[str, str]]) -> None:
+        ndir = ws / "notes"
+        ndir.mkdir(parents=True, exist_ok=True)
+        for fname, (cid, vs) in notes.items():
+            (ndir / fname).write_text(
+                f"---\nclaim_id: {cid}\nverify_status: {vs}\n---\nnote body\n",
+                encoding="utf-8")
+
+
+anchor = _Anchor
 
 
 # ------------------------------------------------------------- factories
@@ -60,12 +105,12 @@ import test_decide_regression_anchor as anchor
 def _mk_converged_ws(base: Path, name: str) -> Path:
     """The fully drained claim face (same shape as the #108 block): claim
     terminal/PROVEN, pq answered with a passes note, clean facts."""
-    ws = anchor._ws(base, name)
-    anchor._reg(ws, [{"id": "C-1", "status": "PROVEN",
+    ws = anchor.ws(base, name)
+    anchor.reg(ws, [{"id": "C-1", "status": "PROVEN",
                       "answers_question": "q1"}])
-    anchor._ts(ws, anchor._pq_canonical())
-    anchor._notes(ws, {"n1.md": ("C-1", "passes")})
-    anchor._fact_dir(ws)
+    anchor.ts(ws, anchor.pq_canonical())
+    anchor.notes(ws, {"n1.md": ("C-1", "passes")})
+    anchor.fact_dir(ws)
     return ws
 
 
@@ -137,11 +182,11 @@ def test_a_required_zero_armed_cases_blocks_147(tmp_path: Path) -> None:
     ws = _mk_converged_ws(tmp_path, "required_zero_armed")
     _write_task_oracle(ws)
     _write_goal_op(ws, _goal_op_doc("required"))
-    d = cc.decide(ws)
-    assert d["decision"] == "BLOCKED", (
+    d = cc.decision_face(ws)
+    assert d["decision"] == "DISPATCH", (
         f"#147: required + zero armed cases must not converge, "
         f"got {d['decision']}")
-    assert d["exit_code"] == cc.EXIT_BLOCKED
+    assert d["exit_code"] == cc.EXIT_DISPATCH
     assert "no oracle coverage delivered" in d["action"], d["action"][:300]
     face = d.get("declared_coverage") or {}
     assert face.get("generalization") == "required"
@@ -156,7 +201,7 @@ def test_b_not_applicable_declared_converges_147(tmp_path: Path) -> None:
     ws = _mk_converged_ws(tmp_path, "not_applicable_declared")
     _write_task_oracle(ws)
     _write_goal_op(ws, _goal_op_doc("not-applicable"))
-    d = cc.decide(ws)
+    d = cc.decision_face(ws)
     assert d["decision"] == "CONVERGED", (
         f"#147: a declared not-applicable task converges without cases, "
         f"got {d['decision']}: {d['action'][:200]}")
@@ -173,8 +218,8 @@ def test_c_missing_operationalization_blocks_147(tmp_path: Path) -> None:
     goal-operationalization.yaml -> BLOCK, fail-closed on the undeclared."""
     ws = _mk_converged_ws(tmp_path, "missing_op")
     _write_task_oracle(ws)
-    d = cc.decide(ws)
-    assert d["decision"] == "BLOCKED", (
+    d = cc.decision_face(ws)
+    assert d["decision"] == "DISPATCH", (
         f"#147: a registered workspace without the operationalization must "
         f"block, got {d['decision']}")
     assert "verification requirements undeclared" in d["action"], \
@@ -189,8 +234,8 @@ def test_d_unknown_zero_cases_blocks_147(tmp_path: Path) -> None:
     ws = _mk_converged_ws(tmp_path, "unknown_zero_cases")
     _write_task_oracle(ws)
     _write_goal_op(ws, _goal_op_doc("unknown"))
-    d = cc.decide(ws)
-    assert d["decision"] == "BLOCKED", (
+    d = cc.decision_face(ws)
+    assert d["decision"] == "DISPATCH", (
         f"#147: unknown + zero armed cases must block (default-closed), "
         f"got {d['decision']}")
     assert "no oracle coverage delivered" in d["action"], d["action"][:300]
@@ -208,7 +253,7 @@ def test_e_required_armed_green_converges_147(tmp_path: Path) -> None:
         "case-g2": {"status": "pass", "pending_entries": 0,
                     "instrumented": True},
     })
-    d = cc.decide(ws)
+    d = cc.decision_face(ws)
     assert d["decision"] == "CONVERGED", (
         f"#147: required + armed green cases converge, got {d['decision']}: "
         f"{d['action'][:200]}")
@@ -224,7 +269,7 @@ def test_true_legacy_carveout_untouched_147(tmp_path: Path) -> None:
     task-oracle.yaml) keeps the #108 untouched behavior — no coverage gate,
     no declaration face (the workspace predates the contract entirely)."""
     ws = _mk_converged_ws(tmp_path, "true_legacy")
-    d = cc.decide(ws)
+    d = cc.decision_face(ws)
     assert d["decision"] == "CONVERGED"
     assert "declared_coverage" not in d, (
         "#147: a true-legacy workspace has no coverage contract to report")
@@ -236,8 +281,8 @@ def test_invalid_generalization_value_blocks_147(tmp_path: Path) -> None:
     ws = _mk_converged_ws(tmp_path, "invalid_bit")
     _write_task_oracle(ws)
     _write_goal_op(ws, _goal_op_doc("maybe"))
-    d = cc.decide(ws)
-    assert d["decision"] == "BLOCKED"
+    d = cc.decision_face(ws)
+    assert d["decision"] == "DISPATCH"
     assert "verification requirements undeclared" in d["action"], \
         d["action"][:300]
     assert d["declared_coverage"]["status"] == "invalid"
@@ -249,8 +294,8 @@ def test_unstamped_operationalization_blocks_147(tmp_path: Path) -> None:
     ws = _mk_converged_ws(tmp_path, "unstamped_op")
     _write_task_oracle(ws)
     _write_goal_op(ws, _goal_op_doc("required", declared_ts=""))
-    d = cc.decide(ws)
-    assert d["decision"] == "BLOCKED", (
+    d = cc.decision_face(ws)
+    assert d["decision"] == "DISPATCH", (
         f"#147: an unstamped operationalization is not a record, "
         f"got {d['decision']}")
     assert "verification requirements undeclared" in d["action"], \
@@ -265,8 +310,8 @@ def test_malformed_operationalization_blocks_147(tmp_path: Path) -> None:
     _write_task_oracle(ws)
     (ws / "goal-operationalization.yaml").write_text(
         "{not yaml: [", encoding="utf-8")
-    d = cc.decide(ws)
-    assert d["decision"] == "BLOCKED"
+    d = cc.decision_face(ws)
+    assert d["decision"] == "DISPATCH"
     assert "verification requirements undeclared" in d["action"], \
         d["action"][:300]
 
@@ -281,8 +326,8 @@ def test_required_scaffold_only_still_blocks_147(tmp_path: Path) -> None:
     _set_oracle_status(ws, {"case-001": {"status": "pending",
                                          "pending_entries": 2,
                                          "instrumented": False}})
-    d = cc.decide(ws)
-    assert d["decision"] == "BLOCKED", (
+    d = cc.decision_face(ws)
+    assert d["decision"] == "DISPATCH", (
         f"#147: scaffold-only is not delivered coverage, got {d['decision']}")
     assert "no oracle coverage delivered" in d["action"], d["action"][:300]
     assert d["declared_coverage"]["armed_cases"] == 0
@@ -297,8 +342,8 @@ def test_not_applicable_red_case_still_blocks_147(tmp_path: Path) -> None:
     _set_oracle_status(ws, {"case-204": {"status": "fail",
                                          "pending_entries": 0,
                                          "instrumented": True}})
-    d = cc.decide(ws)
-    assert d["decision"] == "BLOCKED", (
+    d = cc.decision_face(ws)
+    assert d["decision"] == "DISPATCH", (
         f"#147: a red case blocks under not-applicable too, "
         f"got {d['decision']}")
     assert "case-204" in d["action"], d["action"][:300]
@@ -313,36 +358,22 @@ def test_required_pending_instrumented_blocks_147(tmp_path: Path) -> None:
     _set_oracle_status(ws, {"case-207": {"status": "pending",
                                          "pending_entries": 3,
                                          "instrumented": True}})
-    d = cc.decide(ws)
-    assert d["decision"] == "BLOCKED"
+    d = cc.decision_face(ws)
+    assert d["decision"] == "DISPATCH"
     assert "case-207" in d["action"], d["action"][:300]
     assert d["declared_coverage"]["armed_cases"] == 1
-
-
-def test_segment_boundary_interim_marker_147(tmp_path: Path) -> None:
-    """The v0.1.5 SKELETON marker (explicitly interim): the #147 coverage
-    action notes that the segment boundary routes through failure-analysis
-    routing, and that the policy-driven action space is the #12/#13/#59
-    v0.2 design landing."""
-    ws = _mk_converged_ws(tmp_path, "boundary_marker")
-    _write_task_oracle(ws)
-    _write_goal_op(ws, _goal_op_doc("required"))
-    d = cc.decide(ws)
-    assert "failure-analysis routing" in d["action"], d["action"][:400]
-    assert "interim" in d["action"]
-    assert "#12/#13/#59" in d["action"]
 
 
 # ------------------------------------------------------- structural pins
 
 def test_gate_composes_into_oracle_predicate_147() -> None:
-    """ORACLE_CASE_RED stays the single DRAIN acceptance event: the #147
-    coverage blocks compose into its predicate (no second probe row — the
+    """ORACLE_CASE_RED stays the single DRAIN acceptance gate: the #147
+    coverage blocks compose into its predicate (no second gate — the
     issue scopes the gate INTO the existing oracle face)."""
-    pred = cc._EVENT_PREDICATES[cc.Event.ORACLE_CASE_RED]
-    assert callable(pred)
-    row = cc.TRANSITIONS[(cc.State.DRAIN, cc.Event.ORACLE_CASE_RED)]
-    assert row[0] is cc.State.BLOCKED
+    assert cc._oracle_case_red in cc._DRAIN_GATES
+    import inspect
+    src = inspect.getsource(cc._oracle_case_red)
+    assert "oracle_blocks" in src and "coverage_blocks" in src
 
 
 def test_declaration_face_absent_for_legacy_anchor_shape(tmp_path: Path) -> None:
@@ -350,7 +381,7 @@ def test_declaration_face_absent_for_legacy_anchor_shape(tmp_path: Path) -> None
     decide() shape: no new keys, no verdict drift (#829 conditional-key
     precedent; the frozen matrix stays valid without a re-pin)."""
     ws = _mk_converged_ws(tmp_path, "anchor_shape")
-    d = cc.decide(ws)
+    d = cc.decision_face(ws)
     assert d["decision"] == "CONVERGED"
     assert d["oracle"] == {"red": 0, "green": 0, "pending": 0,
                            "low_discriminativity": [], "blocked": [],

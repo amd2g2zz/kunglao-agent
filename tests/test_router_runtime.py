@@ -7,8 +7,9 @@ subcommands were broken at runtime:
 
   - cmd_tick ignored args.workspace and called hbt.main(), which read
     sys.argv[1] == the literal string "tick" as the workspace path;
-  - cmd_decide (human mode) and cmd_health called legacy main()s that
-    re-parsed the ROUTER's argv via nested argparse -> SystemExit 2.
+  - cmd_health called a legacy main() that re-parsed the ROUTER's argv
+    via nested argparse -> SystemExit 2. (cmd_decide retired with the
+    convergence state machine, #1304.)
 
 These tests drive every subcommand via subprocess with an explicit scratch
 workspace — the path SKILL.md:91 advertises ("mechanical CLI passthrough").
@@ -63,37 +64,6 @@ def _make_ws(tmp_path: Path, claims: list[dict] | None = None) -> Path:
 
 
 
-class TestRouterDecide:
-    def test_decide_human_mode_prints_decision_not_argparse_error(self, tmp_path):
-        """kunglao.py decide <ws> (human mode) must print a real decision.
-
-        RED before fix: cmd_decide fell through to cc.main(), whose nested
-        argparse re-parsed the ROUTER's argv ("decide <ws>") against
-        convergence_check's <ws> --json surface -> SystemExit 2
-        ("unrecognized arguments").
-        """
-        ws = _make_ws(tmp_path, claims=[{"id": "C-1", "status": "OPEN"}])
-        r = _run_router("decide", str(ws))
-        assert r.returncode != 2, (
-            f"SystemExit 2 (nested argparse): stderr={r.stderr[:300]}"
-        )
-        assert "usage:" not in r.stderr, f"argparse usage printed: {r.stderr[:300]}"
-        # A real decision: the same token the legacy CLI prints.
-        assert "=== CONVERGENCE CHECK:" in r.stdout, f"stdout={r.stdout[:300]}"
-        # OPEN claim + free slots -> DISPATCH (matrix), exit 1.
-        assert "DISPATCH" in r.stdout
-        assert r.returncode == 1
-
-    def test_decide_json_mode_still_works(self, tmp_path):
-        """Regression guard: the working sub-path (E3.1 byte-identical JSON)
-        must keep passing while human mode is repaired."""
-        ws = _make_ws(tmp_path, claims=[{"id": "C-1", "status": "OPEN"}])
-        r = _run_router("decide", str(ws), "--json")
-        assert r.returncode == 1
-        out = json.loads(r.stdout)
-        assert out["decision"] == "DISPATCH"
-
-
 class TestRouterHealth:
     def test_health_exits_cleanly_with_health_output(self, tmp_path):
         """kunglao.py health <ws> must run the health assessment.
@@ -102,17 +72,14 @@ class TestRouterHealth:
         re-parsed the ROUTER's argv ("health <ws>") -> SystemExit 2.
         """
         ws = _make_ws(tmp_path)
-        # One prior decide turn -> a ledger entry exists -> HEALTHY warming-up.
-        # (Ledger note: the router decide --json path calls cc.decide() without
-        # the ledger side channel — that is the FROZEN E3.1 byte-identical
-        # contract — so seed the ledger via the legacy cc CLI, which owns it.)
-        r = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "convergence_check.py"),
-             str(ws), "--json"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=120,
-        )
-        assert r.returncode == 1
+        # One prior snapshot row -> HEALTHY warming-up (the read-only
+        # convergence predicate no longer writes the ledger; seed the row).
+        (ws / ".convergence_ledger.jsonl").write_text(
+            json.dumps({"ts": "2026-09-07T00:00:00Z", "decision": "DISPATCH",
+                        "open_count": 1, "open_ids": ["C-1"],
+                        "partial_count": 0, "active_workers": 0,
+                        "blockers": [], "facts_total": 0}) + "\n",
+            encoding="utf-8")
         r = _run_router("health", str(ws))
         assert r.returncode != 2, (
             f"SystemExit 2 (nested argparse): stderr={r.stderr[:300]}"

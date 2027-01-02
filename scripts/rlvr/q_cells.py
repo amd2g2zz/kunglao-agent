@@ -832,8 +832,6 @@ def _feature_pools(features, feature_table,
         return {}
     try:
         from rlvr import feature_prior as _fp  # noqa: PLC0415 — lazy
-        if not _fp.enabled():
-            return {}
         return _fp.pools_for_candidates(feature_table, features,
                                         prior.keys())
     except (ImportError, OSError, ValueError, KeyError,
@@ -1164,11 +1162,20 @@ def sample_method_family(state_signature, candidates_with_llm_prior,
                 "rows": neg.rows,
             }
         cand_doc[family] = cand
+    # #1306 replay-before-hard-suppression: a family at the exclusion
+    # level re-enters the decision (PROVEN history -> warn-level cap).
+    from rlvr import suppression as _suppression  # noqa: PLC0415 — lazy leaf
+    weights, guard = _suppression.guard_draw(
+        weights, draw_params,
+        _seal.trusted_rows(store.observations(), op="q_cells.suppression"))
+    for family, decision in guard.items():
+        cand_doc[family]["suppression"] = decision
     chosen = order[0]
     for family in order[1:]:
         if weights[family] > weights[chosen]:
             chosen = family
-    selected = _selection_probabilities(draw_params)
+    selected = _suppression.zero_excluded(
+        _selection_probabilities(draw_params), guard)
     for family in order:
         cand_doc[family]["selection_probability"] = round(
             selected[family], 6)
@@ -2708,17 +2715,22 @@ def signed_step_mass(ws, dispatch_id: str
     return round(pos, 6), round(neg, 6), n
 
 
+#: the credit-authority ramp (fixed policy constants — the old
+#: KUNGLAO_CREDIT_AUTHORITY_K/M switches are retired)
+CREDIT_AUTHORITY_K = 25
+CREDIT_AUTHORITY_M = 10
+
+
 def _credit_authority(store: QCellStore, family: str) -> float:
     """Data-gated credit authority: 0 while the family's settled OUTCOME
-    count is below KUNGLAO_CREDIT_AUTHORITY_K (the LLM prior dominates
-    the family draw), ramping linearly to 1 over KUNGLAO_CREDIT_AUTHORITY_M
+    count is below CREDIT_AUTHORITY_K (the LLM prior dominates
+    the family draw), ramping linearly to 1 over CREDIT_AUTHORITY_M
     more outcomes (the credit theta takes over the draw weight) — the
     0.34/0.40 static sampler cap becomes a data-following ratio. The
     count is of admitted outcome rows, never of γ-discounted mass: a
     constant stream must still register its failures."""
-    import runtime_switches  # noqa: PLC0415 — the switch leaf
-    k = runtime_switches.get_int("KUNGLAO_CREDIT_AUTHORITY_K")
-    m = max(1, runtime_switches.get_int("KUNGLAO_CREDIT_AUTHORITY_M"))
+    k = CREDIT_AUTHORITY_K
+    m = max(1, CREDIT_AUTHORITY_M)
     n = 0
     for r in _seal.trusted_rows(store.observations(),
                                 op="q_cells.credit_authority"):

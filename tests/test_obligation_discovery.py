@@ -69,6 +69,6 @@ def test_decide_downgrades_when_disclosures_unconsumed(tmp_path):
         "    q: What behavior was found?\n"
         "    need: yes_no_with_evidence\n", encoding="utf-8")
 
-    d = convergence_check.decide(ws)
+    d = convergence_check.decision_face(ws)
     assert d["decision"] != "CONVERGED", d
     assert "obligation" in (d.get("action") or "").lower()

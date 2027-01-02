@@ -75,7 +75,6 @@ RETAINED_HOOK = "hooks/heartbeat_touch.py"
 HOOK_REGISTRATIONS = [
     "scripts/wire_up_settings.py",
     "scripts/hook_activation.py",
-    "scripts/mechanisms.yaml",
     "scripts/hooks_selfcheck.py",
 ]
 

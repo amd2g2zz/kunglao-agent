@@ -18,9 +18,6 @@ Converted sites covered here:
   worker_budget_gates.check_tool_search_citation
   worker_budget_gates.check_zero_output_circuit
   worker_budget_sinks.check_env_premise (vocab + reconcile, audited site)
-  dispatch_gate._top1_enforcement (scorer + audit)
-  dispatch_gate._mcp_prefix_gate (helper + unparseable payload)
-  dispatch_gate._capability_guard (scorer + payload + evidence)
   completion_gate.process_event (judge crash -> block, #717 shape)
   write_guard._ws_has_live_workers (scan error -> ARMED, fail-closed)
 """
@@ -168,129 +165,6 @@ def test_env_premise_missing_env_state_still_passes(tmp_path):
     ok, msg = sinks.check_env_premise({"workspace": str(tmp_path)}, 0,
                                       tools=["adb"])
     assert ok is True
-
-
-# ---------------------------------------------------------------------------
-# dispatch_gate — top1 / mcp_prefix / capability, via _gate_error_reject
-# ---------------------------------------------------------------------------
-
-def _ws_with_runs(tmp_path: Path) -> Path:
-    (tmp_path / "runs").mkdir(parents=True, exist_ok=True)
-    return tmp_path
-
-
-
-
-
-
-def test_mcp_prefix_helper_unavailable_rejects(monkeypatch, capsys):
-    import dispatch_gate as dg
-
-    def _boom():
-        raise OSError("lib gone")
-
-    monkeypatch.setattr(dg, "load_hooks_lib", _boom)
-    rc = dg._mcp_prefix_gate("prompt with tools")
-    assert rc == 0  # #801: the gate CRASH is self_health (demoted); a
-    # VALID mcp_prefix rejection stays execution_surface rc 2 (pinned in
-    # tests/test_economics_801.py::test_execution_surface_still_blocks).
-    err = _stderr(capsys)
-    assert "REJECT mcp_prefix" in err
-    assert "OSError" in err
-
-
-def test_mcp_prefix_unparseable_payload_rejects(monkeypatch, capsys):
-    import dispatch_gate as dg
-
-    class _Lib:
-        @staticmethod
-        def parse_dispatch(_text):
-            raise ValueError("payload garbage")
-
-        @staticmethod
-        def check_mcp_prefix(_tool):
-            return True, ""
-
-    monkeypatch.setattr(dg, "load_hooks_lib", lambda: _Lib)
-    rc = dg._mcp_prefix_gate("prompt with tools")
-    assert rc == 0  # #801: payload-parse crash = self_health demotion
-    err = _stderr(capsys)
-    assert "REJECT mcp_prefix" in err
-    assert "payload garbage" in err
-
-
-def test_capability_scorer_unavailable_rejects(tmp_path, monkeypatch, capsys):
-    import dispatch_gate as dg
-    ws = _ws_with_runs(tmp_path)
-    monkeypatch.setitem(sys.modules, "priority_ratio", None)
-    rc = dg._capability_guard(ws, "C-1", "prompt text")
-    err = _stderr(capsys)  # single read: capsys consumes on readouterr
-    assert rc == 0  # #801: scorer crash = self_health demotion (rc 0)
-    assert "REJECT capability" in err
-    assert "ModuleNotFoundError" in err
-    ledger = ws / "runs" / "gate-rejections.jsonl"
-    rows = [json.loads(line) for line in
-            ledger.read_text(encoding="utf-8").splitlines() if line.strip()]
-    assert rows and rows[-1]["name"] == "capability"
-
-
-def test_capability_unparseable_payload_rejects(tmp_path, monkeypatch, capsys):
-    import dispatch_gate as dg
-
-    class _Lib:
-        @staticmethod
-        def parse_dispatch(_text):
-            raise ValueError("no tools readable")
-
-    monkeypatch.setattr(dg, "load_hooks_lib", lambda: _Lib)
-    ws = _ws_with_runs(tmp_path)
-    rc = dg._capability_guard(ws, "C-1", "prompt text")
-    assert rc == 0  # #801: parse crash = self_health demotion (rc 0)
-    assert "no tools readable" in _stderr(capsys)
-
-
-def test_capability_evidence_scan_error_rejects(tmp_path, monkeypatch, capsys):
-    import dispatch_gate as dg
-
-    fake = types.ModuleType("priority_ratio")
-
-    class _EvidenceView:
-        @staticmethod
-        def from_workspace(_ws):
-            raise OSError("artifact scan detonated")
-
-    fake.EvidenceView = _EvidenceView
-    monkeypatch.setitem(sys.modules, "priority_ratio", fake)
-
-    class _Lib:
-        @staticmethod
-        def parse_dispatch(_text):
-            return (0, [], None, {})
-
-    monkeypatch.setattr(dg, "load_hooks_lib", lambda: _Lib)
-    ws = _ws_with_runs(tmp_path)
-    rc = dg._capability_guard(ws, "C-1", "prompt text")
-    assert rc == 0  # #801: evidence-scan crash = self_health demotion
-    err = _stderr(capsys)
-    assert "REJECT capability" in err
-    assert "artifact scan detonated" in err
-
-
-def test_tools_rack_unparseable_payload_fails_open(monkeypatch, capsys):
-    """The rack-curation face is WARN-only: a parse error leaves nothing
-    to observe, so it fails open — no REJECT banner, no rack guidance."""
-    import dispatch_gate as dg
-
-    class _Lib:
-        @staticmethod
-        def parse_dispatch(_text):
-            raise ValueError("rack garbage")
-
-    monkeypatch.setattr(dg, "load_hooks_lib", lambda: _Lib)
-    assert dg._tools_rack_warn({}, "prompt") is None
-    captured = capsys.readouterr()
-    assert "REJECT" not in (captured.out + captured.err)
-    assert "rack garbage" not in (captured.out + captured.err)
 
 
 def test_plan_contingency_infra_error_rejects(tmp_path, monkeypatch, capsys):

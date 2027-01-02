@@ -52,8 +52,6 @@ from pathlib import Path
 
 import pytest
 
-import pytest
-
 pytestmark = pytest.mark.skipif(
     not (Path(__file__).resolve().parents[1] / "eval" / "v1").is_dir(),
     reason="the eval corpus is local-only material (never tracked)")
@@ -67,10 +65,10 @@ for p in (str(ROOT), str(SCRIPTS)):
 
 from e2e import checkpoints, model  # noqa: E402
 from rlvr import consolidated_ledger as _cl  # noqa: E402
+from rlvr import posterior_bank  # noqa: E402
 from rlvr import learning_seal as _seal  # noqa: E402
 import eval_matrix_report as mr  # noqa: E402
 import eval_matrix_runner as mx  # noqa: E402
-import method_families  # noqa: E402
 
 REAL_CONFIG = ROOT / "docs" / "design" / "ws5-five-arms.yaml"
 
@@ -96,7 +94,7 @@ def _seed_warm_store(ws, monkeypatch, n: int = 4) -> None:
     monkeypatch.delenv("KUNGLAO_POSTERIOR_STORE", raising=False)
     for i in range(1, n + 1):
         assert _cl.append(ws, "knowledge", _seal.sign_row({
-            "schema": __pb.PosteriorBank.SCHEMA,
+            "schema": posterior_bank.PosteriorBank.SCHEMA,
             "ts": "2026-10-08T00:00:00Z",
             "workspace_id": "ws-donor",
             "arm_key": f"{FAM_WARM}|facts_snapshot|none|1",
@@ -145,81 +143,6 @@ def _envelopes(ws: Path) -> list[dict]:
 
 # ---- 1. the uniform scheduler face (B3) ------------------------------------
 
-def test_uniform_scheduler_flattens_prior_and_posterior(
-        tmp_path, monkeypatch):
-    """The flat face under maximal learned pressure: a warm store AND an
-    unbalanced local dispatch history, and the receipt still rides the
-    day-one flat shape — every candidate p_llm 1.0, every posterior the
-    wide Beta(1,1), no learned receipt block, the scheduler marker on."""
-    ws = _ws(tmp_path)
-    _seed_warm_store(ws, monkeypatch)
-    monkeypatch.setenv("KUNGLAO_SCHEDULER", "uniform")
-    family, receipt = checkpoints._sample_envelope_family(ws)
-    assert family in method_families.registered_tokens()
-    assert receipt["scheduler"] == "uniform"
-    cands = receipt["candidates"]
-    assert set(cands) == set(method_families.registered_tokens())
-    k = len(cands)
-    for cand in cands.values():
-        assert cand["p_llm"] == 1.0, "the prior is flat: 1.0 everywhere"
-        assert cand["alpha"] == 1.0 and cand["beta"] == 1.0, \
-            "the draw stays at the day-one Beta(1,1) — no learned mass"
-    assert "posterior_store" not in cands[FAM_WARM], \
-        "the warm pool never reaches the uniform draw"
-    assert "feature_prior" not in cands[FAM_WARM]
-    assert "death" not in cands[FAM_WARM]
-    assert k == len(method_families.registered_tokens())
-
-
-def test_any_other_scheduler_value_keeps_the_default_face(
-        tmp_path, monkeypatch):
-    ws = _ws(tmp_path)
-    _seed_warm_store(ws, monkeypatch)
-    monkeypatch.delenv("KUNGLAO_SCHEDULER", raising=False)
-    default = checkpoints._sample_envelope_family(ws, seed=5)
-    monkeypatch.setenv("KUNGLAO_SCHEDULER", "dts")
-    assert checkpoints._sample_envelope_family(ws, seed=5) == default
-
-
-def test_uniform_scheduler_records_the_uniform_propensity(
-        tmp_path, monkeypatch):
-    """End-to-end undeclared dispatch under the uniform face: the
-    envelope records propensity 1/K — the exchangeable draw's marginal
-    action probability, the OPE raw material."""
-    ws = _ws(tmp_path)
-    _seed_warm_store(ws, monkeypatch)
-    monkeypatch.setenv("KUNGLAO_SCHEDULER", "uniform")
-    ctx = _ctx(ws, "")
-    request, _handle = checkpoints._launch_dispatch(ctx, "C-004", set())
-    assert request.method_family, "the uniform draw still picks a family"
-    receipt = _envelopes(ws)[-1]["envelope"]
-    k = len(receipt["candidates"])
-    assert k == len(method_families.registered_tokens())
-    assert receipt["scheduler"] == "uniform"
-    assert receipt["propensity"] == round(1.0 / k, 4), \
-        "uniform policy: pi = 1/K, recorded for OPE"
-    assert not receipt.get("declared")
-
-
-def test_declared_family_still_wins_under_the_uniform_scheduler(
-        tmp_path, monkeypatch):
-    """A declared proposal binds the envelope — even under the uniform
-    scheduler the declaration wins, and the OPE face stays honest: the
-    declaration has no draw behind it, so the row keeps the unknown-law
-    propensity (never a fabricated pi)."""
-    ws = _ws(tmp_path)
-    _seed_warm_store(ws, monkeypatch)
-    monkeypatch.setenv("KUNGLAO_SCHEDULER", "uniform")
-    ctx = _ctx(ws, FAM_COLD)
-    request, _handle = checkpoints._launch_dispatch(ctx, "C-004", set())
-    assert request.method_family == FAM_COLD
-    receipt = _envelopes(ws)[-1]["envelope"]
-    assert receipt["propensity"] is None
-    assert receipt["probability_source"] == "unknown"
-    assert receipt.get("declared") is True
-    assert FAM_COLD in (receipt["candidates"] or {})
-
-
 # ---- 2. the registry: seven arms + the B2 protocol --------------------------
 
 def test_real_registry_declares_the_seven_arms():
@@ -245,28 +168,6 @@ def test_real_registry_b2_declares_the_same_cost_protocol():
     budget = float(doc["budget"]["budget_usd"])
     assert sampling["samples"] * sampling["budget_each"] == pytest.approx(
         budget), "B2's whole point: N samples at the kunglao total budget"
-
-
-def test_real_registry_b3_declares_the_uniform_scheduler():
-    doc = mx.load_config(REAL_CONFIG)
-    arms = mx.config_arms(doc)
-    uniform = {a["id"]: a for a in arms}["kunglao-uniform"]
-    assert uniform["env"] == {"KUNGLAO_SCHEDULER": "uniform"}
-    for other in arms:
-        if other["id"] != "kunglao-uniform":
-            assert "KUNGLAO_SCHEDULER" not in (other.get("env") or {})
-
-
-def test_scheduler_env_is_stripped_from_the_ambient_shell(tmp_path):
-    assert "KUNGLAO_SCHEDULER" in mx.STRIPPED_ENV
-    plan = mx.RunPlan(
-        arm_id="kunglao-uniform", runner_face="loop", unit="u-1",
-        tier="release", corpus="repo", run_dir=tmp_path / "a" / "u",
-        store_kind="cold",
-        env_extra=(("KUNGLAO_SCHEDULER", "uniform"),))
-    env = mx.child_env(plan, {"KUNGLAO_SCHEDULER": "dts", "PATH": "x"})
-    assert env["KUNGLAO_SCHEDULER"] == "uniform", \
-        "the arm's declaration wins; ambient shell state never leaks"
 
 
 def _minimal_multi_config(**over) -> dict:

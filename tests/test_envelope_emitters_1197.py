@@ -15,7 +15,6 @@ import json
 import sys
 from pathlib import Path
 
-import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 for _p in (ROOT / "scripts", ROOT / "hooks", ROOT / "tests"):
@@ -23,8 +22,9 @@ for _p in (ROOT / "scripts", ROOT / "hooks", ROOT / "tests"):
         sys.path.insert(0, str(_p))
 
 import blind_gate  # noqa: E402
-import decide_face  # noqa: E402
+import event_loop  # noqa: E402
 import worker_budget_sinks as sinks  # noqa: E402
+from rlvr import chain_compiler  # noqa: E402
 from e2e import checkpoints, model  # noqa: E402
 
 V2_FIELDS = ("action_type", "context_recipe", "verification_mode", "control")
@@ -43,8 +43,8 @@ def _assert_v2(envelope: dict, path: str) -> None:
         f"{path}: missing v2 action field(s) {_missing(envelope)}")
 
 
-# ------------------------------------------------------------ decide face
-def test_decide_face_chain_plan_dispatch_action_carries_the_v2_tuple(tmp_path):
+# ------------------------------------------------------- chain plan face
+def test_chain_plan_dispatch_action_carries_the_v2_tuple(tmp_path):
     plan = {"decision_id": "dec-1", "claim": "C-001",
             "family": "static-decompile", "signature": "sig",
             "decision_context": {"schema": "decision-context/1",
@@ -53,10 +53,10 @@ def test_decide_face_chain_plan_dispatch_action_carries_the_v2_tuple(tmp_path):
                                  "dependencies": {},
                                  "evidence": {},
                                  "budget": {"fraction": 1.0}}}
-    doc = decide_face.chain_plan_doc(tmp_path, plan, "pending.json")
+    doc = chain_compiler.ChainCompiler(tmp_path).compile(plan, "pending.json")
     dispatch = [a for a in doc["actions"]
                 if a["action"] == "orchestration.dispatch"][0]
-    _assert_v2(dispatch["envelope"], "decide_face.chain_plan_doc")
+    _assert_v2(dispatch["envelope"], "chain_compiler.ChainCompiler")
     assert dispatch["envelope"]["fact_digest"] == {"count": 0, "digest": []}
 
 
@@ -104,15 +104,24 @@ def test_decide_dispatch_worker_start_passes_the_battery(tmp_path, capsys):
     """decide -> chain plan -> the plan's v2 envelope as the prompt ->
     the REAL admission battery allows and registers the worker."""
     import _rl_e2e
+    from rlvr import chain_env
     from rlvr import priors
     ws = _rl_e2e.build_workspace(tmp_path, seed=0, n_claims=2)
     assert priors.seed_intake_prior(
         ws, families=["static-decompile", "dynamic-trace"])
-    rc = decide_face.decide_once(ws)
-    assert rc == 0, f"decide rc={rc}"
-    plans = sorted((ws / "runs" / "chain-plan").glob("*.yaml"))
-    assert plans, "decide produced no chain plan"
-    plan = yaml.safe_load(plans[-1].read_text(encoding="utf-8"))
+    # the outer policy samples the next action; the chain compiler turns
+    # it into the chain-plan/1 doc whose dispatch envelope the battery admits
+    action = event_loop.OuterPolicy(ws, seed=2).sample(
+        chain_env.ChainEnvironment(ws).state())
+    assert action["action"] == "run_chain", action
+    plan = chain_compiler.ChainCompiler(ws).compile({
+        "decision_id": action["decision_id"], "claim": action["claim"],
+        "family": action["family"], "signature": "sig",
+        "decision_context": {"schema": "decision-context/1",
+                             "posterior": {}, "negative_knowledge": {},
+                             "dependencies": {}, "evidence": {},
+                             "budget": {"fraction": 1.0}}},
+        "runs/.chain-decisions/pending-e2e.json")
     dispatch = [a for a in plan["actions"]
                 if a["action"] == "orchestration.dispatch"][0]
     env = dict(dispatch["envelope"])

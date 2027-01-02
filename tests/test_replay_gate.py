@@ -21,16 +21,14 @@ def _skill_md() -> str:
 
 
 def test_converged_contract_names_real_limitations():
-    """The CONVERGED row must name the three checks the completion
-    transaction NOW performs (contradiction / provenance / discovery) —
-    the contract may only rise back after the code performs them."""
+    """The CONVERGED contract must name the checks the completion
+    transaction NOW performs (contradiction / provenance / discovery)."""
     text = _skill_md()
-    row_start = text.index("| `CONVERGED` |")
-    row_end = text.index("\n", row_start)
-    row = text[row_start:row_end]
+    start = text.index("CONVERGED is two-stage")
+    para = text[start:text.index("\n\n", start)]
     for term in ("contradiction", "provenance", "discover"):
-        assert term in row, f"CONVERGED row must name the {term} check"
-    assert "STOP dispatch" in row, "re-raised contract must authorize delivery"
+        assert term in para, f"CONVERGED contract must name the {term} check"
+    assert "completion transaction" in para
 
 
 def test_converged_row_does_not_reference_removed_tools():

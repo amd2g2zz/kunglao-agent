@@ -24,14 +24,13 @@ SMART = narrow + alive-only (same philosophy as dispatch_gate):
 Output shape (one compact block, #55: wrapped in <worker-signal> when it
 enters the agent's additionalContext — stderr stays untagged):
   [worker_pulse] W-<n> finished
-  DECISION: <DISPATCH|SATURATED|BLOCKED|DISPATCH_VERIFIER|CONVERGED> — <action>
+  DECISION: <DISPATCH|CONVERGED> — <action>
   next up: <top dispatchable claim via priority_ratio.py — the sanctioned scorer (#499)>
   flags: stuck=<...> failure-blocked=<...> partial=<...>
   TASKSTOP: W-<n> delivered — TaskStop now          # #88: on a final-state worker
 
 Pure read: reads claim-register.yaml + runs convergence_check/priority_ratio
-in subprocess. No state writes, no files touched (except the ledger side-effect
-of convergence_check, which is by-design).
+in subprocess. No state writes, no files touched.
 
 TASKSTOP delivery reminder (#88, D1): when the just-completed dispatch's
 worker status file shows a FINAL state (done / blocked), the pulse appends
@@ -84,8 +83,8 @@ STUCK_MIN = 20  # minutes — mirrors backtrack_gate default --stuck-min 20
 # #55 XML injection standard: every worker_pulse additionalContext payload is
 # a worker lifecycle/status signal -> wrapped in <worker-signal>...</worker-signal>
 # (references/contracts/xml-injection-standard.md). Tags MARK information — never gate:
-# pulse content, rc and the JSON envelope are unchanged; STDERR (the operator
-# channel, e.g. the rc=3 BLOCKED face) stays untagged.
+# pulse content, rc and the JSON envelope are unchanged; STDERR stays
+# untagged.
 WORKER_SIGNAL_TAG = "worker-signal"
 
 
@@ -362,18 +361,12 @@ def main(payload: dict | None = None) -> int:
             }, ensure_ascii=False))
         return 0  # not a kunglao-agent worker completion — soft pulse only
 
-    pulse, decision = _build_pulse(ws)
+    pulse, _ = _build_pulse(ws)
     # #88 D1: delivery-moment TASKSTOP reminder — fires on a dispatch
     # completion whose worker status file shows a final state.
     reminder = _delivery_reminder(ws)
     if reminder and pulse:
         pulse = pulse + "\n" + reminder
-    # v1.9.29 (R5): BLOCKED/SATURATED are mechanical — mark the worker
-    # completion as failed with the pulse as context, so the orchestrator
-    # cannot proceed past a blocked/saturated convergence state.
-    if pulse and decision in ("BLOCKED", "SATURATED"):
-        print(pulse, file=sys.stderr)
-        return 3  # BLOCKED — see hook_exit_codes.py
     if not pulse:
         if reminder:
             print(json.dumps({

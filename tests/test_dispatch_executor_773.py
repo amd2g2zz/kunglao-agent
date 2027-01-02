@@ -13,11 +13,9 @@ All fixtures are SYNTHETIC (privacy rule).
 from __future__ import annotations
 
 import importlib.util
-import json
 import sys
 from pathlib import Path
 
-import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,125 +40,6 @@ def _load(name: str, base: Path):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
-
-
-@pytest.fixture
-def dg():
-    return _load("dispatch_gate", HOOKS)
-
-
-@pytest.fixture
-def sinks():
-    return _load("worker_budget_sinks", HOOKS)
-
-
-def _bare_ws(tmp_path: Path) -> Path:
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    (ws / "claim-register.yaml").write_text(
-        "claims:\n  - id: C-001\n    status: IN_PROGRESS\n",
-        encoding="utf-8")
-    return ws
-
-
-# #804 de-compat: the envelope field is the ONE declaration face (the
-# v0 prose marker is retired)
-DECLARED = ('{"kunglao_dispatch": {"version": 1, "claim": "C-001", '
-            '"tier": 1, "tools": ["grep"], '
-            '"method_family": "static-decompile"}}\n'
-            "facts-snapshot: 1 facts\n")
-UNDECLARED = "dispatch C-001 per the ranked plan"
-
-
-def test_undeclared_dispatch_ignores_the_store_draw(
-        sinks, tmp_path, capsys, monkeypatch):
-    """The wiring pin: the gate owns NO draw face to be fooled with —
-    monkeypatching the policy sampler cannot make an undeclared dispatch
-    adopt a family, and nothing leaks onto the envelope's stdout
-    channel."""
-    ws = _bare_ws(tmp_path)
-    import rlvr.policy
-    monkeypatch.setattr(
-        rlvr.policy.Policy, "sample",
-        lambda self, state, **_k: {
-            "family": "static-decompile",
-            "prior_source": "store",
-            "candidates": {"static-decompile": {"weight": 1}}})
-    paths = {"workspace": str(ws)}
-    rc, value, _view = sinks._method_family_gate(
-        paths, UNDECLARED, "C-001", "kunglao-worker", 1, [])
-    assert rc is None and value is None
-    out = capsys.readouterr().out
-    assert "methodfamily" not in out
-
-
-def test_declared_dispatch_records_the_declared_view(
-        sinks, tmp_path, monkeypatch):
-    """A declared dispatch records its OWN declaration: the gate returns
-    the declared family with ``method_source: declared`` and the sampler
-    columns explicitly null (nothing was drawn); no side ledger is
-    written — the view rides the ALLOW tail's observation row."""
-    ws = _bare_ws(tmp_path)
-    paths = {"workspace": str(ws)}
-    rc, value, view = sinks._method_family_gate(
-        paths, DECLARED, "C-001", "kunglao-worker", 1, [])
-    assert rc is None and value == "static-decompile"
-    assert view["actual_method_family"] == "static-decompile"
-    assert view["method_source"] == "declared"
-    assert view["sampled_family"] is None
-    assert view["propensity"] is None
-    assert view["prior_source"] is None
-    assert view["deviates"] is False
-    # usage merge: the gate RETURNS the view; the ALLOW tail's
-    # lifecycle record lands it on the dispatch observation row (the
-    # side usage ledger is closed — no file is written here)
-    assert not (ws / "runs" / "method-family-log.jsonl").exists()
-
-
-def test_cold_sampler_passes_without_a_fabricated_family(
-        sinks, tmp_path, capsys):
-    ws = _bare_ws(tmp_path)
-    paths = {"workspace": str(ws)}
-    rc, value, _view = sinks._method_family_gate(
-        paths, UNDECLARED, "C-001", "kunglao-worker", 1, [])
-    assert rc is None and value is None, (
-        "a cold sampler must never fabricate a family — the honest gap "
-        "passes uncounted")
-    out = capsys.readouterr().out
-    assert "sampler draw" not in out, ("a cold sampler must never "
-                                       "fabricate a family")
-
-
-def test_strategy_row_unchanged_without_sampled(dg, tmp_path):
-    """The #496 marker row keeps its shape: the DECLARED prompt
-    carries no [strategy X] marker, so the row stays the honest
-    default/declared:false (the method-family axis lives in the
-    usage row, not here). The row lands in the telemetry family
-    file (issue-1004 R2b)."""
-    ws = _bare_ws(tmp_path)
-    dg._log_strategy_dispatch(ws, "C-001", "dispatch C-001, no marker")
-    rows = [json.loads(l) for l in
-            (ws / "runs" / "telemetry.jsonl")
-            .read_text(encoding="utf-8").splitlines() if l.strip()]
-    assert rows[-1]["schema"] == dg.STRATEGY_LOG_SCHEMA
-    assert rows[-1]["strategy"] == "default" and rows[-1]["declared"] is False
-
-
-def test_gate_pass_writes_no_plan_receipt(tmp_path):
-    """The planner receipt face is retired, not dormant: a dispatch the
-    gate lets through (real subprocess, full gate) leaves no
-    runs/plan-receipts.jsonl behind — there is no writer left to run."""
-    from test_decision_teeth import _run_gate, _top1_ws
-    root = tmp_path / "r1"
-    ws = _top1_ws(root)
-    r = _run_gate(root, ws,
-                  '{"kunglao_dispatch": {"version": 1, "claim": "C-1", '
-                  '"tier": 1, "tools": ["grep"]}}\nbackground work')
-    assert r.returncode == 0, (
-        f"the dispatch must pass for the absence to mean anything; "
-        f"stderr={r.stderr!r}")
-    assert not (ws / "runs" / "plan-receipts.jsonl").exists()
-
 
 
 def test_w1_compiler_arms_one_case_per_question(tmp_path):

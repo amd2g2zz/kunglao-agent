@@ -15,7 +15,7 @@ files:
   references/_index-research.md: 2a9f7aca1353aded49c13b4fedb9bb61ad83d5fc62940218fc058181e05271d5
   references/_index-tools.md: 15a58778938d85d22d62cfde04415dccc172474820a49142644a40a3d72b7408
   references/_index-web.md: f18f62a2934bd7a0a9edce03579ee75230c9ef09c87ac58a264443534085061f
-  references/contracts/agent-three-state-charter.md: 8719241ce2e1479d770b317598cad3acfd453899dda4b02015851a7acea2cfce
+  references/contracts/agent-three-state-charter.md: 132383475b4405d1abeec4a80cb2eec8f7494ea45c2300710051e07668a7db64
   references/contracts/cli-script-checklist.md: 5119b9be3a005d8a55a73df276eacf3298dfbbea121fe72867fe663a475fc5a5
   references/contracts/cold-start-contract.md: 1f641ddc8c104b50572bb06474dfe79047bbc4a209f17a669ad9c07da10a0f82
   references/contracts/convergence-loop.md: 0460032239dfa7d9b5bcbef1a900e9745419440821575f8a975270b7cb0e95bd
@@ -29,7 +29,7 @@ files:
   references/contracts/rubrics/llm-redteam-rubric.md: 60154154c1471e1efd17c2ceaad071ac298a78004c5011ccc8b6c597c553c3dd
   references/contracts/rubrics/llm-settlement-rubric.md: 295e16a794ec13c9b097c4b36bfdadb38bafda2751d72f9195c5ea0d82fa3a59
   references/contracts/wal-protocol.md: 5cd7e23d333fa2c0420c920ed21e7f615ff3b3ee710fc3fa002cfaa4cf9c35ed
-  references/contracts/xml-injection-standard.md: 4ca6b9532b8c5e3c2d5d06938f90d8e90ffc01d560926f7809233e358f5c5b50
+  references/contracts/xml-injection-standard.md: d6ac90c63b8631b8687788bf62cfb4c4aad038009cadb077f59125341a980411
   references/governance/decision-rights.md: df3711f0f534e54a04f6841f8e0c08bfc8a69ff8f287a5dd9760dac3053f4163
   references/governance/excerpt-lint.md: ae0c1ea36b2087099044095e2f400c9154eb053f1d2b1a170da81477988ddbb0
   references/governance/guardrails.md: 7c0609185172d5c085dd4429403fa7062ecd67f49b47f3adf1f0ce87f5ba6d57
@@ -44,7 +44,7 @@ files:
   references/methods/web-re-worker.md: 04c2d1ef76b50bc328564f36e4de1710bedfe69cb3b4f7dc64fad21bf12db2b0
   references/orchestration/anomaly-baseline.md: a0f5d4177803568f70e4693fcd32787e03e29e4a19a88ab15fb09b5036b84f89
   references/orchestration/delivery-closeout.md: 0e25a3e89d22f0e1e15746f32a8ac03d5721d5d92e6fd14f3241d220a8d85f94
-  references/orchestration/dispatch-protocol.md: 20bcc534f571c985ae7746528ec95ba204a0491c3d95b330403b71e03fcfcb35
+  references/orchestration/dispatch-protocol.md: c06c8eba528f1b4ba5df332ef12d758e15b25adfcd57c26624bc58bc819773da
   references/orchestration/dynamic-re-tool-priority.md: fa830c01acc31d4822a37ebedd647e222638e25ff254c9b73d77edc3bceb440d
   references/orchestration/failure-modes/case-book.md: 98a1ac931f4b9823e93c6ec29de68d405d29606bc7042a771055d0cfbc0de9ae
   references/orchestration/failure-modes/failure-modes-lifecycle.md: c20d9bdde9adeecfd5eaa2e33040e89a5c66d22b091b38a0d626158b3a959f26
@@ -134,7 +134,7 @@ files:
   references/re-library/web/risk-control/web-risk-control.md: 0129992b369681e7ec29afbe5c23714b907cc0001c5a79201ae3d374d871aa3b
   references/re-library/web/vm/jsvmp-triage.md: 5046ef868e09cdf2e1eba59caa8bbbf13ba9169071d9bb30be1c4cb3f8b70565
   references/schemas/schema.md: ac6af0bb5af1d89caf55b9806b0c974287f34b1f31021d63a2c8ccedea0afb1a
-  references/schemas/state-mapping.md: a79ff820a6607f0b018db6cdce1cd799cf38f883d0cc1dd8695e37a1d90c9cf7
+  references/schemas/state-mapping.md: 7b35166d89ed8d825f409c0dd7425c96e934e63853e7b1f6f1f2c69962928902
 symptom_map:
   F1: references/orchestration/failure-modes/failure-modes-lifecycle.md
   F5: references/orchestration/failure-modes/failure-modes-lifecycle.md

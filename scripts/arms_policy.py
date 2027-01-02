@@ -39,7 +39,7 @@ once a per-round run budget is declared); the LIBRARY ceiling only moves
 with register-economy carrying cost.
 
 Consumers: hooks/dispatch_gate.py (the #109 floor via the guarded
-single-source import), rlvr.expansion.admit (the pool ceiling clamp),
+single-source import), the pool admission clamp,
 hypothesis_bridge.family_live_arms + the mint library-cap warn, tests.
 """
 from __future__ import annotations

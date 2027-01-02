@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import pytest
 
-import event_loop
 from rlvr import dispatch_selection
 from rlvr import q_cells
 from rlvr import recipe_arms
@@ -187,39 +186,6 @@ def test_absent_spend_is_never_fabricated(tmp_path):
 
 
 # ----------------------------------------- A8: the policy observation feed
-
-def test_settled_credit_event_reaches_the_policy(tmp_path):
-    ws = _ws(tmp_path)
-    _status(ws, tokens=1000, seconds=2)
-    event_loop.register_listener(ws, session="learning-keys")
-    _record(ws)
-    # the signed micro credit (the policy observation feed) emits the
-    # settle.appended receipt; the legacy ladder row is audit-only
-    assert q_cells.observe_signed_step_credit(ws, DID_A, 0.6).get("appended")
-    policy = event_loop.ThompsonPolicy(seed=7)
-    state = event_loop.LoopState(ws)
-    observed = 0
-    for event in event_loop.iter_pending(ws):
-        obs = state.update(event)
-        if obs is None:
-            continue
-        policy.observe(*obs)
-        observed += 1
-    assert observed >= 1
-    assert policy.observations >= 1
-    moved = policy.alpha != {a: 1.0 for a in event_loop.ACTION_SPACE} or \
-        policy.beta != {a: 1.0 for a in event_loop.ACTION_SPACE}
-    assert moved
-
-
-def test_pending_dispatch_does_not_feed_the_policy(tmp_path):
-    ws = _ws(tmp_path)
-    event_loop.register_listener(ws, session="learning-keys-pending")
-    _record(ws)
-    state = event_loop.LoopState(ws)
-    for event in event_loop.iter_pending(ws):
-        assert state.update(event) is None
-
 
 # ------------------------------------ the selection/bank key-space replay
 

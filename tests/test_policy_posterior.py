@@ -291,9 +291,8 @@ def test_receipt_requires_a_decision_id_when_workspace_backed(tmp_path):
 # ------------------------------------------------------------- (i)
 
 def test_no_posterior_numbers_in_prompt_construction_faces():
-    faces = ("scripts/rlvr/compose.py",
-             "scripts/strategy_sections.py",
-             "scripts/rlvr/decision_context.py")
+    faces = ("scripts/rlvr/decision_context.py",
+             "scripts/dispatch_context.py")
     pattern = re.compile(
         r"""(\bsampling_alpha\b|\bsampling_beta\b|["']alpha["']|["']beta["'])""")
     hits: list[str] = []

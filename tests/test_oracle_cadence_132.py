@@ -374,22 +374,6 @@ def test_unintended_outcome_is_loud_and_counted(tmp_path: Path,
     assert "C-1" in face["unintended_outcome_claims"]
 
 
-def test_undeclared_intent_dispatch_is_counted(tmp_path: Path) -> None:
-    """Acceptance: an undeclared-intent DISPATCH (no uncertainty in the
-    prompt, #105's fail-open face) is COUNTED by the census — the cockpit
-    answer to 'how much of the comparison signal is missing'."""
-    from test_dispatch_intent_105 import _mk_ws as _mk105, _run_gate
-    root = tmp_path
-    ws = _mk105(root)
-    proc = _run_gate(root, ws,
-                     '{"kunglao_dispatch": {"version": 1, "claim": "C-1", '
-                     '"tier": 1, "tools": ["Read", "Write"]}}\n'
-                     "sweep with no declaration")
-    assert proc.returncode == 0
-    face = cad.missing_intent_face(ws)
-    assert face["intent_unparsed_events"] >= 1
-
-
 def test_cockpit_summary_surfaces_intent_face(tmp_path: Path) -> None:
     """The census rides the cockpit face (tuition_curve.cockpit_summary,
     additive + fail-open like the #882 trio)."""

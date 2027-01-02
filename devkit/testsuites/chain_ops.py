@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """devkit/testsuites/chain_ops.py — the DST typed-chain op helper.
 
-One production-face call: the decide face's chain-plan production
-(``decide_face.chain_plan_doc`` -> ``rlvr.chain_compiler.ChainCompiler``)
-compiled into typed ``action_space`` steps (per-step method combos + the
-single-track dispatch envelope) and minted through ``rollout_chain.open``
-with the typed dispatch action + typed plan steps. Split out of
-dst_harness (the 800-line disposition).
+One production-face call: the chain-compiler production
+(``rlvr.chain_compiler.ChainCompiler``) compiled into typed
+``action_space`` steps (per-step method combos + the single-track
+dispatch envelope) and minted through ``rollout_chain.open`` with the
+typed dispatch action + typed plan steps. Split out of dst_harness (the
+800-line disposition).
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def compile_chain(ws: Path | str, *, claim: str, family: str,
     """Compile one decision's typed chain plan and mint the chain row.
     Returns ``{appended, chain_id, reason, actions}`` — ``actions`` is the
     typed step sequence from the compiled chain-plan/1 doc."""
-    import decide_face
+    from rlvr import chain_compiler
     from rlvr import rollout_chain
     plan = {
         "decision_id": decision_id or f"dst-{claim}",
@@ -29,8 +29,8 @@ def compile_chain(ws: Path | str, *, claim: str, family: str,
             "negative_knowledge": {}, "dependencies": {},
             "evidence": {}, "budget": {"fraction": 1.0}},
     }
-    doc = decide_face.chain_plan_doc(
-        ws, plan, "runs/.chain-decisions/pending-dst.json")
+    doc = chain_compiler.ChainCompiler(ws).compile(
+        plan, "runs/.chain-decisions/pending-dst.json")
     actions = [str(row.get("action") or "") for row in doc["actions"]]
     res = rollout_chain.open(
         ws, claim=claim, method_family=family, action=actions[0],

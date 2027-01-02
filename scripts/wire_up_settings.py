@@ -68,7 +68,6 @@ WIRE_UP_HOOK_WIRING = (
     # (event, matcher, hook_file)
     ("PreToolUse", "Agent", "env_check_gate.py"),
     ("PreToolUse", "Agent", "worker_budget.py"),
-    ("PreToolUse", "Agent", "dispatch_gate.py"),
     ("PreToolUse", "Agent", "recall_inject.py"),
     ("PreToolUse", "Bash", "heartbeat_touch.py"),
     ("PreToolUse", "Bash", "orchestrator_tool_guard.py"),
@@ -89,7 +88,6 @@ WIRE_UP_HOOK_WIRING = (
     ("PostToolUse", "Bash|Read|Glob|Grep|Edit|Write|MultiEdit|mcp__",
      "step_record_capture.py"),  # the shadow step ledger (#670/#683)
     ("Stop", "", "completion_gate.py"),
-    ("Stop", "", "workguard_gate.py"),        # issue 434 WORKGUARD
     ("SubagentStop", "", "round_closure.py"),      # issue 434 closure feed
     ("SessionStart", "", "session_start.py"),      # issue 434 constitution
     ("PreCompact", "", "compact_continuity.py"),   # issue 434 continuity

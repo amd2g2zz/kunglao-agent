@@ -61,13 +61,11 @@ CODE_BATTERY = frozenset({
     "selfcap", "heartbeat", "drift", "health", "envfresh", "envpremise",
     "backtrack", "zerooutput", "plan", "granularity", "toolfirst",
     "toolsearch", "handroll", "rotation",
-    "snapshot", "priority", "methodfamily",
+    "snapshot", "priority",
 })
 
 #: the closure kernel faces (hooks/round_closure._kernel_faces, in order)
-CLOSURE_FACES = frozenset({
-    "policy_state", "compose", "rl_digest", "t2", "distill",
-})
+CLOSURE_FACES = frozenset({"t2", "distill"})
 
 
 # ---------- shipped registry: the registration face -------------------------

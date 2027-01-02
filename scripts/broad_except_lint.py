@@ -223,13 +223,6 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "crash prints the error loudly to stderr and returns 0 — a "
             "session must never be blocked by its own bootstrap",
     },
-    "scripts/planner_handler.py": {
-        "_warn":
-            "the module's last-resort loud-warn floor: if the canonical "
-            "kunglao_log.warn face itself is unavailable or crashes, the "
-            "stderr print is the only remaining channel — the fallback "
-            "must never raise",
-    },
     "scripts/acceptance_check.py": {
         "run_categories":
             "matrix crash-isolation boundary: any category crash is "
@@ -271,23 +264,12 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "checker crash lands as a recorded UNVERIFIED-WITH-GAP row "
             "with error_class — it must never pass or crash the verdict",
     },
-    "scripts/think_seat.py": {
-        "main":
-            "CLI crash reporter: any seat crash must exit 0 with the "
-            "JSON {\"reason\": \"seat-crashed\"} marker — the caller "
-            "treats unparseable stdout as seat unavailable",
-    },
     "hooks/skill_cue_gate.py": {
         "evaluate":
             "FAIL_CLOSED adjudication: every fault DENIES (rc=2) — the "
             "verdict matrix pins that an adjudication crash refuses the "
             "cue; narrowing would turn designed denies into harness "
             "rc=1 (non-blocking = effective allow)",
-    },
-    "hooks/workguard_gate.py": {
-        "main":
-            "hook entry-point FAIL_OPEN cage: any processing error exits "
-            "0 — never deadlock the session",
     },
     "scripts/decision_view.py": {
         "build_view":
@@ -328,13 +310,6 @@ ALLOWLIST: dict[str, dict[str, str]] = {
             "logging never breaks init (docstring + test injecting "
             "RuntimeError): the channel decision must land even when the "
             "telemetry emit faults",
-    },
-    "scripts/kunglao-decide.py": {
-        "decide":
-            "last-decision-entry containment cage: the DecideOutput "
-            "record + exit-code space (BLOCKED/exit-4, test-pinned) must "
-            "land for any Decide-path crash — a decide fault may never "
-            "look like a converged verdict",
     },
     "scripts/rho_checkpoint.py": {
         "attach_signals":

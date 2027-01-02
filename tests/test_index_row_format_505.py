@@ -68,9 +68,11 @@ def test_parenthetical_id_row_counts(tmp_path):
                for p in cc._partial_facts(ws2)), "id with suffix unparsed"
 
 
-def test_decide_level_8b_shape_fires_dispatch_verifier(tmp_path):
-    """A workspace whose whole index is leading-pipe rows decides
-    DISPATCH_VERIFIER (the 8B decide-level regression)."""
+def test_decide_level_8b_shape_reads_partials(tmp_path):
+    """A workspace whose whole index is leading-pipe rows reads the
+    partial facts (the 8B decide-level regression): the read-only face
+    reports DISPATCH with partial_count > 0."""
     ws = _ws(tmp_path, LEADING_PIPE_5COL)
-    out = cc.decide(ws, emit_snapshot=False)
-    assert out.get("decision") == "DISPATCH_VERIFIER", out.get("decision")
+    out = cc.decision_face(ws)
+    assert out.get("decision") == "DISPATCH", out.get("decision")
+    assert out.get("partial_count", 0) >= 1, out.get("partial_count")

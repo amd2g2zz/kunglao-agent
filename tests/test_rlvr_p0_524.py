@@ -9,7 +9,7 @@
   5  continuous credit: binary floor + fact production (hindsight
      partial credit for failed-but-productive acts)
   6  censoring: TIMEOUT settlement rows carry censored=true
-  7  canonical AD2/AD3: C6-pre + decide() writer emit canonical bytes
+  7  canonical AD3: C6-pre writer emits canonical bytes
 """
 from __future__ import annotations
 
@@ -194,24 +194,3 @@ def test_canonical_ad3_c6pre(tmp_path, monkeypatch):
             doc = yaml.safe_load(f.read_text(encoding="utf-8"))
             assert f.read_text(encoding="utf-8") == canonical_dump(doc), \
                 f"{name}: non-canonical bytes (AD3)"
-
-
-def test_canonical_ad2_reopen_writer(tmp_path):
-    import convergence_check as cc  # noqa: E402
-    from ws_yaml import canonical_dump  # noqa: E402
-    ws = tmp_path
-    (ws / "runs").mkdir()
-    (ws / "runs" / "worker-status-C-004-a.md").write_text(
-        "[00:01] step: started | status: in-progress\n", encoding="utf-8")
-    reg = ws / "claim-register.yaml"
-    reg.write_text("claims:\n- id: C-004\n  status: IN_PROGRESS\n",
-                   encoding="utf-8")
-
-    class _S:  # the _DecideInputs face the writer reads
-        workspace = ws
-        stuck = [{"worker": "worker-status-C-004-a"}]  # dead-worker rows
-
-    reopened = cc._reopen_stuck_claims(_S())
-    doc = yaml.safe_load(reg.read_text(encoding="utf-8"))
-    assert reg.read_text(encoding="utf-8") == canonical_dump(doc), \
-        "decide()-writer emits non-canonical bytes (AD2)"

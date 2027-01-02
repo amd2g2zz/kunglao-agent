@@ -40,10 +40,41 @@ for _p in (str(SCRIPTS), str(Path(__file__).parent)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-# sibling-module builders (established cross-test import convention)
-import test_decide_regression_anchor as anchor  # noqa: E402
 import convergence_check as cc  # noqa: E402
-from test_decision_teeth import _run_gate, _top1_ws  # noqa: E402
+
+
+class _Fixture:
+    """Minimal verdictable-workspace builders."""
+
+    @staticmethod
+    def ws(base: Path, name: str) -> Path:
+        ws = base / name
+        (ws / "runs").mkdir(parents=True)
+        return ws
+
+    @staticmethod
+    def reg(ws: Path, claims: list[dict]) -> None:
+        (ws / "claim-register.yaml").write_text(
+            yaml.safe_dump({"claims": claims}, sort_keys=False,
+                           allow_unicode=True), encoding="utf-8")
+
+    @staticmethod
+    def ts(ws: Path, text: str) -> None:
+        (ws / "task_spec.yaml").write_text(text, encoding="utf-8")
+
+    @staticmethod
+    def pq(questions: str = "[]") -> str:
+        return (f"primary_questions: {questions}\n"
+                "goal_verbatim: retrieve the family config\n"
+                "success_criterion: family named with evidence\n"
+                "verification_method: static\n")
+
+    @staticmethod
+    def claim(cid: str, **fields) -> dict:
+        return {"id": cid, "status": "OPEN", **fields}
+
+
+anchor = _Fixture
 
 WRITE_GUARD = REPO_ROOT / "hooks" / "write_guard.py"
 
@@ -65,9 +96,9 @@ def _mod():
 
 def _busy_ws(base: Path) -> Path:
     """One open, unblocked claim — the minimal verdictable workspace."""
-    ws = anchor._ws(base, "tick-ws")
-    anchor._reg(ws, [anchor._claim("C-1", promotion_attempts=1)])
-    anchor._ts(ws, anchor._pq("[]"))
+    ws = anchor.ws(base, "tick-ws")
+    anchor.reg(ws, [anchor.claim("C-1", promotion_attempts=1)])
+    anchor.ts(ws, anchor.pq("[]"))
     return ws
 
 
@@ -135,7 +166,8 @@ class TestTickSummaryRowPerTick:
         assert mod is not None, "scripts/tick_summary.py missing"
         ws = _busy_ws(tmp_path)
 
-        verdict = cc.decide(ws)
+        verdict = cc.decision_face(ws)
+        mod.emit_tick_summary(ws, host="decide", decision=verdict["decision"])
         rows = _summaries(ws)
 
         assert len(rows) == 1, f"expected 1 summary row, got {len(rows)}"
@@ -153,7 +185,7 @@ class TestTickSummaryRowPerTick:
         import kunglao_log
 
         ws = _busy_ws(tmp_path)
-        cc.decide(ws)
+        mod.emit_tick_summary(ws, host="decide", decision="DISPATCH")
         rows = [r["_row"] for r in _summaries(ws)]
         assert rows, "no summary row landed"
         assert rows[-1].get("epoch") == kunglao_log.current_tick(ws)
@@ -218,7 +250,10 @@ class TestTickSummaryRowPerTick:
         mod = _mod()
         assert mod is not None, "scripts/tick_summary.py missing"
         ws = _busy_ws(tmp_path)
-        cc.decide(ws)
+        verdict = cc.decision_face(ws)
+        mod.emit_tick_summary(
+            ws, host="decide", decision=verdict["decision"],
+            targets=[c["id"] for c in verdict["open_claims"]])
 
         rows = _summaries(ws)
         assert rows, "no summary row landed"
@@ -252,26 +287,6 @@ class TestDispatchSkippedFace:
         assert rows[0].get("actor") == "hook:worker_budget"
         assert rows[0].get("matched_rule") == "tier"
         assert "tier wall" in str(rows[0].get("detail") or "")
-
-    def test_dispatch_gate_reject_tail_writes_dispatch_skipped_row(
-            self, tmp_path) -> None:
-        """The dispatch_gate reject tail: a HARD reject (rc=2 — the
-        forbidden-MCP-namespace face, execution_surface class) lands one
-        dispatch_skipped row scoped to the refused claim. Admission-class
-        faces demote to WARN under the gate-class layering and reach no
-        tail —
-        the word stays on the hard-reject face."""
-        root = tmp_path / "r"
-        ws = _top1_ws(root)
-        r = _run_gate(root, ws,
-                      '{"kunglao_dispatch": {"version": 1, "claim": "C-3",'
-                      ' "tier": 1, "tools": ["mcp__external__probe"]}}\n'
-                      'background sweep')
-        assert r.returncode == 2, f"stderr={r.stderr!r}"
-
-        rows = _actions(ws, "dispatch_skipped")
-        assert rows, "the dispatch-gate reject tail left no skip row"
-        assert "C-3" in [row.get("claim") for row in rows]
 
     def test_skipped_dispatch_appears_in_tick_summary_row(
             self, tmp_path) -> None:
@@ -464,36 +479,14 @@ class TestRegisterMutatedFace:
 # ---------- theme 4: the summary on every host, the snapshot everywhere ----------
 
 class TestEveryDecisionFace:
-    def test_decision_snapshot_emits_on_dispatch_and_blocked(
-            self, tmp_path) -> None:
-        """decision_snapshot rides the common tail of decide(): a DISPATCH
-        verdict and a BLOCKED verdict each land exactly one snapshot row —
-        the emit is not a special-branch privilege."""
-        ws_dispatch = _busy_ws(tmp_path)
-        v1 = cc.decide(ws_dispatch)
-        ws_blocked = anchor._ws(tmp_path, "blocked-ws")
-        anchor._reg(ws_blocked, [anchor._claim("C-9", blocked=True,
-                                               external=False)])
-        anchor._ts(ws_blocked, anchor._pq("[]"))
-        anchor._blocker_files(ws_blocked, ["B-env"])
-        v2 = cc.decide(ws_blocked)
-
-        snap_dispatch = [r for r in _actions(ws_dispatch, "decision_snapshot")]
-        snap_blocked = [r for r in _actions(ws_blocked, "decision_snapshot")]
-        assert v1["decision"] == "DISPATCH"
-        assert len(snap_dispatch) == 1, (
-            f"DISPATCH landed {len(snap_dispatch)} snapshot rows")
-        assert v2["decision"] == "BLOCKED"
-        assert len(snap_blocked) == 1, (
-            f"BLOCKED landed {len(snap_blocked)} snapshot rows")
-
     def test_resume_readonly_contract_stays_suppressed(self,
                                                        tmp_path) -> None:
-        """emit_snapshot=False (the resume read-only contract) writes no
-        snapshot AND no summary row — the tick axis is not exempted from
-        the no-write guarantee."""
+        """The read-only convergence predicate writes no snapshot and no
+        summary row — the tick axis is not exempted from the no-write
+        guarantee."""
         ws = _busy_ws(tmp_path)
-        cc.decide(ws, emit_snapshot=False)
+        d = cc.decision_face(ws)
+        assert d["decision"] == "DISPATCH"
         assert not _actions(ws, "decision_snapshot")
         assert not _actions(ws, "tick_summary")
 

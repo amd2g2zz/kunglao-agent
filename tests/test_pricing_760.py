@@ -284,28 +284,3 @@ class TestConsumptionJoins:
         assert face is not None
         assert face["pricing"]["probes"] == 1
         assert face["pricing"]["zero_info_probes"] == 1
-
-    def test_supply_admission_reads_the_price(self, tmp_path, monkeypatch):
-        """The dispatch qualification join: on the linked (allow) path
-        the supply-admission face reads the claim's probe price and
-        rides ONE advisory trace — never a gate decision. Fail-open:
-        a broken pricing face degrades to the fail-open trace, and the
-        allow verdict is untouched either way."""
-        import dispatch_gate as dg
-        ws = _ws(tmp_path)
-        (ws / "hypotheses").mkdir()
-        (ws / "hypotheses" / "H-1.md").write_text(
-            "---\nid: H-1\nclaim_id: C-2a\n"
-            "candidates: [variant-a, variant-b]\nstatus: open\n"
-            "schema_rev: 1\n---\n\n# H-1 mechanism X\n",
-            encoding="utf-8")
-        seen: list[tuple] = []
-        monkeypatch.setattr(
-            dg, "_emit_trace",
-            lambda ws_, action, claim_id, detail="", **kw:
-                seen.append((action, claim_id)))
-        rc = dg._supply_admission(ws, "C-2a", {})
-        assert rc is None, "the advisory read must not gate"
-        actions = [a for a, _ in seen]
-        assert "probe_price" in actions
-        assert "probe_price_fail_open" not in actions

@@ -24,8 +24,6 @@ files:
     r1: 38
   scripts/backtrack_gate.py:
     r1: 3
-  scripts/backtrack_loop.py:
-    r1: 11
   scripts/bench_analyze.py:
     r1: 1
   scripts/bench_answer_key.py:
@@ -75,16 +73,13 @@ files:
   scripts/contracts.py:
     r1: 12
   scripts/convergence_check.py:
-    r1: 164
-    r2: 2
+    r1: 85
   scripts/convergence_health.py:
     r1: 18
   scripts/cost_gate.py:
     r1: 1
   scripts/dead_letter.py:
     r1: 4
-  scripts/decide_face.py:
-    r1: 2
   scripts/decision_pending.py:
     r1: 2
   scripts/deploy_manifest.py:
@@ -108,7 +103,7 @@ files:
   scripts/e2e/audit.py:
     r1: 9
   scripts/e2e/checkpoints.py:
-    r1: 74
+    r1: 73
   scripts/e2e/llm_faces.py:
     r1: 13
   scripts/e2e/model.py:
@@ -175,10 +170,9 @@ files:
   scripts/eval_toolflex.py:
     r1: 2
   scripts/event_loop.py:
-    r1: 9
+    r1: 8
   scripts/event_taxonomy.py:
-    r1: 132
-    r2: 1
+    r1: 115
   scripts/evidence_certify.py:
     r1: 2
   scripts/evidence_dag.py:
@@ -241,8 +235,6 @@ files:
     r1: 3
   scripts/jadx_exec.py:
     r1: 14
-  scripts/kunglao-decide.py:
-    r1: 4
   scripts/kunglao-digest.py:
     r1: 1
   scripts/kunglao-init.py:
@@ -252,17 +244,17 @@ files:
   scripts/kunglao-status.py:
     r1: 1
   scripts/kunglao.py:
-    r1: 19
+    r1: 18
   scripts/kunglao_eval.py:
     r1: 14
   scripts/kunglao_export.py:
     r1: 5
   scripts/kunglao_log.py:
-    r1: 48
+    r1: 46
   scripts/kunglao_record.py:
     r1: 21
   scripts/kunglao_resume.py:
-    r1: 21
+    r1: 20
   scripts/kunglao_status.py:
     r1: 7
   scripts/kunglao_upgrade.py:
@@ -285,8 +277,6 @@ files:
     r1: 3
   scripts/mcp_probe.py:
     r1: 24
-  scripts/mechanism_scheduler.py:
-    r1: 18
   scripts/method_families.py:
     r1: 4
   scripts/migrate_facts.py:
@@ -325,8 +315,6 @@ files:
     r1: 4
   scripts/platform_paths.py:
     r1: 1
-  scripts/policy_state.py:
-    r1: 1
   scripts/posteriors_case.py:
     r1: 1
   scripts/premature_termination_detect.py:
@@ -361,7 +349,7 @@ files:
   scripts/refutation_propagate.py:
     r1: 3
   scripts/register_proven_gate.py:
-    r1: 13
+    r1: 12
   scripts/release_check_selfcheck.py:
     r1: 3
   scripts/release_receipt.py:
@@ -384,8 +372,6 @@ files:
     r1: 2
   scripts/rlvr/commit_semantics.py:
     r1: 1
-  scripts/rlvr/compose.py:
-    r1: 4
   scripts/rlvr/consolidated_ledger.py:
     r1: 1
   scripts/rlvr/crystallize.py:
@@ -394,8 +380,6 @@ files:
     r1: 3
   scripts/rlvr/episode_schema.py:
     r1: 3
-  scripts/rlvr/expansion.py:
-    r1: 2
   scripts/rlvr/family_playbook.py:
     r1: 2
   scripts/rlvr/feature_prior.py:
@@ -423,7 +407,7 @@ files:
   scripts/rlvr/priors.py:
     r1: 4
   scripts/rlvr/q_cells.py:
-    r1: 79
+    r1: 80
   scripts/rlvr/recipe_arms.py:
     r1: 8
   scripts/rlvr/reward.py:
@@ -446,6 +430,8 @@ files:
     r1: 5
   scripts/rlvr/step_ledger.py:
     r1: 7
+  scripts/rlvr/suppression.py:
+    r1: 1
   scripts/rlvr/triples.py:
     r1: 3
   scripts/rlvr/winrate.py:
@@ -475,7 +461,7 @@ files:
   scripts/status_defs.py:
     r1: 4
   scripts/statusline_snapshot.py:
-    r1: 47
+    r1: 42
   scripts/structural_check.py:
     r1: 2
   scripts/summary_discriminator.py:
@@ -486,8 +472,6 @@ files:
     r1: 1
   scripts/template_version.py:
     r1: 3
-  scripts/think_seat.py:
-    r1: 7
   scripts/tier_rules.py:
     r1: 1
   scripts/tool_error_policy.py:
@@ -505,7 +489,7 @@ files:
   scripts/troubleshooting_gate.py:
     r1: 1
   scripts/tuition_curve.py:
-    r1: 7
+    r1: 6
   scripts/update_index.py:
     r1: 2
   scripts/user_signal.py:
@@ -529,8 +513,6 @@ files:
     r1: 31
   scripts/worker_death.py:
     r1: 9
-  scripts/workguard.py:
-    r1: 3
   scripts/write_gate.py:
     r1: 9
   scripts/write_guard_unlock.py:
@@ -592,7 +574,7 @@ files:
   tests/test_apkid_scanner.py:
     r1: 1
   tests/test_arms_policy_649.py:
-    r1: 3
+    r1: 2
   tests/test_ask_for_direction_charter.py:
     r1: 4
   tests/test_ask_for_direction_v2.py:
@@ -605,8 +587,6 @@ files:
     r1: 4
   tests/test_audit_guard_reviewgate_799.py:
     r1: 4
-  tests/test_backtrack_loop_882.py:
-    r1: 6
   tests/test_baksmali_index.py:
     r1: 1
   tests/test_bash_fact_guard_809.py:
@@ -637,7 +617,7 @@ files:
   tests/test_blind_gate.py:
     r1: 10
   tests/test_blind_redo_772.py:
-    r1: 6
+    r1: 5
   tests/test_bp_matrix_faces_546.py:
     r1: 1
   tests/test_budget_channel_862.py:
@@ -704,8 +684,6 @@ files:
     r1: 3
   tests/test_climb2_cadence_admission_pins_818.py:
     r1: 2
-  tests/test_climb2_dgate_pins_818.py:
-    r1: 12
   tests/test_climb2_eval_cluster_pins_818.py:
     r1: 2
   tests/test_climb2_eval_native_control_pins_818.py:
@@ -732,8 +710,6 @@ files:
     r1: 1
   tests/test_climb4_commit_semantics_pins_818.py:
     r1: 1
-  tests/test_climb4_dgate_capability_pins_818.py:
-    r1: 6
   tests/test_climb4_eval_release_render_pins_818.py:
     r1: 1
   tests/test_climb4_eval_targets_vm_registry_pins_818.py:
@@ -756,12 +732,10 @@ files:
     r1: 7
   tests/test_cockpit_persist_873.py:
     r1: 1
-  tests/test_cognition_759.py:
-    r1: 7
   tests/test_coldstart_digest_528.py:
     r1: 5
   tests/test_compat_removal_863d.py:
-    r1: 7
+    r1: 5
   tests/test_completion_681.py:
     r1: 1
   tests/test_completion_gate.py:
@@ -778,9 +752,7 @@ files:
     r1: 1
     r2: 1
   tests/test_contracts_drift_102.py:
-    r1: 10
-  tests/test_convergence_completeness.py:
-    r1: 2
+    r1: 6
   tests/test_convergence_crash_exit_99.py:
     r1: 2
   tests/test_convergence_cwd_matrix_240.py:
@@ -817,25 +789,18 @@ files:
     r1: 3
   tests/test_debug_flag_task_spec_25.py:
     r1: 3
-  tests/test_decide_regression_anchor.py:
-    r1: 64
-    r2: 39
-  tests/test_decide_schema_routing.py:
-    r1: 6
-  tests/test_decide_state_machine.py:
-    r1: 44
   tests/test_decision_pending.py:
     r1: 1
   tests/test_decision_surface_anchor.py:
     r1: 2
   tests/test_decision_teeth.py:
-    r1: 16
-    r2: 7
+    r1: 10
+    r2: 4
   tests/test_declaration_scan.py:
     r1: 2
     r2: 1
   tests/test_declared_coverage_147.py:
-    r1: 17
+    r1: 16
     r2: 1
   tests/test_decompat_804.py:
     r1: 12
@@ -865,7 +830,7 @@ files:
     r1: 3
     r2: 1
   tests/test_detector_utilization_127.py:
-    r1: 4
+    r1: 3
     r2: 1
   tests/test_devkit_feedback_loop_772.py:
     r1: 1
@@ -891,14 +856,8 @@ files:
     r1: 2
   tests/test_dispatch_contract.py:
     r1: 1
-  tests/test_dispatch_executor_773.py:
-    r1: 2
-  tests/test_dispatch_gate_237_passthrough.py:
-    r1: 4
-  tests/test_dispatch_intent_105.py:
-    r1: 5
   tests/test_dispatch_protocol.py:
-    r1: 7
+    r1: 1
   tests/test_dispatch_tools_760.py:
     r1: 5
   tests/test_dlq_dead_letter.py:
@@ -950,7 +909,7 @@ files:
   tests/test_env_drift_475.py:
     r1: 5
   tests/test_env_manifest.py:
-    r1: 24
+    r1: 21
   tests/test_env_negative_rule.py:
     r1: 11
   tests/test_env_ports_wiring.py:
@@ -1004,9 +963,9 @@ files:
   tests/test_evals_schema.py:
     r1: 1
   tests/test_event_loop.py:
-    r1: 6
+    r1: 3
   tests/test_event_stream_adoption.py:
-    r1: 21
+    r1: 11
   tests/test_event_wirings_434.py:
     r1: 2
   tests/test_evidence_certify_803.py:
@@ -1038,8 +997,6 @@ files:
     r1: 1
   tests/test_fail_closed_gates.py:
     r1: 13
-  tests/test_failopen_emit.py:
-    r1: 3
   tests/test_failopen_tiering_103.py:
     r1: 1
   tests/test_failure_analysis_transducer.py:
@@ -1071,7 +1028,7 @@ files:
   tests/test_function_kg_530.py:
     r1: 1
   tests/test_gate_failclosed.py:
-    r1: 9
+    r1: 4
   tests/test_gate_layers_717.py:
     r1: 4
   tests/test_gate_machinery_measured_818.py:
@@ -1126,9 +1083,9 @@ files:
   tests/test_hygiene_rc_record_only.py:
     r1: 2
   tests/test_hypothesis_admission_109.py:
-    r1: 14
+    r1: 3
   tests/test_hypothesis_contradiction_gate.py:
-    r1: 2
+    r1: 1
   tests/test_hypothesis_loop_integration_111.py:
     r1: 29
   tests/test_hypothesis_seeder.py:
@@ -1200,9 +1157,7 @@ files:
   tests/test_kernel_c6_523.py:
     r1: 1
   tests/test_kunglao_core_loop.py:
-    r1: 6
-  tests/test_kunglao_decide.py:
-    r1: 9
+    r1: 4
   tests/test_kunglao_init.py:
     r1: 26
   tests/test_kunglao_log.py:
@@ -1222,8 +1177,6 @@ files:
     r1: 6
   tests/test_lane_profile_791.py:
     r1: 2
-  tests/test_lane_routing_208.py:
-    r1: 1
   tests/test_learning_liveness_1241.py:
     r1: 1
   tests/test_learning_seal_measured_818.py:
@@ -1249,8 +1202,6 @@ files:
     r1: 1
   tests/test_liveness_policy_597.py:
     r1: 4
-  tests/test_liveness_triad_682.py:
-    r1: 2
   tests/test_load_lock.py:
     r1: 1
   tests/test_loader_delegation_863b.py:
@@ -1272,19 +1223,17 @@ files:
   tests/test_mcp_env_e2e.py:
     r1: 4
   tests/test_mcp_prefix_enforcement.py:
-    r1: 5
+    r1: 4
   tests/test_mcp_scope_408.py:
     r1: 7
     r2: 1
   tests/test_mcp_supply.py:
     r1: 28
     r2: 1
-  tests/test_mechanism_scheduler_878.py:
-    r1: 3
   tests/test_mechanisms_retirement.py:
     r1: 4
   tests/test_method_families_432.py:
-    r1: 8
+    r1: 6
   tests/test_migrate_facts_809.py:
     r1: 1
   tests/test_milestone_readouts_585.py:
@@ -1299,7 +1248,7 @@ files:
   tests/test_model_contract_824.py:
     r1: 1
   tests/test_must_stop_coverage_601.py:
-    r1: 6
+    r1: 3
   tests/test_no_absolute_paths.py:
     r1: 3
   tests/test_no_cti_agents.py:
@@ -1330,7 +1279,7 @@ files:
   tests/test_oracle301_go_fixture.py:
     r1: 1
   tests/test_oracle_cadence_132.py:
-    r1: 12
+    r1: 11
     r2: 1
   tests/test_oracle_runner_108.py:
     r1: 9
@@ -1350,7 +1299,7 @@ files:
     r1: 5
     r2: 1
   tests/test_partial_proven_510.py:
-    r1: 2
+    r1: 1
   tests/test_pdl_collapse_582.py:
     r1: 1
   tests/test_pkg_detect.py:
@@ -1374,8 +1323,6 @@ files:
   tests/test_plugin_manifest.py:
     r1: 13
     r2: 2
-  tests/test_policy_state_769.py:
-    r1: 3
   tests/test_posteriors_106.py:
     r1: 1
   tests/test_pr_template_530.py:
@@ -1396,8 +1343,6 @@ files:
     r1: 3
   tests/test_probe_features_581.py:
     r1: 1
-  tests/test_probe_liveness_303.py:
-    r1: 1
   tests/test_probe_tiers_474.py:
     r1: 5
   tests/test_progress_granularity_14.py:
@@ -1415,10 +1360,10 @@ files:
   tests/test_python_floor.py:
     r1: 1
   tests/test_q_cells_429.py:
-    r1: 8
+    r1: 13
     r2: 2
   tests/test_qtable_p3.py:
-    r1: 5
+    r1: 4
   tests/test_query_formulation_487.py:
     r1: 5
   tests/test_ranker_determinism_792.py:
@@ -1436,7 +1381,7 @@ files:
   tests/test_recall_quality_814.py:
     r1: 1
   tests/test_recipe_arms_695.py:
-    r1: 10
+    r1: 4
   tests/test_recon_model_routing.py:
     r1: 1
   tests/test_reconcile_workers.py:
@@ -1463,8 +1408,6 @@ files:
     r1: 2
   tests/test_register_writer_516.py:
     r1: 2
-  tests/test_registry_admission_546.py:
-    r1: 4
   tests/test_reject_emit_624.py:
     r1: 1
   tests/test_release_receipt.py:
@@ -1504,8 +1447,6 @@ files:
   tests/test_rho_checkpoint.py:
     r1: 2
   tests/test_rho_verifier_823p2.py:
-    r1: 1
-  tests/test_rl_output_path_691.py:
     r1: 1
   tests/test_rl_v2_action_params_924.py:
     r1: 1
@@ -1601,8 +1542,6 @@ files:
     r1: 5
   tests/test_sanitize.py:
     r1: 3
-  tests/test_scan_proven_507.py:
-    r1: 1
   tests/test_scan_waiting_902.py:
     r1: 2
   tests/test_scorer_authority.py:
@@ -1631,6 +1570,8 @@ files:
     r1: 1
   tests/test_shell_defaults.py:
     r1: 1
+  tests/test_signal_arrival_1005.py:
+    r1: 2
   tests/test_signal_guard_773.py:
     r1: 1
   tests/test_silent_except_traces_275_batch3.py:
@@ -1645,6 +1586,8 @@ files:
     r1: 1
   tests/test_skill_md_contract_537.py:
     r1: 8
+  tests/test_skill_operator_surface_1304.py:
+    r1: 1
   tests/test_skill_retirement_1138.py:
     r1: 1
   tests/test_skill_subcommand_ux.py:
@@ -1687,7 +1630,7 @@ files:
   tests/test_statusline_feed_914.py:
     r1: 1
   tests/test_statusline_health_883.py:
-    r1: 8
+    r1: 6
   tests/test_statusline_loop_914.py:
     r1: 2
   tests/test_statusline_v2_142.py:
@@ -1697,16 +1640,14 @@ files:
     r2: 1
   tests/test_stop_sanction_736.py:
     r1: 1
-  tests/test_strategy_compose_431.py:
-    r1: 1
   tests/test_structural_check.py:
     r1: 1
   tests/test_stuck_event_595.py:
-    r1: 7
+    r1: 2
   tests/test_stuck_gate.py:
     r1: 1
   tests/test_subagent_injection.py:
-    r1: 16
+    r1: 13
   tests/test_subagent_review.py:
     r1: 2
   tests/test_subcommand_zeroarg_ux.py:
@@ -1722,11 +1663,13 @@ files:
   tests/test_summary_fake_826.py:
     r1: 1
   tests/test_supply_admission_794.py:
-    r1: 3
+    r1: 1
   tests/test_supply_gate.py:
     r1: 3
   tests/test_supply_hypothesis_794.py:
     r1: 2
+  tests/test_suppression_replay_1306.py:
+    r1: 1
   tests/test_syspath_hygiene_671.py:
     r1: 6
   tests/test_t0_capability_697.py:
@@ -1735,14 +1678,14 @@ files:
     r1: 1
   tests/test_target_alignment.py:
     r1: 14
+  tests/test_telemetry_family_move_1004.py:
+    r1: 1
   tests/test_template_gen.py:
     r1: 2
   tests/test_template_version_536.py:
     r1: 1
   tests/test_terminal_superseded.py:
     r1: 1
-  tests/test_think_bets_711.py:
-    r1: 2
   tests/test_thompson_tui_face_218.py:
     r1: 1
   tests/test_tier_contract_680.py:
@@ -1793,8 +1736,8 @@ files:
   tests/test_trace_identity_879.py:
     r1: 3
   tests/test_trajectory_replay.py:
-    r1: 10
-    r2: 2
+    r1: 8
+    r2: 1
   tests/test_ttl_warn_613.py:
     r1: 1
   tests/test_tuition_p4.py:
@@ -1842,6 +1785,8 @@ files:
     r2: 1
   tests/test_verdict_scorer_contract.py:
     r1: 2
+  tests/test_verification_debt_568.py:
+    r1: 1
   tests/test_verifier_blind.py:
     r1: 2
   tests/test_verifier_identity_825.py:
@@ -1855,8 +1800,6 @@ files:
     r1: 1
   tests/test_verify_receipts_653.py:
     r1: 3
-  tests/test_verify_stale_342.py:
-    r1: 8
   tests/test_violation_capture_718.py:
     r1: 1
   tests/test_vm_normalization_10.py:
@@ -1886,13 +1829,13 @@ files:
   tests/test_wire_up_settings.py:
     r1: 14
   tests/test_worker_budget.py:
-    r1: 58
+    r1: 56
     r2: 1
   tests/test_worker_budget_gates_measured_818.py:
     r1: 8
     r2: 1
   tests/test_worker_death_resume_11.py:
-    r1: 7
+    r1: 5
   tests/test_worker_liveness_protocol.py:
     r1: 10
   tests/test_worker_lookup_constitution_145.py:
@@ -1927,18 +1870,13 @@ files:
     r1: 1
   tests/test_ws2_tiebreaker_545.py:
     r1: 3
-  tests/test_ws3_compose_lead_544.py:
-    r1: 1
-    r2: 1
   tests/test_ws3_intake_prior_544.py:
     r1: 1
     r2: 1
-  tests/test_ws4_expansion_546.py:
-    r1: 1
   tests/test_ws_layout_delegation_863c.py:
     r1: 5
   tests/test_xml_injection_55.py:
-    r1: 12
+    r1: 7
   tests/test_yara_tools.py:
     r1: 1
   tests/test_zero_output_fingerprint.py:

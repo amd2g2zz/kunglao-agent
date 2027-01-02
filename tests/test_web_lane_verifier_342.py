@@ -52,11 +52,9 @@ Contract pinned here:
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,25 +74,13 @@ def _frontmatter(path: Path) -> dict:
     return data
 
 
-def _declared_lanes() -> set[str]:
-    """The parsed lane set of kunglao-redteam.md via the hook's parser."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location(
-        "dispatch_gate_342", ROOT / "hooks" / "dispatch_gate.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return set(mod._agent_lane_declaration("kunglao-redteam"))
-
-
 # ------------------------------------------------------------------
 # the declaration (was: the malware|web multi-lane list; issue 355: lane-absent)
 # ------------------------------------------------------------------
 
 def test_redteam_declares_no_lane_universal():
     """Issue 355: the checker declares NO lane — lane-universal by the owner
-    ruling (adversarial checking is a function, not a domain). The parser
-    sees no binding, so no lane can refuse it."""
-    assert _declared_lanes() == set()
+    ruling (adversarial checking is a function, not a domain)."""
     assert "lane" not in _frontmatter(REDTEAM)
 
 
@@ -125,79 +111,10 @@ def test_web_contract_sections_are_additive():
 # lane gate end-to-end (the dispatch-time enforcement point)
 # ------------------------------------------------------------------
 
-def _run_dispatch_gate(root: Path, ws: Path, subagent_type: str,
-                       prompt: str = "[T1] claim C-1 — test"):
-    payload = json.dumps({
-        "cwd": str(root),
-        "workspace": str(ws),
-        "tool_input": {"prompt": prompt, "subagent_type": subagent_type},
-    })
-    return subprocess.run(
-        [sys.executable, str(ROOT / "hooks" / "dispatch_gate.py")],
-        input=payload, capture_output=True, text=True, timeout=60,
-        cwd=str(ROOT), errors="replace")
-
-
-def _write_lane_ws(root: Path, lane: str | None) -> Path:
-    """The 208 harness shape: the workspace is the SIBLING
-    `malware-analysis-workspace` of the cwd root — dispatch_gate resolves
-    `<cwd>/<layout.workspace_dir>` and ignores payload['workspace']."""
-    ws = root / "malware-analysis-workspace"
-    ws.mkdir(parents=True, exist_ok=True)
-    (ws / "claim-register.yaml").write_text("claims: []\n", encoding="utf-8")
-    lines = (f"lane: {lane}\n" if lane else "") + (
-        "goal_verbatim: recover the web signature algorithm\n"
-        "success_criterion: offline replay reproduces captured pairs\n"
-        "verification_method: replay-evidence\n")
-    (ws / "task_spec.yaml").write_text(lines, encoding="utf-8")
-    return ws
-
-
-def test_redteam_passes_lane_gate_on_web_workspace(tmp_path):
-    """THE V2 unblock: the checker is dispatchable on the web lane."""
-    ws = _write_lane_ws(tmp_path, "web")
-    r = _run_dispatch_gate(tmp_path, ws, "kunglao-redteam")
-    assert r.returncode == 0, \
-        f"kunglao-redteam must pass lane: web — {r.returncode}: {r.stdout}{r.stderr}"
-    assert "lane_routing" not in r.stdout + r.stderr
-
-
-@pytest.mark.parametrize("lane", ["malware", "algorithm", "protocol",
-                                  "web", "data", "app"])
-def test_redteam_admitted_on_every_lane_355(tmp_path, lane):
-    """Issue-355 inversion of the four-lane refusal pin: with the lane axis
-    removed from the checker, EVERY lane admits it (the six-lane fixture
-    lives in test_redteam_lane_universal_355.py; this keeps the 342-face
-    coverage green under the new contract)."""
-    ws = _write_lane_ws(tmp_path, lane)
-    r = _run_dispatch_gate(tmp_path, ws, "kunglao-redteam")
-    assert r.returncode == 0, \
-        f"kunglao-redteam must pass lane: {lane} — {r.stdout}{r.stderr}"
-    assert "lane_routing" not in r.stdout + r.stderr
-
-
-def test_redteam_passes_lane_gate_on_malware_and_legacy(tmp_path):
-    """The malware face is untouched: declared malware lane AND the legacy
-    lane-less contract both keep current behavior."""
-    ws = _write_lane_ws(tmp_path, "malware")
-    r = _run_dispatch_gate(tmp_path, ws, "kunglao-redteam")
-    assert r.returncode == 0, f"malware lane must allow: {r.stderr}"
-    ws_legacy = _write_lane_ws(tmp_path, None)
-    r = _run_dispatch_gate(tmp_path, ws_legacy, "kunglao-redteam")
-    assert r.returncode == 0, f"legacy lane-less must allow: {r.stderr}"
-
-
-def test_malware_lane_playbook_contract_moved_with_the_playbook(tmp_path):
+def test_malware_lane_playbook_contract_moved_with_the_playbook():
     """rollout-worker-topology: the malware-lane maker contract
     (ghidra-light) lives at the references/methods/ playbook — the agent is
-    retired, so the dispatch of its name has no lane binding to refuse on
-    the web lane (the corridor fires only on an agent definition)."""
-    ws = _write_lane_ws(tmp_path, "web")
-    r = _run_dispatch_gate(tmp_path, ws, "ghidra-light")
-    assert r.returncode == 0, (
-        f"retired name must stay admitted (no definition, no binding): "
-        f"{r.stdout}{r.stderr}")
-    assert "lane_routing" not in r.stdout + r.stderr
+    retired; the playbook keeps the lane material contract verbatim."""
     fm = yaml.safe_load((ROOT / "references" / "methods"
                          / "ghidra-light.md").read_text(
                              encoding="utf-8").split("---", 2)[1])

@@ -32,16 +32,14 @@ for p in (str(ROOT), str(SCRIPTS)):
 import silent_except_lint as sel  # noqa: E402
 import convergence_check as ct  # noqa: E402
 import statusline_snapshot as sls  # noqa: E402
-import backtrack_loop as bl  # noqa: E402
 
 # The batch-2 targets: file -> the ledger count this batch must clear.
 TOP4 = {
     "scripts/convergence_check.py": 10,
     "scripts/statusline_snapshot.py": 10,
-    "scripts/backtrack_loop.py": 9,
 }
 
-_MODULES = (ct, sls, bl)
+_MODULES = (ct, sls)
 
 
 @pytest.fixture
@@ -109,19 +107,6 @@ def test_record_operator_action_failure_warns_once(capsys, quiet_warn,
     assert err.count("WARN (fail-open): operator_action:") == 1
 
 
-def test_decision_snapshot_emit_failure_warns_once(capsys, quiet_warn,
-                                                   monkeypatch, tmp_path):
-    """The issue 287 contract: a crashed decision-snapshot emit never blocks the
-    decision — and is no longer invisible."""
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    monkeypatch.setitem(sys.modules, "kunglao_log", None)
-    ct._emit_decision_snapshot(ws, {"decision": "CONVERGED"})
-    ct._emit_decision_snapshot(ws, {"decision": "CONVERGED"})
-    err = capsys.readouterr().err
-    assert err.count("WARN (fail-open): decision_snapshot:") == 1
-
-
 # ---------------------------------------------------- statusline_snapshot
 
 def test_mission_state_read_failure_traces_sidecar(capsys, quiet_warn,
@@ -168,55 +153,6 @@ def test_write_snapshot_emit_failure_warns_once_and_snapshot_lands(
     err = capsys.readouterr().err
     assert out1.exists() and out2 == out1
     assert err.count("WARN (fail-open): snapshot_emit:") == 1
-
-
-# ---------------------------------------------------------- backtrack_loop
-
-def test_scene_sniff_failure_warns_once_and_degrades(capsys, quiet_warn,
-                                                     monkeypatch, tmp_path):
-    import tool_tiers
-    import plan_stages
-    monkeypatch.setattr(tool_tiers, "scene_for", _boom)
-    monkeypatch.setattr(plan_stages, "should_review",
-                        lambda ws: {"due": False})
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    first = bl.scene_operation_key(ws, "C-1")
-    second = bl.scene_operation_key(ws, "C-1")
-    err = capsys.readouterr().err
-    assert first == ("generic-binary", "(unlabeled)")
-    assert second == first
-    assert err.count("WARN (fail-open): scene_sniff:") == 1
-    # missing claim-register.yaml takes the second fail-open arm
-    assert err.count("WARN (fail-open): register_read:") == 1
-
-
-def test_policy_due_gate_source_failure_warns_once(capsys, quiet_warn,
-                                                   monkeypatch, tmp_path):
-    import mission_stall
-    monkeypatch.setattr(mission_stall, "stall_mission", _boom)
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    due = bl.policy_due(ws)
-    bl.policy_due(ws)
-    err = capsys.readouterr().err
-    assert due == {"due": False, "why": []}
-    assert err.count("WARN (fail-open): mission_stall_gate:") == 1
-
-
-def test_settlement_retro_emit_failure_warns_and_returns_doc(
-        capsys, quiet_warn, monkeypatch, tmp_path):
-    """Both emit arms (detector + retro_report) fail-open: the retro .md
-    still lands and is returned, each fault visible exactly once."""
-    monkeypatch.setattr(bl.kunglao_log, "emit", _boom)
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    doc = bl.settlement_retro(ws, "C-1", to="VERIFIED")
-    doc2 = bl.settlement_retro(ws, "C-1", to="VERIFIED")
-    err = capsys.readouterr().err
-    assert doc.exists() and doc2.exists()
-    assert err.count("WARN (fail-open): detector_emit:") == 1
-    assert err.count("WARN (fail-open): retro_report_emit:") == 1
 
 
 # ------------------------------------------------------------ ledger gate

@@ -397,23 +397,6 @@ class TestPremiseExpiry:
             premise_gate.expire_stale(Path(ws))
         assert "INVALIDATED" not in blocker.read_text(encoding="utf-8")
 
-    def test_registry_declares_premise_expiry_mechanism(self):
-        """Scope C lives in the mechanism registry — trigger/cost_class/
-        cockpit_signal all three, or the registry rejects."""
-        import mechanism_scheduler as ms
-        res = ms.validate_registry()
-        assert res["ok"], res["errors"]
-        entries, _ = ms.load_registry()
-        me = [e for e in entries if e["name"] == "premise_expiry"]
-        assert me, "premise_expiry mechanism must be declared"
-        e = me[0]
-        assert e["channel"] == "tick"
-        assert e["trigger"]["type"] == "tick"
-        assert e["trigger"]["gate"] in ms.GATES
-        assert e["cost_class"] in ms.COST_CLASSES
-        assert e["cockpit_signal"].strip()
-        assert e["entry"] == "scripts/premise_gate.py"
-
     def test_cli_entry_runs_and_writes_state(self, tmp_path):
         ws = _mk_ws(tmp_path)
         _write_blocker(ws)

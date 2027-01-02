@@ -133,9 +133,9 @@ class OpRunner:
         return doc if isinstance(doc, dict) else {}
 
     def op_dispatch(self, spec: dict) -> dict:
-        """The real dispatch seam: the dispatch gate + budget gate run
-        as the host runs them (in-process, real payload), then the
-        claims_store dispatch transaction commits."""
+        """The real dispatch seam: the budget gate runs as the host runs
+        it (in-process, real payload), then the claims_store dispatch
+        transaction commits."""
         claim = self.h.var(spec.get("claim"))
         agent = str(spec.get("agent") or WORKER_IDENTITY)
         envelope = {"kunglao_dispatch": {
@@ -153,15 +153,6 @@ class OpRunner:
                              f"{self.h.clock.now_z()}\n"
                              f"work claim {claim}")}}
         desc = json.dumps(envelope, ensure_ascii=False)
-        payload = {"tool_name": "Agent", "cwd": str(self.h.ws),
-                   "tool_input": {"name": agent, "description": desc,
-                                  "prompt": desc}}
-        rc, out, err = self.h.run_hook("dispatch_gate", payload)
-        if rc == 2:
-            self.h.vars[str(spec.get("as") or "dispatch_id")] = ""
-            return {"dispatched": False, "claim": claim,
-                    "gate": "dispatch_gate", "rc": rc,
-                    "reason": self.h.hook_reason(out, err)}
         rc2, out2, err2 = self.h.run_hook("worker_budget", {
             "tool_name": "Agent", "cwd": str(self.h.ws),
             "hook_event": "PreToolUse",

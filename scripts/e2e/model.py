@@ -52,8 +52,8 @@ ANSWER_FILE_NAMES = frozenset({"reference.py", "reference_candidate.py"})
 
 #: The REAL #880 settlement action. register_proven_gate.emit_settlements
 #: emits kunglao_log rows with action="claim_settled" (actor
-#: "hook:write_guard"; consumed as claim_settled by mechanism_scheduler /
-#: terminal_settlement / backtrack_loop). The runbook's "#880
+#: "hook:write_guard"; consumed as claim_settled by the retired tick faces).
+#: The runbook's "#880
 #: action=settlement" sentence does not match the repo — the productization
 #: matches the REPO, not the runbook (review F2).
 SETTLEMENT_ACTION = "claim_settled"

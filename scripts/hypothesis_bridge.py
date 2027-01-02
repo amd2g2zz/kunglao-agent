@@ -87,11 +87,9 @@ ARC_STOP_CONDITION = ("family ledger sync reaches a terminal verdict "
 # scaffold/bet/retro-seed/adjudication faces (none of them arm-minting).
 # Enforced by tests/test_hypothesis_bridge_252.py (the static writer pin).
 HYPOTHESIS_WRITER_ALLOWLIST = (
-    "backtrack_loop",      # retro failure-signature scaffolds (candidates=[])
     "hypothesis_store",    # the store itself
     "hypothesis_seeder",   # PQ scaffolds + string feeders (paid by the sweep)
     "notes_writer",        # adjudication: supersede per issue 528
-    "think_seat",          # issue 711 falsifiable bets (group think-bet)
     "rotation_induction",  # issue-341 mechanical rotation competitor (same-slot value join)
 )
 

@@ -70,13 +70,13 @@ def test_judge_blocks_on_global_contradiction(tmp_path):
     assert "CONTRADICTION" in reason.upper()
 
 
-def test_decide_downgrades_converged_on_contradiction(tmp_path):
-    """When the register says CONVERGED, decide() must run the completion
-    transaction (contradiction recompute) and downgrade the decision
+def test_decision_face_never_converges_on_contradiction(tmp_path):
+    """When the register says PROVEN/PROVEN with a global contradiction,
+    the read-only convergence predicate must not read CONVERGED
     (research replay #2: detected_conflicts non-empty + CONVERGED)."""
     ws = tmp_path / "ws"
     _contradictory_ws(ws)
 
-    d = convergence_check.decide(ws)
-    assert d["decision"] != "CONVERGED", d
-    assert "CONTRADICTION" in (d.get("action") or "").upper()
+    d = convergence_check.decision_face(ws)
+    assert d["decision"] == "DISPATCH" and not d["converged"], d
+    assert convergence_check.converged(ws) is False

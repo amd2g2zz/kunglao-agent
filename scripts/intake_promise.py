@@ -275,36 +275,8 @@ def _obligation_lane(task_spec, ws: Path) -> str | None:
     return resolved
 
 
-def _predict_before_try_on() -> bool:
-    """The feature-prior activation switch (learning face, default OFF;
-    the EX-5 replay A/B is the gate)."""
-    import runtime_switches  # noqa: PLC0415 — lazy leaf import
-    return runtime_switches.get_bool("KUNGLAO_PREDICT_BEFORE_TRY")
-
-
 def _prescan_obligation(task_spec, ws: Path) -> dict:
     lane = _obligation_lane(task_spec, ws)
-    if _predict_before_try_on():
-        # probes are cost_tier=probe ARMS ranked by the feature prior's
-        # expected-information-gain ordering — no fixed first-claim rule.
-        # Fail-open: a broken feature_prior import uses the obligation
-        # memo below.
-        try:
-            from rlvr import feature_prior as _fp
-            features = _fp.features_from_workspace(ws)
-            return {
-                "lane": lane,
-                "required": [],
-                "ranked": _fp.rank_arms(features, {}),
-                "note": "probes are cost_tier=probe arms ranked by the "
-                        "feature prior (predict-before-try, #460 / #669 "
-                        "retirement) - no fixed first-claim rule",
-            }
-        except (ImportError, OSError, ValueError, KeyError,
-                TypeError, AttributeError) as exc:  # fail-open to the memo
-            print(f"intake-promise: WARN (fail-open) probe-arm ranking "
-                  f"unavailable ({type(exc).__name__}: {exc}) - "
-                  f"obligation memo", file=sys.stderr)
     try:
         import lane_profile
         artifacts = list(lane_profile.obligation_artifacts(lane))

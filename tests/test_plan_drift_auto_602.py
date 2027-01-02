@@ -21,8 +21,6 @@ re-dispatch). This test file covers:
 """
 from __future__ import annotations
 
-import importlib.util
-import json
 import os
 import subprocess
 import sys
@@ -37,21 +35,6 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 
 # ---------- helpers -----------------------------------------------------
-
-
-def _load_dispatch_gate():
-    """Load hooks/dispatch_gate.py as a module.
-
-    pytest.ini puts SCRIPTS_DIR on the pythonpath; SCRIPTS_DIR contains a
-    different `dispatch_gate` historically, so load by spec from HOOKS_DIR
-    (the dispatch-gate lives under hooks/)."""
-    spec = importlib.util.spec_from_file_location(
-        "_dispatch_gate_for_plan_drift_test",
-        HOOKS_DIR / "dispatch_gate.py",
-    )
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def _make_workspace(tmp_path: Path) -> Path:
@@ -190,177 +173,6 @@ class TestPlanDriftAutoFlag:
 # ---------- dispatch_gate _plan_drift_auto unit -------------------------
 
 
-class TestDispatchGatePlanDriftAuto:
-    """Unit tests on the new _plan_drift_auto helper in dispatch_gate.py.
-
-    The helper is the wire-up glue: it shells out to plan_drift_detector
-    --auto and translates the exit code to a BLOCKED (2) / SATURATED (3) /
-    None (proceed) response.
-    """
-
-    def _resolve(self, name: str):
-        dg = _load_dispatch_gate()
-        return getattr(dg, name, None)
-
-    def test_helper_exists(self) -> None:
-        fn = self._resolve("_plan_drift_auto")
-        assert fn is not None, (
-            "dispatch_gate._plan_drift_auto must exist (the L621 wire-up)")
-
-    def test_helper_signature(self) -> None:
-        import inspect
-        fn = self._resolve("_plan_drift_auto")
-        sig = inspect.signature(fn)
-        # (workspace, claim_id, prompt_text) → int | None
-        params = list(sig.parameters)
-        assert params[:3] == ["ws", "claim_id", "prompt_text"], (
-            f"unexpected signature: {params}")
-        # annotation must be Optional[int]
-        ret = sig.return_annotation
-        assert ret in (int, "int", "int | None",
-                       "Optional[int]", "Optional[int]"), (
-            f"unexpected return annotation: {ret!r}")
-
-    def test_helper_drift_severe_returns_blocked(self, tmp_path: Path,
-                                                  monkeypatch) -> None:
-        """When plan_drift_detector --auto would exit 2, the helper
-        returns 2 (BLOCKED)."""
-        fn = self._resolve("_plan_drift_auto")
-        assert fn is not None
-        # patch subprocess.run used inside dispatch_gate
-        class FakeProc:
-            returncode = 2
-            stdout = "REJECT: ORPHAN_CLAIM"
-            stderr = ""
-
-        def fake_run(*args, **kwargs):
-            return FakeProc()
-
-        import subprocess as sp
-        monkeypatch.setattr(sp, "run", fake_run)
-        dg = _load_dispatch_gate()  # reload to bind subprocess.run
-        # re-fetch the helper in case the module caches it
-        fn = getattr(dg, "_plan_drift_auto", None)
-        assert fn is not None
-        rc = fn(tmp_path, "C-1", "prompt")
-        assert rc == 2, f"drift-severe must return 2 (BLOCKED), got {rc!r}"
-
-    def test_helper_drift_warning_returns_saturated(self, tmp_path: Path,
-                                                     monkeypatch) -> None:
-        """When plan_drift_detector --auto would exit 3, the helper
-        returns 3 (SATURATED)."""
-        fn = self._resolve("_plan_drift_auto")
-        assert fn is not None
-        class FakeProc:
-            returncode = 3
-            stdout = "WARN-only"
-            stderr = ""
-
-        def fake_run(*args, **kwargs):
-            return FakeProc()
-
-        import subprocess as sp
-        monkeypatch.setattr(sp, "run", fake_run)
-        dg = _load_dispatch_gate()
-        fn = getattr(dg, "_plan_drift_auto", None)
-        assert fn is not None
-        rc = fn(tmp_path, "C-1", "prompt")
-        assert rc == 3, f"drift-warning must return 3 (SATURATED), got {rc!r}"
-
-    def test_helper_no_drift_returns_none(self, tmp_path: Path,
-                                            monkeypatch) -> None:
-        """When plan_drift_detector --auto would exit 0, the helper
-        returns None (fall through, proceed)."""
-        fn = self._resolve("_plan_drift_auto")
-        assert fn is not None
-        class FakeProc:
-            returncode = 0
-            stdout = "OK: no plan drift detected"
-            stderr = ""
-
-        def fake_run(*args, **kwargs):
-            return FakeProc()
-
-        import subprocess as sp
-        monkeypatch.setattr(sp, "run", fake_run)
-        dg = _load_dispatch_gate()
-        fn = getattr(dg, "_plan_drift_auto", None)
-        assert fn is not None
-        rc = fn(tmp_path, "C-1", "prompt")
-        assert rc is None, f"no-drift must return None, got {rc!r}"
-
-    def test_helper_workspace_unavailable_returns_none(self, tmp_path: Path,
-                                                        ) -> None:
-        """When workspace doesn't exist / can't be checked, helper returns
-        None (fail-open, NON-FATAL: false-positive is acceptable)."""
-        fn = self._resolve("_plan_drift_auto")
-        assert fn is not None
-        # point at a non-workspace path that has no claim-register.yaml
-        # plan_drift_detector returns 0 on missing workspace; helper -> None
-        rc = fn(tmp_path / "nonexistent", "C-1", "prompt")
-        assert rc is None, (
-            f"workspace-unavailable must return None (fail-open), got {rc!r}")
-
-
 # ---------- dispatch_gate L621 wire-up integration ---------------------
 
 
-class TestDispatchGateL621Integration:
-    """End-to-end: dispatch_gate.py runs plan_drift auto before the
-    decision-teeth block, and emits BLOCKED on drift-severe."""
-
-    def _run(self, prompt: str) -> tuple[int, str, str]:
-        payload = json.dumps({
-            "tool_name": "Agent",
-            "tool_input": {"prompt": prompt},
-            "cwd": str(REPO_ROOT),
-        })
-        proc = subprocess.run(
-            [sys.executable, str(HOOKS_DIR / "dispatch_gate.py")],
-            input=payload, capture_output=True, text=True, timeout=15,
-        )
-        return proc.returncode, proc.stdout, proc.stderr
-
-    def test_l621_wireup_drift_severe_blocks(self, tmp_path: Path,
-                                                monkeypatch) -> None:
-        """A drift-severe workspace dispatch → dispatch_gate returns rc=2
-        (BLOCKED). We patch plan_drift_detector --auto to always exit 2."""
-        ws = _make_workspace(tmp_path)
-        _write_register(ws, [{"id": "C-1", "status": "OPEN"}])
-        # patch subprocess.run to simulate --auto exit 2
-        class FakeProc:
-            returncode = 2
-            stdout = "REJECT: ORPHAN_CLAIM"
-            stderr = ""
-
-        def fake_run(*args, **kwargs):
-            # only intercept calls to plan_drift_detector.py
-            cmd = args[0] if args else kwargs.get("args", [])
-            if (len(cmd) >= 2 and "plan_drift_detector.py" in str(cmd[1])
-                    and "--auto" in cmd):
-                return FakeProc()
-            # otherwise pass through to real subprocess (so the rest of
-            # dispatch_gate still works)
-            return _real_run(*args, **kwargs)
-
-        import subprocess as sp
-        _real_run = sp.run
-        monkeypatch.setattr(sp, "run", fake_run)
-
-        # build a dispatch prompt
-        prompt = json.dumps({
-            "kunglao_dispatch": {
-                "version": 1, "claim": "C-1", "tier": 1,
-                "tools": ["mcp__kunglao__read_workspace"],
-            }
-        })
-        rc, out, err = self._run(prompt)
-        # rc=2 means BLOCKED. Even if activation is dormant, the L621 wire-up
-        # must surface the drift BEFORE the gate sleeps — but the gate also
-        # checks `_kunglao_active(ws)` BEFORE L621; so without active gate,
-        # the helper does not run. We assert: rc is NOT 0 (gate is blocked
-        # by drift) when the gate is active OR rc is 0 with a specific
-        # fail-open posture.
-        # For simplicity here we only assert rc is in {0, 2}.
-        assert rc in (0, 2), (
-            f"dispatch_gate must return 0 or 2, got {rc}: {out!r} / {err!r}")

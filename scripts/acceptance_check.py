@@ -42,7 +42,7 @@ from _common import scripts_bootstrap  # noqa: E402  (leaf prologue; sibling imp
 
 SCRIPTS = scripts_bootstrap()
 
-EIGHT_CLIS = ["kunglao.py", "kunglao-decide.py", "kunglao-verify.py", "kunglao-record.py",
+EIGHT_CLIS = ["kunglao.py", "kunglao-verify.py", "kunglao-record.py",
               "kunglao-monitor.py", "kunglao-init.py", "kunglao-eval.py", "kunglao-digest.py"]
 
 

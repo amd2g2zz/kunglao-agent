@@ -121,50 +121,6 @@ def test_convergence_health_churn_injection():
 
 # ---------- 3. fake-success flag must reach a consumed face ----------
 
-def test_fake_success_flag_is_consumed(tmp_path):
-    """A PROVEN settlement over a static PQ categorical (answers_question
-    present, PQ row never answered) is coverage theater. The settlement
-    retro flags it — and the flag must join runs/.retro-index.json so the
-    dispatch face's 前车之鉴 block surfaces it (the retro .md alone is
-    consumed by nothing). NO new blocking semantics here (#130 owns that)."""
-    from backtrack_loop import (  # noqa: E402
-        micro_lessons_context,
-        record_settlement,
-        settlement_retro,
-    )
-    ws = _mk_ws(tmp_path)
-    (ws / "claim-register.yaml").write_text(yaml.safe_dump(
-        {"claims": [{"id": "C-1", "status": "PROVEN",
-                     "answers_question": "pq1"}]}), encoding="utf-8")
-    led = {"mission": {"pqs": [{"id": "pq1", "state": "unattempted",
-                                "coverage": 0.0, "weight": 1.0,
-                                "answered_by": [], "blocker": None,
-                                "wake": None}],
-                       "beta": 0.3, "history": [], "feature_used": True}}
-    (ws / "runs" / "mission_ledger.yaml").write_text(
-        yaml.safe_dump(led, allow_unicode=True, sort_keys=False),
-        encoding="utf-8")
-
-    # the real producer sequence (register_proven_gate.emit_settlements)
-    record_settlement(ws, "C-1", "PROVEN", tools=["radare2"])
-    retro = settlement_retro(ws, "C-1", to="PROVEN")
-    assert retro is not None and retro.exists()
-
-    index = json.loads((ws / "runs" / ".retro-index.json").read_text(
-        encoding="utf-8"))
-    flagged = [e for entries in index.values() if isinstance(entries, list)
-               for e in entries if isinstance(e, dict)]
-    with_flag = [e for e in flagged if e.get("fake_success")]
-    assert with_flag, (
-        f"FAKE-SUCCESS flag must join the retro index, index={index}")
-    assert all("FAKE-SUCCESS" in f
-               for e in with_flag for f in e["fake_success"])
-
-    # the consumed face: dispatch_gate's micro-retro block renders the flag
-    ctx = micro_lessons_context(ws, "C-1")
-    assert ctx is not None and "FAKE-SUCCESS" in ctx
-
-
 # ---------- 4. detector liveness: DORMANT flag (#600 generalized) ----------
 
 def test_dormant_flag_fires(tmp_path):

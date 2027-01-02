@@ -78,19 +78,6 @@ def _make_ws(root: Path) -> Path:
     return ws
 
 
-def _run_gate(root: Path, ws: Path, prompt: str) -> subprocess.CompletedProcess:
-    payload = json.dumps({
-        "cwd": str(root),
-        "workspace": str(ws),
-        "tool_input": {"prompt": prompt},
-    })
-    return subprocess.run(
-        [sys.executable, str(REPO_ROOT / "hooks" / "dispatch_gate.py")],
-        input=payload, capture_output=True, text=True, timeout=60,
-        cwd=str(REPO_ROOT), errors="replace",
-    )
-
-
 def _event_rows(ws: Path) -> list[dict]:
     out: list[dict] = []
     logs = ws / "runs" / "logs"
@@ -102,15 +89,6 @@ def _event_rows(ws: Path) -> list[dict]:
             if line:
                 out.append(json.loads(line))
     return out
-
-
-def _envelope(trace_id: str | None = None, claim: str = "C-1") -> str:
-    payload: dict = {"version": 1, "claim": claim, "tier": 1,
-                     "tools": ["Read", "Write", "Grep"],
-                     "agent": "kunglao-worker"}
-    if trace_id is not None:
-        payload["trace_id"] = trace_id
-    return json.dumps({"kunglao_dispatch": payload})
 
 
 # ---------- 1.1 trace_id format (pinned) -------------------------------
@@ -317,57 +295,6 @@ class TestActorLiteralAnchor:
 
 
 # ---------- 1.7 dispatch_gate allocation / reuse faces --------------------
-
-class TestDispatchGateTrace:
-    def test_envelope_trace_id_is_reused(self, tmp_path):
-        ws = _make_ws(tmp_path / "r1")
-        r = _run_gate(tmp_path / "r1", ws,
-                      _envelope("tr-demo-mission-0001") + " do work")
-        assert r.returncode == 0, f"stderr={r.stderr!r}"
-        rows = _event_rows(ws)
-        # reuse face: the linkage dispatch row is worker_budget's face; the
-        # gate itself must NOT allocate nor emit trace_allocated here
-        assert not [x for x in rows if x["action"] == "trace_allocated"]
-        assert "tr-demo-mission-0001" not in r.stderr
-
-    def test_missing_trace_id_allocates_mission_stable(self, tmp_path):
-        ws = _make_ws(tmp_path / "r2")
-        r1 = _run_gate(tmp_path / "r2", ws, _envelope() + " do work")
-        assert r1.returncode == 0, f"stderr={r1.stderr!r}"
-        rows = _event_rows(ws)
-        alloc = [x for x in rows if x["action"] == "trace_allocated"]
-        assert len(alloc) == 1, [x["action"] for x in rows]
-        tid1 = alloc[0]["trace_id"]
-        assert tid1 and tid1.startswith("tr-demo-mission-")
-        # mission-stable: the state file carries it, second dispatch reuses
-        r2 = _run_gate(tmp_path / "r2", ws, _envelope() + " more work")
-        assert r2.returncode == 0
-        alloc = [x for x in _event_rows(ws)
-                 if x["action"] == "trace_allocated"]
-        assert len(alloc) == 1, "reuse must NOT re-allocate"
-        state = json.loads((ws / TRACE_STATE).read_text(encoding="utf-8"))
-        assert state["trace_id"] == tid1
-        assert state["mission"] == "demo-mission"
-
-    def test_invalid_declared_trace_warns_and_reallocates(self, tmp_path):
-        ws = _make_ws(tmp_path / "r3")
-        r = _run_gate(tmp_path / "r3", ws, _envelope("not-a-trace") + " work")
-        assert r.returncode == 0, f"stderr={r.stderr!r}"
-        assert "WARN" in r.stderr and "trace" in r.stderr.lower()
-        rows = _event_rows(ws)
-        alloc = [x for x in rows if x["action"] == "trace_allocated"]
-        assert len(alloc) == 1
-        assert alloc[0]["trace_id"] != "not-a-trace"
-        assert validate_trace_id(alloc[0]["trace_id"])
-
-    def test_inactive_gate_untouched(self, tmp_path):
-        ws = _make_ws(tmp_path / "r4")
-        (ws / ".hook_state.json").unlink()
-        r = _run_gate(tmp_path / "r4", ws, _envelope() + " work")
-        assert r.returncode == 0
-        assert not (ws / TRACE_STATE).exists(), (
-            "inactive gate must not allocate (hooks sleep)")
-
 
 # ---------- 1.8 worker echo channels --------------------------------------
 

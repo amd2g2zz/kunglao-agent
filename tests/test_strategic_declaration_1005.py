@@ -26,9 +26,7 @@ vocabulary in ``rlvr.route_declaration``:
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
-from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -57,36 +55,6 @@ def _write_yaml(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(data, allow_unicode=True,
                                    sort_keys=False), encoding="utf-8")
-
-
-def _declaration_ws(root: Path) -> Path:
-    """One OPEN claim, no PQ linkage, no hypotheses carrier — every gate
-    face sleeps or passes so the ALLOW tail is the only live path."""
-    ws = root / "malware-analysis-workspace"
-    ws.mkdir(parents=True)
-    _write_yaml(ws / "claim-register.yaml", {"claims": [
-        {"id": "C-1", "status": "OPEN", "statement": "background work",
-         "promotion_attempts": 0},
-    ]})
-    _write_yaml(ws / "claim_deps.yaml",
-                {"depends_on": {}, "competitor_groups": {}})
-    (ws / "runs").mkdir()
-    from _factories import write_hook_state
-    write_hook_state(ws, active_hooks=["dispatch_gate"])
-    return ws
-
-
-def _run_gate(root: Path, ws: Path, prompt: str) -> subprocess.CompletedProcess:
-    payload = json.dumps({
-        "cwd": str(root),
-        "workspace": str(ws),
-        "tool_input": {"prompt": prompt},
-    })
-    return subprocess.run(
-        [sys.executable, str(ROOT / "hooks" / "dispatch_gate.py")],
-        input=payload, capture_output=True, text=True, timeout=60,
-        cwd=str(ROOT), errors="replace",
-    )
 
 
 def _experience_rows(ws: Path) -> list[dict]:
@@ -118,88 +86,6 @@ def _append_row(ws: Path, *, route, declared, claim: str = "C-1",
 
 
 # ---------- the writer at the dispatch seam ----------
-
-class TestDispatchWritesTheDeclarationRow:
-    def test_declared_route_writes_exactly_one_row(self, tmp_path) -> None:
-        root = tmp_path / "declared"
-        ws = _declaration_ws(root)
-        r = _run_gate(root, ws, ENVELOPE + "background sweep [strategy FIGHT]")
-        assert r.returncode == 0, f"stderr={r.stderr!r}"
-        rows = _experience_rows(ws)
-        assert len(rows) == 1, f"exactly one row, got {rows}"
-        row = rows[0]
-        assert row["schema"] == STAMP
-        assert row["claim"] == "C-1"
-        assert row["route"] == "FIGHT"
-        assert row["declared"] is True
-        assert isinstance(row["propensity"], (int, float)) \
-            and 0.0 <= row["propensity"] <= 1.0
-        assert isinstance(row["trace_id"], str) and row["trace_id"]
-        # the identity timestamp is the house ISO-8601 UTC second stamp
-        datetime.strptime(row["ts"], "%Y-%m-%dT%H:%M:%SZ")
-
-    def test_undeclared_dispatch_writes_the_explicit_gap_row(
-            self, tmp_path) -> None:
-        root = tmp_path / "gap"
-        ws = _declaration_ws(root)
-        r = _run_gate(root, ws, ENVELOPE + "background sweep")
-        assert r.returncode == 0, f"stderr={r.stderr!r}"
-        rows = _experience_rows(ws)
-        assert len(rows) == 1, "absence must be an explicit row, never none"
-        row = rows[0]
-        assert row["schema"] == STAMP
-        assert row["claim"] == "C-1"
-        assert row["declared"] is False
-        assert row["route"] is None
-        assert row["propensity"] is None
-
-    def test_non_route_strategy_marker_declares_no_route(
-            self, tmp_path) -> None:
-        """A `[strategy <id>]` marker naming a strategy id (not one of the
-        closed route words) is not a route declaration — the row stays the
-        honest gap, never a fabricated route."""
-        root = tmp_path / "marker"
-        ws = _declaration_ws(root)
-        r = _run_gate(root, ws,
-                      ENVELOPE + "background sweep [strategy first-pass]")
-        assert r.returncode == 0, f"stderr={r.stderr!r}"
-        rows = _experience_rows(ws)
-        assert len(rows) == 1
-        assert rows[0]["declared"] is False
-        assert rows[0]["route"] is None
-
-    def test_repeated_dispatch_appends_history(self, tmp_path) -> None:
-        root = tmp_path / "history"
-        ws = _declaration_ws(root)
-        assert _run_gate(root, ws, ENVELOPE + "sweep [strategy BYPASS]"
-                         ).returncode == 0
-        assert _run_gate(root, ws, ENVELOPE + "sweep [strategy FIGHT]"
-                         ).returncode == 0
-        rows = _experience_rows(ws)
-        assert len(rows) == 2, "history is preserved, no dedupe"
-        assert [row["route"] for row in rows] == ["BYPASS", "FIGHT"]
-        live = route_declaration.latest_declaration(ws, "C-1")
-        assert live is not None and live["route"] == "FIGHT", \
-            "the LAST row is the live face"
-
-    def test_propensity_is_the_prior_share_not_the_post_choice_face(
-            self, tmp_path) -> None:
-        """The behavior propensity is computed BEFORE the dispatch's own
-        append: the first declared dispatch draws the cold uniform prior,
-        the second same-route dispatch sees the smoothed share of the
-        first row."""
-        root = tmp_path / "prior"
-        ws = _declaration_ws(root)
-        assert _run_gate(root, ws, ENVELOPE + "sweep [strategy FIGHT]"
-                         ).returncode == 0
-        assert _run_gate(root, ws, ENVELOPE + "sweep [strategy FIGHT]"
-                         ).returncode == 0
-        first, second = _experience_rows(ws)
-        assert first["propensity"] == pytest.approx(
-            round(1.0 / len(route_declaration.STRATEGIC_ACTIONS), 6))
-        # Laplace-smoothed share of the one-row history: (1+1)/(1+3)
-        assert second["propensity"] == pytest.approx(0.5)
-
 
 # ---------- the pure builder ----------
 

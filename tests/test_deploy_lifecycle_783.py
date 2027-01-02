@@ -402,7 +402,7 @@ def test_lifecycle_init_drift_upgrade_current(tmp_path: Path):
 
     # 1. init materialized the deployment + carrier + inverted registration
     hooks_dir = ws / ".claude" / "hooks"
-    assert (hooks_dir / "dispatch_gate.py").is_file(), "hooks deployed"
+    assert (hooks_dir / "worker_budget.py").is_file(), "hooks deployed"
     assert (ws / ".claude" / "agents" / "kunglao-worker.md").is_file()
     dm = _dm()
     carrier = _carrier(ws)

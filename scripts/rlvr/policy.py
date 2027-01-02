@@ -142,13 +142,21 @@ class Policy:
         step through ``q_cells.observe_step_reward``. Each step mapping
         must carry ``signature_hash`` (the scenario key the step settled
         at), ``arm_key`` and ``r_step`` (the signed reward rail [-1, 2]);
-        ``cost`` rides when supplied. Malformed steps fail fast — the
-        caller owns its own telemetry cage."""
+        ``cost`` rides when supplied, else the measured
+        ``cost_tokens``/``cost_seconds`` price through the reward
+        formula's normalisers. Malformed steps fail fast — the caller
+        owns its own telemetry cage.
+
+        A step the settlement gate already priced (the environment's
+        returned steps carry ``step_id`` and ``appended``) is a no-op —
+        one step id books exactly one row, so the four-step loop may
+        observe the environment's steps without double-counting."""
         root = getattr(self._store, "root", None)
         if root is None:
             raise ValueError(
                 "rlvr.policy.observe: the store must be workspace-backed "
                 "(the ledger is the posterior's only substrate)")
+        booked = self._booked_step_ids(root)
         out = []
         for step in steps:
             if not isinstance(step, Mapping):
@@ -161,14 +169,54 @@ class Policy:
                 raise ValueError(
                     f"rlvr.policy.observe: step is missing {missing} — "
                     f"keys {sorted(step)}")
+            sid = str(step.get("step_id") or step.get("dispatch_id") or "")
+            if bool(step.get("appended")) or sid in booked:
+                out.append({"appended": False, "duplicate": True,
+                            "step_id": sid})
+                continue
             out.append(q_cells.observe_step_reward(
                 root, str(step["signature_hash"]), str(step["arm_key"]),
-                step["r_step"], step.get("cost"),
+                step["r_step"], self._step_cost(step),
                 dispatch_id=(str(step["dispatch_id"])
                              if step.get("dispatch_id") else None),
                 claim=(str(step["claim"]) if step.get("claim") else None),
                 agent=(str(step["agent"]) if step.get("agent") else None)))
         return out
+
+    @staticmethod
+    def _step_cost(step: Mapping):
+        """The measured step cost: the explicit ``cost`` when supplied,
+        else the token/seconds pair priced through the reward formula's
+        normalisers; None when the step carries neither."""
+        cost = step.get("cost")
+        if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+            return cost
+        tokens = step.get("cost_tokens")
+        seconds = step.get("cost_seconds")
+        if not isinstance(tokens, (int, float)) or isinstance(tokens, bool):
+            tokens = None
+        if not isinstance(seconds, (int, float)) or isinstance(seconds, bool):
+            seconds = None
+        if tokens is None and seconds is None:
+            return None
+        from rlvr import reward_signal as _rs  # noqa: PLC0415 — lazy leaf
+        return round(float(tokens or 0.0) / _rs.COST_TOKENS_NORM
+                     + float(seconds or 0.0) / _rs.COST_SECONDS_NORM, 6)
+
+    @staticmethod
+    def _booked_step_ids(root) -> set[str]:
+        """The step ids already carrying a step-reward row in the ledger
+        (the one-row-per-step identity). Fail-open: an unreadable ledger
+        reads as empty (the append face still refuses on write)."""
+        try:
+            rows = _cl.read(root, "experience")
+        except (OSError, ValueError):
+            return set()
+        return {str(r.get("dispatch_id") or "") for r in rows
+                if isinstance(r, dict)
+                and str(r.get("credit_kind") or "")
+                == q_cells.CREDIT_KIND_STEP_REWARD
+                and r.get("dispatch_id")}
 
     @staticmethod
     def _normalize(candidates) -> dict[str, float]:
@@ -334,30 +382,18 @@ def method_constraint_violation(ws, family: str) -> str | None:
 def _support_material_present(ws) -> bool:
     """Recorded but invalid/withdrawn evidence must not enable a
     fallback."""
-    from rlvr import expansion, priors  # noqa: PLC0415
+    from rlvr import priors  # noqa: PLC0415
     import method_families  # noqa: PLC0415
 
     if (Path(ws) / priors.SUPPORT_MODE_REL).exists():
         return True
     return any((Path(ws) / rel).exists() for rel in (
-        priors.SEED_REL, expansion.RECEIPT_DIR,
-        method_families.DISCOVERED_REL))
+        priors.SEED_REL, method_families.DISCOVERED_REL))
 
 
-#: the flat-scheduler token (exact-match switch value; the switch
-#: KUNGLAO_SCHEDULER lives in runtime_switches)
+#: the flat-scheduler receipt token (the explicit flat-draw face the
+#: eval/harness ablations pass directly — no env switch)
 SCHEDULER_UNIFORM = "uniform"
-
-
-def scheduler_uniform() -> bool:
-    """True when the run demands the flat scheduler face: the envelope
-    prior goes flat (1.0 everywhere), the draw reads an EMPTY store
-    (every cell posterior stays the day-one Beta(1,1)) and the learned
-    extras are withheld — the learned state never influences selection.
-    Exact match only."""
-    import runtime_switches  # noqa: PLC0415 — lazy leaf import
-    return runtime_switches.get_str("KUNGLAO_SCHEDULER") \
-        == SCHEDULER_UNIFORM
 
 
 def _method_shares(candidates: dict) -> dict[str, float]:

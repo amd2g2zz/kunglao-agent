@@ -625,7 +625,7 @@ def check_tier_gate(reg_path: Path, tier: int) -> tuple[bool, str]:
         if c.get('status') in TERMINAL:
             continue
         # #627 local-fix (owner review 2026-10-10): PARK (SUSPENDED) claims
-        # are not "open" here — status_defs/workguard exclude them from the
+        # are not "open" here — status_defs excludes them from the
         # dispatchable frontier; counting them blocked unrelated tier-N
         # dispatches on a suspended claim's evidence_tier.
         if c.get('status') in SUSPENDED:

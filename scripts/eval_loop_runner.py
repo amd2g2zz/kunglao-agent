@@ -1830,27 +1830,11 @@ def warm_context_block(source_ws: Path) -> str:
     the family the dispatch declared (the former latent-dead read of
     the retired usage side-ledger counted fields that shape never
     carried)."""
-    from rlvr.compose import load_cards, render_card_block
-
     source = Path(source_ws)
     lines = ["CONTEXT CARDS — train-derived material (text render of the "
              "kunglao loop's pattern cards + method-family summary; the "
              "same store a warm loop reads):"]
-    try:
-        cards = load_cards(source)
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError, yaml.YAMLError,
-            RecursionError) as exc:  # a cold/corrupt store renders cold
-        cards = []
-        lines.append(f"  (cards unreadable: {type(exc).__name__}: {exc})")
-    if not cards:
-        lines.append("  (cold — no train store material at this source)")
-    for card in cards:
-        try:
-            lines.append("  " + render_card_block(card))
-        except (ValueError, KeyError, TypeError, AttributeError) as exc:
-            # one bad card skips itself
-            lines.append(f"  (card skipped: {type(exc).__name__})")
+    lines.append("  (cold — no train store material at this source)")
     fams = _family_usage_counts(source, lines)
     if fams:
         lines.append("  method-family summary (green/total from the train "

@@ -91,9 +91,9 @@ verify. Exit contract (never proceed on failure):
   task".
 
 Machine self-check replaces remembering — the user should never need to
-know what a heartbeat is to reach this fix: registration is one command
-(`event_loop.py <workspace> register --session <id>`), and the gate
-re-run settles it.
+know what a heartbeat is to reach this fix: starting the resident loop
+is one command (`event_loop.py <workspace> listen`), and the gate re-run
+settles it.
 
 ## No arguments
 
@@ -124,32 +124,28 @@ positional argument, so there is no separate partial-argument flow.
    `primary_questions` entry, `answers_question` validated against the PQ
    set, idempotent; the loop's decide face re-seeds automatically. Never
    hand-edit `claim-register.yaml`.
-4. **Convergence loop** — SessionStart auto-arms the loop: when the
-   resolved analysis workspace has no live listener, the hook spawns a
-   detached `event_loop.py <workspace> listen --session
-   <claude-session-id>` (the listener self-registers its pid — process
-   liveness is the credential; no cron). Still unarmed → the manual
-   fallback is a resident `event_loop.py <workspace> listen` (or
-   `register --session <id>` from the session process). Each turn is ONE
-   MDP step, taken through the decide face (never by reading the
-   decision machinery's source):
-   `event_loop.py <workspace> armed` (rc 0 = a live listener + refs) →
-   `event_loop.py <workspace> decide --session <id>` (one MDP step: it
-   records the `chain_decision` row and the pending decision, then
-   prints its action line) → execute what the line names: **rc 0** —
-   the `run_chain` plan (claim + family; its complete action sequence
-   is in the `runs/chain-plan/` file the line references — execute it
-   in order and record deviations against it), **rc 10-13** — the
-   sampled policy arm (probe / reanchor / env_repair / wait), **rc 20**
-   — the loop is terminal, stop, **rc 2** — refusal. A new chain comes
-   only from that recorded decision, never a bare dispatch. The turn's
-   claim-level decisions (in-chain dispatch / verify ranking) are
-   `scripts/convergence_check.py`; drain `pending_settlements` via
-   `kunglao-settler` (carry the `facts-snapshot:` marker; it counts
-   toward the ≤3 cap and needs a no-open-step window) before the worker
-   dispatch; settlement runs through the round-closure face
-   (`hooks/round_closure.py`); run `scripts/convergence_health.py`
-   every 3rd turn.
+4. **Run the loop** — the session is the OPERATOR INTERFACE of the
+   resident loop: start / stop / query only.
+   - **Start** — mount the ONE resident loop process on the shell
+     background: `event_loop.py <workspace> listen --session
+     <operator-session>`. SessionStart auto-arms a detached listener
+     when the workspace has no live listener; still unarmed → start
+     the resident loop yourself.
+   - **Query** — `event_loop.py <workspace> status` (listener rows +
+     pending events) and `event_loop.py <workspace> armed` (rc 0 = a
+     live listener + refs); `scripts/convergence_check.py <workspace>
+     --json` is the read-only convergence predicate (CONVERGED /
+     DISPATCH).
+   - **Stop** — terminate the loop process (the loop dies with its
+     process; there is no cron and no tick continuity).
+
+   The loop itself runs the four-step cycle — `state = env.state();
+   while not env.terminal(state): action = policy.sample(state);
+   result = env.run_chain(action, runner); policy.observe(result.steps);
+   state = env.state()` — where `env` is the synchronous
+   `ChainEnvironment` (ROLLOUT → VERIFY → SETTLE per step through the
+   injected runner), `policy` is the single posterior and `observe` the
+   single update entry. Never drive per-turn decisions by hand.
 5. **Delivery** — the loop exits 0 on CONVERGED and builds the report from
    `claim-register.yaml` + `facts/` + `evidence/_index.json`.
 

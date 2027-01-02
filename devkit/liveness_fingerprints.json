@@ -27,18 +27,6 @@
    }
   },
   {
-   "id": "policy-state-fresh",
-   "face": "the round close projected the policy-state surface — runs/policy-state.json, schema policy-state/1 (#769, producer: scripts/policy_state.run_face via hooks/round_closure; consumer: statusline_snapshot policy face)",
-   "ledger": "runs/policy-state.json",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "schema": "policy-state/1"
-    },
-    "min": 1
-   }
-  },
-  {
    "id": "rl-posterior-moved",
    "face": "posterior store rows update after settle — keyed by ARM (#807: case-level movement — key-less rows, dispatch-pending structural mass, or credits with no arm attribution — no longer satisfies the sentinel; INV-003 is a FAMILY-level live signal). Issue-1004 R2c: the rows live in the knowledge family file under the guarded cross-task root (the ws-local legacy rel stops growing). GLOBAL-BY-DESIGN (review fix, honest caveat): since the move the family file is cross-task, so min 1 is satisfied by ANY live workspace's bank row — one live workspace greens this fingerprint on every workspace sharing the root; per-workspace movement is carried by that workspace's own breaker series (rlvr.signal_guard.recent_credits, workspace-scoped) instead. The check grammar cannot template a per-workspace contains-face into this static registry.",
    "ledger": "@knowledge/knowledge-store.jsonl",
@@ -439,44 +427,6 @@
      "gate": "worker_battery"
     },
     "contains": "priority",
-    "min": 1
-   }
-  },
-  {
-   "id": "battery-check-methodfamily",
-   "face": "the dispatch battery ran with the methodfamily check registered (issue 805: ONE worker_battery pass row per full battery pass — runs/gate-telemetry.jsonl; absence = the battery did not run = the armed-unwired failure)",
-   "ledger": "runs/gate-telemetry.jsonl",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "gate": "worker_battery"
-    },
-    "contains": "methodfamily",
-    "min": 1
-   }
-  },
-  {
-   "id": "battery-face-compose",
-   "face": "the round-closure compose face versioned a round-strategy object (issue 805 registry: rlvr.compose.write_strategy via hooks/round_closure)",
-   "ledger": "runs/round-strategy/tick-*.yaml",
-   "check": {
-    "kind": "file_glob_min",
-    "min": 1,
-    "content_any": [
-     "schema:",
-     "strategy"
-    ]
-   }
-  },
-  {
-   "id": "battery-face-rl-digest",
-   "face": "the round-closure digest face emitted a decision (the marker the rate limiter owns — issue 805 registry: rl_digest.emit via hooks/round_closure)",
-   "ledger": "runs/.rl-digest.json",
-   "check": {
-    "kind": "jsonl_count",
-    "all_of": {
-     "schema": "rl-digest/1"
-    },
     "min": 1
    }
   },

@@ -109,13 +109,6 @@ def _worker_status(ws: Path, name: str, body: str, age_s: int = 0) -> Path:
     return p
 
 
-def _retro_state(ws: Path, lag: int) -> None:
-    (ws / "runs" / ".retro-state.json").write_text(
-        json.dumps({"settlements_since_retro": lag,
-                    "last_retro_ts": _iso(datetime.now(timezone.utc))}),
-        encoding="utf-8")
-
-
 def _detector_rows(ws: Path, *, fired: bool) -> None:
     import kunglao_log
     kunglao_log.emit(ws, "test", "detector_eval",
@@ -145,7 +138,7 @@ def _full_snap() -> dict:
         "v_norm": 0.42,
         "pq": {"answered": 2, "total": 5, "blocked": 1},
         "h_bits": 1.3, "h_trend": "falling",
-        "health": {"oracle": True, "retro": True, "dormant": True},
+        "health": {"oracle": True, "dormant": True},
         "now": {"claim": "C-409", "op": "sign-algo probe"},
         "flash": {"seq": 3, "reason": "claim_progress",
                   "ts": _iso(datetime.now(timezone.utc)),
@@ -171,8 +164,7 @@ class TestProducerSchema142:
         assert snap["baseline_inv_k"] is None
         # #412: the health set extends with component activation truth —
         # hooks armed / MCP ok (never green when broken).
-        assert set(snap["health"]) == {"oracle", "retro", "dormant",
-                                       "hooks", "mcp"}
+        assert set(snap["health"]) == {"oracle", "dormant", "hooks", "mcp"}
         assert set(snap["now"]) == {"claim", "op"}
 
     def test_v_hist_last_8_normalized_points(self, tmp_path):
@@ -254,14 +246,6 @@ class TestProducerSchema142:
         (ws / "task-oracle.yaml").write_text(
             "goal: recover the algorithm\nchecks: []\n", encoding="utf-8")
         assert sls.build_snapshot(ws)["health"]["oracle"] is True
-
-    def test_health_retro_lag_threshold(self, tmp_path):
-        ws = _make_ws(tmp_path)
-        _touch_heartbeat(ws)
-        _retro_state(ws, 9)  # >= 8 settlements since retro
-        assert sls.build_snapshot(ws)["health"]["retro"] is False
-        _retro_state(ws, 2)
-        assert sls.build_snapshot(ws)["health"]["retro"] is True
 
     def test_health_dormant_detectors(self, tmp_path):
         ws = _make_ws(tmp_path)
@@ -424,10 +408,10 @@ class TestRenderer142:
             assert color in r.stdout[max(0, idx - 12):idx], \
                 f"trend {trend} must color the badge {color!r}"
 
-    def test_health_dots_amber_when_retro_lag(self, tmp_path):
+    def test_health_dots_amber_when_dormant(self, tmp_path):
         ws = _make_ws(tmp_path)
-        snap = dict(_full_snap(), health={"oracle": True, "retro": False,
-                                       "dormant": True})
+        snap = dict(_full_snap(), health={"oracle": True,
+                                       "dormant": False})
         _write_snapshot(ws, snap)
         r = self._run(ws)
         assert r.returncode == 0
@@ -437,8 +421,7 @@ class TestRenderer142:
 
     def test_health_dots_red_when_oracle_unregistered(self, tmp_path):
         ws = _make_ws(tmp_path)
-        snap = dict(_full_snap(), health={"oracle": False, "retro": True,
-                                       "dormant": True})
+        snap = dict(_full_snap(), health={"oracle": False, "dormant": True})
         _write_snapshot(ws, snap)
         r = self._run(ws)
         assert r.returncode == 0

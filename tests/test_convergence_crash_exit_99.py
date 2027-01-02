@@ -95,7 +95,7 @@ def test_decide_crash_returns_exit_crashed(tmp_path, monkeypatch, capsys):
     def boom(_ws, **_kw):
         raise RuntimeError("synthetic decide failure (#99)")
 
-    monkeypatch.setattr(cc, "decide", boom)
+    monkeypatch.setattr(cc, "decision_face", boom)
     rc = cc.main([str(ws), "--json"])
     assert rc == cc.EXIT_CRASHED, f"#99: main() must return 65, got {rc}"
     out = json.loads(capsys.readouterr().out)
@@ -111,7 +111,7 @@ def test_decide_crash_stderr_keeps_exception(tmp_path, monkeypatch, capsys):
     def boom(_ws, **_kw):
         raise ValueError("the specific failure (#99)")
 
-    monkeypatch.setattr(cc, "decide", boom)
+    monkeypatch.setattr(cc, "decision_face", boom)
     cc.main([str(ws)])
     captured = capsys.readouterr()
     assert "ValueError" in captured.err, \
@@ -125,21 +125,23 @@ def test_decide_crash_stderr_keeps_exception(tmp_path, monkeypatch, capsys):
 # =====================================================================
 
 def test_exit_code_registry_distinct():
-    """#99: the registry is a consumer contract — every face own byte."""
+    """#99: the registry is a consumer contract — every face own byte.
+    The retired state-machine faces (VERIFY/SATURATED/BLOCKED/PARK) stay
+    reserved in contracts.py; the read-only predicate's faces are
+    CONVERGED/DISPATCH/MISSING_WORKSPACE/EMPTY_WORKSPACE/VERSION_MISMATCH/
+    CRASHED."""
     registry = {
         "CONVERGED": cc.EXIT_CONVERGED,
         "DISPATCH": cc.EXIT_DISPATCH,
-        "DISPATCH_VERIFIER": cc.EXIT_VERIFY,
-        "SATURATED": cc.EXIT_SATURATED,
-        "BLOCKED": cc.EXIT_BLOCKED,
-        "PARK": cc.EXIT_PARK,
-        "MISSING_WORKSPACE": 64,
+        "MISSING_WORKSPACE": cc.EXIT_MISSING_WORKSPACE,
+        "EMPTY_WORKSPACE": cc.EXIT_EMPTY_WORKSPACE,
+        "VERSION_MISMATCH": cc.EXIT_VERSION_MISMATCH,
         "CRASHED": cc.EXIT_CRASHED,
     }
     assert len(set(registry.values())) == len(registry), \
         f"#99: exit-code collision in the consumer contract: {registry}"
     assert cc.EXIT_CRASHED == 65
-    assert cc.EXIT_CRASHED not in (0, 1, 2, 3, 4, 5, 64)
+    assert cc.EXIT_CRASHED not in (0, 1, 64, 66, 67)
 
 
 def test_missing_workspace_still_64(tmp_path):

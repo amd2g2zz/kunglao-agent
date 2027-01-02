@@ -199,17 +199,19 @@ def test_red6_scan_all_low_returns_empty(tmp_path):
 # =====================================================================
 
 def test_red7_convergence_drain_blocks_on_anomaly(tmp_path):
-    """RED7: workspace with >= 1 high-score PROVEN fact -> convergence_check
-    DRAIN verdict BLOCKED with anomaly named in action + anomaly_count >= 1."""
-    from convergence_check import decide
+    """RED7: workspace with >= 1 high-score PROVEN fact -> the read-only
+    convergence predicate does not converge; the ANOMALY_DETECTED gate
+    fires with the anomaly named in the action + anomaly_count >= 1."""
+    from convergence_check import decision_face
     ws = tmp_path / "ws"
     # No claim-register.yaml -> no open claims -> reaches DRAIN stage.
     # PROVEN high-score fact triggers ANOMALY_DETECTED.
     _fact(ws, "F001", "PROVEN", "C-1", "rare syscall 0xFE nonstandard qword",
           extra="```yaml\nsample_refs:\n  - bins/odd.exe\n```")
-    decision = decide(ws)
-    assert decision["decision"] == "BLOCKED", \
-        f"expected BLOCKED (anomaly observation gate), got {decision['decision']}"
+    decision = decision_face(ws)
+    assert decision["decision"] == "DISPATCH", \
+        f"expected DISPATCH (anomaly observation gate), got {decision['decision']}"
+    assert "ANOMALY_DETECTED" in decision["gates"], decision["gates"]
     assert "anomaly" in decision["action"].lower(), \
         f"action should mention anomaly, got: {decision['action']!r}"
     assert decision["anomaly_count"] >= 1, \

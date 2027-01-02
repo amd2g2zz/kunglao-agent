@@ -31,10 +31,8 @@ for p in (str(ROOT), str(SCRIPTS), str(HOOKS), str(ROOT / "tests")):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-import event_loop  # noqa: E402
 import eval_loop_runner as lr  # noqa: E402
 import round_closure  # noqa: E402
-from rlvr import rollout_chain as rc  # noqa: E402
 
 
 # --------------------------------------------------------------- helpers
@@ -69,58 +67,6 @@ def _fact(ws: Path, fid: str, *, status: str = "VERIFIED",
         "---\n\nbody\n", encoding="utf-8")
     return path
 
-
-def _decision_ws(tmp_path: Path) -> Path:
-    """A workspace whose decision faces are live (same shape as
-    tests/test_event_loop.py::_decision_ws)."""
-    ws = tmp_path / "wsd"
-    (ws / "runs").mkdir(parents=True)
-    (ws / "task_spec.yaml").write_text(
-        "family: native-signature\nlane: binary\n"
-        "verification_method: replay-evidence\n"
-        "constraints:\n  dynamic_re: allowed\n"
-        "primary_questions:\n  - id: PQ1\n    q: derive the result\n"
-        "    candidates: [static-decompile, dynamic-trace]\n",
-        encoding="utf-8")
-    (ws / "claim-register.yaml").write_text(
-        yaml.safe_dump({"claims": [
-            {"id": "C-001", "status": "PROVEN"},
-            {"id": "C-002", "status": "OPEN", "answers_question": "PQ1"},
-        ]}), encoding="utf-8")
-    from rlvr import priors
-    assert priors.seed_intake_prior(
-        ws, families=["static-decompile", "dynamic-trace"])
-    return ws
-
-
-def _decide(ws: Path, seed: int = 1) -> dict:
-    st = event_loop.LoopState(ws)
-    st.dispatchable = 1
-    seen: dict = {}
-
-    def executor(w, action, s):
-        seen["plan"] = dict(s.chain_plan or {})
-
-    assert event_loop.decide_chain(ws, st, {"run_chain": executor},
-                                   seed=seed) is True
-    return seen["plan"]
-
-
-def _pending_doc(ws: Path) -> dict:
-    return json.loads(
-        (ws / "runs" / ".chain-decisions" / "pending-C-002.json")
-        .read_text(encoding="utf-8"))
-
-
-def _chain_decision_rows(ws: Path) -> list[dict]:
-    rows: list[dict] = []
-    for p in (ws / "runs" / "logs").glob("kunglao-*.jsonl"):
-        rows += [json.loads(ln) for ln in p.read_text(encoding="utf-8")
-                 .splitlines() if '"chain_decision"' in ln]
-    return rows
-
-
-# ================================================================== K25
 
 def test_update_index_import_is_not_degraded():
     """The module-level emit read an undefined name and swallowed the
@@ -180,61 +126,6 @@ def test_stop_face_flush_fails_open_on_malformed_fact(tmp_path, capsys):
 
 
 # ================================================================== K26
-
-def test_two_decides_unchanged_state_reuse_decision_id(tmp_path):
-    ws = _decision_ws(tmp_path)
-    first = _decide(ws, seed=1)
-    doc1 = _pending_doc(ws)
-    second = _decide(ws, seed=1)
-    doc2 = _pending_doc(ws)
-    assert first["decision_id"] == second["decision_id"]
-    assert doc2["decision_id"] == doc1["decision_id"]
-    assert "supersedes" not in doc2
-    assert len(_chain_decision_rows(ws)) == 1
-
-
-def test_changed_state_mints_new_decision_superseding_old(tmp_path):
-    ws = _decision_ws(tmp_path)
-    first = _decide(ws, seed=1)
-    _fact(ws, "F100-new", status="PROVEN", claim_id="C-002",
-          title="new evidence")
-    second = _decide(ws, seed=1)
-    doc = _pending_doc(ws)
-    assert second["decision_id"] != first["decision_id"]
-    assert doc["decision_id"] == second["decision_id"]
-    assert doc["supersedes"] == first["decision_id"]
-
-
-def test_changed_seed_mints_new_decision(tmp_path):
-    ws = _decision_ws(tmp_path)
-    first = _decide(ws, seed=1)
-    second = _decide(ws, seed=2)
-    assert second["decision_id"] != first["decision_id"]
-
-
-def test_consumed_pending_mints_new_decision(tmp_path):
-    ws = _decision_ws(tmp_path)
-    first = _decide(ws, seed=1)
-    assert rc.mark_pending_consumed(ws, "C-002", "d-1") is True
-    second = _decide(ws, seed=1)
-    doc = _pending_doc(ws)
-    assert second["decision_id"] != first["decision_id"]
-    assert doc["decision_id"] == second["decision_id"]
-    assert doc["consumed_by"] is None
-
-
-def test_cleared_pending_mints_new_decision(tmp_path):
-    ws = _decision_ws(tmp_path)
-    first = _decide(ws, seed=1)
-    (ws / "runs" / ".chain-decisions" / "pending-C-002.json").unlink()
-    second = _decide(ws, seed=1)
-    doc = _pending_doc(ws)
-    assert second["decision_id"] != first["decision_id"]
-    assert doc["decision_id"] == second["decision_id"]
-    assert "supersedes" not in doc
-
-
-# ================================================================== K29
 
 def _tag_values(argv: list[str], flag: str) -> list[str]:
     out: list[str] = []

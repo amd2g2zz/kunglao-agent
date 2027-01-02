@@ -244,57 +244,6 @@ class TestTrajectory2PlanStall:
             f"guidance must demand execution, not waiting; "
             f"stdout={r.stdout!r}")
 
-    def test_trajectory2_capability_achievement_constrains_tool_switch(
-            self, tmp_path: Path) -> None:
-        """方法 D 行 2 后半: the summary's capability achievement ("frida✓")
-        landed as a validated_capability fact — the subsequent tool-switch
-        dispatch (xposed) REJECTs until the frida failure is shown."""
-        root = tmp_path / "cap"
-        ws = root / "malware-analysis-workspace"
-        _write(ws / "claim-register.yaml", {"claims": [
-            {"id": "C-1", "status": "OPEN", "promotion_attempts": 1,
-             "statement": "bypass the anti-debug check via frida"}]})
-        _write(ws / "claim_deps.yaml",
-               {"depends_on": {}, "competitor_groups": {}})
-        _write(ws / "task_spec.yaml", {"primary_questions": []})
-        _write(ws / "analyses" / "failure-C-1.yaml", {
-            "claim": "C-1", "covers_attempt": 1,
-            "method_assumption": "frida spawn would keep the process alive",
-            "assumption_validity": "not-justified",
-            "next_method": "listen mode instead of spawn",
-            "next_method_source": "reference-hit",
-            # the milestone summary's capability achievement, transduced
-            "validated_capability":
-                "frida injection reaches the anti-debug check and bypasses it",
-            "identified_obstacle": "spawn timeout kills the spawn path only"})
-        write_hook_state(ws, active_hooks=["dispatch_gate"])
-
-        payload = json.dumps({"cwd": str(root), "workspace": str(ws),
-                              "tool_input": {"prompt":
-                              '{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 2, "tools": ["rev-xposed"]}}\nhook the check via xposed'}})
-        _INVOKED.append([str(HOOKS / "dispatch_gate.py")])
-        r = subprocess.run([sys.executable, str(HOOKS / "dispatch_gate.py")],
-                           input=payload, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=60,
-                           cwd=str(REPO_ROOT))
-        # #801: format-class demotion — capability switch verdict stays,
-        # the call proceeds rc 0.
-        assert r.returncode == 0, (
-            f"validated frida + dispatch xposed must REJECT (demoted); rc="
-            f"{r.returncode}, stderr={r.stderr!r}")
-        assert "REJECT capability" in r.stderr, f"stderr={r.stderr!r}"
-        assert "frida" in r.stderr, (
-            f"the rejection must name the validated family; "
-            f"stderr={r.stderr!r}")
-        assert "capability-disproof" in r.stdout, (
-            f"fix guidance must teach the disproof marker; "
-            f"stdout={r.stdout!r}")
-
-
-# ===========================================================================
-# heartbeat — self-armed after ONE init run; cron HARD verify (#461 e2e)
-# ===========================================================================
-
 def _mk_init_ws(tmp_path: Path) -> Path:
     ws = tmp_path / "ws"
     seed_bins(ws, payload=b"MZ\x90\x00" + b"\x00" * 64)
@@ -420,35 +369,3 @@ def _event_rows(ws: Path) -> list[dict]:
     return out
 
 
-class TestCapabilityCardDisproofVariant:
-    def test_capability_card_disproof_shown_passes_and_records(
-            self, tmp_path: Path) -> None:
-        """方法 D 行 4 变体: showing the disproof (the frida failure on the
-        spawn path) lets the switch pass AND leaves the trace — stderr
-        `CAPABILITY (disproof recorded)` + a capability_switch event in the
-        unified log. 看牌 is a gate on silent pivots, not a lock."""
-        root, ws = _capability_root(tmp_path)
-        prompt = ('{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 2, "tools": ["rev-xposed"]}}\nhook the check via xposed\ncapability-disproof: frida (spawn path timed out twice — see analyses/failure-C-1.yaml)')
-        r = _run_dispatch_gate(root, ws, prompt)
-        assert r.returncode == 0, (
-            f"disproof shown must pass; stderr={r.stderr!r}")
-        assert "CAPABILITY (disproof recorded)" in r.stderr, (
-            f"the pass must be observable on stderr; stderr={r.stderr!r}")
-        rows = [e for e in _event_rows(ws)
-                if e.get("action") == "capability_switch"]
-        assert any(e.get("claim") == "C-1" for e in rows), (
-            f"the unified log must carry the switch trace; rows={rows}")
-
-    def test_capability_card_same_family_dispatch_stays_silent(
-            self, tmp_path: Path) -> None:
-        """Guard (narrow-tooth): dispatching the VALIDATED family itself is
-        capability in hand, not a switch — no REJECT, no trace."""
-        root, ws = _capability_root(tmp_path)
-        r = _run_dispatch_gate(
-            root, ws, '{"kunglao_dispatch": {"version": 1, "claim": "C-1", "tier": 1, "tools": ["rev-frida"]}}\nretry via listen mode')
-        assert r.returncode == 0, (
-            f"staying on the validated family must pass; stderr={r.stderr!r}")
-        assert "REJECT capability" not in r.stderr
-        assert not [e for e in _event_rows(ws)
-                    if e.get("action") == "capability_switch"], (
-            "no switch happened — no switch trace expected")

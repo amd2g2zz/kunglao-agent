@@ -35,7 +35,6 @@ from rlvr import rollout_chain as rc  # noqa: E402
 
 import claims_store  # noqa: E402
 import round_closure  # noqa: E402
-import worker_budget_sinks  # noqa: E402
 from _factories import write_hook_state  # noqa: E402
 import _rl_e2e  # noqa: E402
 
@@ -79,10 +78,11 @@ def _dispatch(ws: Path, claim: str, family: str = "static-symbolic",
 
 
 def assert_ok_dispatch(ws, claim, family, did):
-    out = worker_budget_sinks._qcell_record_dispatch(
-        {"workspace": str(ws)}, _envelope_prompt(claim, family),
-        claim, "kunglao-worker", dispatch_id=did)
-    assert out is True
+    """Mint the chain the way the environment does at the dispatch face."""
+    out = rc.open(ws=ws, claim=claim, method_family=family,
+                  action="run_chain", params={"tier": 1},
+                  dispatch_id=did, agent="kunglao-worker")
+    assert out.get("appended") is True, out
     return did
 
 
@@ -459,48 +459,6 @@ class TestTerminalFor:
 
 
 # --------------------------------------------- the dispatch ALLOW wire
-
-class TestDispatchWire:
-    def test_a_dispatch_opens_its_chain_at_the_allow_tail(
-            self, tmp_path):
-        # Arrange
-        ws = _bare_ws(tmp_path)
-
-        # Act
-        did = _dispatch(ws, "C-001")
-
-        # Assert
-        (view,) = rc.chains(ws)
-        assert view["chain_id"] == "rl-1"
-        assert view["claim"] == "C-001"
-        assert view["family"] == "static-symbolic"
-        assert view["dispatch_id"] == did
-        assert view["status"] == "open"
-        assert view["params_effective"].get("action_type") == "dispatch"
-
-    def test_a_chain_failure_never_breaks_the_observation(
-            self, tmp_path, monkeypatch):
-        """Fault injection at the wire: a raising chain face degrades to
-        its own cage and the observation result keeps its meaning (the
-        decision file's consume path never sees a False)."""
-        # Arrange
-        ws = _bare_ws(tmp_path)
-
-        def _boom(*a, **k):
-            raise OSError("chain face down")
-
-        monkeypatch.setattr(rc, "open", _boom)
-
-        # Act
-        out = worker_budget_sinks._qcell_record_dispatch(
-            {"workspace": str(ws)}, _envelope_prompt("C-001"),
-            "C-001", "kunglao-worker", dispatch_id="d-x")
-
-        # Assert
-        assert out is True  # the observation landed
-        from rlvr import q_cells
-        assert len(q_cells.JSONLQStore(ws).observations()) == 1
-
 
 # --------------------------------------------- the SubagentStop wire
 
@@ -972,29 +930,6 @@ def test_open_row_without_a_decision_carries_no_id(tmp_path):
     assert "decision_id" not in rows[0]
     (view,) = rc.chains(ws)
     assert "decision_id" not in view
-
-
-def test_the_dispatch_view_opens_a_chain_carrying_its_decision_id(
-        tmp_path):
-    """The chain-open face threads the gate view's decision id (the s1
-    contract keys) into the chain mint: a dispatch whose view carries
-    decision_id opens a chain naming the decision; a view without it
-    keeps the chain id-free."""
-    ws = _bare_ws(tmp_path)
-    out = worker_budget_sinks._qcell_record_dispatch(
-        {"workspace": str(ws)}, _envelope_prompt("C-001", "aes-kdf"),
-        "C-001", "kunglao-worker", dispatch_id="d-9",
-        sampler_view={"actual_method_family": "aes-kdf",
-                      "decision_id": "cd-9",
-                      "decision_consumed_by": "d-9"})
-    assert out is True
-    out2 = worker_budget_sinks._qcell_record_dispatch(
-        {"workspace": str(ws)}, _envelope_prompt("C-001", "aes-kdf"),
-        "C-001", "kunglao-worker", dispatch_id="d-10",
-        sampler_view={"actual_method_family": "aes-kdf"})
-    assert out2 is True
-    views = rc.chains(ws)
-    assert [v.get("decision_id") for v in views] == ["cd-9", None]
 
 
 # -------------------------------------- decision-attributed completion (s2)

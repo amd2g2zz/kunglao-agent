@@ -271,7 +271,7 @@ def test_convergence_check_treats_retracted_as_terminal(tmp_path):
     _mk_reg(tmp_path, [{"id": "C-1", "status": "RETRACTED"}])
     reg = _load_reg(tmp_path)
     assert cc._open_claims(reg) == []
-    d = cc.decide(tmp_path)
+    d = cc.decision_face(tmp_path)
     assert d["decision"] == "CONVERGED", f"RETRACTED-only register must converge, got {d['decision']}: {d['action']}"
 
 

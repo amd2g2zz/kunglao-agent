@@ -65,16 +65,6 @@ def _make_ws(tmp_path: Path) -> Path:
     return ws
 
 
-def _park(ws: Path) -> None:
-    """Persist the noop fingerprint so the zero-work park conjunction holds."""
-    import mechanism_scheduler
-    (ws / "runs" / ".heartbeat-noop.json").write_text(json.dumps({
-        "hash": mechanism_scheduler.state_fingerprint(ws), "count": 1,
-    }), encoding="utf-8")
-
-
-
-
 # ---------------------------------------------------------------------------
 # Face 1 — the wake predicate (spec centerpiece, pure pins)
 # ---------------------------------------------------------------------------
@@ -92,44 +82,6 @@ class TestGateLayering:
         assert gate_policy.should_block("self_health") is False
         for hard in gate_policy.HARD_CLASSES:
             assert gate_policy.should_block(hard) is True
-
-    def test_format_rejection_demotes_to_warn(self, tmp_path):
-        """A format-class rejection returns rc 0 + stderr WARN + ONE telemetry
-        sidecar row (gate_class=format, exit_code=0) — NOT rc=2."""
-        import dispatch_gate
-        ws = _make_ws(tmp_path)
-        rc = dispatch_gate._reject_with_guidance(
-            "fmt_face", "envelope malformed", "fix the envelope", ws=ws)
-        assert rc == 0, "format-class rejection must not block (was rc=2)"
-        rows = [json.loads(ln) for ln in (
-            ws / "runs" / "gate-rejections.jsonl").read_text(
-                encoding="utf-8").splitlines() if ln.strip()]
-        assert rows and rows[-1]["gate_class"] == "format"
-        assert rows[-1]["exit_code"] == 0
-
-    def test_execution_surface_still_blocks(self, tmp_path):
-        """The mcp_prefix face's class (execution_surface) still returns rc 2."""
-        import dispatch_gate
-        ws = _make_ws(tmp_path)
-        rc = dispatch_gate._reject_with_guidance(
-            "mcp_prefix", "tool refused", "use the allowed tool", ws=ws,
-            gate_class="execution_surface")
-        assert rc == 2, "execution_surface must keep its teeth"
-
-    def test_self_health_gate_error_never_blocks(self, tmp_path):
-        """THE 51job FATAL shape: a crashed gate (ModuleNotFoundError-class)
-        must WARN + telemetry + proceed, never rc=2 the action."""
-        import dispatch_gate
-        ws = _make_ws(tmp_path)
-        rc = dispatch_gate._gate_error_reject(
-            ws, "top1", None,
-            RuntimeError("ModuleNotFoundError: notes_writer"), "fix it")
-        assert rc == 0, "self-health failure must not block analysis"
-        rows = [json.loads(ln) for ln in (
-            ws / "runs" / "gate-rejections.jsonl").read_text(
-                encoding="utf-8").splitlines() if ln.strip()]
-        assert rows and rows[-1]["gate_class"] == "self_health"
-        assert rows[-1]["exit_code"] == 0
 
     def test_write_guard_crash_fails_open_with_telemetry(
             self, tmp_path, monkeypatch):
@@ -177,18 +129,6 @@ class TestGateLayering:
             {"tool_name": "Task", "agent_type": "settler"})
         assert rc == 2, "settler identity-laundering refusal must stay HARD"
         assert "REJECT rt_read_barrier" in err
-
-    def test_evidence_must_stop_still_blocks(self, tmp_path):
-        """evidence class: the irreversible-action must-stop keeps its teeth."""
-        import dispatch_gate
-        rc = dispatch_gate._warn_must_stop(
-            _make_ws(tmp_path), "C-1", "please sudo rm -rf /tmp", None)
-        assert rc == 2, "must-stop must stay HARD"
-
-
-# ---------------------------------------------------------------------------
-# Face 3 — cockpit ratio + alarm (acceptance 5)
-# ---------------------------------------------------------------------------
 
 def _tx_row(machine_in: int, analysis_out: int, *,
             sidechain: bool, hour: int = 0) -> str:

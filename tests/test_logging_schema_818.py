@@ -76,36 +76,3 @@ def test_emit_version_autofills_git_sha_or_none(tmp_path):
     assert sha is None or (isinstance(sha, str) and len(sha) >= 7)
 
 
-def test_decide_emits_decision_snapshot(tmp_path):
-    """decide() must emit ONE decision_snapshot event per verdict carrying
-    claims status counts + top-K priority (id, score)."""
-    ws = _mk_ws(tmp_path, claims=(
-        "claims:\n"
-        "  - id: C-001\n"
-        "    status: OPEN\n"
-        "    statement: synthetic\n"
-        "  - id: C-002\n"
-        "    status: PROVEN\n"
-        "    statement: synthetic\n"
-    ))
-    import convergence_check
-    convergence_check.decide(ws)
-    snaps = [r for r in _rows(ws) if r.get("action") == "decision_snapshot"]
-    assert len(snaps) == 1
-    snap = snaps[0]
-    assert snap["actor"] == "convergence_check"
-    detail = json.loads(snap["detail"])
-    assert detail["status_counts"] == {"OPEN": 1, "PROVEN": 1}
-    assert isinstance(detail["top_priorities"], list)
-    assert all({"id", "score"} <= set(t) for t in detail["top_priorities"])
-    assert len(detail["top_priorities"]) <= 5
-
-
-def test_decide_snapshot_never_breaks_decision(tmp_path):
-    """Logging must never break analysis: even if emission internals raise,
-    decide() returns the same decision dict."""
-    ws = _mk_ws(tmp_path, claims="claims:\n  - id: C-001\n    status: OPEN\n    statement: s\n")
-    import convergence_check
-    d = convergence_check.decide(ws)
-    assert d["decision"] in {"DISPATCH", "DISPATCH_VERIFIER"}
-    assert "exit_code" in d

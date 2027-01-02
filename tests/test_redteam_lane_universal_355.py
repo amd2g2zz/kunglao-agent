@@ -31,13 +31,9 @@ Contract pinned here:
 """
 from __future__ import annotations
 
-import importlib.util
-import json
-import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,14 +56,6 @@ def _frontmatter(path: Path) -> dict:
     return data
 
 
-def _load_gate_module():
-    spec = importlib.util.spec_from_file_location(
-        "dispatch_gate_355", ROOT / "hooks" / "dispatch_gate.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
 def _write_lane_ws(root: Path, lane: str | None) -> Path:
     """The 208/342 harness shape: the workspace is the SIBLING
     `malware-analysis-workspace` of the cwd root."""
@@ -82,46 +70,12 @@ def _write_lane_ws(root: Path, lane: str | None) -> Path:
     return ws
 
 
-def _run_dispatch_gate(root: Path, ws: Path, subagent_type: str,
-                       prompt: str = "[T1] claim C-1 — test"):
-    payload = json.dumps({
-        "cwd": str(root),
-        "workspace": str(ws),
-        "tool_input": {"prompt": prompt, "subagent_type": subagent_type},
-    })
-    return subprocess.run(
-        [sys.executable, str(ROOT / "hooks" / "dispatch_gate.py")],
-        input=payload, capture_output=True, text=True, timeout=60,
-        cwd=str(ROOT), errors="replace")
-
-
 # ------------------------------------- 1. THE six-lane admission fixture
 
 def test_redteam_declares_no_lane():
-    """The `lane:` line is GONE from the checker contract (issue 355): the
-    parser sees no binding, and no binding means every lane."""
-    mod = _load_gate_module()
-    assert mod._agent_lane_declaration("kunglao-redteam") == ()
+    """The `lane:` line is GONE from the checker contract (issue 355): no
+    binding means every lane."""
     assert "lane" not in _frontmatter(ROOT / "agents" / "kunglao-redteam.md")
-
-
-@pytest.mark.parametrize("lane", ALL_LANES)
-def test_redteam_rc0_on_all_six_lanes(tmp_path, lane):
-    """THE acceptance fixture: rc=0 on every lane — including the four
-    (algorithm / protocol / data / app) that issue 342 left refused."""
-    ws = _write_lane_ws(tmp_path, lane)
-    r = _run_dispatch_gate(tmp_path, ws, "kunglao-redteam")
-    assert r.returncode == 0, \
-        f"kunglao-redteam must pass lane: {lane} — {r.returncode}: " \
-        f"{r.stdout}{r.stderr}"
-    assert "lane_routing" not in r.stdout + r.stderr
-
-
-def test_redteam_rc0_on_legacy_laneless_workspace(tmp_path):
-    """A lane-less (legacy) contract keeps the pre-issue-208 behavior: pass."""
-    ws = _write_lane_ws(tmp_path, None)
-    r = _run_dispatch_gate(tmp_path, ws, "kunglao-redteam")
-    assert r.returncode == 0, f"legacy lane-less must pass: {r.stderr}"
 
 
 # --------------------------------- 2. role agents are lane-absent by design
@@ -135,7 +89,6 @@ def test_role_agents_declare_no_lane():
         fm = _frontmatter(ROOT / "agents" / f"{name}.md")
         assert "lane" not in fm, \
             f"agents/{name}.md must not declare a lane axis (#355)"
-        assert _load_gate_module()._agent_lane_declaration(name) == ()
 
 
 # ------------------------------------------ 3. maker lane-gating after the retirement
@@ -146,17 +99,6 @@ def test_role_agents_declare_no_lane():
 # lane corridor still fires only on an agent definition; the redteam
 # lane-universal contract above is untouched by that.
 
-def test_retired_maker_name_has_no_lane_binding_on_web(tmp_path):
-    """A retired specialist name carries no agent definition: the lane
-    corridor has nothing to gate (issue-342 intent — a malware-lane MAKER
-    was refused outside its lane — now lives in the playbook's material
-    contract, not in a dispatchable agent)."""
-    ws = _write_lane_ws(tmp_path, "web")
-    r = _run_dispatch_gate(tmp_path, ws, "ghidra-light")
-    assert r.returncode == 0, f"retired name must stay admitted: {r.stderr}"
-    assert "lane_routing" not in r.stdout + r.stderr
-
-
 def test_web_re_playbook_contract_stays_lane_absent(tmp_path):
     """web-re-worker is a references/methods/ playbook now; its historical
     lane-absence (no `lane:` in frontmatter, ever) stays true at the
@@ -166,25 +108,6 @@ def test_web_re_playbook_contract_stays_lane_absent(tmp_path):
 
 
 # ------------------------------- 4. the payload cannot dodge the gate
-
-def test_plugin_qualified_retired_maker_id_stays_quiet(tmp_path):
-    """The plugin-qualified specialist id resolves to the same absent
-    agents/<bare>.md (the _waiting_target_id bare-segment convention): no
-    definition, no lane binding, no lane_routing verdict."""
-    ws = _write_lane_ws(tmp_path, "web")
-    r = _run_dispatch_gate(tmp_path, ws, "kunglao-agent:ghidra-light")
-    assert r.returncode == 0, \
-        f"qualified retired id must stay admitted: {r.stdout}{r.stderr}"
-    assert "lane_routing" not in r.stdout + r.stderr
-
-
-def test_plugin_qualified_role_id_stays_universal(tmp_path):
-    """The mirror face: the qualified checker id parses to the lane-absent
-    contract and stays admitted everywhere."""
-    ws = _write_lane_ws(tmp_path, "protocol")
-    r = _run_dispatch_gate(tmp_path, ws, "kunglao-agent:kunglao-redteam")
-    assert r.returncode == 0, f"qualified checker id must pass: {r.stderr}"
-
 
 # ----------------------------- 5. blind_gate semantics unchanged
 

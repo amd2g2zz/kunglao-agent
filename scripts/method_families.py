@@ -74,8 +74,8 @@ REGISTRY_PATH = Path(__file__).resolve().parent / "method_families.yaml"
 QUARANTINE_SCHEMA = "method-family-quarantine/1"
 QUARANTINE_REL = "runs/method-family-quarantine.jsonl"
 
-# the workspace-local discovery overlay (producer: rlvr/expansion.py —
-# this module only READS it; the repo registry stays closed)
+# the workspace-local discovery overlay (overlay file read face — this
+# module only READS it; the repo registry stays closed)
 DISCOVERED_SCHEMA = "discovered-families/1"
 DISCOVERED_REL = "runs/discovered-families.yaml"
 

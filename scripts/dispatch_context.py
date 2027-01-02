@@ -641,34 +641,6 @@ def _providers_block(ws: Path, capability: str | None) -> dict | None:
         return None
 
 
-def _worker_cards_block(ws: Path, family: str | None) -> dict | None:
-    """The applicable strategy cards for THIS dispatch's family — the
-    worker-brief hop of the learning signal (the cards used to stop at
-    the decision view; the executor never saw them). Fail-open: any
-    failure omits the block."""
-    try:
-        from rlvr import compose as _compose  # noqa: PLC0415 — lazy
-        from rlvr import ledger as _rl  # noqa: PLC0415 — lazy
-        cards = _compose.schedule_cards(
-            _compose.load_cards(ws), _compose.load_store(ws),
-            settled_total=len(_rl.settled(ws)))
-        fam = str(family or "").strip()
-        rows = []
-        for card in cards:
-            card_family = str(card.get("method_family") or "")
-            if fam and card_family not in (fam, "any"):
-                continue
-            rows.append({"id": str(card.get("id") or ""),
-                         "kind": str(card.get("kind") or ""),
-                         "method_family": card_family,
-                         "text": _compose.render_card_block(card)})
-        return {"cards": rows} if rows else None
-    except (ImportError, OSError, ValueError, KeyError, TypeError,
-            AttributeError, yaml.YAMLError, RecursionError) as exc:
-        warn("_worker_cards_block", f"{type(exc).__name__}: {exc}")
-        return None
-
-
 def _probe_blocks(ws: Path, claim_id: str, capability: str | None) -> dict:
     """The fail-open probe blocks: providers, tool tiers, the instrument
     menu, the meta-policy envelope and the runtime-switch inventory."""
@@ -716,16 +688,10 @@ def _probe_blocks(ws: Path, claim_id: str, capability: str | None) -> dict:
 
 def _learning_blocks(ws: Path, claim_id: str, family: str | None,
                      selection, sampler) -> dict:
-    """The signal -> prompt binding and the applicable strategy cards
-    (fail-open; absent when the decision names no family)."""
-    fam = str(family or "").strip()
-    if not fam:
-        return {}
-    blocks: dict = {}
-    worker_cards = _worker_cards_block(ws, fam)
-    if worker_cards is not None:
-        blocks["worker_cards"] = worker_cards
-    return blocks
+    """The learning blocks of the dispatch context (empty: the strategy
+    card face retired with the learning sweep)."""
+    del ws, claim_id, family, selection, sampler
+    return {}
 
 
 def build_dispatch_context(
@@ -1330,17 +1296,8 @@ def worker_brief_inject(ws: Path, claim_id: str,
     elif doc.get("consumed_by") \
             and str(doc.get("consumed_by")) != str(dispatch_id or ""):
         doc = {}
-    dec_family, _selection, _sampler = _decision_binding_inputs(doc)
-    fam = str(dec_family or family or "").strip()
-    blocks: dict = {}
-    cards = _worker_cards_block(ws, fam) if fam else None
-    if cards is not None:
-        blocks["worker_cards"] = cards
-    if not blocks:
-        return None
-    ctx = {"version": CONTEXT_BLOCK_VERSION, "claim_id": claim_id,
-           **blocks}
-    return dispatch_inject(ctx)
+    _dec_family, _selection, _sampler = _decision_binding_inputs(doc)
+    return None
 
 
 def main(argv=None) -> int:

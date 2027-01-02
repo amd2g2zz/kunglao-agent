@@ -120,13 +120,12 @@ def test_subagent_stop_produces_exactly_one_decision_within_the_bound(
     # The loop decides two minutes later (the worst case inside the bound).
     monkeypatch.setattr(wake_contract, "_now", lambda: datetime(
         2026, 12, 12, 0, 2, 0, tzinfo=timezone.utc))
-    state = event_loop.LoopState(ws)
-    policy = event_loop.ThompsonPolicy(seed=1)
     emitter = event_loop.EventEmitter(ws)
+    dedupe = event_loop._EventDedupe()
     event = event_loop.iter_pending(ws)[0]
     assert event["kind"] == "worker.completed"
     assert asyncio.run(event_loop._mdp_step(
-        ws, event, state, policy, emitter, _stub_executors())) is None
+        ws, event, emitter, dedupe=dedupe)) is None
     rows = [r for r in _metrics(ws) if r["kind"] == "decision_turn"]
     assert len(rows) == 1, "one consumed wake = one decision turn"
     assert rows[0]["source"] == "worker.completed"
@@ -134,7 +133,7 @@ def test_subagent_stop_produces_exactly_one_decision_within_the_bound(
     assert rows[0]["alarm"] is False
     # duplicate delivery of the same file row: no second decision, no row
     assert asyncio.run(event_loop._mdp_step(
-        ws, event, state, policy, emitter, _stub_executors())) is None
+        ws, event, emitter, dedupe=dedupe)) is None
     assert len([r for r in _metrics(ws) if r["kind"] == "decision_turn"]) == 1
     assert "decision_turn" in _klog_actions(ws)
 

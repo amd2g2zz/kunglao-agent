@@ -2,9 +2,7 @@
 #
 # THE single declaration source for the HOOK battery: the dispatch
 # pre_check checks (battery: dispatch) and the round-closure kernel
-# faces (battery: closure). mechanisms.yaml's law (不入册不许跑, #878)
-# extends here with the #805 prerequisites — registration FAILS CLOSED
-# on any of:
+# faces (battery: closure) — registration FAILS CLOSED on any of:
 #   entry               module:function — must RESOLVE to real code
 #                       (AST check; an unwired face is unregistrable)
 #   trigger.gate        always | dispatch | verifier_exempt
@@ -274,43 +272,7 @@ entries:
     liveness_fingerprint: battery-check-priority
     description: best-first audit + agent-reasoning leg (v1.9.24)
 
-  - name: methodfamily
-    battery: dispatch
-    entry: worker_budget_sinks:_method_family_gate
-    trigger: {type: event, gate: dispatch}
-    cost_class: cheap
-    telemetry_word: worker_budget.methodfamily
-    liveness_fingerprint: battery-check-methodfamily
-    description: the #432 method-family vocabulary chokepoint
-
   # ================= closure battery (hooks/round_closure._kernel_faces)
-  - name: policy_state
-    battery: closure
-    entry: policy_state:run_face
-    trigger: {type: event, gate: always}
-    cost_class: cheap
-    telemetry_word: policy_state_projected
-    liveness_fingerprint: policy-state-fresh
-    description: the policy-state projection (#769)
-
-  - name: compose
-    battery: closure
-    entry: rlvr.compose:write_strategy
-    trigger: {type: event, gate: always}
-    cost_class: cheap
-    telemetry_word: file:runs/round-strategy.json
-    liveness_fingerprint: battery-face-compose
-    description: the compose single-point, one round-strategy per event (#462 W1)
-
-  - name: rl_digest
-    battery: closure
-    entry: rl_digest:emit
-    trigger: {type: event, gate: always}
-    cost_class: cheap
-    telemetry_word: file:runs/.rl-digest.json
-    liveness_fingerprint: battery-face-rl-digest
-    description: the round-closure digest line (rate-limited per decision)
-
   - name: t2
     battery: closure
     entry: verification_ladder:round_close
