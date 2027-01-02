@@ -12,6 +12,7 @@
 | Defect Escape 跟踪 (`defect_escape_rate.md`) | API reference |
 | 单元测试编写规范 (`unit_test_spec.md`) | |
 | 开发流程规范 (`development-standard.md`) | |
+| 开发原则列表 (`principles.md`,仅由 distill pass 更新) | |
 | 内部 ADR / 设计 rationale | |
 | 故障注入技术规范 (Phase 2) | |
 

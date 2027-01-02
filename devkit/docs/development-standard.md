@@ -23,8 +23,8 @@
 任务预先拆成有序的段，一段一个 subagent，串行接力。
 
 **主 agent 只做两件事：启动链首、处理异常**（超时 / agent 死亡 / 申诉不收敛）。
-不指挥、不中转、不读代码。下一段的输入是 **spec + 交接文档 + 代码**，不是主 agent 的指令；
-拉起下一段时只给坐标（工作树路径、spec 路径、交接物路径），不给任务说明。
+不指挥、不中转、不读代码。下一段的输入是 **spec + 交接文档 + 代码 + 蒸馏原则列表**（`devkit/docs/principles.md`，§11.7），不是主 agent 的指令；
+拉起下一段时只给坐标（派发简报只含：工作树路径、spec 路径、交接物路径、原则列表路径），不给任务说明。
 
 为什么串行而不是并行加专职评审者——**成本理由，不是严谨理由**：
 
@@ -40,7 +40,7 @@
 
 | 阶段 | 做什么 | 退出条件 |
 |---|---|---|
-| **接** | 读交接物 + spec + 代码 → 审查 → 不合格就**申诉**，与上一段循环直到合格 → 签验收 | 签了验收 |
+| **接** | 读交接物 + spec + 代码 + 蒸馏原则列表（`devkit/docs/principles.md`） → 审查 → 不合格就**申诉**，与上一段循环直到合格 → 签验收 | 签了验收 |
 | **做** | 只开发自己这一段，到本段能独立验证为止 | 本段验证通过 |
 | **交** | 写 / 完善交接文档 → 拉起下一段（只给坐标） | 下一段已启动 |
 | **守** | 留在场应答下一段的申诉，改自己那段 | **下一段签了验收** |
@@ -123,6 +123,7 @@ RED 证据放**交接物**（红测输出 + 转绿输出），不靠 commit 顺�
 ```
 段 ID / 分支 / 工作树绝对路径 / 段起点 sha / 段末暂存摘要
 本段做了什么：spec 条目 ↔ 代码位置(file:line) ↔ 测试名
+原则遵循：与本段相关的 devkit/docs/principles.md 条目 / 新增或消费的原则（无则 none）
 验证证据：跑过的命令 + 输出摘要（含 RED → GREEN）
 未跑的强制检查与原因（如 detect_changes 无索引 → 记录的替代路径；禁止静默跳过）
 未完成 / 已知缺陷 / 悬置决策（各带落点）
@@ -274,6 +275,13 @@ issue clause), or 'none — <reason>'; checked by devkit/decision_disclosure.py 
   recent_events / recent_history / warnings）。`devkit/dev_events.py` —— 仓库外
   追加式事件日志 `~/.claude/kunglao-chains/events.ndjson`（schema
   `dev-event/1`，保留上限 200 行；事件是上下文不是命令）。
+- **学习回路**（2027-01-02 落地，§11.7）：`devkit/lessons.py` —— 仓库外追加式
+  经验账本 `~/.claude/kunglao-chains/lessons.ndjson`（schema `dev-lesson/1`，
+  `--ledger` / `KUNGLAO_LESSONS_LEDGER` 覆盖；`add` / `list`；空 `text`
+  拒写、词表外值拒收、原子追加）。`devkit/lessons_distill.py` —— 罕见蒸馏
+  pass 的确定性助手（`status` / `candidates` / `pass`）：阈值门、陈旧剪枝、
+  重复类聚类与 norm/gate/principle 提议；策展产物 `devkit/docs/principles.md`
+  （仅由 distill pass 更新）。
 
 ## 11. 任务流水线层：多任务并行与调度
 
@@ -398,6 +406,64 @@ schema `dev-pipelines/1`：
   `emit <type> [--payload JSON]` / `list [--limit N] [--json]`（别名 `read`）；
   保留上限 200 行，emit 时原子裁剪最旧行。事件是上下文，不是命令：任何 devkit
   工具都不执行日志行。
+
+### 11.7 开发学习回路：lessons → principles → use
+
+让 devkit 随时间变聪明的回路：**捕获（capture）→ 蒸馏（distill）→
+反思挖掘（ruminate）→ 使用（use）**。规律来自真实经验账本，不是更大的模型；
+代价控制在收口时几行 + 每 N 条经验一次有界运行——没有每会话 reflect agent，
+没有每周期 LLM 调度。
+
+- **捕获 capture（便宜，每次流水线收口）**：收口段 / 主 agent 在流水线收口时
+  向仓库外经验账本 `~/.claude/kunglao-chains/lessons.ndjson` 追加 1–3 行
+  （`uv run python devkit/lessons.py add --pipeline <id> --issue <n>
+  --kind <K> --source <S> --text "<一句话>"`；路径可由 `--ledger` 或
+  `KUNGLAO_LESSONS_LEDGER` 覆盖）。schema `dev-lesson/1`：
+  `{schema, ts, pipeline, issue, kind, text, source}`；`kind` ∈
+  `defect-caught` / `process-gap` / `idea`；`source` ∈
+  `review` / `gate` / `ci` / `stall` / `manual`。**schema 钉死**：词表外的值拒收
+  （退出 1）；空 `text` 拒收且不写行——**没有经验就什么都不写**（不留占位行）；
+  追加是原子的（临时文件 + `os.replace`）；不另派 agent。来源现成：评审发现
+  （`.subagent-review/*.json`）、门 / CI 红、停滞事件（dev-events 日志
+  `events.ndjson`、注册表 `STAGNANT`）、交接物申诉记录。
+- **蒸馏 distill（罕见 "meditate" pass）**：经验条数达到阈值（默认 12 条）时做
+  **一次有界 agent 运行**。先看 `uv run python devkit/lessons_distill.py status`
+  （退出 3 = DUE），再用 `candidates`（只读确定性 JSON 摘要）与
+  `pass --threshold N --principles devkit/docs/principles.md` 执行机械部分：
+  1. **剪枝**：早于 `--stale-days`（默认 7 天）的陈旧条目从账本移除（默认值按本仓
+     合并节奏校准——2026-12-15→2027-01-02 实测 48 PR / 18 天 ≈ 2.7 个/天，冲刺日
+     可达 10/天；一个 campaign phase 4–9 天：7 天 ≈ 19 次合并 = 一整周，12 条 ≈
+     一个 phase 的下限捕获量（每次收口 1–3 条）；见 `lessons_distill.py` 常数注释）；
+  2. **聚类**：共享规范化词（长度 ≥4，去停用词）的重复类 + 无词文本的精确重复；
+     `--min-count`（默认 2）以下的单例不构成类；
+  3. **每类提议**（按主导 source / kind 判定）：
+     (a) 机械类（主导 source ∈ `gate` / `ci`）→ **gate/pin card**；
+     (b) `idea` 类 → **named principle**；
+     (c) 其余 → 给本规范的 **norm line**。
+  输出：仓库内策展文档 `devkit/docs/principles.md`（短编号列表，**只由 distill
+  pass 更新**）与提议文本（stdout 或 `--proposals <path>`）。一次有界 agent
+  运行 = 读 `candidates` 摘要与账本 → 运行 `pass`（剪枝 + 更新 principles.md +
+  提议）→ 逐条处置提议（norm line 写进本规范、gate card 落成门 / pin 测试、
+  named principle 在 principles.md 写 `consumed-by:` 锚点；未消费的保持
+  `pending` 并在下次被丢弃）。principles.md 的规则写在文件头：**没人消费的原则
+  在下一次 distill 时丢弃**——每条须带 `consumed-by: <anchor>`（指向仓库内真实
+  存在的门 / pin / 测试 / 规范路径）；anchor 解析不到或仍为 `pending` 的条目在
+  下一次 pass 被剪掉。一次阈值一次有界运行，不是每会话 / 每周期。
+- **反思挖掘 ruminate（按需 ad hoc）**：从历史里挖**从未被捕获**的经验——
+  dev-events 日志（`uv run python devkit/dev_events.py list --limit 50 --json`
+  看 `ci.red` 等）、mise 快照（`uv run python devkit/mise.py --repo . --json`
+  的 `recent_history` / `warnings`）、评审回执（`.subagent-review/*.json`）、
+  链记录与停滞日志（`chain_acceptance.py check` / `pipeline_scheduler.py check`
+  报出的 `STAGNANT`、交接物申诉）、CI 红记录。发现重复类就用 `lessons.py add`
+  补记（`--source manual` 或对应来源），喂给下一次 distill。**不做调度器、
+  不做常驻**：只在主 agent 怀疑有重复类时手动跑。
+- **使用 use（回路只在这里闭合）**：派发简报（§1 的坐标：工作树 / spec /
+  交接物 / **原则列表**）与交接 **接** 阶段（§2）都包含
+  `devkit/docs/principles.md`；机械原则落地为门 / pin（gate card）；没人消费的
+  原则在下一次 distill 被丢弃（见 principles.md 头部规则）。钉住：
+  `tests/test_devkit_lessons_distill_1323.py`。
+- 边界：经验账本是仓库外过程产物（§6）；`principles.md` 是按设计入仓的策展
+  文档（描述 devkit 学到了什么规则，不是过程叙事）。
 
 ## 见
 

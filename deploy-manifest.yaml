@@ -1119,7 +1119,7 @@ files:
   - src: scripts/runtime_switches.py
     dest: .claude/scripts/runtime_switches.py
     kind: scaffold
-    sha256: 30b82224b1712283e86af2a5025cc30f5f45581c80c6324de475a205d565023b
+    sha256: fb5ca49d7b86072ef0c0f66253121e447b4729d678a0d1a83c5469ab592e8a93
   - src: scripts/scalar_settlement.py
     dest: .claude/scripts/scalar_settlement.py
     kind: scaffold
