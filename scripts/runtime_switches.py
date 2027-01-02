@@ -160,6 +160,10 @@ _ENTRIES: tuple[tuple, ...] = (
      "devkit/dev_events.py",
      "dev-events log path override; empty uses "
      "~/.claude/kunglao-chains/events.ndjson"),
+    ("KUNGLAO_LESSONS_LEDGER", "str", "", "ops", "operator",
+     "devkit/lessons.py",
+     "lessons ledger path override; empty uses "
+     "~/.claude/kunglao-chains/lessons.ndjson"),
     ("KUNGLAO_DASHBOARD", "bool", False, "ops", "operator",
      "scripts/rlvr/dashboard.py",
      "opt-in extended dashboard; the tick face re-renders "
