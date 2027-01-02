@@ -341,17 +341,17 @@ uv run python devkit/lessons.py add --pipeline P1323 --issue 1323 \
   --kind process-gap --source review --text "one-line lesson"
 uv run python devkit/lessons.py list --limit 10 --json
 
-# 蒸馏:阈值(默认 20)到达时 status 退出 3 = DUE;再执行一次有界 pass
+# 蒸馏:阈值(默认 12)到达时 status 退出 3 = DUE;再执行一次有界 pass
 uv run python devkit/lessons_distill.py status
 uv run python devkit/lessons_distill.py candidates
-uv run python devkit/lessons_distill.py pass --threshold 20 \
+uv run python devkit/lessons_distill.py pass --threshold 12 \
   --principles devkit/docs/principles.md \
   --proposals ~/.claude/kunglao-chains/lessons-proposals.md
 ```
 
 - 账本在仓库外 `~/.claude/kunglao-chains/lessons.ndjson`(`KUNGLAO_LESSONS_LEDGER`
   或 `--ledger` 覆盖),schema `dev-lesson/1`,词表钉死(kind / source),原子追加。
-- `pass` 剪除超过 `--stale-days`(默认 90)的陈条、按重复类给出 norm line /
+- `pass` 剪除超过 `--stale-days`(默认 7)的陈条、按重复类给出 norm line /
   gate-pin card / named principle 提议,并更新 `devkit/docs/principles.md`;
   该文档只由 distill pass 更新,带 `consumed-by:` 锚点的条目留,解析不到或
   `pending` 的下次丢弃。

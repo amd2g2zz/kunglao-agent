@@ -6,7 +6,7 @@ The deterministic helper for the distill pass of the dev learning loop
 (devkit/docs/development-standard.md §11.7): given the repo-external
 lessons ledger (devkit/lessons.py), it
 
-  * gates on a threshold of accumulated lessons (default 20):
+  * gates on a threshold of accumulated lessons (default 12):
     `status` exits 3 = DUE when the ledger count reaches it;
   * clusters repeated classes — lessons sharing normalized content
     tokens (len >= 4, stopwords dropped), plus exact duplicates for
@@ -16,7 +16,7 @@ lessons ledger (devkit/lessons.py), it
       - `principle` (dominant kind idea): a named principle;
       - `norm`      (everything else): a norm line proposal for
         devkit/docs/development-standard.md;
-  * prunes stale entries (older than --stale-days, default 90, against
+  * prunes stale entries (older than --stale-days, default 7, against
     the injectable clock) from the ledger on the pass;
   * updates the curated in-repo principles document
     (devkit/docs/principles.md) — ONLY this pass writes it: entries
@@ -41,9 +41,11 @@ Exit codes mirror the devkit family: 0 pass / 1 REFUSE (below threshold,
 invalid record) / 2 unverifiable (unreadable or malformed ledger,
 write failure, usage error) / 3 DUE (status: threshold reached).
 
-Decision disclosure: threshold default 20 lessons (one bounded run per
-accumulated batch, never per session/cycle); stale threshold default 90
-days; repeated-class min count default 2; token length >= 4 and a small
+Decision disclosure: threshold default 12 lessons (one bounded run per
+accumulated batch, never per session/cycle); stale threshold default 7
+days (calibrated on the repo's merge history: 48 PRs in the 18 days to
+2027-01-02, ~2.7/day, a campaign phase 4-9 days — a week is ~19 merges);
+repeated-class min count default 2; token length >= 4 and a small
 English stopword list; class key = up to 3 top shared tokens.
 """
 from __future__ import annotations
@@ -76,8 +78,13 @@ from lessons import (  # noqa: E402
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = "dev-lessons-distill/1"
 PRINCIPLES_REL = Path("devkit") / "docs" / "principles.md"
-DEFAULT_THRESHOLD = 20
-DEFAULT_STALE_DAYS = 90
+#: Calibrated on the repo's own merge history (2026-12-15..2027-01-02:
+#: 48 PRs / 18 days ~= 2.7 merges/day, sprint days up to 10/day; a
+#: campaign phase is 4-9 days; closeouts capture 1-3 lessons each):
+#: a 7-day stale horizon is one full week (~19 merges); 12 lessons is
+#: roughly one phase's low-end capture (one bounded pass every few days).
+DEFAULT_THRESHOLD = 12
+DEFAULT_STALE_DAYS = 7
 DEFAULT_MIN_COUNT = 2
 MECHANICAL_SOURCES = ("gate", "ci")
 MIN_TOKEN_LEN = 4

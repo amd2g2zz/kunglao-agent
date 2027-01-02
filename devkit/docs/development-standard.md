@@ -426,11 +426,14 @@ schema `dev-pipelines/1`：
   追加是原子的（临时文件 + `os.replace`）；不另派 agent。来源现成：评审发现
   （`.subagent-review/*.json`）、门 / CI 红、停滞事件（dev-events 日志
   `events.ndjson`、注册表 `STAGNANT`）、交接物申诉记录。
-- **蒸馏 distill（罕见 "meditate" pass）**：经验条数达到阈值（默认 20 条）时做
+- **蒸馏 distill（罕见 "meditate" pass）**：经验条数达到阈值（默认 12 条）时做
   **一次有界 agent 运行**。先看 `uv run python devkit/lessons_distill.py status`
   （退出 3 = DUE），再用 `candidates`（只读确定性 JSON 摘要）与
   `pass --threshold N --principles devkit/docs/principles.md` 执行机械部分：
-  1. **剪枝**：早于 `--stale-days`（默认 90 天）的陈旧条目从账本移除；
+  1. **剪枝**：早于 `--stale-days`（默认 7 天）的陈旧条目从账本移除（默认值按本仓
+     合并节奏校准——2026-12-15→2027-01-02 实测 48 PR / 18 天 ≈ 2.7 个/天，冲刺日
+     可达 10/天；一个 campaign phase 4–9 天：7 天 ≈ 19 次合并 = 一整周，12 条 ≈
+     一个 phase 的下限捕获量（每次收口 1–3 条）；见 `lessons_distill.py` 常数注释）；
   2. **聚类**：共享规范化词（长度 ≥4，去停用词）的重复类 + 无词文本的精确重复；
      `--min-count`（默认 2）以下的单例不构成类；
   3. **每类提议**（按主导 source / kind 判定）：

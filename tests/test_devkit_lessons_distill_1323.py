@@ -521,3 +521,13 @@ def test_principles_referenced_on_dispatch_and_handoff_path():
 def test_principles_constant_points_at_the_repo_doc():
     assert lessons_distill.PRINCIPLES_REL == Path("devkit") / "docs" / "principles.md"
     assert REPO_ROOT / lessons_distill.PRINCIPLES_REL == PRINCIPLES
+
+
+def test_defaults_are_calibrated_to_the_repo_cadence():
+    """Calibrated on the repo's own merge history (48 PRs in the 18 days
+    to 2027-01-02, ~2.7/day; a campaign phase 4-9 days): a 7-day stale
+    horizon (~19 merges, one full week) and a 12-lesson distill threshold
+    (~one phase's low-end capture at 1-3 lessons per closeout)."""
+    assert lessons_distill.DEFAULT_STALE_DAYS == 7
+    assert lessons_distill.DEFAULT_THRESHOLD == 12
+    assert lessons_distill.DEFAULT_MIN_COUNT == 2
