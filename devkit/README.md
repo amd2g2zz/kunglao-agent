@@ -19,6 +19,8 @@ devkit/
 ├── ci_shards.py              ← CI integration 层分片(pytest --collect-only 轮转分组;release-check 的 integration-split 作业消费)
 ├── install_git_hooks.py      ← 把 githooks/ 部署到 .git/hooks/
 ├── chain_acceptance.py       ← #1079 链状态读侧校验器(closeout accepted 必带 merge_sha;触发点=下一链启动与每段「接」,非常驻)
+├── pipeline_registry.py      ← #1322 流水线注册表读写(dev-pipelines/1,PipelineRegistry 可复用;仓库外过程记录)
+├── pipeline_scheduler.py     ← #1322 任务流水线调度器(注册表读写+调度:并发槽位/依赖就绪/重复 worktree·branch/干净环境;触发点=记录读写时,非常驻)
 ├── wiring_gate.py           ← wiring reachability: new public scripts/hooks symbols must reach a production entrypoint
 ├── wiring-allowlist.json    ← runtime-dispatched exceptions (symbol + rationale + issue ref)
 ├── compat_residue.py        ← shrink-only ratchet over backward-compat markers in scripts/ + hooks/
@@ -56,7 +58,7 @@ devkit/
 │   ├── quality_roadmap.md    ← KPI 跟踪
 │   ├── defect_escape_rate.md
 │   ├── unit_test_spec.md     ← 单元测试编写规范
-│   └── development-standard.md ← 开发流程规范(串行交接链;流程按"抓到的缺陷÷成本"取舍)
+│   └── development-standard.md ← 开发流程规范(串行交接链 + 任务流水线层;流程按"抓到的缺陷÷成本"取舍)
 └── tests/                    ← (Phase 2) devkit 自己的测试
 ```
 
@@ -278,10 +280,37 @@ claude mcp add --scope user duckdb --transport stdio -- \
   uvx mcp-server-motherduck --db-path :memory: --read-write --allow-switch-databases
 ```
 
+## 任务流水线调度(devkit/pipeline_scheduler.py)
+
+`devkit/docs/development-standard.md` §11 的调度层量具:仓库外注册表
+`~/.claude/kunglao-chains/pipelines.json`(schema `dev-pipelines/1`,
+路径可用 `--registry` 或 `KUNGLAO_PIPELINES_REGISTRY` 覆盖)的读写与核验。
+与 `chain_acceptance.py` 同族同退出码(0 干净 / 1 REFUSE / 2 不可验证 /
+3 STAGNANT),只在记录本来就被读写的时刻运行,无常驻机制。
+
+```bash
+# 登记一条流水线(默认 status=queued;--depends-on 记 stacked 父流水线)
+uv run python devkit/pipeline_scheduler.py add --id P1322 --issue 1322 \
+  --branch feat/... --worktree /abs/path --base <sha> [--depends-on P1]
+
+# 状态推进(--stage/--agent 可选;active 必须有 agent 且受 slots 上限约束)
+uv run python devkit/pipeline_scheduler.py set-status P1322 active \
+  --stage s1 --agent t5-...
+
+# 查看 / 槽位与依赖就绪
+uv run python devkit/pipeline_scheduler.py list
+uv run python devkit/pipeline_scheduler.py slots [--repo .]
+
+# 核验:槽位上限、重复 worktree/branch、READY/WAITING、停滞行、
+# base 对 origin/<branch> 或父分支头的祖先关系与落后距离、
+# worktree 存在且干净(active 带 agent 例外)、陈旧 index.lock
+uv run python devkit/pipeline_scheduler.py check --repo . [--stale-hours 12]
+```
+
 ## 见
 
 - `devkit/docs/quality_gates.md` — 质量门框架定义
 - `devkit/docs/quality_roadmap.md` — KPI 跟踪
 - `devkit/docs/unit_test_spec.md` — 单元测试编写规范
-- `devkit/docs/development-standard.md` — 开发流程规范(串行交接链)
+- `devkit/docs/development-standard.md` — 开发流程规范(串行交接链 + 任务流水线层)
 - `openspec/changes/issue-463-coverage-gate/` — 完整 spec

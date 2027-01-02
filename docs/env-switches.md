@@ -14,7 +14,7 @@ and safety direction. Effective values may be steered per run; the
 run actually steers (the active-overrides face). Raw reads outside the
 registry are allowlisted below; anything else fails closed.
 
-Declared switches: 84 (6 host environment facts, 10 raw-read allowlist names).
+Declared switches: 85 (6 host environment facts, 10 raw-read allowlist names).
 
 ## supply — knowledge/context supply faces
 
@@ -62,6 +62,7 @@ no polarity rule; the default is documented per switch
 |---|---|---|---|---|---|
 | `KUNGLAO_WG_DEBUG` | bool | `False` | operator | `hooks/write_guard.py` | write-guard debug lines; exact 1 enables |
 | `KUNGLAO_DEV_GATE2` | bool | `False` | operator | `devkit/githooks/pre-commit` | opt-in full-pytest Gate 2 at commit time; exact 1 enables (the default skips the slow full battery, gates 1,3-11 always run) |
+| `KUNGLAO_PIPELINES_REGISTRY` | str | `` | operator | `devkit/pipeline_registry.py` | pipeline registry path override; empty uses ~/.claude/kunglao-chains/pipelines.json |
 | `KUNGLAO_DASHBOARD` | bool | `False` | operator | `scripts/rlvr/dashboard.py` | opt-in extended dashboard; the tick face re-renders runs/dashboard.html per tick while exact 1 (default off: the CLI refuses to collect and nothing is written) |
 | `KUNGLAO_WARN_BREAKER_ACTION` | str | `` | operator | `hooks/gate_policy.py` | ownership action when a warn family trips the bound |
 | `KUNGLAO_VM_HOST` | str | `` | operator | `scripts/env_check.py` | VM/dynamic-channel host |

@@ -152,6 +152,10 @@ _ENTRIES: tuple[tuple, ...] = (
      "devkit/githooks/pre-commit",
      "opt-in full-pytest Gate 2 at commit time; exact 1 enables (the "
      "default skips the slow full battery, gates 1,3-11 always run)"),
+    ("KUNGLAO_PIPELINES_REGISTRY", "str", "", "ops", "operator",
+     "devkit/pipeline_registry.py",
+     "pipeline registry path override; empty uses "
+     "~/.claude/kunglao-chains/pipelines.json"),
     ("KUNGLAO_DASHBOARD", "bool", False, "ops", "operator",
      "scripts/rlvr/dashboard.py",
      "opt-in extended dashboard; the tick face re-renders "
