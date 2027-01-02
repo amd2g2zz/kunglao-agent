@@ -102,17 +102,29 @@ def test_blind_gate_remediation_teaches_the_v2_tuple(tmp_path):
 # ------------------------------------------------- end-to-end scenario
 def test_decide_dispatch_worker_start_passes_the_battery(tmp_path, capsys):
     """decide -> chain plan -> the plan's v2 envelope as the prompt ->
-    the REAL admission battery allows and registers the worker."""
+    the REAL admission battery allows and registers the worker.
+
+    The fixture admits the constrained intake family the draw selects
+    (``constraints.dynamic_re: allowed``): ``seed=2`` pins the decide
+    draw to ``dynamic-trace``, so the battery exercises that family's
+    authorization path deterministically rather than depending on an
+    unseeded draw."""
     import _rl_e2e
     from rlvr import priors
     ws = _rl_e2e.build_workspace(tmp_path, seed=0, n_claims=2)
+    spec = ws / "task_spec.yaml"
+    spec.write_text(
+        spec.read_text(encoding="utf-8").rstrip()
+        + "\nconstraints:\n  dynamic_re: allowed\n",
+        encoding="utf-8")
     assert priors.seed_intake_prior(
         ws, families=["static-decompile", "dynamic-trace"])
-    rc = decide_face.decide_once(ws)
+    rc = decide_face.decide_once(ws, seed=2)
     assert rc == 0, f"decide rc={rc}"
     plans = sorted((ws / "runs" / "chain-plan").glob("*.yaml"))
     assert plans, "decide produced no chain plan"
     plan = yaml.safe_load(plans[-1].read_text(encoding="utf-8"))
+    assert plan["family"] == "dynamic-trace"
     dispatch = [a for a in plan["actions"]
                 if a["action"] == "orchestration.dispatch"][0]
     env = dict(dispatch["envelope"])
