@@ -235,7 +235,7 @@ files:
   - src: scripts/bench_repeat_miss.py
     dest: .claude/scripts/bench_repeat_miss.py
     kind: scaffold
-    sha256: d1bd3f7715181c858bb2e5ebd851032452e15ad9c584ac729a8979e0adb8d9de
+    sha256: b079e65bac42e48ef8f578da2b1812b37203f71444547fb3a8fe85fad932b056
   - src: scripts/bench_runner.py
     dest: .claude/scripts/bench_runner.py
     kind: scaffold
@@ -1387,7 +1387,7 @@ files:
   - src: scripts/rlvr/chain_env.py
     dest: .claude/scripts/rlvr/chain_env.py
     kind: scaffold
-    sha256: fc9358477c77fe9b0e4199fa1d4fac730dfe03d2daa0dfdae4fefc62d7ad2e13
+    sha256: 5463fdd1cfe5375f4f32b835247826e090b288721e1116b2b48cdcb2563179dd
   - src: scripts/rlvr/commit_semantics.py
     dest: .claude/scripts/rlvr/commit_semantics.py
     kind: scaffold
